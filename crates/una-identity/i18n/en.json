@@ -114,6 +114,7 @@
   "identity.email.confirm.action": "Confirm it's me",
   "problem.confirm_with_password": "This account confirms with its password.",
   "problem.email_unverified": "Confirm your email address first.",
+  "problem.profile_pending": "Your profile is waiting for a moderator's approval.",
   "identity.email.recover_with_provider.subject": "Sign in to {site} with {provider}",
   "identity.email.recover_with_provider.body": "Hi {name},\n\nSomeone asked to recover your {site} account. Your account signs in with {provider}, so there's no link to open: go to {site} and choose {provider} to sign in.\n\nIf you can't sign in to {provider}, get back into your account there first. If you didn't ask for this, you can ignore this email. Nothing has changed.",
   "identity.email.two_factor_off.subject": "Two-factor authentication was turned off on {site}",

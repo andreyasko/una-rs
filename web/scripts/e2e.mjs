@@ -874,7 +874,7 @@ if (process.env.E2E_ONLY === 'settings') {
 }
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
-const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, member, tag, siteName: originalName });
+const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName: originalName });
 if (process.env.E2E_ONLY === 'sign-up') {
     await signUpScenarios();
     await finish();

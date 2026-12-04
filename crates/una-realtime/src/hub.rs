@@ -11,6 +11,10 @@ pub(crate) enum Signal {
     /// no item changed (a block): check them all, and tell the client
     /// nothing else.
     Recheck,
+    /// Something that decides what the account may do changed (its email
+    /// confirmed, a role, its or a profile's status): read the viewer again,
+    /// and send `me` if its standing or roles did change.
+    Viewer,
 }
 
 /// Items that may look different to one connection, gathered until its
@@ -33,6 +37,7 @@ pub(crate) struct Connections {
     senders: HashMap<u64, mpsc::Sender<Signal>>,
     changed: HashMap<u64, Arc<Changed>>,
     by_profile: HashMap<Id, HashSet<u64>>,
+    by_account: HashMap<Id, HashSet<u64>>,
     /// Who holds something concerning each item.
     by_item: HashMap<Id, HashSet<u64>>,
     watching: HashMap<u64, HashSet<Id>>,
@@ -84,6 +89,7 @@ impl Full {
 pub(crate) struct Seat {
     hub: Arc<Hub>,
     profile: Id,
+    account: Id,
     pub(crate) id: u64,
     pub(crate) signals: mpsc::Receiver<Signal>,
     pub(crate) changed: Arc<Changed>,
@@ -91,7 +97,7 @@ pub(crate) struct Seat {
 
 impl Drop for Seat {
     fn drop(&mut self) {
-        self.hub.leave(self.profile, self.id);
+        self.hub.leave(self.profile, self.account, self.id);
     }
 }
 
@@ -135,7 +141,11 @@ impl Hub {
     /// Takes a place for a connection of `profile`, unless the node or the
     /// profile has as many as it may. Counted and taken under one lock, so
     /// handshakes arriving together can't pass a limit between them.
-    pub(crate) fn join(self: &Arc<Self>, profile: Id) -> std::result::Result<Seat, Full> {
+    pub(crate) fn join(
+        self: &Arc<Self>,
+        profile: Id,
+        account: Id,
+    ) -> std::result::Result<Seat, Full> {
         let (sender, signals) = mpsc::channel(QUEUE);
         let changed = Arc::new(Changed::default());
         let id = {
@@ -159,11 +169,13 @@ impl Hub {
             c.senders.insert(id, sender);
             c.changed.insert(id, changed.clone());
             c.by_profile.entry(profile).or_default().insert(id);
+            c.by_account.entry(account).or_default().insert(id);
             id
         };
         Ok(Seat {
             hub: self.clone(),
             profile,
+            account,
             id,
             signals,
             changed,
@@ -202,7 +214,7 @@ impl Hub {
         let _ = tokio::time::timeout(patience, emptied).await;
     }
 
-    fn leave(&self, profile: Id, id: u64) {
+    fn leave(&self, profile: Id, account: Id, id: u64) {
         let mut c = self.lock();
         c.senders.remove(&id);
         c.changed.remove(&id);
@@ -210,6 +222,12 @@ impl Hub {
             of_profile.remove(&id);
             if of_profile.is_empty() {
                 c.by_profile.remove(&profile);
+            }
+        }
+        if let Some(of_account) = c.by_account.get_mut(&account) {
+            of_account.remove(&id);
+            if of_account.is_empty() {
+                c.by_account.remove(&account);
             }
         }
         Self::unwatch_all(&mut c, id);
@@ -298,6 +316,17 @@ impl Hub {
         for id in c.by_profile.get(&profile).into_iter().flatten() {
             if let Some(sender) = c.senders.get(id) {
                 let _ = sender.try_send(Signal::Recheck);
+            }
+        }
+    }
+
+    /// Has every connection of `account` on this node read its viewer
+    /// again: what decides what the account may do changed.
+    pub(crate) fn account_changed(&self, account: Id) {
+        let c = self.lock();
+        for id in c.by_account.get(&account).into_iter().flatten() {
+            if let Some(sender) = c.senders.get(id) {
+                let _ = sender.try_send(Signal::Viewer);
             }
         }
     }
@@ -503,24 +532,24 @@ mod tests {
     #[test]
     fn places_are_limited_by_node_and_by_profile() {
         let hub = Arc::new(Hub::new(1, 3, 2));
-        let first = hub.join(profile(1)).ok().unwrap();
-        let _second = hub.join(profile(1)).ok().unwrap();
-        assert_eq!(hub.join(profile(1)).err(), Some(Full::Profile));
-        let _other = hub.join(profile(2)).ok().unwrap();
+        let first = hub.join(profile(1), profile(1)).ok().unwrap();
+        let _second = hub.join(profile(1), profile(1)).ok().unwrap();
+        assert_eq!(hub.join(profile(1), profile(1)).err(), Some(Full::Profile));
+        let _other = hub.join(profile(2), profile(2)).ok().unwrap();
         // The node is full now, which is said before the profile's limit:
         // the handshake can still be answered then.
-        assert_eq!(hub.join(profile(2)).err(), Some(Full::Node));
-        assert_eq!(hub.join(profile(1)).err(), Some(Full::Node));
+        assert_eq!(hub.join(profile(2), profile(2)).err(), Some(Full::Node));
+        assert_eq!(hub.join(profile(1), profile(1)).err(), Some(Full::Node));
         assert_eq!(hub.connections(), 3);
 
         drop(first);
         assert_eq!(hub.connections(), 2);
-        let _again = hub.join(profile(1)).ok().unwrap();
-        assert_eq!(hub.join(profile(3)).err(), Some(Full::Node));
+        let _again = hub.join(profile(1), profile(1)).ok().unwrap();
+        assert_eq!(hub.join(profile(3), profile(3)).err(), Some(Full::Node));
 
         let open = Arc::new(Hub::new(1, 0, 0));
         let seats: Vec<Seat> = (0..50)
-            .map(|_| open.join(profile(1)).ok().unwrap())
+            .map(|_| open.join(profile(1), profile(1)).ok().unwrap())
             .collect();
         assert_eq!(open.connections(), seats.len());
     }
@@ -530,7 +559,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn closing_waits_for_connections_to_leave() {
         let hub = Arc::new(Hub::new(1, 0, 0));
-        let seat = hub.join(profile(1)).ok().unwrap();
+        let seat = hub.join(profile(1), profile(1)).ok().unwrap();
         let leaving = tokio::spawn({
             let hub = hub.clone();
             async move {
@@ -545,7 +574,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
 
         let stuck = Arc::new(Hub::new(1, 0, 0));
-        let _seat = stuck.join(profile(1)).ok().unwrap();
+        let _seat = stuck.join(profile(1), profile(1)).ok().unwrap();
         let started = Instant::now();
         stuck.close_all(Duration::from_secs(5)).await;
         assert_eq!(started.elapsed(), Duration::from_secs(5));

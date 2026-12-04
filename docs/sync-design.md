@@ -315,6 +315,16 @@ server side.
   them only for its connections holding them, which checks again who may
   see them. Rounds within 250 ms share one. Nothing is pushed that the
   viewer's own `POST /sync` wouldn't answer.
+- **What the viewer may do.** A change to an account's roles or
+  standing (its email confirmed, a suspension, a profile approved; the
+  `identity.sessions` change the triggers send with the account's id)
+  makes each of that account's sockets read its viewer again, and when its
+  roles, Studio roles or confirmed email changed, send a `me` frame:
+  `getMe`'s answer, with `csrf_token` `null` (the socket isn't the
+  cookie's). The half-minute check sends one too when it finds a change
+  the signal missed, and a client that reconnects while limited asks
+  `/me` again. Clients draw the account's standing from it
+  ([web-frame.md](web-frame.md), "Standing").
 - **Topics.** For what isn't one profile's, a connection sends
   `subscribe {topics}`. Modules install each topic with the check a viewer
   must pass (`una_realtime::Topics`); it's checked on subscribe and every

@@ -193,5 +193,6 @@ async fn an_unconfirmed_account_does_not_greet(pool: PgPool) {
     let auth = Auth::Bearer(joined.body["session"]["token"].as_str().unwrap().to_owned());
     let reply = app.post(GREETINGS, &auth, json!({ "body": "Hi" })).await;
     assert_eq!(reply.status, 403, "{}", reply.body);
-    assert_eq!(reply.code(), Some("permission_denied"));
+    // Refused for the account's standing, which the code says, so clients can say what to do.
+    assert_eq!(reply.code(), Some("email_unverified"));
 }

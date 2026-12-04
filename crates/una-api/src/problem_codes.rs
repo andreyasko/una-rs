@@ -113,6 +113,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "poll_exists",
     "polls_not_allowed",
     "profile_limit",
+    "profile_pending",
     "profile_required",
     "profile_restricted",
     "provider_disabled",

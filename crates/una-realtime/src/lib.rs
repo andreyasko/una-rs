@@ -184,6 +184,21 @@ impl Module for RealtimeModule {
                 },
             })
         });
+        // An account's standing or roles changed: its sockets here read
+        // their viewer again and send `me`. Without an account (a change to
+        // many at once) nothing is sent: each socket's periodic check reads
+        // it within a ping, and clients ask `/me` when they connect again.
+        r.on_change_detail(
+            una_identity::SESSIONS_CHANGED,
+            |state: AppState, account: Option<String>| async move {
+                if let Some(account) = account.and_then(|a| a.parse::<Id>().ok())
+                    && let Some(hub) = state.try_ext::<Hub>()
+                {
+                    hub.account_changed(account);
+                }
+                Ok(())
+            },
+        );
         r.background("realtime.listener", listen);
         r.background("realtime.rounds", batch_rounds);
         r.background("realtime.close", close_on_shutdown);

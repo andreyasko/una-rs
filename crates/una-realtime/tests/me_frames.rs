@@ -1,0 +1,135 @@
+//! The socket tells an account when what it may do changed: a `me` frame,
+//! `getMe`'s answer, as soon as the change commits, and to nobody else.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use futures::StreamExt;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use una_testkit::{Auth, Member, TestApp};
+
+async fn sign_up(app: &TestApp, name: &str) -> Member {
+    let reply = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({
+                "email": format!("{name}@example.com"),
+                "password": "a long passphrase",
+                "display_name": name,
+                "client": "native",
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    Member {
+        auth: Auth::Bearer(reply.body["session"]["token"].as_str().unwrap().to_owned()),
+        account_id: serde_json::from_value(reply.body["account_id"].clone()).unwrap(),
+        profile_id: serde_json::from_value(reply.body["profile"]["id"].clone()).unwrap(),
+    }
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(url: &str, member: &Member) -> Socket {
+    let Auth::Bearer(token) = &member.auth else {
+        unreachable!()
+    };
+    let mut request = url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// The next frame of `kind`, skipping others, within `wait`.
+async fn next_of(socket: &mut Socket, kind: &str, wait: Duration) -> Option<Value> {
+    tokio::time::timeout(wait, async {
+        while let Some(Ok(message)) = socket.next().await {
+            let Ok(text) = message.to_text() else {
+                continue;
+            };
+            let frame: Value = serde_json::from_str(text).unwrap_or_default();
+            if frame["type"] == kind {
+                return Some(frame);
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_confirmed_email_reaches_the_accounts_socket_at_once(pool: PgPool) {
+    let app = TestApp::new(&pool, vec![Arc::new(una_realtime::RealtimeModule)]).await;
+    let ana = sign_up(&app, "ana").await;
+    let bob = sign_up(&app, "bob").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let url = format!("ws://{address}/api/v1/realtime");
+
+    let mut ana_socket = connect(&url, &ana).await;
+    let mut bob_socket = connect(&url, &bob).await;
+    // The seats are taken before the upgrade answers; the change comes after.
+    una_identity::mark_email_verified(app.state().db(), ana.account_id)
+        .await
+        .unwrap();
+
+    let frame = next_of(&mut ana_socket, "me", Duration::from_secs(10))
+        .await
+        .expect("a `me` frame once the email is confirmed");
+    assert_eq!(frame["data"]["standing"]["state"], Value::Null);
+    assert_eq!(frame["data"]["roles"], json!(["member"]));
+    assert_eq!(frame["data"]["account"]["email_verified"], true);
+    assert_eq!(frame["data"]["csrf_token"], Value::Null);
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert_eq!(
+        frame["data"]["permissions"], me["permissions"],
+        "the frame is getMe's answer"
+    );
+
+    // Bob's account didn't change: nothing for him, though he is unconfirmed.
+    assert!(
+        next_of(&mut bob_socket, "me", Duration::from_millis(700))
+            .await
+            .is_none(),
+        "another account's change sends nothing"
+    );
+
+    // A change that leaves the standing as it was says nothing either.
+    sqlx::query("UPDATE accounts SET locale = 'ru' WHERE id = $1")
+        .bind(ana.account_id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    assert!(
+        next_of(&mut ana_socket, "me", Duration::from_millis(700))
+            .await
+            .is_none(),
+        "no `me` frame when roles and standing are as they were"
+    );
+
+    // A suspension reaches it the same way.
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(ana.account_id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    let frame = next_of(&mut ana_socket, "me", Duration::from_secs(10))
+        .await
+        .expect("a `me` frame once the account is suspended");
+    assert_eq!(frame["data"]["standing"]["state"], "suspended");
+    assert_eq!(frame["data"]["roles"], json!(["suspended"]));
+}

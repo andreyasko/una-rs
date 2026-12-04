@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
@@ -54,7 +54,8 @@ pub struct AdminJobDetail {
     pub id: Id,
     pub kind: String,
     pub status: JobStatus,
-    pub payload: Value,
+    /// Serialized JSON payload passed to the job handler.
+    pub payload_json: String,
     pub attempts: i32,
     pub max_attempts: i32,
     pub run_at: DateTime<Utc>,
@@ -73,7 +74,7 @@ impl From<JobDetail> for AdminJobDetail {
             id: j.id,
             kind: j.kind,
             status: j.status,
-            payload: j.payload,
+            payload_json: j.payload.to_string(),
             attempts: j.attempts,
             max_attempts: j.max_attempts,
             run_at: j.run_at,

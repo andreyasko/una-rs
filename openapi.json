@@ -30508,7 +30508,7 @@
           "id",
           "kind",
           "status",
-          "payload",
+          "payload_json",
           "attempts",
           "max_attempts",
           "run_at",
@@ -30530,7 +30530,10 @@
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           },
-          "payload": {},
+          "payload_json": {
+            "type": "string",
+            "description": "Serialized JSON payload passed to the job handler."
+          },
           "attempts": {
             "type": "integer",
             "format": "int32"

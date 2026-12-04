@@ -5952,7 +5952,8 @@ export interface components {
             id: components["schemas"]["Id"];
             kind: string;
             status: components["schemas"]["JobStatus"];
-            payload: unknown;
+            /** @description Serialized JSON payload passed to the job handler. */
+            payload_json: string;
             /** Format: int32 */
             attempts: number;
             /** Format: int32 */

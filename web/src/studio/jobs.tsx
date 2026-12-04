@@ -63,11 +63,11 @@ function statusChip(status: JobStatus): string {
     return 'chip';
 }
 
-function formatPayload(value: unknown): string {
+function formatPayload(raw: string): string {
     try {
-        return JSON.stringify(value, null, 2);
+        return JSON.stringify(JSON.parse(raw), null, 2);
     } catch {
-        return String(value);
+        return raw;
     }
 }
 
@@ -599,7 +599,7 @@ function JobDetailView(props: { state: DetailState | undefined; locale: string }
                         </Show>
                         <div>
                             <dt>{t('web.studio.jobs.payload')}</dt>
-                            <dd><pre class="job-payload"><code>{formatPayload(d.payload)}</code></pre></dd>
+                            <dd><pre class="job-payload"><code>{formatPayload(d.payload_json)}</code></pre></dd>
                         </div>
                     </dl>
                 );

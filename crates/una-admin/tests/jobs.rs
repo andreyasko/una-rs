@@ -98,7 +98,9 @@ async fn studio_jobs_inspect_retry_forget_pause_and_audit(pool: PgPool) {
     // Show returns full payload and error.
     let detail = app.get("/api/v1/admin/jobs/201", &boss.auth).await;
     assert_eq!(detail.status, StatusCode::OK, "{}", detail.body);
-    assert_eq!(detail.body["payload"], json!({ "step": 1 }));
+    let payload: serde_json::Value =
+        serde_json::from_str(detail.body["payload_json"].as_str().unwrap()).unwrap();
+    assert_eq!(payload, json!({ "step": 1 }));
     assert_eq!(detail.body["last_error"], "timeout");
     assert_eq!(
         app.get("/api/v1/admin/jobs/999999", &boss.auth)

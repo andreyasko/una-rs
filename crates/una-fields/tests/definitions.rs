@@ -47,7 +47,8 @@ async fn guests_see_the_standard_fields_with_their_choices(pool: PgPool) {
     assert_eq!(gender["type"], "select");
     assert_eq!(gender["label_key"], "form.fields.gender");
     assert_eq!(gender["list"], "Sex");
-    assert_eq!(gender["displays"], json!(["signup", "edit", "info"]));
+    // Not asked at sign-up since 20261204000100: an account may be a business's.
+    assert_eq!(gender["displays"], json!(["edit", "info"]));
     assert_eq!(gender["required"], false);
     assert_eq!(gender["audience_default"], "public");
     assert_eq!(gender["audience_choosable"], false);

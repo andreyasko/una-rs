@@ -117,8 +117,8 @@ export type Rule = { label: string; test: (value: string) => boolean };
 
 /**
  * A new password, or the current one (`autocomplete="current-password"`, no rules). The rules are listed from the
- * start: each gets a check as the password meets it, and once a submit has tried, the ones it doesn't meet are marked
- * wrong. `minLength`/`maxLength` are the browser's own check of the same rules, which holds the submit back.
+ * start, each with Lucide's info until the password meets it and its circle-check after; once a submit has tried, the
+ * ones it doesn't meet turn the danger colour. `minLength`/`maxLength` are the browser's own check of the same rules, which holds the submit back.
  */
 export function PasswordControl(
     props: Common & {
@@ -164,7 +164,7 @@ export function PasswordControl(
                     <For each={props.rules}>
                         {(rule) => (
                             <li class="ui-rule" data-state={state(rule)}>
-                                <Glyph name={state(rule) === 'met' ? 'check' : state(rule) === 'unmet' ? 'x' : 'circle'} size={16} />
+                                <Glyph name={state(rule) === 'met' ? 'circle-check' : 'info'} size={16} />
                                 <span class="visually-hidden">{state(rule) === 'met' ? props.words.met : props.words.unmet}</span>
                                 <span>{rule.label}</span>
                             </li>

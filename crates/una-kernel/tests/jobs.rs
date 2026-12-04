@@ -24,6 +24,57 @@ impl Job for Record {
 }
 
 #[derive(Serialize, Deserialize)]
+struct Other {
+    entry: String,
+}
+
+impl Job for Other {
+    const KIND: &'static str = "test.other";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        common::log(&state, self.entry).await
+    }
+}
+
+struct Gate {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    entered_once: std::sync::atomic::AtomicBool,
+    in_flight: std::sync::atomic::AtomicUsize,
+    max_in_flight: std::sync::atomic::AtomicUsize,
+}
+
+static GATES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Arc<Gate>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+#[derive(Serialize, Deserialize)]
+struct Gated {
+    gate: String,
+    entry: String,
+}
+
+impl Job for Gated {
+    const KIND: &'static str = "test.gated";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering;
+        let gate = GATES.lock().unwrap().get(&self.gate).cloned();
+        if let Some(gate) = &gate {
+            let now = gate.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            gate.max_in_flight.fetch_max(now, Ordering::SeqCst);
+            if !gate.entered_once.swap(true, Ordering::SeqCst) {
+                gate.entered.notify_waiters();
+                gate.release.notified().await;
+            }
+            let res = common::log(&state, self.entry).await;
+            gate.in_flight.fetch_sub(1, Ordering::SeqCst);
+            return res;
+        }
+        common::log(&state, self.entry).await
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct AlwaysFails;
 
 impl Job for AlwaysFails {
@@ -84,6 +135,8 @@ impl Module for TestModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.job::<Record>();
+        r.job::<Other>();
+        r.job::<Gated>();
         r.job::<AlwaysFails>();
         r.job::<Panics>();
         r.job::<Slow>();
@@ -469,4 +522,291 @@ async fn send_all_queues_a_batch_in_one_go(pool: PgPool) {
     let mut entries = common::entries(&pool).await;
     entries.sort();
     assert_eq!(entries, ["a", "c"]);
+}
+
+/// Repeated `Enqueue::debounce` calls under one key stay one row, push the
+/// quiet window forward and keep the latest payload until quiet.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn debounce_coalesces_until_quiet_and_keeps_latest_payload(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let ids = kernel.state().ids();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let first_id = record("v1")
+        .debounce("reindex:42", Duration::from_millis(350))
+        .send(&mut conn, ids)
+        .await
+        .unwrap()
+        .unwrap();
+    let first_run_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT run_at FROM jobs WHERE id = $1")
+            .bind(first_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kernel.run_pending().await.unwrap(), 0);
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let second_id = record("v2")
+        .debounce("reindex:42", Duration::from_millis(350))
+        .send(&mut conn, ids)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second_id, first_id, "coalesces into the existing row");
+    assert_eq!(job_count(&pool).await, 1);
+    let second_run_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT run_at FROM jobs WHERE id = $1")
+            .bind(first_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        second_run_at > first_run_at,
+        "quiet timer moved forward: {first_run_at} -> {second_run_at}"
+    );
+    assert_eq!(kernel.run_pending().await.unwrap(), 0);
+
+    tokio::time::sleep(Duration::from_millis(420)).await;
+    assert_eq!(kernel.run_pending().await.unwrap(), 1);
+    assert_eq!(common::entries(&pool).await, ["v2"]);
+    assert_eq!(job_count(&pool).await, 0);
+}
+
+/// Calling `Enqueue::debounce` while an earlier run of the same key is in
+/// flight never overlaps runs and schedules one follow-up with the latest
+/// payload once the first run finishes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn debounce_during_running_schedules_followup_without_overlap(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let ids = kernel.state().ids();
+
+    let gate_id = format!("gate-{}", rand::random::<u64>());
+    let gate = Arc::new(Gate {
+        entered: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        entered_once: std::sync::atomic::AtomicBool::new(false),
+        in_flight: std::sync::atomic::AtomicUsize::new(0),
+        max_in_flight: std::sync::atomic::AtomicUsize::new(0),
+    });
+    GATES.lock().unwrap().insert(gate_id.clone(), gate.clone());
+
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let mut conn = pool.acquire().await.unwrap();
+
+    Enqueue::new(&Gated {
+        gate: gate_id.clone(),
+        entry: "v1".into(),
+    })
+    .unwrap()
+    .debounce("card:99", Duration::ZERO)
+    .send(&mut conn, ids)
+    .await
+    .unwrap();
+
+    // Wait until run #1 is actively executing inside the worker.
+    let arrived = tokio::time::timeout(Duration::from_secs(5), async {
+        while !gate.entered_once.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(arrived.is_ok(), "first run never started");
+
+    // Two debounced updates arrive mid-run: stay on the one running row,
+    // record `debounce_run_at`, and keep only the latest payload (`v3`).
+    for entry in ["v2", "v3"] {
+        Enqueue::new(&Gated {
+            gate: gate_id.clone(),
+            entry: entry.into(),
+        })
+        .unwrap()
+        .debounce("card:99", Duration::from_millis(50))
+        .send(&mut conn, ids)
+        .await
+        .unwrap();
+    }
+    assert_eq!(job_count(&pool).await, 1);
+    let has_followup: bool = sqlx::query_scalar(
+        "SELECT status = 'running' AND debounce_run_at IS NOT NULL FROM jobs WHERE unique_key = 'card:99'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(has_followup);
+
+    // Release run #1; run #2 must run once with `v3` and then delete the row.
+    gate.release.notify_waiters();
+    let done = common::eventually(Duration::from_secs(5), || async {
+        job_count(&pool).await == 0 && common::entries(&pool).await.len() == 2
+    })
+    .await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    GATES.lock().unwrap().remove(&gate_id);
+
+    assert!(done, "follow-up run never completed");
+    assert_eq!(
+        gate.max_in_flight.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "debounced runs must never overlap"
+    );
+    assert_eq!(common::entries(&pool).await, ["v1", "v3"]);
+}
+
+/// Debounced jobs are delivered twice when `KernelOptions::redeliver` is on,
+/// just like every other job in tests.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn debounced_jobs_are_delivered_twice_when_redeliver_is_on(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = una_kernel::Kernel::new(
+        una_kernel::Config::for_tests(),
+        una_kernel::Registry::build(&[Arc::new(TestModule) as Arc<dyn una_kernel::Module>])
+            .unwrap(),
+        una_db::Db::from_pool(pool.clone()),
+        una_kernel::KernelOptions {
+            redeliver: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    record("twice")
+        .debounce("digest:1", Duration::ZERO)
+        .send(&mut conn, kernel.state().ids())
+        .await
+        .unwrap();
+
+    assert_eq!(kernel.run_pending().await.unwrap(), 1);
+    assert_eq!(common::entries(&pool).await, ["twice", "twice"]);
+    assert_eq!(job_count(&pool).await, 0);
+}
+
+/// `Enqueue::send_all` honours debounced entries alongside plain ones.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn send_all_honours_debounced_entries(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let queued = Enqueue::send_all(
+        vec![
+            record("old").debounce("k:deb", Duration::ZERO),
+            record("new").debounce("k:deb", Duration::ZERO),
+            record("plain"),
+        ],
+        &mut conn,
+        kernel.state().ids(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued, 3);
+    assert_eq!(job_count(&pool).await, 2);
+    assert_eq!(kernel.run_pending().await.unwrap(), 2);
+    assert_eq!(common::entries(&pool).await, ["new", "plain"]);
+}
+
+/// Pausing a kind in Postgres stops every worker from claiming it while other
+/// kinds keep running; resuming it wakes the worker to drain it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn paused_job_kinds_are_skipped_until_resumed(pool: PgPool) {
+    common::create_log(&pool).await;
+    let kernel = common::kernel(&pool, vec![Arc::new(TestModule)]).await;
+    let ids = kernel.state().ids();
+    let mut conn = pool.acquire().await.unwrap();
+
+    assert!(
+        una_kernel::jobs::pause_kind_in(&mut conn, Record::KIND)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !una_kernel::jobs::pause_kind_in(&mut conn, Record::KIND)
+            .await
+            .unwrap()
+    );
+
+    record("held").send(&mut conn, ids).await.unwrap();
+    Enqueue::new(&Other {
+        entry: "runs".into(),
+    })
+    .unwrap()
+    .send(&mut conn, ids)
+    .await
+    .unwrap();
+
+    // Only `test.other` runs while `test.record` is paused.
+    assert_eq!(kernel.run_pending().await.unwrap(), 1);
+    assert_eq!(common::entries(&pool).await, ["runs"]);
+    assert_eq!(job_count(&pool).await, 1);
+
+    // Background worker also skips the paused kind, then wakes when resumed.
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(common::entries(&pool).await, ["runs"]);
+
+    assert!(
+        una_kernel::jobs::resume_kind_in(&mut conn, Record::KIND)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !una_kernel::jobs::resume_kind_in(&mut conn, Record::KIND)
+            .await
+            .unwrap()
+    );
+    let done = common::eventually(Duration::from_secs(5), || async {
+        job_count(&pool).await == 0
+    })
+    .await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+
+    assert!(done, "paused job never ran after resume");
+    assert_eq!(common::entries(&pool).await, ["held", "runs"]);
+}
+
+/// Bulk retrying dead jobs skips dead rows whose `unique_key` is already held
+/// by a live job, and keeps only the newest dead row when duplicates share a
+/// key, avoiding unique-index violations.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn retry_dead_handles_unique_key_conflicts(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, status, attempts, unique_key, last_error) VALUES
+         (10, 'test.record', 'queued', 0, 'k1', NULL),
+         (11, 'test.record', 'dead',   3, 'k1', 'old fail'),
+         (12, 'test.record', 'dead',   3, 'k2', 'older dup'),
+         (13, 'test.record', 'dead',   3, 'k2', 'newer dup'),
+         (14, 'test.record', 'dead',   3, NULL, 'plain dead')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    let outcome = una_kernel::jobs::retry_dead_in(&mut conn, None)
+        .await
+        .unwrap();
+    assert_eq!(outcome.retried, 2);
+    assert_eq!(outcome.skipped_conflict, 2);
+
+    let statuses: Vec<(i64, JobStatus, i32, Option<String>)> =
+        sqlx::query_as("SELECT id, status, attempts, last_error FROM jobs ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        statuses,
+        vec![
+            (10, JobStatus::Queued, 0, None),
+            (11, JobStatus::Dead, 3, Some("old fail".into())),
+            (12, JobStatus::Dead, 3, Some("older dup".into())),
+            (13, JobStatus::Queued, 0, None),
+            (14, JobStatus::Queued, 0, None),
+        ]
+    );
 }

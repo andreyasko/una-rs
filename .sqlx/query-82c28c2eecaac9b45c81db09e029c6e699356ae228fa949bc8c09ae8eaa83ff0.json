@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts,\n                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS \"waited!\"",
+  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)\n                     AND NOT EXISTS (\n                         SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind\n                     )\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts,\n                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS \"waited!\"",
   "describe": {
     "columns": [
       {
@@ -71,5 +71,5 @@
       null
     ]
   },
-  "hash": "59112481f058887fb26d4b1109c49af9aabb54043c926a1775525f8a0ca260f8"
+  "hash": "82c28c2eecaac9b45c81db09e029c6e699356ae228fa949bc8c09ae8eaa83ff0"
 }

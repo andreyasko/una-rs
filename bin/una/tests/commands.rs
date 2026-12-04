@@ -858,3 +858,140 @@ async fn a_providers_link_is_removed_from_the_command_line(pool: PgPool) {
     assert_eq!(mailed().await.len(), 1);
     assert_eq!(held_and_released(&pool).await.0, 0);
 }
+
+/// Runs `una` with `args` and returns `(ok, stdout, stderr)`.
+async fn run_io(pool: &PgPool, args: &[&str]) -> (bool, String, String) {
+    let mut command = una(pool, args);
+    let output = tokio::task::spawn_blocking(move || command.output().unwrap())
+        .await
+        .unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// `una jobs` lists, shows, retries, forgets, pauses and resumes jobs,
+/// auditing every mutating command in the same transaction and releasing its
+/// node id.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn una_jobs_lists_shows_retries_forgets_pauses_and_audits(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload, status, attempts, max_attempts, unique_key, locked_by, last_error) VALUES
+         (101, 'mail.send',    '{\"to\":\"ada@example.test\"}', 'dead',    5, 5, 'mail:1', NULL, 'smtp timeout'),
+         (102, 'mail.send',    '{\"to\":\"bea@example.test\"}', 'dead',    5, 5, 'mail:2', NULL, 'smtp 550'),
+         (103, 'notify.email', '{\"profile\":7}',               'dead',    3, 3, NULL,     NULL, 'template err'),
+         (104, 'mail.send',    '{\"to\":\"cy@example.test\"}',  'running', 1, 5, 'mail:3', 'w-1', NULL),
+         (105, 'mail.send',    '{\"to\":\"cy@example.test\"}',  'dead',    5, 5, 'mail:3', NULL, 'dup key')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // `list` filters by status and kind.
+    let (ok, out, err) = run_io(
+        &pool,
+        &["jobs", "list", "--status", "dead", "--kind", "mail.send"],
+    )
+    .await;
+    assert!(ok, "{err}");
+    assert!(
+        out.contains("101") && out.contains("102") && out.contains("105"),
+        "{out}"
+    );
+    assert!(!out.contains("103") && !out.contains("104"), "{out}");
+
+    // `show` prints payload, attempts and full last_error.
+    let (ok, out, err) = run_io(&pool, &["jobs", "show", "101"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("mail.send") && out.contains("5/5"), "{out}");
+    assert!(
+        out.contains("smtp timeout") && out.contains("ada@example.test"),
+        "{out}"
+    );
+
+    // `retry` refuses a running job and a dead job whose unique key is live.
+    let (ok, _, err) = run_io(&pool, &["jobs", "retry", "104"]).await;
+    assert!(!ok);
+    assert!(err.contains("currently running"), "{err}");
+    let (ok, _, err) = run_io(&pool, &["jobs", "retry", "105"]).await;
+    assert!(!ok);
+    assert!(err.contains("unique key"), "{err}");
+
+    // `retry <id>` requeues one dead job and resets attempts/error.
+    let (ok, out, err) = run_io(&pool, &["jobs", "retry", "101"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("retried job 101"), "{out}");
+    let row: (String, i32, Option<String>) =
+        sqlx::query_as("SELECT status::text, attempts, last_error FROM jobs WHERE id = 101")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row, ("queued".into(), 0, None));
+
+    // `retry --kind mail.send` retries 102 and skips 105 (unique_key conflict with running 104).
+    let (ok, out, err) = run_io(&pool, &["jobs", "retry", "--kind", "mail.send"]).await;
+    assert!(ok, "{err}");
+    assert!(
+        out.contains("retried 1 dead job(s)") && out.contains("1 skipped"),
+        "{out}"
+    );
+
+    // `forget` refuses a running job, deletes one dead job (`103`), and deletes remaining dead (`105`).
+    let (ok, _, err) = run_io(&pool, &["jobs", "forget", "104"]).await;
+    assert!(!ok);
+    assert!(err.contains("currently running"), "{err}");
+    let (ok, out, err) = run_io(&pool, &["jobs", "forget", "103"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("forgot job 103"), "{out}");
+    let (ok, out, err) = run_io(&pool, &["jobs", "forget", "--all-dead"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("forgot 1 dead job(s)"), "{out}");
+
+    // `pause` rejects unknown kinds, persists valid kinds, and surfaces in `list`.
+    let (ok, _, err) = run_io(&pool, &["jobs", "pause", "no.such_kind"]).await;
+    assert!(!ok);
+    assert!(err.contains("unknown job kind"), "{err}");
+    let (ok, out, err) = run_io(&pool, &["jobs", "pause", "mail.send"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("paused mail.send"), "{out}");
+    let (ok, out, err) = run_io(&pool, &["jobs", "pause", "mail.send"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("already paused"), "{out}");
+    let (ok, out, err) = run_io(&pool, &["jobs", "list"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("paused kinds: mail.send"), "{out}");
+
+    // `resume` unpauses and removes the row.
+    let (ok, out, err) = run_io(&pool, &["jobs", "resume", "mail.send"]).await;
+    assert!(ok, "{err}");
+    assert!(out.contains("resumed mail.send"), "{out}");
+
+    // Every mutating command recorded an audit row with `"by": "cli"`, and
+    // the duplicate `pause` recorded nothing extra.
+    let actions: Vec<(String, String, serde_json::Value)> =
+        sqlx::query_as("SELECT action, target, details FROM admin_audit ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        actions
+            .iter()
+            .map(|(a, t, _)| (a.as_str(), t.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("jobs.retry", "101"),
+            ("jobs.retry", "mail.send"),
+            ("jobs.forget", "103"),
+            ("jobs.forget", "all_dead"),
+            ("jobs.pause", "mail.send"),
+            ("jobs.resume", "mail.send"),
+        ]
+    );
+    assert!(
+        actions.iter().all(|(_, _, d)| d["by"] == "cli"),
+        "{actions:?}"
+    );
+    assert_eq!(held_and_released(&pool).await.0, 0);
+}

@@ -2748,7 +2748,11 @@ export interface paths {
          *     the group, when the viewer may post there. Anywhere else, and for a
          *     viewer who may not post, a refusal, so the block isn't shown: `404` for
          *     another profile or a group the viewer can't see, `403`
-         *     (`not_a_member`, `admins_only`, `permission_denied`) for the rest.
+         *     (`not_a_member`, `admins_only`, `permission_denied`) for the rest. A
+         *     viewer whose standing limits them (`Me.standing`: an unconfirmed email,
+         *     a profile waiting, a suspension) is answered as if they may post, so
+         *     the block stays and says why it is off; their post is refused with the
+         *     standing's code.
          */
         get: operations["getComposer"];
         put?: never;
@@ -5279,6 +5283,12 @@ export interface paths {
          *     listing what was accepted and refused. Topic messages arrive as
          *     `{"type": <topic>, "data": ...}`. `unsubscribe` takes the same shape.
          *
+         *     When what the account may do changes (its email is confirmed, a
+         *     moderator approves or suspends it or its profile, a role is granted or
+         *     taken), the socket sends `{"type": "me", "data": ...}`, `getMe`'s answer
+         *     without `csrf_token`, at once on every server holding one of the
+         *     account's sockets, and checks what it holds again.
+         *
          *     The server closes with 4401 once the session ended (signed out or
          *     expired: ask who is signed in before reconnecting) and with 4403 once
          *     the session acts as another profile (reconnect at once). A suspended
@@ -5619,6 +5629,33 @@ export interface components {
              *     doesn't goes when the account is reset or recovered by mail.
              */
             vouches: boolean;
+        };
+        /**
+         * @description A standing that limits an account (`Limited`), as codes a client words:
+         *     the roles it holds meanwhile are only `unconfirmed`, `pending` or
+         *     `suspended`, so writes it would otherwise make answer
+         *     `email_unverified`, `profile_pending` or `account_suspended`.
+         */
+        AccountStanding: {
+            state: components["schemas"]["Limited"] | null;
+            /**
+             * @description What the account may do about it: for `unconfirmed`, have the link
+             *     sent again (`resendVerification`) or change the address
+             *     (`changeEmail`). Nothing for `pending` and `suspended`, which a
+             *     moderator lifts.
+             */
+            actions: components["schemas"]["StandingAction"][];
+            /**
+             * @description For `unconfirmed`: the address the link goes to, the one it asked
+             *     to change to while that change waits.
+             */
+            email: string | null;
+            /**
+             * Format: date-time
+             * @description When the standing ends by itself. Always `null` for now: a
+             *     suspension lasts until a moderator lifts it.
+             */
+            until: string | null;
         };
         AccountUpdate: {
             /** @description Emails about activity; absent leaves it as it is. */
@@ -7764,6 +7801,12 @@ export interface components {
         };
         /** @enum {string} */
         Layout: "single" | "sidebar_right" | "sidebar_left" | "three_columns";
+        /**
+         * @description A standing that replaces an account's roles until it changes: what
+         *     `/me` says of it, and why a write it holds no permission for is refused.
+         * @enum {string}
+         */
+        Limited: "unconfirmed" | "pending" | "suspended";
         LinkImage: {
             /** @description A stable path on this server, `/api/v1/link-previews/{id}/image`. */
             path: string;
@@ -7848,6 +7891,13 @@ export interface components {
              *     confirming again (`confirmIdentity`); `null` when it may not.
              */
             confirmed_until: string | null;
+            /**
+             * @description What limits the account now, and what it can do about it; `state`
+             *     is `null` in good standing. Clients say why from it (a notice, an
+             *     empty feed that names the reason, disabled writes) and keep it
+             *     current from the realtime socket's `me` frames.
+             */
+            standing: components["schemas"]["AccountStanding"];
         };
         Media: {
             id: components["schemas"]["Id"];
@@ -9367,7 +9417,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_in_use" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -10094,6 +10144,11 @@ export interface components {
             title: string;
             slogan: string;
         };
+        /**
+         * @description Something an account may do about its standing.
+         * @enum {string}
+         */
+        StandingAction: "resend_verification" | "change_email";
         Stats: {
             /** Format: int32 */
             comments: number;

@@ -18,7 +18,9 @@
 //   the list as one transition (`same pane`), the list's address kept and no history entry made; Escape shrinks it
 //   back into its card and focus returns to the link; the address opens it again, a narrow window shows the item's
 //   page instead, and reduced motion runs none;
-// - no transition fails (InvalidStateError, a name twice) and nothing is logged about one.
+// - no transition fails (InvalidStateError, a name twice) and nothing is logged about one;
+// - the frame's standing notice leaves as one transition when the account's standing changes on the page
+//   (`standingLeaves`, which scripts/e2e-sign-up.mjs calls once the new member's address is confirmed elsewhere).
 //
 // It prints how long a click takes to draw the next view (click to the first frame that shows it, and to the end of
 // the animation), with and without transitions, as load/results.md records.
@@ -46,6 +48,29 @@ const RECORDER = `window.__vts = []; (() => {
         return t;
     };
 })();`;
+
+/**
+ * The frame's standing notice leaving the page it is on (frame/standing.tsx) when `change` confirms the account
+ * elsewhere: the socket's `me` frame redraws the frame as one transition, `same`, with the notice named on the leaving
+ * side and not on the coming one, and no name twice. The recorder is put in this page as it is, as the change must
+ * come without a load. Answers whether the notice left.
+ */
+export async function standingLeaves({ js, until, check, sleep }, change) {
+    await js(`if (!window.__vts) { ${RECORDER} } window.__vts.length = 0;`);
+    await change();
+    const gone = await until(`!document.querySelector('[data-ui="standing"]')`, 10000);
+    await sleep(500);
+    const vts = await js('window.__vts');
+    const one = vts.length === 1 && vts[0].ready === 'ok' ? vts[0] : null;
+    const unique = (names) => !!names && new Set(names).size === names.length;
+    check(
+        'transitions',
+        'the standing notice leaves as one transition when the account is confirmed elsewhere: same, the notice named on the leaving side only, no name twice',
+        gone && one?.vt === 'same' && one.old.includes('vt-standing') && !one.new.includes('vt-standing') && unique(one.old) && unique(one.new),
+        vts.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })),
+    );
+    return gone;
+}
 
 /** A PNG of one colour, `w` by `h` (as scripts/e2e-member.mjs makes them). */
 async function png(w, h, rgb) {

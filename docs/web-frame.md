@@ -310,6 +310,52 @@ visit ([web-member.md](web-member.md), "What the page draws first"). A plural
 is empty until the message renderer has come (`app/i18n.ts`), so a page that
 shows counts waits for it.
 
+## Standing
+
+A signed-in account whose standing limits what it may do always sees why
+and what to do about it. `GET /me` says the standing as codes,
+`standing: {state, actions, email, until}`, always sent: `state` is
+`unconfirmed` (the email isn't confirmed yet), `pending` (the profile
+waits for a moderator) or `suspended`, and `null` in good standing; the
+state is the derived role `Standing::roles` gives (`crates/una-acl`), not a
+permission of its own. `actions` are what the account can do about it
+(`resend_verification`, `change_email` for `unconfirmed`), `email` the
+address the link went to, and `until` the end of a suspension, which una-rs
+doesn't record yet (always `null`). A write refused for the standing
+answers `403` with the standing's own code, `email_unverified`,
+`profile_pending` or `account_suspended`, never a bare
+`permission_denied`. Reads aren't refused for it: a list answers `200`
+with what the viewer may see, which can be nothing.
+
+The frame says it in one notice above `main` (`frame/standing.tsx`), drawn
+with the first paint at its final size, as the shell carries `/me`:
+
+- **Unconfirmed**: "Confirm your email" with the address, Resend (then a
+  minute's countdown, kept for the browser's session; once the server's
+  three an hour are spent, the minutes left from `Retry-After`) and Change
+  address (the Email pane of Settings).
+- **Pending** and **suspended**: what it means, and nothing to press.
+- It can't be dismissed. Collapse folds it to its title for the browser's
+  session; another standing comes unfolded.
+- A write refused with a standing code asks `/me` again, unfolds the
+  notice and moves focus to it, as `confirmation_required` opens the
+  confirm dialog.
+
+The page says it where it matters: a feed of the viewer's own (home, For
+you, Popular, Everyone) that is empty for a limited viewer says why
+(`web.standing.feed.*`), and a member's own empty home leads to people to
+follow instead. Only the composer says why it is off before it is
+pressed; other writes are refused by the server and reveal the notice. The composer's line stays, `aria-disabled`, saying why
+under it (`web.standing.compose.*`); pressed, it reveals the notice.
+
+It follows the stream: a change to the account's roles or standing (the
+address confirmed in another tab or on a phone, a suspension, an approval)
+reaches every socket of that account as a `me` frame, `getMe`'s answer
+without the CSRF token ([sync-design.md](sync-design.md), section 4). The
+notice leaves or comes as a view transition (`same`, the notice named
+`vt-standing`; [web-transitions.md](web-transitions.md), "The standing
+notice"), with no reload.
+
 ## The browser check
 
 `web/scripts/e2e.mjs`, run by `web/scripts/e2e-server.sh`: a fresh database,
@@ -1001,7 +1047,7 @@ to `?next=` with a toast that a link to confirm the address went to it. The
 fields are UI SDK's (`ui/form-controls.tsx`, [web-ui-sdk.md](web-ui-sdk.md),
 "Form fields"): each has an example in it, the password lists the site's
 rule under it and checks it as it is typed, so a short one is refused before
-it is sent, and Gender and Birthday are the app's select and date picker. A
+it is sent, and the Birthday is the app's date picker. A
 refusal is said under the field it names until that field is edited, and
 focus goes to the first such field; a taken email is said above the button. Under the form are the
 providers, as on sign-in (a press passes `?invite=` on), and "Already have
@@ -1061,8 +1107,9 @@ block each, which the web app doesn't draw; NEO does).
 - `/recover-account` isn't told whether passwords are on: on such a site
   its mail is a reset link, which leads to the page above.
 - A site's own sign-up fields are drawn from the form's hints: the seeded
-  site's Gender (a select) and Birthday (a date) show in the form, and the
-  browser check picks both and reads them in what is sent; the other
+  site's Birthday (a date) shows in the form, and the browser check picks
+  it and reads it in what is sent (a site that asks the Gender at sign-up
+  gets the app's select, as settings' forms are checked with); the other
   widgets' values are checked by `test-external.mjs` only, and no required
   site field was tried against the server.
 - A provider's `?error=` is always said as "cancelled": the page doesn't

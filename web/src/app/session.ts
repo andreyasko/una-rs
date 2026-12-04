@@ -9,8 +9,25 @@ import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, setCsrf, type Me } from './api';
 import { takeMe } from './embedded';
 
-const [me, setMe] = createSignal<Me | null | undefined>(undefined);
+const [me, setMeNow] = createSignal<Me | null | undefined>(undefined);
 export { me };
+
+/**
+ * How a change of standing is drawn (frame/standing.tsx): the notice leaves, or comes, as a view transition. Set by
+ * the frame; until then, and for a first `/me` or a guest, the change is drawn at once.
+ */
+let standingSwap: ((update: () => void) => void) | null = null;
+export function onStandingSwap(swap: (update: () => void) => void) {
+    standingSwap = swap;
+}
+/** A stored `me` from before `standing` was sent has none: good standing, as far as it knows. */
+export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? null;
+
+function setMe(m: Me | null) {
+    const was = me();
+    if (was && m && standingSwap && standingOf(was) !== standingOf(m)) standingSwap(() => setMeNow(m));
+    else setMeNow(m);
+}
 
 onSessionLost(() => {
     if (me()) signedOut();
@@ -27,6 +44,16 @@ export function signedOut() {
 export function adoptMe(m: Me) {
     setCsrf(csrfCookie());
     setMe(m);
+}
+
+/**
+ * `/me` as the realtime socket sent it (a `me` frame): what the account may do changed, its email confirmed in
+ * another tab, a moderator's decision. Taken only for the account signed in here; its token stays the cookie's.
+ */
+export function freshMe(m: Me) {
+    const was = me();
+    if (!was || was.account.id !== m.account.id) return;
+    setMe({ ...m, csrf_token: was.csrf_token });
 }
 
 /** Asks who is signed in; a guest without asking when no session cookie is there. */

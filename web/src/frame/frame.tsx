@@ -2,7 +2,9 @@
  * The frame every page sits in: a skip link, the top bar (the site, the
  * search that opens the command palette, display settings, the account),
  * the main navigation, the page, and the hosts the app shows things in from
- * anywhere: the confirm dialog, the palette and toasts.
+ * anywhere: the confirm dialog, the palette and toasts. Above the page, while
+ * the account's standing limits it, a notice says why and what to do
+ * (`standing.tsx`).
  *
  * The navigation is the site's (`app/navigation.ts`): in the `rail` layout
  * a rail beside the page on wider screens and a bar at the bottom of
@@ -24,7 +26,7 @@
 import { createEffect, createSignal, lazy, Loading, onCleanup, Show } from 'solid-js';
 import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
-import { onConfirmationRequired } from '../app/api';
+import { onConfirmationRequired, onStandingRefused } from '../app/api';
 import { fallbackWords, retryNow } from '../app/boot';
 import { failed, patient, pressed, stale } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
@@ -35,6 +37,7 @@ import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
 import { recall } from '../app/storage';
 import { OnIntent } from './intent';
+import { reveal, StandingNotice } from './standing';
 
 // What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
 const Toasts = lazy(patient(() => import('../ui/toast').then((m) => ({ default: m.Toasts }))));
@@ -264,6 +267,14 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
             }),
     );
 
+    // A write refused for the account's standing: the notice says why, and /me is asked again, as the refusal may be
+    // news (suspended since the page loaded).
+    onStandingRefused(() => {
+        if (!me()) return;
+        void loadMe().catch(() => {});
+        reveal();
+    });
+
     // Who is signed in isn't known when /me failed at boot: ask again on each navigation until it is.
     const location = useLocation();
     createEffect(
@@ -323,6 +334,8 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                     </button>
                 </div>
             </Show>
+            {/* What limits the account (an unconfirmed email, a profile waiting, a suspension), drawn with the first paint. */}
+            <StandingNotice />
             <div class="shell" data-layout={layout()} data-folded={folded() ? '' : undefined} data-studio={inStudio() ? '' : undefined}>
                 <Show when={layout() === 'rail'}>
                     <Loading fallback={<div class="rail" aria-hidden="true" />}>

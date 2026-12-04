@@ -37,13 +37,13 @@
  * who is signed in, the navigation, the branding and the catalog. The same start notes who it is for this session
  * (app/local.ts's pointer) and registers the service worker after the first paint; a session that ends drops both.
  */
-import { csrf, PREFIX } from './api';
+import { csrf, PREFIX, type Me } from './api';
 import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
 import { desktop, registerServiceWorker, sessionGone, writePointer } from './local';
 import * as outbox from './outbox';
 import { navigation } from './navigation';
-import { loadMe, me } from './session';
+import { freshMe, loadMe, me, standingOf } from './session';
 import { afterPaint, capable, joinShared, type Shared } from './shared';
 import { branding } from './site';
 import { keepSocket, MIN_WAIT, type Socket } from './socket';
@@ -263,6 +263,15 @@ function deliver(text: string): Frame | null {
         setStatus('live');
         if (frame.data.badges) setBadges({ ...badges(), ...frame.data.badges });
         if (frame.data.changes?.length) changed(frame.data.changes);
+        // The socket opened again while the standing limits the account: a `me` frame sent meanwhile was missed.
+        if (frame.protocol && standingOf(me())) void loadMe().catch(() => {});
+    }
+    // What the account may do changed (docs/web-frame.md, "Standing"): the frame's notice follows it, and so does
+    // what the store keeps for a page opened offline.
+    if (frame.type === 'me' && frame.data) {
+        freshMe(frame.data as unknown as Me);
+        const m = me();
+        if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
     }
     each(listeners, frame);
     return frame;

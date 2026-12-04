@@ -29,7 +29,7 @@
  * where one is shown; the bar is on every card, so it comes with the
  * member's page.
  */
-import { createSignal, lazy, Loading, Show } from 'solid-js';
+import { createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { patient } from '../app/chunks';
@@ -39,6 +39,7 @@ import { Comments } from '../blocks/comments';
 import { Frame, type Block } from '../blocks/parts';
 import { draftKey, readDraft } from '../compose/draft';
 import { Avatar } from '../frame/frame';
+import { limitedWords, reveal } from '../frame/standing';
 import { ItemBar } from '../social/actions';
 import { PollBox } from '../social/poll';
 import * as api from '../social/api';
@@ -64,6 +65,10 @@ const draftText = (html: string) => (new DOMParser().parseFromString(html, 'text
  */
 export function PostBlock(props: { into: string | null }): JSX.Element {
     const [open, setOpen] = createSignal(false);
+    // While the account's standing limits it the line stays, saying why it is off; pressed, the frame's notice says
+    // what to do (frame/standing.tsx).
+    const limited = () => limitedWords('compose');
+    const why = createUniqueId();
     let root: HTMLDivElement | undefined;
     const who = () => activeProfile();
     const close = () => {
@@ -79,16 +84,34 @@ export function PostBlock(props: { into: string | null }): JSX.Element {
             <section class="composer block" data-ui="composer" aria-label={t('web.compose.title')}>
                 <div class="composer-closed">
                     <Avatar name={who()?.display_name ?? ''} src={who()?.avatar} />
-                    <button type="button" class="button composer-open" data-ui="compose-open" data-draft={kept ? '' : undefined} onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={() => setOpen(true)}>
+                    <button
+                        type="button"
+                        class="button composer-open"
+                        data-ui="compose-open"
+                        data-draft={kept ? '' : undefined}
+                        aria-disabled={limited() ? 'true' : undefined}
+                        aria-describedby={limited() ? why : undefined}
+                        onPointerEnter={() => !limited() && warm()}
+                        onPointerDown={() => !limited() && warm()}
+                        onFocus={() => !limited() && warm()}
+                        onClick={() => (limited() ? reveal() : setOpen(true))}
+                    >
                         {text || t('web.compose.prompt')}
                     </button>
                 </div>
+                <Show when={limited()}>
+                    {(words) => (
+                        <p class="muted small composer-limited" id={why} data-ui="compose-limited">
+                            {words()}
+                        </p>
+                    )}
+                </Show>
             </section>
         );
     };
     return (
         <div class="composer-slot" data-ui="composer-slot" data-context={props.into ?? undefined} ref={(el: HTMLDivElement) => (root = el)}>
-            <Show when={open()} fallback={closed()}>
+            <Show when={open() && !limited()} fallback={closed()}>
                 <Loading fallback={closed()}>
                     <Composer contextId={props.into} onDone={close} onCancel={close} />
                 </Loading>

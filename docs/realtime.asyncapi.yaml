@@ -186,6 +186,8 @@ channels:
         $ref: '#/components/messages/subscribed'
       unsubscribed:
         $ref: '#/components/messages/unsubscribed'
+      me:
+        $ref: '#/components/messages/me'
       notification:
         $ref: '#/components/messages/notification'
       notificationsRead:
@@ -261,6 +263,13 @@ operations:
     messages:
       - $ref: '#/channels/realtime/messages/subscribed'
       - $ref: '#/channels/realtime/messages/unsubscribed'
+  pushMe:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    summary: The account's standing or roles changed.
+    messages:
+      - $ref: '#/channels/realtime/messages/me'
   pushHints:
     action: send
     channel:
@@ -433,6 +442,21 @@ components:
       description: Sent when the half-minute check finds the viewer may no longer see topics it had. Not sent in answer to `unsubscribe`.
       payload:
         $ref: '#/components/schemas/UnsubscribedFrame'
+
+    me:
+      name: me
+      title: What the account may do changed
+      description: |
+        Sent to every connection of an account, on every server, as soon as
+        something that decides what it may do changes: its email confirmed
+        (in another tab or device), its or its profile's status, a role
+        granted or taken. `data` is `getMe`'s answer without `csrf_token`;
+        a client takes it in place of the `/me` it has, and shows the
+        standing (`standing`) it says. What the connection holds is checked
+        again, so a `sync` frame may follow. A change that leaves roles and
+        standing as they were sends nothing.
+      payload:
+        $ref: '#/components/schemas/MeFrame'
 
     # ----- server to client: hints, one per published event -----------------
     notification:
@@ -627,6 +651,7 @@ components:
         - $ref: '#/components/schemas/ErrorFrame'
         - $ref: '#/components/schemas/SubscribedFrame'
         - $ref: '#/components/schemas/UnsubscribedFrame'
+        - $ref: '#/components/schemas/MeFrame'
         - $ref: '#/components/schemas/NotificationFrame'
         - $ref: '#/components/schemas/NotificationsReadFrame'
         - $ref: '#/components/schemas/FeedNewFrame'
@@ -714,6 +739,14 @@ components:
           properties:
             topics:
               $ref: '#/components/schemas/Topics'
+    MeFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: me
+        data:
+          $ref: '../openapi.json#/components/schemas/Me'
     NotificationFrame:
       type: object
       required: [type, data]
@@ -915,6 +948,7 @@ components:
 #   error         socket.rs:369-371; sent at socket.rs:207, :260 and :287; "unavailable" at :415-416
 #   subscribed    socket.rs:191-194
 #   unsubscribed  socket.rs:323
+#   me            socket.rs (fn adopt), sent from fn reread and fn check; Hub::account_changed
 #   ping          socket.rs:326
 #   close         socket.rs:340-347; the codes chosen at :203-208 and :300-309
 #   envelope      crates/una-realtime/src/hub.rs:129 (topics), :330-331 (profiles)

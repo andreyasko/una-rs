@@ -271,6 +271,49 @@
 .ui-input-group-field { flex: 1; min-inline-size: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-m); outline: none; block-size: calc(var(--control-lg) - 2px); }
 .ui-input-clear[hidden] { display: none; }
 
+/*
+ * Form fields on UI SDK (form-controls.tsx). Each control is drawn as .ui-input (controls.css); a field with a
+ * button inside its edge (a password's toggle, a date's calendar) holds the button at the inline end, and the
+ * text leaves it room.
+ */
+.ui-field[data-invalid] .ui-input, .ui-input[data-invalid] { box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-glyph { flex: none; }
+.ui-field > p { margin: 0; }
+.ui-password, .ui-date { position: relative; display: flex; align-items: center; padding: 0; }
+.ui-password-field, .ui-date-field {
+    flex: 1; min-inline-size: 0; align-self: stretch; padding-inline: calc(var(--space-4) - 1px) calc(var(--space-1) + var(--control-sm));
+    border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--text-m); outline: none; border-radius: inherit;
+}
+.ui-password-field::placeholder, .ui-date-field::placeholder { color: var(--placeholder); opacity: 1; }
+.ui-password > .button, .ui-date > .button { position: absolute; inset-inline-end: var(--space-1); color: var(--muted); }
+.ui-password:focus-within { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.ui-date { background: none; box-shadow: none; }
+.ui-date-field { background: var(--field); box-shadow: var(--field-edge); min-block-size: var(--control-lg); border-radius: var(--radius-control-lg); }
+.ui-date-field:focus-visible { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.ui-date-field[aria-invalid='true'], .ui-field[data-invalid] .ui-date-field { box-shadow: inset 0 0 0 1px var(--danger); }
+.ui-select-field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); inline-size: 100%; text-align: start; cursor: pointer; padding-inline-end: var(--space-3); }
+.ui-select-field:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+.ui-select-field .ui-glyph { color: var(--muted); }
+.ui-select-field[data-placeholder] .ui-select-value { color: var(--placeholder); }
+.ui-rules { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-s); color: var(--muted); }
+.ui-rule { display: flex; align-items: center; gap: var(--space-2); }
+.ui-rule[data-state='met'] .ui-glyph { color: var(--ok); }
+.ui-rule[data-state='unmet'] { color: var(--danger); }
+.ui-date-picker { display: grid; gap: var(--space-1); }
+.ui-calendar { padding: var(--space-3); display: grid; gap: var(--space-2); min-inline-size: 19rem; }
+.ui-calendar-head { display: flex; align-items: center; gap: var(--space-1); }
+.ui-calendar-head select { flex: 1; min-inline-size: 0; }
+.ui-calendar-head select:first-of-type { flex: 1.5; }
+.ui-weekday { padding-block: var(--space-1); font-size: var(--text-xs); font-weight: 500; color: var(--muted); text-align: center; }
+.ui-calendar-grid { border-spacing: 2px; border-collapse: separate; }
+.ui-day { inline-size: var(--control-sm); block-size: var(--control-sm); padding: 0; text-align: center; font-size: var(--text-s); border-radius: var(--radius-full); cursor: pointer; }
+.ui-day[data-outside] { color: var(--muted); opacity: 0.6; }
+.ui-day[data-today] { box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-day:is([data-highlighted], [data-focused], :hover) { background: var(--row-hover); }
+.ui-day:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ui-day[data-selected] { background: var(--accent); color: var(--on-accent); }
+.ui-day:is([data-unavailable], [data-disabled]) { opacity: 0.4; cursor: default; }
+
 @media (prefers-reduced-motion: reduce) {
     .ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg { transition: none; }
 }

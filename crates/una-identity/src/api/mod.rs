@@ -18,12 +18,13 @@ use axum::http::header::{SET_COOKIE, USER_AGENT};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::http::{ClientIp, Json};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, NoParams, NoticeLink,
-    Registrar, Widget,
+    AppState, BlockSpec, FieldHint, FormAdditions, FormExtension, FormMethod, FormRequest,
+    FormSpec, ItemParams, NoParams, NoticeLink, Registrar, Widget,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -53,7 +54,45 @@ pub(crate) fn layout(r: &mut Registrar<'_>) {
     sign_up_and_in_forms(r);
     finishing_forms(r);
     account_forms(r);
+    for (form, field) in NEW_PASSWORDS {
+        r.extend_form(form, NewPassword(field));
+    }
     blocks(r);
+}
+
+/// The forms that set a new password, and its field in each.
+const NEW_PASSWORDS: [(&str, &str); 3] = [
+    ("identity.register", "password"),
+    ("identity.reset_password", "password"),
+    ("identity.password", "new_password"),
+];
+
+/// Adds to a form's password property how long a new one may be
+/// (`minLength`, `maxLength`), so a client can show the rule and check it
+/// as it is typed: the minimum is the site's setting, not part of the type.
+struct NewPassword(&'static str);
+
+impl FormExtension for NewPassword {
+    fn extend<'a>(
+        &'a self,
+        state: &'a AppState,
+        _request: FormRequest<'a>,
+    ) -> BoxFuture<'a, una_core::Result<FormAdditions>> {
+        let min = state
+            .settings()
+            .get::<crate::IdentitySettings>()
+            .min_password_length;
+        let property = serde_json::json!({
+            "minLength": min,
+            "maxLength": crate::service::MAX_PASSWORD_CHARS,
+        });
+        Box::pin(async move {
+            Ok(FormAdditions {
+                properties: vec![(self.0.to_owned(), property)],
+                ..FormAdditions::default()
+            })
+        })
+    }
 }
 
 fn sign_up_and_in_forms(r: &mut Registrar<'_>) {

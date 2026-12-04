@@ -18,12 +18,15 @@
  */
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { Problem } from '../app/api';
+import { get, Problem } from '../app/api';
 import { forgot, resendVerification, resetPassword, verifyEmail } from '../app/auth';
 import { t } from '../app/i18n';
 import { useSearchParams } from '../app/router';
 import { me } from '../app/session';
+import { fieldText } from '../app/problems';
 import { useTitle } from '../frame/title';
+import { PasswordControl } from '../ui/form-controls';
+import { PASSWORD_WORDS, passwordRules, propertyOf, type Form } from './form-fields';
 import { Alert, Outcome } from './sign-in-parts';
 
 /** Runs one request at a time, keeping its problem for the page to say. */
@@ -105,6 +108,10 @@ export function ResetPassword(): JSX.Element {
     const token = params.token;
     const [done, setDone] = createSignal(false);
     const { error, run, waiting } = useRun();
+    // The site's rule for a new password, from the form; without it the server still says what's wrong.
+    const [rule, setRule] = createSignal<{ minLength?: number; maxLength?: number }>({});
+    const [edited, setEdited] = createSignal<unknown>(null);
+    if (token) get<Form>('/forms/identity.reset_password').then((f) => setRule(propertyOf(f, 'password')), () => undefined);
     useTitle(() => (done() ? t('web.reset.done') : t('page.reset_password')));
     const submit = (e: SubmitEvent) => {
         e.preventDefault();
@@ -146,11 +153,23 @@ export function ResetPassword(): JSX.Element {
                     <Match when={token}>
                         <form class="stack" onSubmit={submit}>
                             <h1>{t('page.reset_password')}</h1>
-                            <label class="ui-field">
-                                <span class="ui-label">{t('form.identity.password.new_password')}</span>
-                                <input class="ui-input" name="password" type="password" autocomplete="new-password" required autofocus />
-                            </label>
-                            <Alert error={error()} />
+                            <PasswordControl
+                                id="reset-password-field"
+                                name="password"
+                                label={t('form.identity.password.new_password')}
+                                required
+                                autocomplete="new-password"
+                                minLength={rule().minLength}
+                                maxLength={rule().maxLength}
+                                rules={passwordRules(rule())}
+                                problems={{ valueMissing: t('problem.required'), get tooShort() { return passwordRules(rule())[0]?.label; } }}
+                                error={edited() === error() ? null : fieldText(error(), 'password')}
+                                onEdit={() => setEdited(() => error())}
+                                words={PASSWORD_WORDS()}
+                            />
+                            <Show when={!fieldText(error(), 'password')}>
+                                <Alert error={error()} />
+                            </Show>
                             <button type="submit" class="button primary wide" aria-disabled={waiting()}>
                                 {t('web.reset.submit')}
                             </button>

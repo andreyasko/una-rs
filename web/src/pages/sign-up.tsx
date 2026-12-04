@@ -24,7 +24,7 @@ import { notify } from '../app/notify';
 import { useNavigate, useSearchParams } from '../app/router';
 import { me } from '../app/session';
 import { useTitle } from '../frame/title';
-import { FormField, FormNotice, Linked, requiredOf, UNSHOWN, type Form } from './form-fields';
+import { FormField, FormNotice, Linked, propertyOf, requiredOf, UNSHOWN, type Form } from './form-fields';
 import { Alert, Providers } from './sign-in-parts';
 
 const FORM = 'identity.register';
@@ -142,7 +142,7 @@ export function SignUp(): JSX.Element {
                                 {(f) => (
                                     <form class="card stack" onSubmit={submit} ref={root} data-ui="sign-up-form">
                                         <Heading />
-                                        <For each={hints()}>{(h) => <FormField form={FORM} hint={h} error={error()} required={needed().has(h.field) || h.required === true} />}</For>
+                                        <For each={hints()}>{(h) => <FormField form={FORM} hint={h} error={error()} required={needed().has(h.field) || h.required === true} property={propertyOf(f(), h.field)} />}</For>
                                         <Alert error={error()} />
                                         <button type="submit" class="button primary wide" aria-disabled={busy() ? 'true' : undefined}>
                                             {t('menu.sign_up')}

@@ -5,28 +5,33 @@
  * (`identity.external_signup`, pages/external.tsx) draw alike. A field's
  * words come from the catalog by the form's name (app/external.ts,
  * `labelKeys`), a problem with it from the API's answer, said under it and
- * named by `aria-describedby`. Loaded with those pages only.
+ * named by `aria-describedby` until the field is edited. The fields a
+ * value is typed, picked or chosen in are UI SDK's (ui/form-controls.tsx),
+ * so they state and check their rules as they are filled in, and an agent
+ * sees each as one control. Loaded with those pages only.
  */
-import { For, Match, Show, Switch } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { errorField, labelKeys, MARK, noticeParts, type Hint } from '../app/external';
 import { has, t } from '../app/i18n';
 import { fieldText } from '../app/problems';
+import { ChoiceControl, DateControl, PasswordControl, TextControl, type Problems, type Rule } from '../ui/form-controls';
 
 export type Form = Schemas['Form'];
 
-/** Widgets a sign-up never shows: they need pickers these pages don't load. The password is the sign-up page's own. */
+/** Widgets a sign-up never shows: they need pickers these pages don't load. */
 export const UNSHOWN = new Set(['media', 'context', 'poll']);
-const INPUTS: Record<string, string> = { email: 'email', number: 'number', date: 'date', date_time: 'datetime-local', password: 'password' };
-const AUTOCOMPLETE: Record<string, string> = { display_name: 'name', handle: 'username', email: 'email', password: 'new-password' };
+const TYPES: Record<string, 'email' | 'number'> = { email: 'email', number: 'number' };
+const AUTOCOMPLETE: Record<string, string> = { display_name: 'name', handle: 'username', email: 'email' };
 
-/** The words of a field: its label, and its help line where the catalog has one. */
-function wording(form: string, hint: Hint): { label: string; help: string | null } {
+/** The words of a field: its label, its help line and its placeholder (an example of what goes in), where the catalog has them. */
+function wording(form: string, hint: Hint): { label: string; help: string | null; placeholder: string | null } {
     const keys = labelKeys(form, hint);
     const label = keys.find(has);
     const help = keys.map((k) => `${k}.help`).find(has);
-    return { label: label ? t(label) : hint.field, help: help ? t(help) : null };
+    const placeholder = keys.map((k) => `${k}.placeholder`).find(has);
+    return { label: label ? t(label) : hint.field, help: help ? t(help) : null, placeholder: placeholder ? t(placeholder) : null };
 }
 
 /** The fields the form's schema says the request can't go without. */
@@ -35,15 +40,46 @@ export function requiredOf(form: Form): Set<string> {
     return new Set(Array.isArray(schema?.required) ? schema.required.filter((f): f is string => typeof f === 'string') : []);
 }
 
+/** A property of the form's schema: its lengths, which a setting may decide (a new password's). */
+export function propertyOf(form: Form, field: string): { minLength?: number; maxLength?: number } {
+    const p = (form.schema as { properties?: Record<string, unknown> } | null | undefined)?.properties?.[field];
+    const n = (v: unknown) => (typeof v === 'number' ? v : undefined);
+    return p && typeof p === 'object' ? { minLength: n((p as Record<string, unknown>).minLength), maxLength: n((p as Record<string, unknown>).maxLength) } : {};
+}
+
+/** The rules of a new password, as the form's schema gives them. */
+export function passwordRules(property: { minLength?: number }): Rule[] {
+    const min = property.minLength;
+    // A getter: a plural's words come once its renderer has loaded.
+    return min ? [{ get label() { return t('web.password.min', { count: min }); }, test: (v: string) => [...v].length >= min }] : [];
+}
+
+/** Words for the browser's own checks of a field. */
+function problemsOf(widget: string, rules: Rule[]): Problems {
+    const problems: Problems = { valueMissing: t('problem.required') };
+    if (widget === 'email') problems.typeMismatch = t('problem.invalid_email');
+    if (widget === 'number') problems.badInput = t('problem.invalid');
+    const rule = rules[0];
+    if (rule) Object.defineProperty(problems, 'tooShort', { get: () => rule.label, enumerable: true });
+    return problems;
+}
+
+export const PASSWORD_WORDS = () => ({ show: t('web.password.show'), rules: t('web.password.rules'), met: t('web.password.met'), unmet: t('web.password.unmet') });
+const DATE_WORDS = () => ({ open: t('web.date.open'), previous: t('web.date.previous'), next: t('web.date.next'), month: t('web.date.month'), year: t('web.date.year') });
+
 /**
  * One field, drawn by its widget. `initial` is set once, as the element is made: set as a property again it would
- * replace what was typed.
+ * replace what was typed. The server's problem with the field shows until the field is edited, then the field's own
+ * checks follow what is typed. `property` is the field's in the form's schema (a new password's lengths).
  */
-export function FormField(props: { form: string; hint: Hint; error: unknown; required: boolean; initial?: string }): JSX.Element {
+export function FormField(props: { form: string; hint: Hint; error: unknown; required: boolean; initial?: string; property?: { minLength?: number; maxLength?: number } }): JSX.Element {
     const h = props.hint;
     const w = wording(props.form, h);
     const id = `signup-${h.field}`;
-    const wrong = () => fieldText(props.error, errorField(h));
+    // Edited since the server answered: its word on the field no longer holds.
+    const [edited, setEdited] = createSignal<unknown>(null);
+    const wrong = createMemo(() => (edited() === props.error ? null : fieldText(props.error, errorField(h))));
+    const edit = () => setEdited(() => props.error);
     const described = () => [w.help ? `${id}-help` : '', wrong() ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
     const invalid = () => (wrong() ? 'true' : undefined);
     const choices = h.choices ?? [];
@@ -63,9 +99,69 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
             </Show>
         </>
     );
+    const common = { id, name: h.field, label: w.label, help: w.help, required: props.required, ui: `field-${h.field}`, onEdit: edit };
+    if (h.widget === 'password') {
+        const rules = passwordRules(props.property ?? {});
+        return (
+            <PasswordControl
+                {...common}
+                error={wrong()}
+                placeholder={w.placeholder}
+                minLength={props.property?.minLength}
+                maxLength={props.property?.maxLength}
+                rules={rules}
+                problems={problemsOf('password', rules)}
+                words={PASSWORD_WORDS()}
+            />
+        );
+    }
+    if (h.widget === 'select') {
+        return (
+            <ChoiceControl
+                {...common}
+                error={wrong()}
+                choices={choices.map((c) => ({ value: c.value, label: t(c.label_key) }))}
+                placeholder={w.placeholder ?? t('web.form.none')}
+                none={t('web.form.none')}
+                initial={props.initial}
+                problems={problemsOf('select', [])}
+            />
+        );
+    }
+    if (h.widget === 'date') {
+        // The calendar's year select spans these, so a birthday's year is a choice away.
+        const later = new Date().getFullYear() + 10;
+        return (
+            <DateControl
+                {...common}
+                error={wrong()}
+                locale={document.documentElement.lang || undefined}
+                min="1900-01-01"
+                max={`${later}-12-31`}
+                initial={props.initial}
+                problems={{ ...problemsOf('date', []), rangeUnderflow: t('problem.invalid'), rangeOverflow: t('problem.invalid') }}
+                words={DATE_WORDS()}
+            />
+        );
+    }
+    if (h.widget === 'text' || h.widget === 'email' || h.widget === 'number') {
+        return (
+            <TextControl
+                {...common}
+                error={wrong()}
+                type={TYPES[h.widget] ?? 'text'}
+                step={h.widget === 'number' ? 'any' : undefined}
+                autocomplete={AUTOCOMPLETE[h.field]}
+                placeholder={w.placeholder}
+                maxLength={props.property?.maxLength}
+                initial={props.initial}
+                problems={problemsOf(h.widget, [])}
+            />
+        );
+    }
     if (h.widget === 'radio' || h.widget === 'multi_select' || h.widget === 'checkboxes') {
         return (
-            <fieldset class="ui-field" aria-describedby={described()}>
+            <fieldset class="ui-field" aria-describedby={described()} onChange={edit}>
                 <legend class="ui-label">{w.label}</legend>
                 <For each={choices}>
                     {(c) => (
@@ -83,7 +179,7 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
         return (
             <div class="ui-field">
                 <label class="choice">
-                    <input type="checkbox" id={id} name={h.field} required={props.required} aria-describedby={described()} aria-invalid={invalid()} value="true" />
+                    <input type="checkbox" id={id} name={h.field} required={props.required} aria-describedby={described()} aria-invalid={invalid()} value="true" onChange={edit} />
                     <span>{w.label}</span>
                 </label>
                 {notes}
@@ -92,7 +188,7 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
     }
     if (h.widget === 'range') {
         return (
-            <fieldset class="ui-field" aria-describedby={described()}>
+            <fieldset class="ui-field" aria-describedby={described()} onInput={edit}>
                 <legend class="ui-label">{w.label}</legend>
                 <span class="ui-row">
                     <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={props.required} aria-label={t('web.external.signup.from')} />
@@ -103,35 +199,30 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
             </fieldset>
         );
     }
+    // Several lines, and kinds of value these pages draw as plain text (a date and time).
+    const multiline = h.widget === 'textarea' || h.widget === 'rich_text';
     return (
         <label class="ui-field">
             <span class="ui-label">{w.label}</span>
-            <Switch
+            <Show
+                when={multiline}
                 fallback={
                     <input
                         class="ui-input"
-                        type={INPUTS[h.widget] ?? 'text'}
-                        step={h.widget === 'number' ? 'any' : undefined}
-                        autocomplete={AUTOCOMPLETE[h.field]}
+                        type={h.widget === 'date_time' ? 'datetime-local' : 'text'}
                         id={id}
                         name={h.field}
+                        placeholder={w.placeholder ?? undefined}
                         required={props.required}
                         aria-describedby={described()}
                         aria-invalid={invalid()}
+                        onInput={edit}
                         ref={(el) => props.initial !== undefined && (el.value = props.initial)}
                     />
                 }
             >
-                <Match when={h.widget === 'textarea' || h.widget === 'rich_text'}>
-                    <textarea class="ui-input" rows="3" id={id} name={h.field} required={props.required} aria-describedby={described()} aria-invalid={invalid()} />
-                </Match>
-                <Match when={h.widget === 'select'}>
-                    <select class="ui-input" id={id} name={h.field} required={props.required} aria-describedby={described()} aria-invalid={invalid()}>
-                        <option value="" />
-                        <For each={choices}>{(c) => <option value={c.value}>{t(c.label_key)}</option>}</For>
-                    </select>
-                </Match>
-            </Switch>
+                <textarea class="ui-input" rows="3" id={id} name={h.field} placeholder={w.placeholder ?? undefined} required={props.required} aria-describedby={described()} aria-invalid={invalid()} onInput={edit} />
+            </Show>
             {notes}
         </label>
     );

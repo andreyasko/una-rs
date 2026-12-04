@@ -14,7 +14,7 @@ use crate::crypto;
 use crate::fields::FieldAudience;
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
 
-const MAX_PASSWORD_CHARS: usize = 128;
+pub(crate) const MAX_PASSWORD_CHARS: usize = 128;
 const RESERVED_HANDLES: &[&str] = &[
     "about",
     "admin",

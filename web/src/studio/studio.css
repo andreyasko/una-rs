@@ -181,3 +181,6 @@
 .paused-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface-2); }
 .job-error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-inline-size: 28rem; }
 .job-payload { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); overflow-x: auto; max-block-size: 18rem; font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Profile fields & lists. */
+.field-checks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }

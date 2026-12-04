@@ -984,6 +984,9 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clickOn('[data-ui="studio-area"][href="/studio/jobs"]');
         const jobsReady = await until(ui('jobs-overview'), 8000);
         check(s, 'Studio Jobs screen loads its queue overview', jobsReady, { url: await js('location.pathname') });
+        await clickOn('[data-ui="studio-area"][href="/studio/fields"]');
+        const fieldsReady = await until(`document.querySelectorAll('[data-ui="field-row"]').length > 0`, 8000);
+        check(s, 'Studio Profile fields screen loads standard fields', fieldsReady, { count: await js(`document.querySelectorAll('[data-ui="field-row"]').length`) });
         await clearSession();
     }
     await finish();

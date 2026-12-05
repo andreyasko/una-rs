@@ -235,7 +235,7 @@ export function Workflows(): JSX.Element {
                         id="workflows-status"
                         ui="workflows-status"
                         label={t('web.studio.jobs.status')}
-                        none={t('web.studio.jobs.any_status')}
+                        none={t('web.studio.jobs.every_status')}
                         choices={STATUSES.map((s) => ({ value: s, label: t(`web.studio.workflows.status.${s}`) }))}
                         value={filters().status}
                         onChange={(v) => changeFilters({ status: v as '' | WorkflowStatus })}
@@ -244,7 +244,7 @@ export function Workflows(): JSX.Element {
                         id="workflows-wait-kind"
                         ui="workflows-wait-kind"
                         label={t('web.studio.workflows.wait_kind')}
-                        none={t('web.studio.jobs.any_status')}
+                        none={t('web.studio.jobs.every_status')}
                         choices={WAIT_KINDS.map((k) => ({ value: k, label: t(`web.studio.workflows.wait.${k}`) }))}
                         value={filters().wait_kind}
                         onChange={(v) => changeFilters({ wait_kind: v })}
@@ -254,7 +254,7 @@ export function Workflows(): JSX.Element {
                             id="workflows-kind"
                             ui="workflows-kind"
                             label={t('web.studio.jobs.kind')}
-                            none={t('web.studio.jobs.any_kind')}
+                            none={t('web.studio.jobs.every_kind')}
                             choices={kindChoices()}
                             value={filters().kind}
                             onChange={(v) => changeFilters({ kind: v })}
@@ -266,7 +266,7 @@ export function Workflows(): JSX.Element {
                             class="button small"
                             onClick={() => changeFilters({ status: '', wait_kind: '', kind: '' })}
                         >
-                            {t('web.studio.jobs.clear_filters')}
+                            {t('web.studio.jobs.reset')}
                         </button>
                     </Show>
                 </div>

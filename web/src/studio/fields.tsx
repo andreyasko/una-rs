@@ -10,16 +10,19 @@ import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { send } from '../app/send';
+import { me } from '../app/session';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
+import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { FieldLists, pickLabel } from './field-lists';
 import { load, ProblemNote, Waiting } from './load';
 import { parseOptional } from './numbers';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
+import { CustomTypes } from './types';
 
 type AdminField = Schemas['AdminField'];
 type AdminFields = Schemas['AdminFields'];
@@ -73,6 +76,15 @@ export function Fields(): JSX.Element {
             label: t('web.studio.fields.tab.lists'),
             panel: () => <FieldLists onChanged={() => void lists.reload()} />,
         },
+        ...(may(me(), 'listTypeManifests')
+            ? [
+                  {
+                      value: 'types',
+                      label: t('web.studio.fields.tab.types'),
+                      panel: () => <CustomTypes />,
+                  },
+              ]
+            : []),
     ];
     return (
         <div class="card" data-ui="studio-fields">

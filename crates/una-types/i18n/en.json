@@ -1,0 +1,6 @@
+{
+  "problem.type_digest_mismatch": "The confirmation digest no longer matches this type draft.",
+  "problem.type_disabled": "This custom type is currently disabled.",
+  "problem.type_incompatible_change": "This version drops or retypes a field that existing items already store.",
+  "problem.type_not_draft": "This type manifest is no longer a draft."
+}

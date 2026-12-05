@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE type_manifests\n         SET status = 'published', version = $2, disabled = $3,\n             published_by = $4, published_at = now(), updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63623f5dd5fa299d2d65a7d74a95bb56a35c997f5cc577d3ce082b84dd9a4ba6"
+}

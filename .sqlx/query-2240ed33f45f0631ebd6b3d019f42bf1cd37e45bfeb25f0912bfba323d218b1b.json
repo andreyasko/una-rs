@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.type_key, t.manifest_version, t.title, t.summary, t.data,\n                  t.created_at, t.updated_at, cs.comments\n           FROM type_items t\n           JOIN content_stats cs ON cs.content_id = t.id\n           WHERE t.id = $1 AND t.type_key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "type_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "type_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "manifest_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "manifest_version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "type_items",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "comments",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_stats",
+            "name": "comments"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2240ed33f45f0631ebd6b3d019f42bf1cd37e45bfeb25f0912bfba323d218b1b"
+}

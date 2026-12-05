@@ -27,6 +27,7 @@ use utoipa::OpenApi;
         (name = "realtime", description = "WebSocket push of the acting profile's events."),
         (name = "search", description = "Full-text search and profile lookup."),
         (name = "admin", description = "Settings, modules, permissions and the audit log, for Studio."),
+        (name = "types", description = "Zero-DDL runtime content types, versioned manifests, and slotted item CRUD."),
         (name = "posts", description = "Posts with drafts, scheduling, revisions and categories."),
         (name = "groups", description = "Groups, membership, roles, invitations and group content."),
         (name = "discussions", description = "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."),

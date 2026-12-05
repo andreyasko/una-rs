@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE type_manifests SET status = 'superseded', updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "379a1b5c2d22bae4a84159da5f1c38bb3b2d18e9acdaef70e69c36f6439773ec"
+}

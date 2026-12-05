@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n               COALESCE((SELECT used_tokens FROM agent_budget_usage WHERE day = $1), 0)::bigint AS \"used!\",\n               COALESCE((SELECT reserved_tokens FROM agent_budget_usage WHERE day = $1), 0)::bigint AS \"reserved!\",\n               COALESCE((SELECT high_severity_actions FROM agent_budget_usage WHERE day = $1), 0)::int AS \"high!\",\n               (SELECT count(*) FROM agent_approvals WHERE status = 'pending')::bigint AS \"pending_approvals!\",\n               (SELECT count(*) FROM agents WHERE active)::bigint AS \"active_agents!\",\n               (SELECT count(*) FROM agent_rules WHERE enabled AND mode = 'enforced')::bigint AS \"enforced_rules!\",\n               (SELECT count(*) FROM agent_rules WHERE enabled AND mode = 'advisory')::bigint AS \"advisory_rules!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "reserved!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "high!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "pending_approvals!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "active_agents!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "enforced_rules!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "advisory_rules!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4559d7fe682be6ff2a869743b1810fa4e0b0f79d4d20a5a317dcc04dc0ff2c53"
+}

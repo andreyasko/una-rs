@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_budget_usage\n         SET reserved_tokens = GREATEST(0, reserved_tokens + $2),\n             used_tokens = used_tokens + $3,\n             updated_at = now()\n         WHERE day = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a8ac9451bc2d841db40c5f299cfe863b4f4870714c3819afbb45e554f403ba73"
+}

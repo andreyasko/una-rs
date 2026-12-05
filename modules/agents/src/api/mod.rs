@@ -2,6 +2,7 @@
 
 mod agents;
 mod chat;
+mod oversight;
 mod providers;
 
 use una_kernel::AppState;
@@ -30,4 +31,5 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(chat::my_thread))
         .routes(routes!(chat::chat))
         .routes(routes!(chat::webhook))
+        .merge(oversight::routes())
 }

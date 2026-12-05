@@ -12,7 +12,7 @@ use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
 use utoipa::ToSchema;
 
 use crate::provider::{ProviderKind, check_url};
-use crate::tools;
+use crate::tools::{self, ToolSeverity};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = AgentProvider)]
@@ -324,6 +324,10 @@ pub(super) async fn delete_provider(
 pub struct ToolInfo {
     pub name: &'static str,
     pub description: &'static str,
+    /// Fixed-at-registration severity; models cannot downgrade it.
+    pub severity: ToolSeverity,
+    /// Whether this tool reads personal data.
+    pub personal_data: bool,
 }
 
 /// The tools agents can be given.
@@ -334,11 +338,13 @@ pub(super) async fn list_tools(
 ) -> ApiResult<Json<Vec<ToolInfo>>> {
     require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
     Ok(Json(
-        tools::catalog()
+        tools::catalog(&state)
             .into_iter()
             .map(|t| ToolInfo {
                 name: t.name,
                 description: t.description,
+                severity: t.severity,
+                personal_data: t.personal_data,
             })
             .collect(),
     ))

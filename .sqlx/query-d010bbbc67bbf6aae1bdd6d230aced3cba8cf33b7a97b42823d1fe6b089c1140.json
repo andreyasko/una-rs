@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_runs\n         SET status = $2::text::agent_run_status, output = $3, error = $4, finished_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d010bbbc67bbf6aae1bdd6d230aced3cba8cf33b7a97b42823d1fe6b089c1140"
+}

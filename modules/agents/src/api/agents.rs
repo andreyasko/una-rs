@@ -183,7 +183,7 @@ async fn check_agent(state: &AppState, c: &Config) -> Result<()> {
     let mut errors = Vec::new();
     check_text(c, &mut errors);
     check_trigger(c, &mut errors);
-    if let Some(tool) = c.tools.iter().find(|t| !tools::exists(t)) {
+    if let Some(tool) = c.tools.iter().find(|t| !tools::exists(state, t)) {
         errors.push(FieldError::new(
             "tools",
             "unknown_tool",
@@ -522,6 +522,7 @@ pub(super) async fn run_now(
     Json(request): Json<RunRequest>,
 ) -> ApiResult<StatusCode> {
     require_admin(&state, &viewer, una_admin::permissions::CONFIGURATION).await?;
+    crate::governance::ensure_not_stopped(&state)?;
     let agent = agent_info(&state, id).await?;
     let input = if request.input.trim().is_empty() {
         "Do your task now.".to_owned()

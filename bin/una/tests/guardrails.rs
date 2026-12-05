@@ -79,6 +79,20 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listAgentApprovals",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/agents/approvals".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listAgentRules",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/agents/rules".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listAudit",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/audit".into(),
@@ -1274,13 +1288,33 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             .execute(pool)
             .await
             .unwrap();
+        let run_id = app.state().new_id().unwrap().get();
         sqlx::query(
             "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, status, input, output, finished_at)
              VALUES ($1, $2, 'chat', $3, 'done', 'hi', 'hello', now())",
         )
-        .bind(app.state().new_id().unwrap().get())
+        .bind(run_id)
         .bind(agent_id)
         .bind(thread)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_approvals (id, run_id, agent_id, tool_name, severity, input_json, rehearsal_summary, digest, status)
+             VALUES ($1, $2, $3, 'config_propose', 'high', '{}', 'Dry-run valid', repeat('a', 64), 'pending')",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(run_id)
+        .bind(agent_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_rules (id, name, mode, kind, config, guidance)
+             VALUES ($1, $2, 'advisory', 'advisory', '{}'::jsonb, 'Be helpful')",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(format!("Rule {n}"))
         .execute(pool)
         .await
         .unwrap();

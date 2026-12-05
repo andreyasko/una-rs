@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_approvals\n             SET status = 'cancelled', decided_by = $1, decision_note = $2, decided_at = now()\n             WHERE status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50d566c54974cf419b2e773876ba0b953eb61af20b522c690344a20813ad95dc"
+}

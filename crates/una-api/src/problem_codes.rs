@@ -17,6 +17,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "already_reposted",
     "already_voted",
     "anonymous_disabled",
+    "approval_digest_mismatch",
     "banned",
     "block_limit",
     "blocked",
@@ -162,4 +163,6 @@ pub const PROBLEM_CODES: &[&str] = &[
     "unsupported_operator",
     "unsupported_type",
     "uri_taken",
+    "workflow_not_active",
+    "workflow_not_waiting",
 ];

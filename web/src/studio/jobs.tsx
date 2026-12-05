@@ -15,9 +15,13 @@ import { send } from '../app/send';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
+import { me } from '../app/session';
 import { ChoiceControl } from '../ui/form-controls';
+import { Tabs } from '../ui/tabs';
+import { may } from './access';
 import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
+import { Workflows } from './workflows';
 
 type Job = Schemas['AdminJob'];
 type JobDetail = Schemas['AdminJobDetail'];
@@ -72,6 +76,20 @@ function formatPayload(raw: string): string {
 }
 
 export function Jobs(): JSX.Element {
+    const tabs = [
+        { value: 'queue', label: t('web.studio.jobs.summary'), panel: () => <JobQueue /> },
+        ...(may(me(), 'listWorkflows')
+            ? [{ value: 'workflows', label: t('web.studio.workflows.title'), panel: () => <Workflows /> }]
+            : []),
+    ];
+    return (
+        <Show when={tabs.length > 1} fallback={<JobQueue />}>
+            <Tabs label={t('web.studio.area.jobs')} tabs={tabs} />
+        </Show>
+    );
+}
+
+function JobQueue(): JSX.Element {
     const overview = load(() => get<Overview>('/admin/jobs/overview'));
     const [items, setItems] = createSignal<Job[]>([]);
     const [next, setNext] = createSignal<string | null>(null);

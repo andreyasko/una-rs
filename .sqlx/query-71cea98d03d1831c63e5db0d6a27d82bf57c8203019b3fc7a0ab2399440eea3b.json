@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_runs\n         SET status = $2::text::agent_run_status, output = $3, tool_calls = $4, error = $5,\n             input_tokens = $6, output_tokens = $7,\n             finished_at = CASE WHEN $8 THEN now() ELSE NULL END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71cea98d03d1831c63e5db0d6a27d82bf57c8203019b3fc7a0ab2399440eea3b"
+}

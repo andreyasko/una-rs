@@ -211,6 +211,7 @@ pub(super) async fn chat(
     Json(request): Json<ChatRequest>,
 ) -> ApiResult<axum::response::Response> {
     let (max_turns, max_chars) = chattable(&state, &viewer, id).await?;
+    crate::governance::ensure_not_stopped(&state)?;
     let message = request.message.trim().to_owned();
     if message.is_empty() || message.chars().count() > max_chars as usize {
         return Err(Error::invalid(
@@ -367,6 +368,7 @@ pub(super) async fn webhook(
     if presented.is_empty() || !matches {
         return Err(Error::unauthenticated_because("invalid_token").into());
     }
+    crate::governance::ensure_not_stopped(&state)?;
     let text = serde_json::to_string_pretty(&body).unwrap_or_default();
     let input = format!(
         "A webhook was called with:\n\n```json\n{}\n```",

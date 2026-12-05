@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_runs\n             SET status = 'stopped', error = 'Halted by global emergency stop.', finished_at = now()\n             WHERE status IN ('running', 'awaiting_approval')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d49836a50cf126075bff9df16d3789ac9cca7327ccd06f8afb613dd3a75d8394"
+}

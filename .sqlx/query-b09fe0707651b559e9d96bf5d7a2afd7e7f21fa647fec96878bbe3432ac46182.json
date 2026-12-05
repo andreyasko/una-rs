@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_budget_usage (day, reserved_tokens, used_tokens, high_severity_actions)\n         VALUES ($1, 0, 0, 1)\n         ON CONFLICT (day) DO UPDATE\n             SET high_severity_actions = agent_budget_usage.high_severity_actions + 1,\n                 updated_at = now()\n             WHERE agent_budget_usage.high_severity_actions + 1 <= $2\n         RETURNING high_severity_actions",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "high_severity_actions",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "agent_budget_usage",
+            "name": "high_severity_actions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b09fe0707651b559e9d96bf5d7a2afd7e7f21fa647fec96878bbe3432ac46182"
+}

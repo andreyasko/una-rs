@@ -1,13 +1,22 @@
-//! What agents can do: read and search the site and post, comment and react
-//! as their own profile. Every tool is a request to the site's own API made
-//! in-process with the agent's session, so an agent can do exactly what its
-//! profile may, its quotas apply, and nothing reaches the database directly.
+//! Open tool registry and execution for agents.
+//!
+//! Built-in tools and external modules register typed [`ToolSpec`] entries with
+//! a fixed [`ToolSeverity`] (`read`, `low`, `medium`, `high`, `critical`) and a
+//! `personal_data` declaration. Models cannot downgrade tool severity. Built-in
+//! tools execute through the site's in-process API router under the agent's
+//! Bearer session so ACLs, quotas, and audit rules apply identically.
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use axum::body::Body;
 use axum::http::{Method, Request, header};
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use una_kernel::AppState;
+use utoipa::ToSchema;
 
 use crate::provider::ToolDef;
 
@@ -16,65 +25,257 @@ const MAX_RESULT_CHARS: usize = 12_000;
 /// Responses larger than this are refused rather than read.
 const MAX_RESPONSE_BYTES: usize = 1 << 20;
 
-/// Every tool, for Studio's picker and the model.
-pub(crate) fn catalog() -> Vec<ToolDef> {
+/// Fixed-at-registration risk severity for a tool; models cannot downgrade it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolSeverity {
+    Read,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl ToolSeverity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Critical => "critical",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "read" => Some(Self::Read),
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "critical" => Some(Self::Critical),
+            _ => None,
+        }
+    }
+
+    pub fn is_high_risk(self) -> bool {
+        matches!(self, Self::High | Self::Critical)
+    }
+}
+
+/// Runtime context passed to a custom tool handler.
+pub struct ToolInvocation<'a> {
+    pub state: &'a AppState,
+    pub token: &'a str,
+    pub input: &'a Value,
+}
+
+/// Async handler for a registered tool returning `(output_text, failed)`.
+pub type ToolHandler =
+    Arc<dyn for<'a> Fn(ToolInvocation<'a>) -> BoxFuture<'a, (String, bool)> + Send + Sync>;
+
+/// Metadata and execution handler for one registered agent tool.
+#[derive(Clone)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub severity: ToolSeverity,
+    /// True when the tool reads personal data (requires permission + audit).
+    pub personal_data: bool,
+    pub schema: Value,
+    pub handler: ToolHandler,
+}
+
+impl ToolSpec {
+    pub(crate) fn to_def(&self) -> ToolDef {
+        ToolDef {
+            name: self.name,
+            description: self.description,
+            schema: self.schema.clone(),
+        }
+    }
+}
+
+/// Extension holding every registered built-in and module-provided tool.
+#[derive(Default)]
+pub struct ToolRegistry {
+    order: RwLock<Vec<&'static str>>,
+    tools: RwLock<HashMap<&'static str, ToolSpec>>,
+}
+
+impl ToolRegistry {
+    pub fn with_builtins() -> Self {
+        let registry = Self::default();
+        for spec in builtin_specs() {
+            registry.register(spec);
+        }
+        registry
+    }
+
+    /// Registers a tool (or replaces an existing registration by name).
+    pub fn register(&self, spec: ToolSpec) {
+        let name = spec.name;
+        let mut map = self.tools.write().unwrap_or_else(|e| e.into_inner());
+        let is_new = !map.contains_key(name);
+        map.insert(name, spec);
+        if is_new {
+            self.order
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(name);
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<ToolSpec> {
+        self.tools
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned()
+    }
+
+    pub fn list(&self) -> Vec<ToolSpec> {
+        let order = self.order.read().unwrap_or_else(|e| e.into_inner());
+        let map = self.tools.read().unwrap_or_else(|e| e.into_inner());
+        order.iter().filter_map(|n| map.get(n).cloned()).collect()
+    }
+
+    pub fn exists(&self, name: &str) -> bool {
+        self.tools
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(name)
+    }
+}
+
+/// All registered tools for Studio's picker and the model.
+pub(crate) fn catalog(state: &AppState) -> Vec<ToolSpec> {
+    state
+        .try_ext::<ToolRegistry>()
+        .map(|r| r.list())
+        .unwrap_or_else(builtin_specs)
+}
+
+/// Whether `name` is a registered tool agents may be given.
+pub(crate) fn exists(state: &AppState, name: &str) -> bool {
+    state
+        .try_ext::<ToolRegistry>()
+        .map(|r| r.exists(name))
+        .unwrap_or_else(|| builtin_specs().iter().any(|t| t.name == name))
+}
+
+/// Looks up a single registered tool spec.
+pub(crate) fn lookup(state: &AppState, name: &str) -> Option<ToolSpec> {
+    state
+        .try_ext::<ToolRegistry>()
+        .and_then(|r| r.get(name))
+        .or_else(|| builtin_specs().into_iter().find(|t| t.name == name))
+}
+
+fn api_tool(
+    name: &'static str,
+    description: &'static str,
+    severity: ToolSeverity,
+    personal_data: bool,
+    schema: Value,
+) -> ToolSpec {
+    ToolSpec {
+        name,
+        description,
+        severity,
+        personal_data,
+        schema,
+        handler: Arc::new(move |inv| Box::pin(run_api_tool(inv.state, inv.token, name, inv.input))),
+    }
+}
+
+fn builtin_specs() -> Vec<ToolSpec> {
     let id = json!({ "type": "string", "description": "An item's id, as other tools return it." });
     let text = |what: &str| json!({ "type": "string", "description": what, "maxLength": 5000 });
     vec![
-        ToolDef {
-            name: "search",
-            description: "Search posts, discussions and other content on the site by words in them. Returns matching items with their ids.",
-            schema: json!({ "type": "object", "properties": { "query": { "type": "string", "maxLength": 200 } }, "required": ["query"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "recent_posts",
-            description: "The latest published posts, newest first.",
-            schema: json!({ "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } }, "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "read_post",
-            description: "One post with its full text.",
-            schema: json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "read_discussion",
-            description: "One discussion with its opening text.",
-            schema: json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "read_comments",
-            description: "The comments or replies on an item, oldest first.",
-            schema: json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "read_profile",
-            description: "A person's or group's public profile.",
-            schema: json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "post_to_feed",
-            description: "Post a short text to your own timeline, as you. Use sparingly.",
-            schema: json!({ "type": "object", "properties": { "text": text("What to post.") }, "required": ["text"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "comment",
-            description: "Comment on an item, or reply to a comment with `parent_id`, as you.",
-            schema: json!({ "type": "object", "properties": { "id": id, "text": text("The comment."), "parent_id": { "type": "string" } }, "required": ["id", "text"], "additionalProperties": false }),
-        },
-        ToolDef {
-            name: "react",
-            description: "React to an item, as you: like, love, laugh, wow, sad or angry.",
-            schema: json!({ "type": "object", "properties": { "id": id, "kind": { "type": "string", "maxLength": 24 } }, "required": ["id", "kind"], "additionalProperties": false }),
-        },
+        api_tool(
+            "search",
+            "Search posts, discussions and other content on the site by words in them. Returns matching items with their ids.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "query": { "type": "string", "maxLength": 200 } }, "required": ["query"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "recent_posts",
+            "The latest published posts, newest first.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } }, "additionalProperties": false }),
+        ),
+        api_tool(
+            "read_post",
+            "One post with its full text.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "read_discussion",
+            "One discussion with its opening text.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "read_comments",
+            "The comments or replies on an item, oldest first.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "read_profile",
+            "A person's or group's public profile.",
+            ToolSeverity::Read,
+            false,
+            json!({ "type": "object", "properties": { "id": id }, "required": ["id"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "react",
+            "React to an item, as you: like, love, laugh, wow, sad or angry.",
+            ToolSeverity::Low,
+            false,
+            json!({ "type": "object", "properties": { "id": id, "kind": { "type": "string", "maxLength": 24 } }, "required": ["id", "kind"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "post_to_feed",
+            "Post a short text to your own timeline, as you. Use sparingly.",
+            ToolSeverity::Medium,
+            false,
+            json!({ "type": "object", "properties": { "text": text("What to post.") }, "required": ["text"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "comment",
+            "Comment on an item, or reply to a comment with `parent_id`, as you.",
+            ToolSeverity::Medium,
+            false,
+            json!({ "type": "object", "properties": { "id": id, "text": text("The comment."), "parent_id": { "type": "string" } }, "required": ["id", "text"], "additionalProperties": false }),
+        ),
+        api_tool(
+            "config_propose",
+            "Stage a draft site configuration revision for operator review and approval. Never publishes without operator confirmation.",
+            ToolSeverity::High,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "maxLength": 120 },
+                    "summary": { "type": "string", "maxLength": 500 },
+                    "operations": { "type": "array", "minItems": 1, "maxItems": 32 }
+                },
+                "required": ["title", "operations"],
+                "additionalProperties": false
+            }),
+        ),
     ]
 }
 
-/// Whether `name` is a tool agents may be given.
-pub(crate) fn exists(name: &str) -> bool {
-    catalog().iter().any(|t| t.name == name)
-}
-
-/// What a tool call does to the site: a request to the API.
+/// What a built-in API tool call does to the site: a request to the API.
 struct Call {
     method: Method,
     path: String,
@@ -119,7 +320,7 @@ fn paragraphs(text: &str) -> String {
         .collect()
 }
 
-/// Checks a call's input against what the tool takes; the model's input
+/// Checks a built-in call's input against what the tool takes; the model's input
 /// is never trusted, and invalid input never reaches the API.
 fn plan(name: &str, input: &Value) -> Result<Call, String> {
     if !input.is_object() {
@@ -177,27 +378,45 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
             path: format!("/api/v1/content/{}/reaction", id(input, "id")?),
             body: Some(json!({ "kind": string(input, "kind", 24)? })),
         },
+        "config_propose" => {
+            let title = string(input, "title", 120)?;
+            let summary = input["summary"].as_str().unwrap_or("").trim();
+            if summary.chars().count() > 500 {
+                return Err("`summary` must be at most 500 characters".into());
+            }
+            let ops = input["operations"]
+                .as_array()
+                .filter(|a| !a.is_empty() && a.len() <= 32)
+                .ok_or_else(|| {
+                    "`operations` must be a non-empty array of 1 to 32 operations".to_owned()
+                })?;
+            Call {
+                method: Method::POST,
+                path: "/api/v1/admin/revisions".into(),
+                body: Some(json!({
+                    "title": title,
+                    "summary": summary,
+                    "operations": ops,
+                })),
+            }
+        }
         _ => return Err(format!("there's no tool called {name}")),
     })
 }
 
-/// Runs one call as the agent; returns what to tell the model and whether it failed.
-pub(crate) async fn run(
-    state: &AppState,
-    token: &str,
-    allowed: &[String],
-    name: &str,
-    input: Option<&Value>,
-) -> (String, bool) {
-    if !allowed.iter().any(|t| t == name) {
-        return (format!("You don't have the `{name}` tool."), true);
+/// Dry-run rehearses a tool call without executing side effects, returning a
+/// human-readable summary for operator approval review.
+pub(crate) fn rehearse(name: &str, input: &Value) -> Result<String, String> {
+    match plan(name, input) {
+        Ok(call) => Ok(format!(
+            "Dry-run valid: {} {} ({name})",
+            call.method, call.path
+        )),
+        Err(problem) => Err(problem),
     }
-    let Some(input) = input else {
-        return (
-            "The arguments weren't valid JSON. Send them again as one JSON object.".into(),
-            true,
-        );
-    };
+}
+
+async fn run_api_tool(state: &AppState, token: &str, name: &str, input: &Value) -> (String, bool) {
     let call = match plan(name, input) {
         Ok(call) => call,
         Err(problem) => return (format!("Invalid input: {problem}."), true),
@@ -227,7 +446,6 @@ pub(crate) async fn run(
         .unwrap_or_default();
     let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     if !status.is_success() {
-        // Problems carry a stable code; the model can act on it.
         let code = body["code"].as_str().unwrap_or("error");
         return (format!("The site refused ({status}, {code})."), true);
     }
@@ -240,6 +458,37 @@ pub(crate) async fn run(
         text = text.chars().take(MAX_RESULT_CHARS).collect::<String>() + " …(cut)";
     }
     (text, false)
+}
+
+/// Runs one call as the agent; returns what to tell the model and whether it failed.
+pub(crate) async fn run(
+    state: &AppState,
+    token: &str,
+    allowed: &[String],
+    name: &str,
+    input: Option<&Value>,
+) -> (String, bool) {
+    if !allowed.iter().any(|t| t == name) {
+        return (format!("You don't have the `{name}` tool."), true);
+    }
+    let Some(input) = input else {
+        return (
+            "The arguments weren't valid JSON. Send them again as one JSON object.".into(),
+            true,
+        );
+    };
+    let Some(spec) = lookup(state, name) else {
+        return (
+            format!("Invalid input: there's no tool called {name}."),
+            true,
+        );
+    };
+    (spec.handler)(ToolInvocation {
+        state,
+        token,
+        input,
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -259,5 +508,25 @@ mod tests {
             post.body.unwrap()["body_html"],
             "<p>&lt;b&gt;hi&lt;/b&gt;</p>"
         );
+        assert!(
+            rehearse(
+                "config_propose",
+                &json!({
+                    "title": "Enable invite-only",
+                    "operations": [{"kind": "set_setting", "group": "feature_switches", "value_json": "{}"}]
+                })
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn tool_severities_are_strictly_ordered() {
+        assert!(ToolSeverity::Read < ToolSeverity::Low);
+        assert!(ToolSeverity::Low < ToolSeverity::Medium);
+        assert!(ToolSeverity::Medium < ToolSeverity::High);
+        assert!(ToolSeverity::High < ToolSeverity::Critical);
+        assert!(ToolSeverity::High.is_high_risk());
+        assert!(!ToolSeverity::Medium.is_high_risk());
     }
 }

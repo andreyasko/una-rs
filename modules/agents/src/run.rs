@@ -1,16 +1,18 @@
-//! One run of an agent: the person's (or the trigger's) turn, then model
-//! calls and tool calls until the model is done or the agent's step limit
-//! is reached. Every run is recorded for the agent's activity log.
+//! One governed run of an agent: emergency-stop gate, pre-reserved daily token
+//! budget, compiled policy rules (`enforced` vs `advisory`), parallel read-only
+//! tool fan-out, and digest-bound approval pauses for high-severity tools.
 
+use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use una_core::{Error, Id, Result};
 use una_kernel::{AppState, SiteSettings};
 
-use crate::Http;
+use crate::governance::{self, GateDecision, PendingApproval, PolicySnapshot};
 use crate::provider::{Provider, ProviderKind, ToolCall, Turn};
-use crate::tools;
+use crate::tools::{self, ToolSeverity};
+use crate::{AgentsSettings, Http};
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema,
@@ -89,7 +91,7 @@ pub(crate) struct Outcome {
     pub(crate) run_id: Id,
 }
 
-fn system_prompt(state: &AppState, agent: &Agent) -> String {
+fn system_prompt(state: &AppState, agent: &Agent, policy: &PolicySnapshot) -> String {
     let site = state.settings().get::<SiteSettings>().name.clone();
     let mut prompt = format!(
         "You are {name}, an agent on {site}, a community site. You act as the profile {name} (id {profile}); \
@@ -104,6 +106,14 @@ fn system_prompt(state: &AppState, agent: &Agent) -> String {
         prompt.push_str("\n\n");
         prompt.push_str(agent.instructions.trim());
     }
+    if !policy.advisory.is_empty() {
+        prompt.push_str("\n\nAdvisory operator guidance (non-enforced):\n");
+        for note in &policy.advisory {
+            prompt.push_str("- ");
+            prompt.push_str(note);
+            prompt.push('\n');
+        }
+    }
     prompt
 }
 
@@ -116,6 +126,7 @@ pub(crate) async fn run(
     input: &str,
     progress: Option<mpsc::Sender<Progress>>,
 ) -> Result<Outcome> {
+    governance::ensure_not_stopped(state)?;
     let run_id = state.new_id()?;
     sqlx::query!(
         "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, input) VALUES ($1, $2, $3, $4, $5)",
@@ -127,14 +138,32 @@ pub(crate) async fn run(
     )
     .execute(state.db().rw())
     .await?;
-    let result = steps(state, agent, thread, input, progress).await;
-    let (status, text, calls, error, tokens) = match &result {
-        Ok(done) => (
+
+    let result = steps(state, agent, run_id, thread, input, progress).await;
+    let (status, text, calls, error, tokens, finished) = match &result {
+        Ok(StepOutcome::Done(done)) => (
             "done",
             done.text.clone(),
             done.calls.clone(),
             None,
             done.tokens,
+            true,
+        ),
+        Ok(StepOutcome::AwaitingApproval(wait)) => (
+            "awaiting_approval",
+            wait.message.clone(),
+            wait.calls.clone(),
+            None,
+            wait.tokens,
+            false,
+        ),
+        Ok(StepOutcome::Stopped(stop)) => (
+            "stopped",
+            String::new(),
+            stop.calls.clone(),
+            Some("Halted by global emergency stop.".to_owned()),
+            stop.tokens,
+            true,
         ),
         Err(e) => (
             "failed",
@@ -142,11 +171,15 @@ pub(crate) async fn run(
             Value::Array(vec![]),
             Some(e.to_string()),
             (0, 0),
+            true,
         ),
     };
     sqlx::query!(
-        "UPDATE agent_runs SET status = $2::text::agent_run_status, output = $3, tool_calls = $4, error = $5,
-                input_tokens = $6, output_tokens = $7, finished_at = now() WHERE id = $1",
+        "UPDATE agent_runs
+         SET status = $2::text::agent_run_status, output = $3, tool_calls = $4, error = $5,
+             input_tokens = $6, output_tokens = $7,
+             finished_at = CASE WHEN $8 THEN now() ELSE NULL END
+         WHERE id = $1",
         run_id.get(),
         status,
         text.chars().take(4000).collect::<String>(),
@@ -154,6 +187,7 @@ pub(crate) async fn run(
         error.map(|e| e.chars().take(500).collect::<String>()),
         tokens.0,
         tokens.1,
+        finished,
     )
     .execute(state.db().rw())
     .await?;
@@ -165,7 +199,7 @@ pub(crate) async fn run(
     .await?;
     match result {
         Ok(_) => Ok(Outcome { run_id }),
-        Err(e) => Err(Error::Internal(e)),
+        Err(e) => Err(e),
     }
 }
 
@@ -173,6 +207,23 @@ struct Done {
     text: String,
     calls: Value,
     tokens: (i32, i32),
+}
+
+struct Awaiting {
+    message: String,
+    calls: Value,
+    tokens: (i32, i32),
+}
+
+struct Stopped {
+    calls: Value,
+    tokens: (i32, i32),
+}
+
+enum StepOutcome {
+    Done(Done),
+    AwaitingApproval(Awaiting),
+    Stopped(Stopped),
 }
 
 async fn history(state: &AppState, thread: Id) -> Result<Vec<Turn>> {
@@ -201,22 +252,65 @@ async fn store(state: &AppState, thread: Id, role: &str, turn: &Turn) -> Result<
     Ok(())
 }
 
+struct StepCtx<'a> {
+    state: &'a AppState,
+    agent: &'a Agent,
+    run_id: Id,
+    policy: &'a PolicySnapshot,
+    progress: Option<&'a mpsc::Sender<Progress>>,
+}
+
+async fn run_model_step(
+    ctx: &StepCtx<'_>,
+    http: &reqwest::Client,
+    system: &str,
+    turns: &[Turn],
+    tool_defs: &[crate::provider::ToolDef],
+) -> Result<crate::provider::Step> {
+    let provider = &ctx.agent.provider;
+    let reserve = i64::from(provider.max_tokens.min(4096));
+    let reserved = governance::reserve_tokens(ctx.state, reserve).await?;
+    let sender = ctx.progress.cloned();
+    let mut on_text = move |piece: &str| {
+        if let Some(sender) = &sender {
+            let _ = sender.try_send(Progress::Text(piece.to_owned()));
+        }
+    };
+    let step = match provider
+        .step(http, system, turns, tool_defs, &mut on_text)
+        .await
+    {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = governance::settle_tokens(ctx.state, reserved, 0).await;
+            return Err(Error::Internal(e));
+        }
+    };
+    let actual = i64::from(step.input_tokens) + i64::from(step.output_tokens);
+    governance::settle_tokens(ctx.state, reserved, actual).await?;
+    Ok(step)
+}
+
 async fn steps(
     state: &AppState,
     agent: &Agent,
+    run_id: Id,
     thread: Id,
     input: &str,
     progress: Option<mpsc::Sender<Progress>>,
-) -> anyhow::Result<Done> {
+) -> Result<StepOutcome> {
     let provider = &agent.provider;
     let http = state
         .ext::<Http>()
         .for_provider(state, provider.base_url.as_deref())
-        .await?;
-    let system = system_prompt(state, agent);
-    let tool_defs: Vec<_> = tools::catalog()
+        .await
+        .map_err(Error::Internal)?;
+    let policy = governance::load_policies(state).await?;
+    let system = system_prompt(state, agent, &policy);
+    let tool_defs: Vec<_> = tools::catalog(state)
         .into_iter()
         .filter(|t| agent.tools.iter().any(|n| n == t.name))
+        .map(|t| t.to_def())
         .collect();
     let mut turns = history(state, thread).await?;
     let user = provider.user_turn(input);
@@ -225,17 +319,23 @@ async fn steps(
 
     let mut text = String::new();
     let mut calls_log = Vec::new();
-    let mut tokens = (0, 0);
+    let mut tokens = (0_i32, 0_i32);
+    let ctx = StepCtx {
+        state,
+        agent,
+        run_id,
+        policy: &policy,
+        progress: progress.as_ref(),
+    };
+
     for _ in 0..agent.max_steps {
-        let sender = progress.clone();
-        let mut on_text = move |piece: &str| {
-            if let Some(sender) = &sender {
-                let _ = sender.try_send(Progress::Text(piece.to_owned()));
-            }
-        };
-        let step = provider
-            .step(&http, &system, &turns, &tool_defs, &mut on_text)
-            .await?;
+        if state.settings().get::<AgentsSettings>().emergency_stop {
+            return Ok(StepOutcome::Stopped(Stopped {
+                calls: Value::Array(calls_log),
+                tokens,
+            }));
+        }
+        let step = run_model_step(&ctx, &http, &system, &turns, &tool_defs).await?;
         tokens.0 += step.input_tokens;
         tokens.1 += step.output_tokens;
         store(state, thread, "assistant", &step.assistant).await?;
@@ -247,34 +347,23 @@ async fn steps(
             text = "I can't help with that.".into();
             break;
         }
-        // A turn cut off mid-call never runs its tools.
         if step.calls.is_empty() || step.stop == "max_tokens" {
             break;
         }
-        let mut results: Vec<(ToolCall, String, bool)> = Vec::new();
-        for call in step.calls {
-            if let Some(sender) = &progress {
-                let _ = sender.try_send(Progress::Tool(call.name.clone()));
+        match execute_tool_batch(&ctx, step.calls, &mut calls_log).await? {
+            BatchResult::Completed(results) => {
+                let turn = provider.results_turn(&results);
+                store(state, thread, "user", &turn).await?;
+                turns.push(turn);
             }
-            let (result, failed) = tools::run(
-                state,
-                &agent.token,
-                &agent.tools,
-                &call.name,
-                call.input.as_ref(),
-            )
-            .await;
-            let result = if call.input.is_none() && provider.kind == ProviderKind::Anthropic {
-                json!({ "INVALID_JSON": call.raw }).to_string()
-            } else {
-                result
-            };
-            calls_log.push(json!({ "tool": call.name, "ok": !failed }));
-            results.push((call, result, failed));
+            BatchResult::AwaitingApproval(message) => {
+                return Ok(StepOutcome::AwaitingApproval(Awaiting {
+                    message,
+                    calls: Value::Array(calls_log),
+                    tokens,
+                }));
+            }
         }
-        let turn = provider.results_turn(&results);
-        store(state, thread, "user", &turn).await?;
-        turns.push(turn);
     }
     sqlx::query!(
         "UPDATE agent_threads SET turns = turns + 1, updated_at = now(),
@@ -285,11 +374,158 @@ async fn steps(
     )
     .execute(state.db().rw())
     .await?;
-    Ok(Done {
+    Ok(StepOutcome::Done(Done {
         text,
         calls: Value::Array(calls_log),
         tokens,
-    })
+    }))
+}
+
+enum BatchResult {
+    Completed(Vec<(ToolCall, String, bool)>),
+    AwaitingApproval(String),
+}
+
+async fn run_parallel_reads(
+    ctx: &StepCtx<'_>,
+    calls: Vec<ToolCall>,
+    calls_log: &mut Vec<Value>,
+) -> Vec<(ToolCall, String, bool)> {
+    for call in &calls {
+        if let Some(sender) = ctx.progress {
+            let _ = sender.try_send(Progress::Tool(call.name.clone()));
+        }
+    }
+    let futs = calls.into_iter().map(|call| async move {
+        let (result, failed) = tools::run(
+            ctx.state,
+            &ctx.agent.token,
+            &ctx.agent.tools,
+            &call.name,
+            call.input.as_ref(),
+        )
+        .await;
+        (call, result, failed)
+    });
+    let outcomes = join_all(futs).await;
+    for (call, _, failed) in &outcomes {
+        calls_log.push(json!({ "tool": call.name, "ok": !failed, "parallel": true }));
+    }
+    outcomes
+}
+
+async fn queue_tool_approval(
+    ctx: &StepCtx<'_>,
+    call: &ToolCall,
+    severity: ToolSeverity,
+    reason: &str,
+    calls_log: &mut Vec<Value>,
+) -> Result<std::result::Result<String, String>> {
+    let input_val = call.input.clone().unwrap_or(Value::Null);
+    let rehearsal = match tools::rehearse(&call.name, &input_val) {
+        Ok(summary) => summary,
+        Err(problem) => {
+            calls_log.push(json!({ "tool": call.name, "ok": false, "invalid": problem }));
+            return Ok(Err(format!("Invalid input: {problem}.")));
+        }
+    };
+    let (approval_id, digest) = governance::queue_approval(
+        ctx.state,
+        PendingApproval {
+            run_id: ctx.run_id,
+            agent_id: ctx.agent.id,
+            tool_name: &call.name,
+            severity,
+            input: &input_val,
+            rehearsal_summary: &rehearsal,
+        },
+    )
+    .await?;
+    calls_log.push(json!({
+        "tool": call.name,
+        "ok": true,
+        "awaiting_approval": approval_id,
+        "digest": digest,
+    }));
+    Ok(Ok(format!(
+        "{reason} Queued approval {approval_id} ({rehearsal})."
+    )))
+}
+
+async fn execute_tool_batch(
+    ctx: &StepCtx<'_>,
+    calls: Vec<ToolCall>,
+    calls_log: &mut Vec<Value>,
+) -> Result<BatchResult> {
+    let settings = ctx.state.settings().get::<AgentsSettings>();
+    let all_allowed_reads = calls.len() > 1
+        && calls.iter().all(|c| {
+            tools::lookup(ctx.state, &c.name).is_some_and(|spec| {
+                spec.severity == ToolSeverity::Read
+                    && governance::evaluate_tool_call(
+                        ctx.policy,
+                        &settings,
+                        &c.name,
+                        spec.severity,
+                        c.input.as_ref(),
+                    ) == GateDecision::Allow
+            })
+        });
+    if all_allowed_reads {
+        return Ok(BatchResult::Completed(
+            run_parallel_reads(ctx, calls, calls_log).await,
+        ));
+    }
+
+    let mut results = Vec::with_capacity(calls.len());
+    for call in calls {
+        if let Some(sender) = ctx.progress {
+            let _ = sender.try_send(Progress::Tool(call.name.clone()));
+        }
+        let severity = tools::lookup(ctx.state, &call.name)
+            .map(|s| s.severity)
+            .unwrap_or(ToolSeverity::Read);
+        match governance::evaluate_tool_call(
+            ctx.policy,
+            &settings,
+            &call.name,
+            severity,
+            call.input.as_ref(),
+        ) {
+            GateDecision::Deny(reason) => {
+                calls_log.push(json!({ "tool": call.name, "ok": false, "blocked": reason }));
+                results.push((call, reason, true));
+            }
+            GateDecision::RequireApproval(reason) => {
+                match queue_tool_approval(ctx, &call, severity, &reason, calls_log).await? {
+                    Ok(message) => return Ok(BatchResult::AwaitingApproval(message)),
+                    Err(problem) => results.push((call, problem, true)),
+                }
+            }
+            GateDecision::Allow => {
+                if severity.is_high_risk() {
+                    governance::reserve_high_severity(ctx.state).await?;
+                }
+                let (result, failed) = tools::run(
+                    ctx.state,
+                    &ctx.agent.token,
+                    &ctx.agent.tools,
+                    &call.name,
+                    call.input.as_ref(),
+                )
+                .await;
+                let result =
+                    if call.input.is_none() && ctx.agent.provider.kind == ProviderKind::Anthropic {
+                        json!({ "INVALID_JSON": call.raw }).to_string()
+                    } else {
+                        result
+                    };
+                calls_log.push(json!({ "tool": call.name, "ok": !failed }));
+                results.push((call, result, failed));
+            }
+        }
+    }
+    Ok(BatchResult::Completed(results))
 }
 
 /// A thread for one run that isn't a chat (events, schedules, webhooks).

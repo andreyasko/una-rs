@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders SET status = 'failed', failure = 'checkout_not_opened'\n                 WHERE id IN (SELECT id FROM payment_orders\n                              WHERE status = 'pending' AND checkout_ref IS NULL\n                                AND expires_at < now() - interval '10 minutes'\n                              LIMIT 1000)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "20f27d0634d578f6550bf87232992ea7701073a00b5a749024143812cf544494"
+}

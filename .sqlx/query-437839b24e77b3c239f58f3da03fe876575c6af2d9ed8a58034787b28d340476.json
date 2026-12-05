@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id: Id\", p.role, r.title, r.description, p.amount, p.currency,\n                  p.period_unit, p.period_count\n           FROM role_prices p JOIN roles r ON r.key = p.role\n           WHERE p.active AND r.active\n           ORDER BY r.position, p.role, p.amount, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "period_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "period_unit"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "period_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "period_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "437839b24e77b3c239f58f3da03fe876575c6af2d9ed8a58034787b28d340476"
+}

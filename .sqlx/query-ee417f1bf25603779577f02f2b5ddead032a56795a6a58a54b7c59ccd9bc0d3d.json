@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH span AS (\n               SELECT CASE WHEN $3::timestamptz > now() THEN $3 ELSE now() END\n                          AS starts_at\n           )\n           INSERT INTO profile_roles (profile_id, role, expires_at, granted_by)\n           SELECT $1, $2,\n                  CASE WHEN $5::integer IS NULL THEN NULL\n                       ELSE span.starts_at + make_interval(\n                                days   => CASE $4::text WHEN 'day'   THEN $5 WHEN 'week' THEN $5 * 7 ELSE 0 END,\n                                months => CASE $4::text WHEN 'month' THEN $5 WHEN 'year' THEN $5 * 12 ELSE 0 END)\n                  END,\n                  NULL\n           FROM span\n           ON CONFLICT (profile_id, role) DO UPDATE\n               SET expires_at = EXCLUDED.expires_at, granted_at = now(), reminded_at = NULL\n           RETURNING (SELECT starts_at FROM span) AS \"starts_at!\", expires_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "starts_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profile_roles",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "ee417f1bf25603779577f02f2b5ddead032a56795a6a58a54b7c59ccd9bc0d3d"
+}

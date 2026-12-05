@@ -23,6 +23,7 @@ full = [
     "events",
     "agents",
     "messages",
+    "payments",
 ]
 groups = ["dep:una-groups"]
 posts = ["dep:una-posts"]
@@ -34,6 +35,7 @@ albums = ["dep:una-albums", "files"]
 events = ["dep:una-events"]
 agents = ["dep:una-agents"]
 messages = ["dep:una-messages"]
+payments = ["dep:una-payments"]
 # Builds the web app (web/dist) into the binary: docs/operations.md, "The web app".
 embed-web = ["una-web/embed"]
 
@@ -61,6 +63,7 @@ una-mail = { workspace = true }
 una-media = { workspace = true }
 una-messages = { workspace = true, optional = true }
 una-notify = { workspace = true }
+una-payments = { workspace = true, optional = true }
 una-posts = { workspace = true, optional = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }

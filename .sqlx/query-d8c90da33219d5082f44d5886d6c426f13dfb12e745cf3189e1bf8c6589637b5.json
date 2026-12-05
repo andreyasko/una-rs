@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM payment_events\n                 WHERE (provider, event_id) IN (\n                     SELECT provider, event_id FROM payment_events\n                     WHERE received_at < now() - interval '30 days' LIMIT 1000)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d8c90da33219d5082f44d5886d6c426f13dfb12e745cf3189e1bf8c6589637b5"
+}

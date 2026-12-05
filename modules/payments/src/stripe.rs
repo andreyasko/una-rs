@@ -1,0 +1,357 @@
+//! Stripe: Checkout Sessions on Stripe's hosted page and signed webhooks.
+//! The few calls una-rs makes, over Stripe's form-encoded API, with the
+//! API version pinned so the objects read back keep their shape whatever
+//! the account's default version is.
+
+use std::time::Duration;
+
+use anyhow::Context;
+use chrono::{DateTime, Utc};
+use hmac::{Hmac, KeyInit, Mac};
+use serde::Deserialize;
+use sha2::Sha256;
+use una_core::{Error, Id, Result};
+use utoipa::ToSchema;
+
+use crate::PaymentsConfig;
+
+const API: &str = "https://api.stripe.com";
+/// The API version every call names (`Stripe-Version`).
+const VERSION: &str = "2026-11-18.endive";
+/// How far a webhook's timestamp may be from now, as Stripe's libraries
+/// allow by default.
+const TOLERANCE_SECS: i64 = 300;
+
+/// A secret given inline or as a file, inline first.
+fn secret(inline: &Option<String>, path: &Option<String>, what: &str) -> anyhow::Result<String> {
+    let value = match (inline, path) {
+        (Some(value), _) if !value.trim().is_empty() => value.clone(),
+        (_, Some(path)) if !path.trim().is_empty() => std::fs::read_to_string(path)
+            .with_context(|| format!("payments.stripe_{what}_path couldn't be read"))?,
+        _ => anyhow::bail!(
+            "payments.stripe_{what} or payments.stripe_{what}_path is required to take payments through Stripe"
+        ),
+    };
+    Ok(value.trim().to_owned())
+}
+
+pub(crate) struct Stripe {
+    client: reqwest::Client,
+    api: String,
+    key: String,
+    webhook_secret: String,
+    /// Whether the key is a live one.
+    pub(crate) live: bool,
+}
+
+/// What una-rs reads of a Checkout Session.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Session {
+    pub(crate) id: String,
+    /// `open`, `complete` or `expired`.
+    pub(crate) status: Option<String>,
+    /// `paid`, `unpaid` or `no_payment_required`.
+    pub(crate) payment_status: String,
+    pub(crate) amount_total: Option<i64>,
+    pub(crate) currency: Option<String>,
+    pub(crate) payment_intent: Option<String>,
+    pub(crate) client_reference_id: Option<String>,
+    pub(crate) livemode: bool,
+    pub(crate) url: Option<String>,
+}
+
+/// What a checkout is made of.
+pub(crate) struct NewSession<'a> {
+    pub(crate) order: Id,
+    pub(crate) title: &'a str,
+    pub(crate) amount: i64,
+    pub(crate) currency: &'a str,
+    pub(crate) success_url: &'a str,
+    pub(crate) cancel_url: &'a str,
+    pub(crate) expires_at: DateTime<Utc>,
+}
+
+/// A webhook's event, as far as una-rs reads one. Stripe sends more.
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEvent)]
+pub(crate) struct Event {
+    /// `evt_…`.
+    pub(crate) id: String,
+    /// `checkout.session.completed` and the like.
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
+    pub(crate) livemode: bool,
+    pub(crate) data: EventData,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEventData)]
+pub(crate) struct EventData {
+    pub(crate) object: EventObject,
+}
+
+/// What the event is about.
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = StripeEventObject)]
+pub(crate) struct EventObject {
+    /// `cs_…` for a Checkout Session.
+    pub(crate) id: String,
+    /// `checkout.session` for a Checkout Session.
+    pub(crate) object: String,
+}
+
+#[derive(Deserialize)]
+struct StripeError {
+    error: StripeErrorBody,
+}
+
+#[derive(Deserialize)]
+struct StripeErrorBody {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    code: Option<String>,
+}
+
+impl Stripe {
+    pub(crate) fn new(config: &PaymentsConfig) -> anyhow::Result<Self> {
+        let key = secret(
+            &config.stripe_secret_key,
+            &config.stripe_secret_key_path,
+            "secret_key",
+        )?;
+        let webhook_secret = secret(
+            &config.stripe_webhook_secret,
+            &config.stripe_webhook_secret_path,
+            "webhook_secret",
+        )?;
+        let live = key.starts_with("sk_live_") || key.starts_with("rk_live_");
+        anyhow::ensure!(
+            live || key.starts_with("sk_test_") || key.starts_with("rk_test_"),
+            "payments.stripe_secret_key isn't a Stripe secret key (sk_… or rk_…)"
+        );
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(20))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("una-rs/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        Ok(Self {
+            client,
+            api: config
+                .stripe_api_url
+                .as_deref()
+                .unwrap_or(API)
+                .trim_end_matches('/')
+                .to_owned(),
+            key,
+            webhook_secret,
+            live,
+        })
+    }
+
+    /// Opens a checkout for a one-off payment. The order's id is the
+    /// request's idempotency key, so a call made again can't open a second.
+    pub(crate) async fn create_session(&self, new: &NewSession<'_>) -> Result<Session> {
+        let order = new.order.to_string();
+        let amount = to_stripe_amount(new.amount, new.currency).to_string();
+        let currency = new.currency.to_ascii_lowercase();
+        // Stripe refuses a session closing sooner than 30 minutes after it
+        // opens, which an order made a moment ago for 30 minutes would.
+        let soonest = Utc::now() + chrono::Duration::seconds(30 * 60 + 30);
+        let expires_at = new.expires_at.max(soonest).timestamp().to_string();
+        let form = [
+            ("mode", "payment"),
+            ("line_items[0][quantity]", "1"),
+            ("line_items[0][price_data][currency]", currency.as_str()),
+            ("line_items[0][price_data][unit_amount]", amount.as_str()),
+            ("line_items[0][price_data][product_data][name]", new.title),
+            ("client_reference_id", order.as_str()),
+            ("metadata[una_order]", order.as_str()),
+            ("payment_intent_data[metadata][una_order]", order.as_str()),
+            ("success_url", new.success_url),
+            ("cancel_url", new.cancel_url),
+            ("expires_at", expires_at.as_str()),
+        ];
+        let request = self
+            .client
+            .post(format!("{}/v1/checkout/sessions", self.api))
+            .header("Idempotency-Key", format!("una-order-{order}"))
+            .form(&form);
+        self.send(request).await
+    }
+
+    /// The session as Stripe has it now.
+    pub(crate) async fn session(&self, id: &str) -> Result<Session> {
+        let request = self
+            .client
+            .get(format!("{}/v1/checkout/sessions/{id}", self.api));
+        self.send(request).await
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Session> {
+        let response = request
+            .bearer_auth(&self.key)
+            .header("Stripe-Version", VERSION)
+            .send()
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e.without_url(), "Stripe couldn't be reached");
+                unavailable()
+            })?;
+        let status = response.status();
+        if status.is_success() {
+            return response.json().await.map_err(|e| {
+                Error::Internal(
+                    anyhow::Error::new(e.without_url())
+                        .context("Stripe answered something else than a session"),
+                )
+            });
+        }
+        let error = response.json::<StripeError>().await.ok().map(|e| e.error);
+        let (kind, code) = error.map(|e| (e.kind, e.code)).unwrap_or_default();
+        tracing::error!(
+            status = status.as_u16(),
+            kind = kind.as_deref().unwrap_or(""),
+            code = code.as_deref().unwrap_or(""),
+            "Stripe refused a call"
+        );
+        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            Err(unavailable())
+        } else {
+            Err(Error::Internal(anyhow::anyhow!(
+                "Stripe refused a call ({})",
+                status.as_u16()
+            )))
+        }
+    }
+
+    /// The event in a webhook's body, if `header` (`Stripe-Signature`)
+    /// signs it with the endpoint's secret within the tolerance.
+    pub(crate) fn verified_event(&self, header: &str, body: &[u8]) -> Result<Event> {
+        if !verify(
+            self.webhook_secret.as_bytes(),
+            header,
+            body,
+            Utc::now().timestamp(),
+        ) {
+            return Err(Error::unauthenticated_because("signature_invalid"));
+        }
+        serde_json::from_slice(body)
+            .map_err(|_| Error::invalid("body", "malformed_json", "The event couldn't be read."))
+    }
+}
+
+fn unavailable() -> Error {
+    Error::Unavailable {
+        reason: "payment_provider_unavailable",
+    }
+}
+
+/// Whether `header` holds a `v1` signature of `t.body` under `secret`,
+/// with `t` within the tolerance of `now`. Other schemes are ignored, and
+/// any one of several `v1` signatures will do (a secret being rolled).
+pub(crate) fn verify(secret: &[u8], header: &str, body: &[u8], now: i64) -> bool {
+    let mut timestamp = None;
+    let mut signatures = Vec::new();
+    for part in header.split(',') {
+        match part.trim().split_once('=') {
+            Some(("t", t)) => timestamp = t.parse::<i64>().ok(),
+            Some(("v1", hex)) => {
+                if let Ok(bytes) = data_encoding::HEXLOWER_PERMISSIVE.decode(hex.as_bytes()) {
+                    signatures.push(bytes);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(timestamp) = timestamp else {
+        return false;
+    };
+    if (now - timestamp).abs() > TOLERANCE_SECS {
+        return false;
+    }
+    signatures.iter().any(|signature| {
+        let Ok(mut mac) = <Hmac<Sha256> as KeyInit>::new_from_slice(secret) else {
+            return false;
+        };
+        mac.update(timestamp.to_string().as_bytes());
+        mac.update(b".");
+        mac.update(body);
+        mac.verify_slice(signature).is_ok()
+    })
+}
+
+/// A signature header for `body`, as Stripe would send it. For tests.
+#[doc(hidden)]
+pub fn sign(secret: &str, body: &[u8], timestamp: i64) -> String {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(secret.as_bytes())
+        .unwrap_or_else(|_| unreachable!());
+    mac.update(timestamp.to_string().as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    let signature = data_encoding::HEXLOWER.encode(&mac.finalize().into_bytes());
+    format!("t={timestamp},v1={signature}")
+}
+
+/// The amount Stripe expects for `amount` minor units of `currency`: the
+/// same but for the two currencies Stripe counts in hundredths though they
+/// have none (ISK, UGX), where 5 is sent as 500.
+pub(crate) fn to_stripe_amount(amount: i64, currency: &str) -> i64 {
+    if matches!(currency, "ISK" | "UGX") {
+        amount.saturating_mul(100)
+    } else {
+        amount
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "whsec_test";
+
+    #[test]
+    fn a_signature_is_checked_with_its_timestamp() {
+        let body = br#"{"id":"evt_1"}"#;
+        let header = sign(SECRET, body, 1_000);
+        assert!(verify(SECRET.as_bytes(), &header, body, 1_000));
+        assert!(verify(SECRET.as_bytes(), &header, body, 1_299));
+        assert!(!verify(SECRET.as_bytes(), &header, body, 1_301), "stale");
+        assert!(
+            !verify(SECRET.as_bytes(), &header, body, 699),
+            "from the future"
+        );
+        assert!(
+            !verify(b"whsec_other", &header, body, 1_000),
+            "other secret"
+        );
+        assert!(
+            !verify(SECRET.as_bytes(), &header, b"{}", 1_000),
+            "other body"
+        );
+    }
+
+    #[test]
+    fn any_v1_signature_will_do_and_others_dont_count() {
+        let body = b"{}";
+        let good = sign(SECRET, body, 50);
+        let signature = good.split_once(",v1=").map(|(_, s)| s).unwrap();
+        let header = format!("t=50,v1=00ff,v1={signature},v0=abc");
+        assert!(verify(SECRET.as_bytes(), &header, body, 50));
+        let only_v0 = format!("t=50,v0={signature}");
+        assert!(!verify(SECRET.as_bytes(), &only_v0, body, 50));
+        assert!(!verify(
+            SECRET.as_bytes(),
+            &format!("v1={signature}"),
+            body,
+            50
+        ));
+    }
+
+    #[test]
+    fn stripe_counts_isk_and_ugx_in_hundredths() {
+        assert_eq!(to_stripe_amount(1999, "EUR"), 1999);
+        assert_eq!(to_stripe_amount(500, "JPY"), 500);
+        assert_eq!(to_stripe_amount(5, "ISK"), 500);
+    }
+}

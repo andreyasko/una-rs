@@ -787,12 +787,17 @@ async fn valkey_carries_pushes_between_servers(pool: PgPool) {
         pushed["changes"][0]["data"]["object"]["stats"]["reactions"],
         1
     );
-    let received = reader
-        .state()
-        .ext::<una_realtime::ValkeyStats>()
-        .received
-        .load(std::sync::atomic::Ordering::Relaxed);
-    assert!(received > before, "the push came over Valkey");
+    // A message from the setup can start Bob's round after the reaction
+    // commits, so the push may reach him before the reaction's own message
+    // is counted: wait for it rather than read the count once.
+    let stats = reader.state().ext::<una_realtime::ValkeyStats>();
+    let counted = tokio::time::timeout(Duration::from_secs(10), async {
+        while stats.received.load(std::sync::atomic::Ordering::Relaxed) <= before {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(counted.is_ok(), "the push came over Valkey");
     let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM realtime_outbox")
         .fetch_one(&pool)
         .await

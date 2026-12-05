@@ -4447,6 +4447,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-payments"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "data-encoding",
+ "futures",
+ "hmac",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tracing",
+ "una-acl",
+ "una-admin",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "una-posts"
 version = "0.6.0"
 dependencies = [
@@ -4549,6 +4575,7 @@ dependencies = [
  "una-media",
  "una-messages",
  "una-notify",
+ "una-payments",
  "una-posts",
  "una-realtime",
  "una-search",

@@ -10,13 +10,13 @@ import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
-import { problemText } from '../app/problems';
+import { fieldText, problemText } from '../app/problems';
 import { onFrame } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
 import { ChoiceControl } from '../ui/form-controls';
 import { may } from './access';
-import { FormDialog, TextField } from './dialogs';
+import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { ProblemNote, when } from './load';
 
 type TypeManifest = Schemas['TypeManifestInfo'];
@@ -97,6 +97,7 @@ export function CustomTypes(): JSX.Element {
     const [confirming, setConfirming] = createSignal<ConfirmAction | null>(null);
     const [acting, setActing] = createSignal(false);
     const [dialogError, setDialogError] = createSignal<unknown>(null);
+    const [localErrors, setLocalErrors] = createSignal<Record<string, string>>({});
 
     // New draft / new version modal state.
     const [creating, setCreating] = createSignal(false);
@@ -152,6 +153,7 @@ export function CustomTypes(): JSX.Element {
 
     const openNewDraft = (base?: TypeManifest) => {
         setDialogError(null);
+        setLocalErrors({});
         setDraftBase(base ?? null);
         if (base) {
             setDraftFields(
@@ -189,17 +191,31 @@ export function CustomTypes(): JSX.Element {
         setDraftFields((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
     };
 
+    const fieldError = (name: string) => localErrors()[name] ?? fieldText(dialogError(), name);
+
     const submitDraft = async (form: FormData) => {
         if (acting()) return;
+        const str = (k: string) => String(form.get(k) ?? '').trim();
+        const typeKey = str('type_key');
+        const labelEn = str('label_en');
+        const labelRu = str('label_ru');
+        const pluralEn = str('plural_en');
+        const pluralRu = str('plural_ru');
+        const problems: Record<string, string> = {};
+        if (!typeKey) problems.type_key = t('problem.required');
+        if (!labelEn) problems.label_en = t('problem.required');
+        if (!labelRu) problems.label_ru = t('problem.required');
+        if (!pluralEn) problems.plural_en = t('problem.required');
+        if (!pluralRu) problems.plural_ru = t('problem.required');
+        setLocalErrors(problems);
+        if (Object.keys(problems).length > 0) {
+            setDialogError(null);
+            focusInvalid('type-draft-dialog');
+            return;
+        }
         setActing(true);
         setDialogError(null);
         try {
-            const str = (k: string) => String(form.get(k) ?? '').trim();
-            const typeKey = str('type_key');
-            const labelEn = str('label_en');
-            const labelRu = str('label_ru') || labelEn;
-            const pluralEn = str('plural_en') || labelEn;
-            const pluralRu = str('plural_ru') || labelRu;
             const fields = draftFields()
                 .map((f) => {
                     const name = str(`f_${f.id}_name`) || f.name.trim();
@@ -238,6 +254,7 @@ export function CustomTypes(): JSX.Element {
             await fetchPage(statusFilter(), false);
         } catch (e) {
             setDialogError(e);
+            focusInvalid('type-draft-dialog');
         } finally {
             setActing(false);
         }
@@ -540,6 +557,7 @@ export function CustomTypes(): JSX.Element {
                 submit={t('web.studio.types.create_draft')}
                 busy={acting()}
                 error={dialogError()}
+                noValidate
                 onClose={() => setCreating(false)}
                 onSubmit={(form) => void submitDraft(form)}
             >
@@ -549,6 +567,7 @@ export function CustomTypes(): JSX.Element {
                         label={t('web.studio.types.key_label')}
                         help={t('web.studio.types.key_help')}
                         value={draftBase()?.type_key ?? ''}
+                        error={fieldError('type_key')}
                         required
                     />
                     <div class="field-row">
@@ -556,12 +575,14 @@ export function CustomTypes(): JSX.Element {
                             name="label_en"
                             label={t('web.studio.types.label_en')}
                             value={draftBase()?.label_en ?? ''}
+                            error={fieldError('label_en')}
                             required
                         />
                         <TextField
                             name="label_ru"
                             label={t('web.studio.types.label_ru')}
                             value={draftBase()?.label_ru ?? ''}
+                            error={fieldError('label_ru')}
                             required
                         />
                     </div>
@@ -570,18 +591,20 @@ export function CustomTypes(): JSX.Element {
                             name="plural_en"
                             label={t('web.studio.types.plural_en')}
                             value={draftBase()?.plural_en ?? ''}
+                            error={fieldError('plural_en')}
                             required
                         />
                         <TextField
                             name="plural_ru"
                             label={t('web.studio.types.plural_ru')}
                             value={draftBase()?.plural_ru ?? ''}
+                            error={fieldError('plural_ru')}
                             required
                         />
                     </div>
 
                     <div class="row-between">
-                        <strong>{t('web.studio.types.fields_heading')}</strong>
+                        <h3 class="type-section-title">{t('web.studio.types.fields_heading')}</h3>
                         <button
                             type="button"
                             class="button small"
@@ -594,7 +617,7 @@ export function CustomTypes(): JSX.Element {
 
                     <For each={draftFields()}>
                         {(field) => (
-                            <div class="card stack" data-ui="type-draft-field">
+                            <div class="type-field-card stack" data-ui="type-draft-field">
                                 <div class="field-row">
                                     <TextField
                                         name={`f_${field.id}_name`}

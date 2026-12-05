@@ -21,8 +21,11 @@ import { send } from '../app/send';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
+import { Tabs } from '../ui/tabs';
 import { may } from './access';
 import { humanize, load, ProblemNote, Waiting, type Loaded } from './load';
+import { AppPacks } from './packs';
+import { DeclaredSignals } from './signals';
 
 type Module = Schemas['ModuleState'];
 
@@ -31,6 +34,54 @@ export const moduleTitle = (name: string) => (has(`web.studio.module.${name}`) ?
 const groupTitle = (key: string) => (has(`settings.${key}`) ? t(`settings.${key}`) : humanize(key));
 
 export function Modules(): JSX.Element {
+    const viewer = me();
+    const extraTabs = [
+        ...(may(viewer, 'listAppPacks')
+            ? [
+                  {
+                      value: 'packs',
+                      label: t('web.studio.modules.tab.packs'),
+                      panel: () => <AppPacks />,
+                  },
+              ]
+            : []),
+        ...(may(viewer, 'listDeclaredSignals')
+            ? [
+                  {
+                      value: 'signals',
+                      label: t('web.studio.modules.tab.signals'),
+                      panel: () => <DeclaredSignals />,
+                  },
+              ]
+            : []),
+    ];
+    if (extraTabs.length === 0) {
+        return (
+            <section class="card" data-ui="modules">
+                <ModulesList />
+            </section>
+        );
+    }
+    const tabs = [
+        {
+            value: 'modules',
+            label: t('web.studio.modules.tab.modules'),
+            panel: () => (
+                <section data-ui="modules">
+                    <ModulesList />
+                </section>
+            ),
+        },
+        ...extraTabs,
+    ];
+    return (
+        <div class="card" data-ui="studio-modules">
+            <Tabs label={t('web.studio.area.modules')} tabs={tabs} />
+        </div>
+    );
+}
+
+function ModulesList(): JSX.Element {
     const modules = load(() => get<Module[]>('/admin/modules'));
     const viewer = me();
     const settings = optional(may(viewer, 'listSettings'), () => get<SettingsGroupInfo[]>('/admin/settings'));
@@ -69,7 +120,7 @@ export function Modules(): JSX.Element {
     };
     return (
         <Waiting loaded={modules}>
-            <section class="card" data-ui="modules">
+            <div class="stack">
                 <div class="toolbar">
                     <label class="ui-field grow">
                         <span class="ui-label">{t('web.studio.modules.filter')}</span>
@@ -172,7 +223,7 @@ export function Modules(): JSX.Element {
                         }}
                     </For>
                 </ul>
-            </section>
+            </div>
         </Waiting>
     );
 }

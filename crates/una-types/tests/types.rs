@@ -359,3 +359,168 @@ async fn runtime_type_lifecycle_slots_compat_and_disable(pool: PgPool) {
     assert!(actions.contains(&"types.publish"));
     assert!(actions.contains(&"types.set_disabled"));
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn app_packs_install_and_budgeted_signals_enforce_ceiling(pool: PgPool) {
+    let (app, boss, ana) = setup_app(&pool).await;
+
+    // 1. Starter recipes are available
+    let recipes = app.get("/api/v1/admin/packs/recipes", &boss.auth).await;
+    assert_eq!(recipes.status, StatusCode::OK, "{}", recipes.body);
+    let recipe_list = recipes.body.as_array().unwrap();
+    assert!(recipe_list.len() >= 2);
+    let job_recipe = recipe_list
+        .iter()
+        .find(|r| r["pack_key"] == "job_board")
+        .expect("job_board starter recipe");
+
+    // 2. Stage job_board draft
+    let draft = app
+        .post("/api/v1/admin/packs", &boss.auth, job_recipe.clone())
+        .await;
+    assert_eq!(draft.status, StatusCode::CREATED, "{}", draft.body);
+    let draft_id = draft.body["id"].as_str().unwrap().to_owned();
+    let digest = draft.body["digest"].as_str().unwrap().to_owned();
+    assert_eq!(draft.body["status"], "draft");
+
+    // Wrong digest is refused
+    let bad_install = app
+        .post(
+            &format!("/api/v1/admin/packs/{draft_id}/install"),
+            &boss.auth,
+            json!({ "digest": "f".repeat(64) }),
+        )
+        .await;
+    assert_eq!(bad_install.status, StatusCode::CONFLICT);
+    assert_eq!(bad_install.body["code"], "pack_digest_mismatch");
+
+    // Exact digest installs v1, publishes bundled `job_listing` type and upserts `job_listing_audit` signal
+    let installed = app
+        .post(
+            &format!("/api/v1/admin/packs/{draft_id}/install"),
+            &boss.auth,
+            json!({ "digest": digest }),
+        )
+        .await;
+    assert_eq!(installed.status, StatusCode::OK, "{}", installed.body);
+    assert_eq!(installed.body["status"], "installed");
+    assert_eq!(installed.body["version"], 1);
+
+    // Public types catalog immediately serves `job_listing`
+    let public_types = app.get("/api/v1/types", &ana.auth).await;
+    assert_eq!(public_types.status, StatusCode::OK);
+    assert!(
+        public_types
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["type_key"] == "job_listing")
+    );
+
+    // 3. Register a tight budgeted signal (daily_budget = 2) on `job_listing`
+    let sig = app
+        .post(
+            "/api/v1/admin/signals",
+            &boss.auth,
+            json!({
+                "signal_key": "tight_job_audit",
+                "label_en": "Tight job audit",
+                "label_ru": "Ограниченный аудит вакансий",
+                "event_type": "types.item_created",
+                "filter_type_key": "job_listing",
+                "action_kind": "audit_event",
+                "action_config_json": "{}",
+                "daily_budget": 2
+            }),
+        )
+        .await;
+    assert_eq!(sig.status, StatusCode::CREATED, "{}", sig.body);
+    let sig_id = sig.body["id"].as_str().unwrap().to_owned();
+
+    // Create 3 job listings -> `tight_job_audit` must fire at most twice
+    for n in 1..=3 {
+        let created = app
+            .post(
+                "/api/v1/types/job_listing/items",
+                &ana.auth,
+                json!({
+                    "title": format!("Rust Dev {n}"),
+                    "data_json": "{\"location\":\"Remote\",\"salary_k\":150}"
+                }),
+            )
+            .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    }
+
+    let signals = app.get("/api/v1/admin/signals", &boss.auth).await;
+    assert_eq!(signals.status, StatusCode::OK);
+    let list = signals.body["items"].as_array().unwrap();
+    let tight = list
+        .iter()
+        .find(|s| s["signal_key"] == "tight_job_audit")
+        .expect("tight signal present");
+    assert_eq!(tight["fired_today"], 2);
+    let bundled = list
+        .iter()
+        .find(|s| s["signal_key"] == "job_listing_audit")
+        .expect("bundled pack signal present");
+    assert_eq!(bundled["fired_today"], 3);
+
+    // 4. Disabling the App Pack disables its bundled signals
+    let disabled = app
+        .put(
+            "/api/v1/admin/packs/job_board/disabled",
+            &boss.auth,
+            json!({ "disabled": true }),
+        )
+        .await;
+    assert_eq!(disabled.status, StatusCode::OK, "{}", disabled.body);
+    assert_eq!(disabled.body["disabled"], true);
+
+    let signals_after = app.get("/api/v1/admin/signals", &boss.auth).await;
+    let bundled_after = signals_after.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["signal_key"] == "job_listing_audit")
+        .unwrap();
+    assert_eq!(bundled_after["enabled"], false);
+
+    // 5. Pause & delete standalone signal; discard a draft pack
+    let paused = app
+        .put(
+            &format!("/api/v1/admin/signals/{sig_id}/enabled"),
+            &boss.auth,
+            json!({ "enabled": false }),
+        )
+        .await;
+    assert_eq!(paused.status, StatusCode::OK);
+    assert_eq!(paused.body["enabled"], false);
+
+    let deleted = app
+        .delete(&format!("/api/v1/admin/signals/{sig_id}"), &boss.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+
+    let kb_recipe = recipe_list
+        .iter()
+        .find(|r| r["pack_key"] == "knowledge_base")
+        .unwrap();
+    let kb_draft = app
+        .post("/api/v1/admin/packs", &boss.auth, kb_recipe.clone())
+        .await;
+    assert_eq!(kb_draft.status, StatusCode::CREATED);
+    let discarded = app
+        .post(
+            &format!(
+                "/api/v1/admin/packs/{}/discard",
+                kb_draft.body["id"].as_str().unwrap()
+            ),
+            &boss.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(discarded.status, StatusCode::OK);
+    assert_eq!(discarded.body["status"], "discarded");
+}

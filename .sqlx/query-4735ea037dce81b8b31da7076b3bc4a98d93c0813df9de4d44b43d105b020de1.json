@@ -1,0 +1,192 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE declared_signals\n           SET enabled = $2, updated_at = now()\n           WHERE id = $1\n           RETURNING id, signal_key, pack_key, label_en, label_ru, event_type,\n                     filter_type_key, action_kind, action_config, daily_budget,\n                     CASE WHEN budget_day = CURRENT_DATE THEN fired_today ELSE 0 END AS \"fired_today!\",\n                     enabled, created_by, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "signal_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "signal_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pack_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "pack_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "label_en",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "label_en"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "label_ru",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "label_ru"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "filter_type_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "filter_type_key"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "action_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "action_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "action_config",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "action_config"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "daily_budget",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "daily_budget"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fired_today!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4735ea037dce81b8b31da7076b3bc4a98d93c0813df9de4d44b43d105b020de1"
+}

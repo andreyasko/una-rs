@@ -359,9 +359,9 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
             >
                 <></>
             </FormDialog>
-            <Show when={key()}>
-                {(k) => (
-                    <Prompt open title={t('web.studio.agents.key_title')} description={t('web.studio.agents.key_once')} closeLabel={t('web.close')} onDismiss={() => setKey(null)}>
+            <Prompt open={key() !== null} title={t('web.studio.agents.key_title')} description={t('web.studio.agents.key_once')} closeLabel={t('web.close')} onDismiss={() => setKey(null)}>
+                <Show when={key()}>
+                    {(k) => (
                         <div class="stack" data-ui="agent-key-shown">
                             <label class="ui-field">
                                 <span class="ui-label">{t('web.studio.agents.key')}</span>
@@ -390,9 +390,9 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
                                 </button>
                             </div>
                         </div>
-                    </Prompt>
-                )}
-            </Show>
+                    )}
+                </Show>
+            </Prompt>
             <FormDialog
                 open={deleting() !== null}
                 title={t('web.studio.agents.delete_named', { agent: deleting()?.name ?? '' })}

@@ -40,7 +40,7 @@
 import { csrf, PREFIX, type Me } from './api';
 import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
-import { registerServiceWorker, sessionGone, writePointer } from './local';
+import { desktop, registerServiceWorker, sessionGone, writePointer } from './local';
 import * as outbox from './outbox';
 import { navigation, reloadNavigation } from './navigation';
 import { freshMe, loadMe, me, standingOf } from './session';
@@ -62,6 +62,26 @@ type Options = {
 };
 
 let current: { stop: (signedOut?: boolean) => void; key: string; shared: () => Shared | null; now: () => void } | null = null;
+
+let layered = false;
+/**
+ * The desktop layer (desktop/boot.tsx, docs/desktop.md): the detail pane in a wide window, and the desktop app's
+ * windows, menus and keys. A chunk of its own, after the first paint, where it does something: in the app, or in a
+ * window wide enough for the pane (or once one grows that wide).
+ */
+function desktopLayer() {
+    if (layered || typeof matchMedia !== 'function') return;
+    layered = true;
+    const load = () => afterPaint(() => void import('../desktop/boot').then((m) => m.start(), () => {}));
+    const wide = matchMedia('(min-width: 1360px)'); // desktop/pane.tsx's WIDE
+    if (desktop() || wide.matches) return load();
+    const grew = () => {
+        if (!wide.matches) return;
+        wide.removeEventListener('change', grew);
+        load();
+    };
+    wide.addEventListener('change', grew);
+}
 
 /**
  * A page the browser keeps to come back to (the back-forward cache) streams nothing meanwhile: kept with the worker
@@ -361,6 +381,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
     }
     const handle = { stop, key: `${who.account}/${who.profile}`, shared: () => (viaWorker ? shared : null), now: () => void now() };
     current = handle;
+    desktopLayer();
 
     if (capable()) {
         setStatus('connecting');

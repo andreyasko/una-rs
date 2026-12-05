@@ -13,6 +13,10 @@
  *
  * `data-ui` marks the parts for tests: `menu-trigger`, `menu`, and
  * `menu-item` with `data-value`.
+ *
+ * In the desktop app a menu is the system's own (`NativeMenu`), unless its
+ * caller keeps it the page's (`native={false}`: the account menu, whose
+ * counts and profile choice read better drawn by the page).
  */
 import { For, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -28,7 +32,20 @@ import {
     MenuSeparator,
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
+import { navigate } from '../app/router';
 import './ui.css';
+
+/** An entry of a menu the system draws (desktop/native.ts hands it to the app's `popup_menu`). */
+export type NativeEntry = { kind: 'item'; text: string; enabled?: boolean; checked?: boolean } | { kind: 'separator' };
+
+/**
+ * Where a menu opens as the system's own (docs/desktop.md, "Pop-up menus"): set by the desktop layer in the desktop
+ * app (desktop/boot.tsx), unset in a browser.
+ */
+export const nativeMenus: {
+    /** Opens a native menu of `entries` at (`x`, `y`) in the page; answers the index chosen, or null. */
+    open?: (entries: NativeEntry[], x: number, y: number) => Promise<number | null>;
+} = {};
 
 export type MenuEntry =
     | { kind: 'action'; value: string; label: string; destructive?: boolean }
@@ -62,7 +79,7 @@ function keyed(entries: MenuEntry[]): { key: string; entry: MenuEntry }[] {
     });
 }
 
-export function Menu(props: {
+type MenuProps = {
     /** The button's content. */
     trigger: JSX.Element;
     /** The button's name when its content isn't text that says it. */
@@ -75,7 +92,79 @@ export function Menu(props: {
     /** What screen readers hear while a slow action runs. */
     pendingLabel: string;
     triggerClass?: string;
-}): JSX.Element {
+    /** False keeps it the page's own in the desktop app, where menus are the system's (`nativeMenus`). */
+    native?: boolean;
+};
+
+export function Menu(props: MenuProps): JSX.Element {
+    const open = props.native === false ? undefined : nativeMenus.open;
+    return open ? <NativeMenu {...props} open={open} /> : <PageMenu {...props} />;
+}
+
+/**
+ * The same menu as the system's own, in the desktop app (docs/desktop.md, "Pop-up menus"): the button opens it
+ * under itself, and the item chosen does what the page's would. A choice's options are check items under its
+ * words; a link's count is said after its words. Focus stays on the button, as the system's menus leave it.
+ */
+function NativeMenu(props: MenuProps & { open: NonNullable<typeof nativeMenus.open> }): JSX.Element {
+    let button: HTMLButtonElement | undefined;
+    let showing = false;
+    const show = async () => {
+        if (showing || !button) return;
+        showing = true;
+        const items: NativeEntry[] = [];
+        const acts: (() => void)[] = [];
+        const add = (entry: NativeEntry, act: () => void = () => {}) => (items.push(entry), acts.push(act));
+        for (const e of props.entries) {
+            if (e.kind === 'separator') add({ kind: 'separator' });
+            else if (e.kind === 'action') add({ kind: 'item', text: e.label }, () => void props.onAction?.(e.value));
+            else if (e.kind === 'link') add({ kind: 'item', text: e.badge ? `${e.label} (${e.badge > 99 ? '99+' : e.badge})` : e.label }, () => navigate(e.href));
+            else {
+                add({ kind: 'item', text: e.label, enabled: false });
+                for (const o of e.options) add({ kind: 'item', text: o.label, checked: o.value === e.value }, () => props.onChoice?.(e.name, o.value));
+            }
+        }
+        const r = button.getBoundingClientRect();
+        button.setAttribute('aria-expanded', 'true');
+        try {
+            const chosen = await props.open(items, r.left, r.bottom + 4);
+            if (chosen !== null) acts[chosen]?.();
+        } catch {
+            // No menu (the app refused it): nothing chosen.
+        } finally {
+            showing = false;
+            button.setAttribute('aria-expanded', 'false');
+        }
+    };
+    onSettled(() => {
+        if (props.openOnMount) {
+            button?.focus();
+            void show();
+        }
+    });
+    return (
+        <button
+            type="button"
+            ref={(el: HTMLButtonElement) => (button = el)}
+            class={props.triggerClass ?? 'ui-button'}
+            data-ui="menu-trigger"
+            data-native=""
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-label={props.label}
+            onClick={() => void show()}
+            onKeyDown={(e: KeyboardEvent) => {
+                if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                e.preventDefault();
+                void show();
+            }}
+        >
+            {props.trigger}
+        </button>
+    );
+}
+
+function PageMenu(props: MenuProps): JSX.Element {
     const controller = createMenuController();
     onSettled(() => {
         if (props.openOnMount) void controller.open({ focus: props.openOnMount });

@@ -104,6 +104,22 @@ impl Words {
         }
     }
 
+    /// A menu bar menu's title (menu.rs): `file`, `edit`, `view`, `go`, `window`.
+    pub fn menu(&self, which: &str) -> &'static str {
+        match (self.0, which) {
+            (Lang::En, "file") => "File",
+            (Lang::En, "edit") => "Edit",
+            (Lang::En, "view") => "View",
+            (Lang::En, "go") => "Go",
+            (Lang::En, _) => "Window",
+            (Lang::Ru, "file") => "Файл",
+            (Lang::Ru, "edit") => "Правка",
+            (Lang::Ru, "view") => "Вид",
+            (Lang::Ru, "go") => "Переход",
+            (Lang::Ru, _) => "Окно",
+        }
+    }
+
     /// The line under either: where to read it.
     pub fn open_to_read(&self) -> &'static str {
         match self.0 {

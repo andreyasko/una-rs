@@ -58,6 +58,10 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
         doc.startViewTransition = (callback) => {
             let skipped = false;
             let done;
+            // Ended before its update has finished (a loaded machine runs the test's timers first): the animation
+            // ends as soon as it would start, as a browser's can't end sooner. Without this its `finished` never
+            // settled, the module kept it running, and the next test's swap ran at once with no transition.
+            let ended = false;
             const t = { callback, vt: root.dataset.vt, skips: 0 };
             const updateCallbackDone = later().then(() => callback());
             t.updateCallbackDone = updateCallbackDone;
@@ -65,10 +69,13 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
                 if (skipped) throw Object.assign(new Error('skipped'), { name: 'AbortError' });
             });
             t.finished = updateCallbackDone.then(
-                () => (skipped ? undefined : new Promise((r) => (done = r))),
+                () => (skipped || ended ? undefined : new Promise((r) => (done = r))),
                 () => undefined,
             );
-            t.end = () => done?.();
+            t.end = () => {
+                ended = true;
+                done?.();
+            };
             t.skipTransition = () => {
                 skipped = true;
                 t.skips++;

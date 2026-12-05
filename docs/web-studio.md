@@ -25,7 +25,7 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/permissions.gen.ts` | Generated from `openapi.json`: each admin operation and its `x-una-permission`. |
 | `web/scripts/studio-permissions.mjs` | Writes that file (`--write`) and, in `npm test`, fails when it and `openapi.json` disagree; it also checks the API client's `UNKEYED` against the routes marked `x-una-secret`. |
 | `web/src/studio/home.tsx` | Launcher Home (`/studio`): operational notices ("Waiting for you"), pinned/featured apps, categorized App Library with single-word built-in + custom categories, live search, Customize mode (`setLauncherOrder`, `featureApp`, custom category CRUD + role visibility, drag-and-drop & dropdown app category placement), and dashboard widgets. |
-| `web/src/studio/settings.tsx`, `schema-form.tsx` | Settings (`/studio/settings`): groups, search, forms made from schemas (single inner sidebar beside the form, no stacked Studio rail). |
+| `web/src/studio/settings.tsx`, `revisions.tsx`, `schema-form.tsx` | Settings (`/studio/settings`): groups, search, schema-driven forms with "Stage as revision", plus the Revisions tab (draft creation, live rehearsal & typed before/after diff, SHA-256 digest-bound atomic publish emitting `config.changed`, discard, and one-click rollback). |
 | `web/src/studio/permissions.tsx` | The member permissions grid and its quotas. |
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |

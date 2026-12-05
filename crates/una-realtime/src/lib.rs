@@ -242,6 +242,9 @@ struct Envelope {
     /// For a topic's subscribers instead of profiles (see [`Topics`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     topic: Option<String>,
+    /// For every open connection on every node (site-wide hints such as `config.changed`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    broadcast: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     profiles: Vec<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,6 +259,7 @@ struct Envelope {
 pub async fn publish(conn: &mut PgConnection, profile: Id, kind: &str, data: Value) -> Result<()> {
     let envelope = Envelope {
         topic: None,
+        broadcast: false,
         profiles: Vec::new(),
         profile: Some(profile),
         kind: kind.to_owned(),
@@ -276,6 +280,7 @@ const RECHECK: &str = "realtime.recheck";
 pub async fn recheck(conn: &mut PgConnection, profiles: &[Id]) -> Result<()> {
     let envelope = Envelope {
         topic: None,
+        broadcast: false,
         profiles: profiles.to_vec(),
         profile: None,
         kind: RECHECK.to_owned(),
@@ -298,6 +303,7 @@ pub async fn publish_many(
     for chunk in profiles.chunks(PROFILES_PER_MESSAGE) {
         let envelope = Envelope {
             topic: None,
+            broadcast: false,
             profiles: chunk.to_vec(),
             profile: None,
             kind: kind.to_owned(),
@@ -314,9 +320,25 @@ pub async fn publish_many(
 pub async fn publish_topic(conn: &mut PgConnection, topic: &str, data: Value) -> Result<()> {
     let envelope = Envelope {
         topic: Some(topic.to_owned()),
+        broadcast: false,
         profiles: Vec::new(),
         profile: None,
         kind: topic.to_owned(),
+        data,
+    };
+    notify(conn, &envelope).await
+}
+
+/// Sends `{"type": kind, "data": data}` to every open connection on every
+/// node once `conn`'s transaction commits. Reserved for small site-wide
+/// hints such as `config.changed`.
+pub async fn broadcast(conn: &mut PgConnection, kind: &str, data: Value) -> Result<()> {
+    let envelope = Envelope {
+        topic: None,
+        broadcast: true,
+        profiles: Vec::new(),
+        profile: None,
+        kind: kind.to_owned(),
         data,
     };
     notify(conn, &envelope).await

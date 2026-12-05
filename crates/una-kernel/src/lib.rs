@@ -38,6 +38,8 @@ pub mod rate;
 pub mod settings;
 mod state;
 pub mod telemetry;
+pub mod workflow;
+mod workflow_ops;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use cache::IdCache;
@@ -66,6 +68,10 @@ pub use permission::{PermissionSpec, Quota, STUDIO_PREFIX, is_studio, roles};
 pub use profile_type::{ProfilePath, ProfileType, ProfileTypes};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo, WrittenSettings};
 pub use state::AppState;
+pub use workflow::{
+    ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext, WorkflowError,
+    WorkflowResult, WorkflowStatus, WorkflowStepStatus,
+};
 
 /// Re-exported so modules use the same versions as the kernel.
 pub use {axum, utoipa, utoipa_axum};

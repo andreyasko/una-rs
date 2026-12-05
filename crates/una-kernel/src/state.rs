@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ use crate::module::Modules;
 use crate::payload::PayloadSpec;
 use crate::permission::PermissionSpec;
 use crate::settings::Settings;
+use crate::workflow::WorkflowEntry;
 
 /// Shared, cheaply cloneable handle to everything a request or job needs.
 #[derive(Clone)]
@@ -48,6 +50,8 @@ pub(crate) struct Inner {
     pub(crate) problem_codes: Vec<&'static str>,
     pub(crate) profile_types: crate::ProfileTypes,
     pub(crate) job_kinds: Arc<[String]>,
+    pub(crate) workflows: Arc<HashMap<String, WorkflowEntry>>,
+    pub(crate) workflow_kinds: Arc<[String]>,
     pub(crate) extensions: Extensions,
     pub(crate) metrics: Option<PrometheusHandle>,
     /// Cleared when the kernel is dropped: the router holds this state.
@@ -218,6 +222,15 @@ impl AppState {
             .job_kinds
             .binary_search_by(|k| k.as_str().cmp(kind))
             .is_ok()
+    }
+
+    /// Every registered durable workflow kind on this site, sorted alphabetically.
+    pub fn workflow_kinds(&self) -> &[String] {
+        &self.0.workflow_kinds
+    }
+
+    pub(crate) fn workflow_entry(&self, kind: &str) -> Option<WorkflowEntry> {
+        self.0.workflows.get(kind).cloned()
     }
 
     pub fn metrics(&self) -> Option<&PrometheusHandle> {

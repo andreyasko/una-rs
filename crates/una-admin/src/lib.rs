@@ -37,6 +37,7 @@ mod settings_checks;
 mod sign_in;
 mod studio;
 mod studio_roles;
+mod workflows;
 
 pub use audit_log::{AuditEntry, AuditQuery};
 pub use role_admin::RemindExpiring;
@@ -192,7 +193,8 @@ impl Module for AdminModule {
                 .merge(role_admin::routes())
                 .merge(sign_in::routes())
                 .merge(studio::routes())
-                .merge(studio_roles::routes()),
+                .merge(studio_roles::routes())
+                .merge(workflows::routes()),
         );
     }
 }

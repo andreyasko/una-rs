@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET run_at = now() WHERE kind = 'kernel.workflow_run'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9f1232125a92c10dd18b39ab12f56476eb57f2893bfb77780f0cb0e6a83aa331"
+}

@@ -127,6 +127,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listWorkflows",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/workflows".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listMessageOverrides",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/i18n".into(),
@@ -1486,6 +1493,16 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
          (9001, 'mail.send', 'dead', 5, 5, 'smtp timeout'),
          (9002, 'mail.send', 'dead', 5, 5, 'smtp 550'),
          (9003, 'notify.email', 'dead', 3, 3, 'template error')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Seed three workflows so `listWorkflows` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO workflows (id, kind, status, input) VALUES
+         (9101, 'kernel.sample', 'completed', '{}'::jsonb),
+         (9102, 'kernel.sample', 'waiting', '{}'::jsonb),
+         (9103, 'kernel.sample', 'failed', '{}'::jsonb)",
     )
     .execute(pool)
     .await

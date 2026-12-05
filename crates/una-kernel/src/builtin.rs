@@ -32,6 +32,7 @@ impl Module for KernelModule {
         r.cron("kernel.prune_outbox", "0 15 3 * * *", PruneOutbox);
         r.cron("kernel.prune_dead_jobs", "0 45 3 * * *", PruneDeadJobs);
         r.job::<crate::idempotency::PruneIdempotencyKeys>();
+        r.job::<crate::workflow::WorkflowRunJob>();
         r.cron(
             "kernel.prune_idempotency_keys",
             "0 20 * * * *",

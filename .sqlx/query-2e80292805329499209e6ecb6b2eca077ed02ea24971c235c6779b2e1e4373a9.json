@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows\n         SET status = 'running', wait_kind = NULL, wait_step = NULL,\n             wait_key = NULL, wait_digest = NULL, wait_payload = NULL,\n             wake_at = NULL, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e80292805329499209e6ecb6b2eca077ed02ea24971c235c6779b2e1e4373a9"
+}

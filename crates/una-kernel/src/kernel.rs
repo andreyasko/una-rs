@@ -165,6 +165,8 @@ impl Kernel {
         i18n.reload_languages(&db).await?;
         let mut job_kinds: Vec<String> = registry.jobs.keys().cloned().collect();
         job_kinds.sort();
+        let mut workflow_kinds: Vec<String> = registry.workflows.keys().cloned().collect();
+        workflow_kinds.sort();
         let state = AppState::new(Inner {
             config,
             primary: db.reading_primary(),
@@ -182,6 +184,8 @@ impl Kernel {
             problem_codes: registry.problem_codes,
             profile_types: registry.profile_types,
             job_kinds: job_kinds.into(),
+            workflows: Arc::new(registry.workflows),
+            workflow_kinds: workflow_kinds.into(),
             extensions: Extensions::new(registry.change_hooks),
             metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),

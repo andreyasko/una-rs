@@ -1,0 +1,111 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT step_key, status AS \"status: WorkflowStepStatus\",\n                  output, error, attempts, started_at, finished_at\n           FROM workflow_steps\n           WHERE workflow_id = $1\n           ORDER BY started_at, step_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "step_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "step_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status: WorkflowStepStatus",
+        "type_info": {
+          "Custom": {
+            "name": "workflow_step_status",
+            "kind": {
+              "Enum": [
+                "completed",
+                "waiting",
+                "failed"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "output",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "output"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workflow_steps",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d423aae8285f2f6d4e13dc04e1d912d80b34fae14a1a47399f895049b9e7796e"
+}

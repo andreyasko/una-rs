@@ -1018,6 +1018,9 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
         const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
         check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+        await clickOn('[role="tab"][data-value="workflows"]');
+        const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
+        check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
         await clickOn('[data-ui="studio-switcher-trigger"]');
         await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/fields"]')`, 5000);
         await clickOn('[data-ui="switcher-app"][href="/studio/fields"]');

@@ -30,7 +30,7 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
-| `web/src/studio/jobs.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget, and paused kinds. |
+| `web/src/studio/jobs.tsx`, `workflows.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget, paused kinds, and durable multi-step Workflows tab (step timeline, digest-bound approval review, cancellation). |
 | `web/src/studio/fields.tsx`, `field-lists.tsx` | Profile fields (People, Organizations) and choice lists with drag/keyboard/touch reordering. |
 | `web/src/studio/moderation.tsx`, `reports.ts` | Moderation: open reports of every type and what a moderator does with them ("Moderation", below). |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |

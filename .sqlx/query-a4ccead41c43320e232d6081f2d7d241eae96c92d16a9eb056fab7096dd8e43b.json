@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows\n         SET status = 'failed', error = $2,\n             wait_kind = NULL, wait_step = NULL, wait_key = NULL,\n             wait_digest = NULL, wait_payload = NULL, wake_at = NULL,\n             updated_at = now(), finished_at = now()\n         WHERE id = $1 AND status IN ('running', 'waiting')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a4ccead41c43320e232d6081f2d7d241eae96c92d16a9eb056fab7096dd8e43b"
+}

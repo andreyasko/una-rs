@@ -31,6 +31,7 @@ use crate::permission::PermissionSpec;
 use crate::settings::{SettingsEntry, SettingsGroup};
 use crate::state::AppState;
 use crate::telemetry::MetricSpec;
+use crate::workflow::{Workflow, WorkflowEntry};
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
@@ -113,6 +114,7 @@ pub struct Registry {
     pub(crate) manifests: Vec<Manifest>,
     pub(crate) routes: Vec<(&'static str, OpenApiRouter<AppState>)>,
     pub(crate) jobs: HashMap<String, JobEntry>,
+    pub(crate) workflows: HashMap<String, WorkflowEntry>,
     pub(crate) subscribers: HashMap<&'static str, Vec<Subscriber>>,
     pub(crate) any_subscribers: Vec<AnySubscriber>,
     pub(crate) cron: Vec<CronSpec>,
@@ -159,6 +161,7 @@ impl Registry {
             manifests: Vec::new(),
             routes: Vec::new(),
             jobs: HashMap::new(),
+            workflows: HashMap::new(),
             subscribers: HashMap::new(),
             any_subscribers: Vec::new(),
             cron: Vec::new(),
@@ -319,6 +322,14 @@ impl Registry {
             ));
         }
     }
+
+    fn add_workflow(&mut self, module: &str, kind: String, entry: WorkflowEntry) {
+        if self.workflows.insert(kind.clone(), entry).is_some() {
+            self.errors.push(format!(
+                "module `{module}` registers workflow kind `{kind}` twice"
+            ));
+        }
+    }
 }
 
 /// A module's view of the [`Registry`] while it registers.
@@ -409,6 +420,19 @@ impl Registrar<'_> {
         }
         self.registry
             .add_job(self.module, J::KIND.to_owned(), JobEntry::of::<J>());
+    }
+
+    pub fn workflow<W: Workflow>(&mut self) {
+        if !self.owns(W::KIND) {
+            self.registry.errors.push(format!(
+                "workflow kind `{}` must start with `{}.`",
+                W::KIND,
+                self.module
+            ));
+            return;
+        }
+        self.registry
+            .add_workflow(self.module, W::KIND.to_owned(), WorkflowEntry::of::<W>());
     }
 
     /// Whether `name` is in this module's namespace: the module's name, or

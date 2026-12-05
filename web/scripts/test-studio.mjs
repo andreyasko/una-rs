@@ -150,11 +150,17 @@ expect('what was sent is left as it was', input.length === 1 && input[0].key ===
 // ---------- Moderation (src/studio/reports.ts, areas.ts) ----------
 {
     const { readFileSync } = await import('node:fs');
-    const { AREAS } = await import('../src/studio/areas.ts');
+    const { AREAS, CATEGORIES } = await import('../src/studio/areas.ts');
     const { holds } = await import('../src/app/studio-access.ts');
     const { TYPES, asksFirst, destructive } = await import('../src/studio/reports.ts');
     const doc = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'));
     const catalogs = ['en', 'ru'].map((l) => [l, JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'))]);
+    const apps = AREAS.filter((a) => a.slug !== 'home');
+    expect('every built-in Studio app declares one of the 7 canonical categories', apps.every((a) => a.category && CATEGORIES.includes(a.category)), apps.map((a) => [a.slug, a.category]));
+    for (const [locale, words] of catalogs) {
+        const labels = CATEGORIES.map((c) => words[`web.studio.category.${c}`]);
+        expect(`every Studio category is worded as a single word in ${locale}`, labels.every((l) => typeof l === 'string' && l.length > 0 && !/\s/.test(l)), labels);
+    }
     const moderation = AREAS.find((a) => a.slug === 'moderation');
     const member = (permissions) => ({ permissions, studio_roles: [] });
     expect('Moderation opens for social.moderate, a member permission', !!moderation && holds(member(['social.moderate']), moderation.holds ?? []), moderation);

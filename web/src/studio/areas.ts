@@ -1,11 +1,47 @@
 /**
- * Studio's areas, in the order the rail lists them. Each names the route
- * that opens it (`opens`): it shows to viewers holding one of what that
- * route names (access.ts). `app` is the area's id in the launcher's
- * bookmarks, shared with the Next Studio's apps where it has the same one.
- * Built areas have a screen; the rest list the routes they will use.
+ * Studio's apps and canonical single-word categories. Each app names the
+ * admin route(s) whose permissions open it (`opens`), or a member permission
+ * (`holds`, Moderation's), its launcher id (`app`, shared with the server's
+ * `studio_apps` and `studio_bookmarks` tables), its recommended default
+ * category in the App Library, and its icon.
  */
 import type { AdminRoute } from './permissions.gen';
+
+export type CategoryKey =
+    | 'appearance'
+    | 'structure'
+    | 'content'
+    | 'actors'
+    | 'system'
+    | 'agents'
+    | 'extensions';
+
+export const CATEGORIES: readonly CategoryKey[] = [
+    'appearance',
+    'structure',
+    'content',
+    'actors',
+    'system',
+    'agents',
+    'extensions',
+];
+
+export type StudioIconName =
+    | 'home'
+    | 'languages'
+    | 'pages'
+    | 'fields'
+    | 'moderation'
+    | 'accounts'
+    | 'roles'
+    | 'permissions'
+    | 'settings'
+    | 'jobs'
+    | 'audit'
+    | 'agents'
+    | 'modules';
+
+export type NoticeKey = 'moderation' | 'failed_jobs' | 'invite_requests';
 
 export type Area = {
     slug: string;
@@ -17,24 +53,31 @@ export type Area = {
      */
     holds?: string[];
     app: string;
+    /** Default recommended category in the App Library (undefined only for the Launcher root `home`). */
+    category?: CategoryKey;
+    icon: StudioIconName;
+    /** Operational notice counter associated with this app, if any. */
+    notice?: NoticeKey;
     built: boolean;
     api?: string[];
 };
 
 export const AREAS: Area[] = [
-    { slug: 'home', opens: ['getLauncher'], app: 'dashboard', built: true },
-    { slug: 'moderation', opens: [], holds: ['social.moderate'], app: 'moderation', built: true },
-    { slug: 'settings', opens: ['listSettings'], app: 'settings', built: true },
-    { slug: 'permissions', opens: ['listPermissions'], app: 'permissions', built: true },
-    { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', built: true },
-    { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', built: true },
-    { slug: 'audit', opens: ['listAudit'], app: 'audit', built: true },
-    { slug: 'jobs', opens: ['listJobs'], app: 'jobs', built: true },
-    { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', built: true },
-    { slug: 'pages', opens: ['listPages'], app: 'pages', built: true },
-    { slug: 'fields', opens: ['listAdminFields'], app: 'forms', built: true },
-    { slug: 'modules', opens: ['listModules'], app: 'modules', built: true },
-    { slug: 'agents', opens: ['listAgents'], app: 'agents', built: true },
+    { slug: 'home', opens: ['getLauncher'], app: 'dashboard', icon: 'home', built: true },
+    { slug: 'languages', opens: ['listAdminLanguages'], app: 'languages', category: 'appearance', icon: 'languages', built: true },
+    { slug: 'pages', opens: ['listPages'], app: 'pages', category: 'structure', icon: 'pages', built: true },
+    { slug: 'fields', opens: ['listAdminFields'], app: 'forms', category: 'structure', icon: 'fields', built: true },
+    { slug: 'moderation', opens: [], holds: ['social.moderate'], app: 'moderation', category: 'content', icon: 'moderation', notice: 'moderation', built: true },
+    { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', category: 'actors', icon: 'accounts', built: true },
+    { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', category: 'actors', icon: 'roles', built: true },
+    { slug: 'permissions', opens: ['listPermissions'], app: 'permissions', category: 'actors', icon: 'permissions', built: true },
+    { slug: 'settings', opens: ['listSettings'], app: 'settings', category: 'system', icon: 'settings', built: true },
+    { slug: 'jobs', opens: ['listJobs'], app: 'jobs', category: 'system', icon: 'jobs', notice: 'failed_jobs', built: true },
+    { slug: 'audit', opens: ['listAudit'], app: 'audit', category: 'system', icon: 'audit', built: true },
+    { slug: 'agents', opens: ['listAgents'], app: 'agents', category: 'agents', icon: 'agents', built: true },
+    { slug: 'modules', opens: ['listModules'], app: 'modules', category: 'extensions', icon: 'modules', built: true },
 ];
 
 export const areaPath = (slug: string) => (slug === 'home' ? '/studio' : `/studio/${slug}`);
+export const areaBySlug = (slug: string) => AREAS.find((a) => a.slug === slug);
+export const areaByApp = (app: string) => AREAS.find((a) => a.app === app);

@@ -36,6 +36,7 @@ import { folded, layout, navigation, reloadNavigation } from '../app/navigation'
 import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
 import { recall } from '../app/storage';
+import { canOpenStudio } from '../app/studio-access';
 import { OnIntent } from './intent';
 import { reveal, StandingNotice } from './standing';
 
@@ -310,7 +311,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         },
     );
 
-    const inStudio = () => location.pathname === '/studio' || location.pathname.startsWith('/studio/');
+    const inStudio = () => (location.pathname === '/studio' || location.pathname.startsWith('/studio/')) && canOpenStudio(me());
     return (
         <Show when={catalog()} fallback={<Offline />}>
             {/* Focus moves here by hand: the router takes in-page links, and the browser's own fragment focus never happens. */}
@@ -324,7 +325,9 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
             >
                 {t('web.skip')}
             </a>
-            <Bar />
+            <Show when={!inStudio()}>
+                <Bar />
+            </Show>
             {/* A deploy since this page loaded: the chunks it names are gone, and only a reload brings the new ones (app/chunks.ts). */}
             <Show when={stale()}>
                 <div class="new-build" role="alert" data-ui="new-build">
@@ -336,8 +339,8 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
             </Show>
             {/* What limits the account (an unconfirmed email, a profile waiting, a suspension), drawn with the first paint. */}
             <StandingNotice />
-            <div class="shell" data-layout={layout()} data-folded={folded() ? '' : undefined} data-studio={inStudio() ? '' : undefined}>
-                <Show when={layout() === 'rail'}>
+            <div class="shell" data-layout={inStudio() ? 'studio' : layout()} data-folded={!inStudio() && folded() ? '' : undefined} data-studio={inStudio() ? '' : undefined}>
+                <Show when={!inStudio() && layout() === 'rail'}>
                     <Loading fallback={<div class="rail" aria-hidden="true" />}>
                         <Nav slot="rail" />
                     </Loading>
@@ -345,7 +348,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <main id="main" tabindex="-1">
                     {props.children}
                 </main>
-                <Show when={layout() === 'rail'}>
+                <Show when={!inStudio() && layout() === 'rail'}>
                     <Loading>
                         <Nav slot="bar" />
                     </Loading>

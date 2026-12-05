@@ -32,10 +32,11 @@ export function StudioBar(props: { shell: StudioShell; slug: string; area?: Area
         const q = props.shell.query().trim().toLowerCase();
         if (!q) return null;
         return (
-            props.shell.orderedApps().find((a) => {
+            props.shell.visibleApps().find((a) => {
                 const name = t(`web.studio.area.${a.slug}`).toLowerCase();
                 const about = t(`web.studio.area.${a.slug}.about`).toLowerCase();
-                const cat = a.category ? t(`web.studio.category.${a.category}`).toLowerCase() : '';
+                const catKey = props.shell.categoryOf(a);
+                const cat = catKey ? props.shell.categoryLabel(catKey).toLowerCase() : '';
                 return name.includes(q) || about.includes(q) || cat.includes(q) || a.slug.includes(q);
             }) ?? null
         );

@@ -21,6 +21,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "block_limit",
     "blocked",
     "category_not_empty",
+    "category_taken",
     "comments_closed",
     "confirm_with_password",
     "confirmation_required",

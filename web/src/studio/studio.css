@@ -92,13 +92,20 @@
 .studio-head p, .launcher-head p { margin: 0; }
 .launcher-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .launcher-head-words { min-inline-size: 0; }
+.launcher-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .launcher-library { display: grid; gap: var(--space-4); }
 .launcher-library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .launcher-library-head .card-title { margin: 0; }
 .category-pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .launcher-categories { display: grid; gap: var(--space-5); }
-.launcher-group { display: grid; gap: var(--space-2); }
+.launcher-group { display: grid; gap: var(--space-2); border-radius: var(--radius-m); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
+.launcher-group.drop-target { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); padding: var(--space-3); }
 .launcher-group .tiles { margin-block-end: 0; }
+.category-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.category-head .eyebrow { margin: 0; }
+.category-roles { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.category-actions { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
+.category-drop-empty { margin: 0; padding: var(--space-3) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-m); font-size: var(--text-s); }
 .api-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 /* Routes are long unbroken words ("PUT /admin/accounts/{id}/roles/{role}"): they wrap rather than widen the page at 320 px. */
 .api-list code, code.wrap { overflow-wrap: anywhere; }
@@ -134,6 +141,10 @@
 .stat-label { color: var(--muted); font-size: var(--text-s); }
 .tiles { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: var(--space-3); }
 .tile { position: relative; }
+.tile-customizing { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.tile-customizing .tile-link { border: 0; border-radius: var(--radius-m) var(--radius-m) 0 0; flex: 1 1 auto; }
+.tile-category-bar { padding: var(--space-2) var(--space-3); border-block-start: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--radius-m) var(--radius-m); }
+.tile-category-bar .ui-select-field { inline-size: 100%; }
 .tile-link { display: grid; gap: var(--space-2); padding: var(--space-4); block-size: 100%; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--fg); text-decoration: none; align-content: start; transition: border-color var(--dur-fast), background var(--dur-fast); }
 .tile-link:hover { background: var(--surface-2); border-color: var(--line-strong); }
 .tile-top { display: flex; align-items: center; gap: var(--space-2); padding-inline-end: 40px; }
@@ -278,8 +289,9 @@
 .job-error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-inline-size: 28rem; }
 .job-payload { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); overflow-x: auto; max-block-size: 18rem; font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* Profile fields & lists. */
-.field-checks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+/* Profile fields & lists, plus checkbox groups in dialogs. */
+.field-checks, .checks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-s); }
 
 /* Scoped view transitions: pin the Studio OS top bar (and inner navs when they drive the transition). */
 :root[data-vt] .studio-bar { view-transition-name: vt-studio-bar; }

@@ -15,6 +15,7 @@
   "problem.role_built_in": "Built-in roles can't be deleted.",
   "problem.role_in_use": "Take this role away from everyone before deleting it.",
   "problem.role_taken": "A role with this key already exists.",
+  "problem.category_taken": "A category with this key already exists.",
   "problem.staff_role": "Giving or taking the moderator and admin roles needs Studio's users part.",
   "problem.storage_full": "Your storage is full.",
   "problem.language_builtin": "This language is built in. Switch it off instead of deleting it.",

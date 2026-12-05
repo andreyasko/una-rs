@@ -983,6 +983,38 @@ if (process.env.E2E_ONLY === 'smoke') {
         const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
         const chunks = await loadedChunks();
         check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+        // Custom Launcher categories + accessible app-to-category placement + cleanup.
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`${ui('new-category')}`, 5000);
+        await clickOn('[data-ui="new-category"]');
+        await until(`${ui('category-form')}`, 5000);
+        await js(`document.querySelector('[data-ui="category-form"] input[name=title]').focus()`);
+        await typeText('Operations');
+        await clickOn('[data-ui="category-form-submit"]');
+        const asked = await until(`${ui('confirm-form')} && document.activeElement?.getAttribute('name') === 'password'`, 6000);
+        if (asked) {
+            await typeText(admin.password);
+            await js(`document.querySelector('[data-ui="confirm-form"] input[name=code]').focus()`);
+            await typeText(await nextCode(admin));
+            await key('Enter');
+        }
+        const createdCat = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"]') && !document.querySelector('[data-ui="prompt"]') && !document.querySelector('[data-ui="tile-category"][data-area="jobs"]')?.closest('[inert]')`, 8000);
+        check(s, 'Customize creates a custom Launcher category (after confirming)', createdCat, createdCat);
+        await pick('[data-ui="tile-category"][data-area="jobs"]', 'operations');
+        const movedApp = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"] [data-area="jobs"]')`, 8000);
+        check(s, 'Customize moves an app into the custom category via its category picker', movedApp, movedApp);
+        await clickOn('[data-ui="launcher-customize"]');
+        const shownCat = await until(`document.querySelector('[data-ui="category-group"][data-category="operations"] [data-area="jobs"]')`, 5000);
+        check(s, 'Launcher displays the custom category with the moved app outside Customize mode', shownCat, shownCat);
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`document.querySelector('[data-ui="delete-category"][data-category="operations"]')`, 5000);
+        await clickOn('[data-ui="delete-category"][data-category="operations"]');
+        await until(`${ui('category-delete')}`, 5000);
+        await clickOn('[data-ui="category-delete-submit"]');
+        const deletedCat = await until(`!document.querySelector('[data-ui="customize-category"][data-category="operations"]') && document.querySelector('[data-ui="customize-category"][data-category="system"] [data-area="jobs"]')`, 8000);
+        check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
         await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
         const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
         check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });

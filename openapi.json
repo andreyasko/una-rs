@@ -55088,6 +55088,10 @@
       "description": "Settings, modules, permissions and the audit log, for Studio."
     },
     {
+      "name": "types",
+      "description": "Zero-DDL runtime content types, versioned manifests, and slotted item CRUD."
+    },
+    {
       "name": "posts",
       "description": "Posts with drafts, scheduling, revisions and categories."
     },

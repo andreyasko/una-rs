@@ -10,6 +10,13 @@
 
 /* The kinds: one row of chips that scrolls sideways on a phone rather than wrapping into a block. */
 .search-kinds { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: thin; padding-block-end: var(--space-1); }
+:root[data-vt~='section'] .search-page:has(.search-kinds[data-vt-active]) > .search-title { view-transition-name: vt-search-title; }
+:root[data-vt~='section'] .search-page:has(.search-kinds[data-vt-active]) > .search-form { view-transition-name: vt-search-form; }
+:root[data-vt~='section'] .search-kinds[data-vt-active] { view-transition-name: vt-search-kinds; }
+::view-transition-group(vt-search-title), ::view-transition-new(vt-search-title),
+::view-transition-group(vt-search-form), ::view-transition-new(vt-search-form),
+::view-transition-group(vt-search-kinds), ::view-transition-new(vt-search-kinds) { animation: none; }
+::view-transition-old(vt-search-title), ::view-transition-old(vt-search-form), ::view-transition-old(vt-search-kinds) { display: none; }
 
 .search-results { display: grid; gap: var(--space-5); min-inline-size: 0; }
 .search-section { display: grid; gap: var(--space-3); min-inline-size: 0; }

@@ -179,9 +179,9 @@
 .ui-density-copy { margin: 0; font-size: var(--text-m); line-height: 1.5; color: var(--fg); }
 .ui-density-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 
-/* View transitions on /ui: keep the title, search bar and tabs pinned while only the stage slides by tab order. */
-:root[data-vt~='section'] .ui-lab-head { view-transition-name: vt-lab-head; }
-:root[data-vt~='section'] .ui-lab-bar { view-transition-name: vt-lab-bar; }
+/* View transitions on /ui: keep the title, search bar and tabs pinned when the section bar drives the switch. */
+:root[data-vt~='section']:has(.ui-lab-bar [data-vt-active]) .ui-lab-head { view-transition-name: vt-lab-head; }
+:root[data-vt~='section'] .ui-lab-bar:has([data-vt-active]) { view-transition-name: vt-lab-bar; }
 ::view-transition-group(vt-lab-head), ::view-transition-new(vt-lab-head),
 ::view-transition-group(vt-lab-bar), ::view-transition-new(vt-lab-bar) { animation: none; }
 ::view-transition-old(vt-lab-head), ::view-transition-old(vt-lab-bar) { display: none; }

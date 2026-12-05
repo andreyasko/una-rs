@@ -65,7 +65,7 @@ export function Settings(props: { group?: string }): JSX.Element {
     return (
         <Waiting loaded={groups}>
             <div class="settings" data-ui="settings">
-                <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')}>
+                <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')} data-vt-nav>
                     <label class="ui-field">
                         <span class="ui-label">{t('web.studio.settings.search')}</span>
                         <input class="ui-input" type="search" data-ui="settings-search" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder={t('web.studio.settings.search_hint')} />

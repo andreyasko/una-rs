@@ -48,7 +48,7 @@ export function Studio(): JSX.Element {
     const guard = useLeaveGuard();
     return (
         <div class="studio" data-ui="studio">
-            <nav class="studio-rail" aria-label={t('menu.studio')}>
+            <nav class="studio-rail" aria-label={t('menu.studio')} data-vt-nav>
                 <p class="studio-rail-title">{t('menu.studio')}</p>
                 <ul>
                     <For each={shown()}>

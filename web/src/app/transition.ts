@@ -26,9 +26,14 @@
  * member/morph.ts through `morphs`.
  */
 import { flush } from 'solid-js';
+import { observeNavIndicators, syncNavIndicator } from './indicator';
 
 /** How a change moves: through history, between an entity's sections, or in place. */
 export type Motion = 'forward' | 'back' | 'section' | 'same';
+/** Axis of a navigator-driven section transition: horizontal (`x`) or vertical (`y`). */
+export type NavAxis = 'x' | 'y';
+/** A move between two items of the same persistent navigator (`[data-vt-nav]`). */
+export type NavMove = { dir: 'forward' | 'back'; axis: NavAxis; nav: Element };
 /** Names what morphs: `old` on the view leaving, before its picture is taken; `new` on the view coming, once drawn. */
 export type Plan = { old?: () => void; new?: () => void };
 
@@ -37,7 +42,7 @@ export const READY_MS = 150;
 
 type Transition = { ready: Promise<void>; finished: Promise<void>; updateCallbackDone: Promise<void>; skipTransition(): void };
 /** A navigation's motion and plan, from when it began; `drawn` once its view is. */
-type Intent = { motion: Motion; dir?: string; plan?: Plan; at: number; drawn?: boolean };
+type Intent = { motion: Motion; dir?: string; axis?: NavAxis; activeNav?: Element; plan?: Plan; at: number; drawn?: boolean };
 /** The running transition: its update (which runs once) and what ends it. */
 type Running = { vt: Transition; run: () => void; clear: () => void };
 
@@ -89,14 +94,15 @@ const tick = () => new Promise((r) => setTimeout(r));
  * second type: a section's direction, or `list` for a list's own change. Settles once the update has run,
  * rejecting with its error.
  */
-export function swap(update: () => void, motion: Motion, plan?: Plan, dir?: string): Promise<void> {
+export function swap(update: () => void, motion: Motion, plan?: Plan, dir?: string, axis?: NavAxis, activeNav?: Element): Promise<void> {
     if (running || !animates()) {
         finish();
         intent = null;
         update();
+        if (activeNav) syncNavIndicator(activeNav, true);
         return Promise.resolve();
     }
-    return start(update, (intent = { motion, dir, plan, at: performance.now() }));
+    return start(update, (intent = { motion, dir, axis, activeNav, plan, at: performance.now() }));
 }
 
 /** Ends the running transition at once, its update first when it hasn't run. */
@@ -116,17 +122,20 @@ function start(update: () => void, it: Intent): Promise<void> {
         it.drawn = true;
         update();
         flush();
+        if (it.activeNav) syncNavIndicator(it.activeNav, true);
     };
     const root = document.documentElement;
-    const types = [it.motion, ...(it.dir ? [it.dir] : [])];
+    const types = [it.motion, ...(it.dir ? [it.dir] : []), ...(it.axis === 'y' ? ['vertical'] : [])];
     const clear = () => {
         if (running !== me) return;
         running = null;
         delete root.dataset.vt;
+        it.activeNav?.removeAttribute('data-vt-active');
         untag();
     };
     root.dataset.vt = types.join(' ');
     untag();
+    it.activeNav?.setAttribute('data-vt-active', '');
     it.plan?.old?.();
     const callback = async () => {
         if (running !== me) return run();
@@ -216,24 +225,29 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
  */
 export function go(update: () => void, from: number, link?: Element): void {
     const to: number = (history.state as { i?: number } | null)?.i ?? 0;
-    const dir = sectionDir(location.pathname + location.search);
-    // Top-level peer destinations in the frame's navigation (rail, top sections, phone bar, brand) crossfade in place
-    // rather than sliding sideways: they are siblings, not a drill-in.
-    const peer = !!link && typeof link.closest === 'function' && !!link.closest('.rail, .sections, .tabbar, .brand');
-    const motion: Motion = dir ? 'section' : peer ? 'same' : to < from ? 'back' : 'forward';
+    const nav = navMove(location.pathname + location.search, link);
+    const fromNav = !nav && link && typeof link.closest === 'function' ? link.closest(NAV_SELECTOR) : null;
+    // Peer frame links whose nav has no current item to slide from (e.g. clicking the rail from /settings, or the brand)
+    // crossfade in place rather than sliding as a drill-in.
+    const peer = !nav && !!link && typeof link.closest === 'function' && !!link.closest('.rail, .sections, .tabbar, .brand');
+    const motion: Motion = nav ? 'section' : peer ? 'same' : to < from ? 'back' : 'forward';
+    const dir = nav?.dir;
+    const axis = nav?.axis;
+    const activeNav = nav?.nav ?? (fromNav && visible(fromNav) ? fromNav : undefined);
     const plan = morphs.plan?.(motion, from, to, link);
     // A page the member page holds is drawn once what it needs is in (`arrive`; a profile's connections are asked for
     // again), its leaving view shown as it is until then. So the address changes now, outside a transition, and that
     // draw starts the one transition, its first picture the leaving view, live until then: never one started and
     // skipped because its view wasn't drawn yet. Through history the leaving view stays where its reader left it.
     if (!running && animates() && later?.(location.pathname)) {
-        const it: Intent = (intent = { motion, dir: dir ?? undefined, plan, at: performance.now() });
+        const it: Intent = (intent = { motion, dir, axis, activeNav, plan, at: performance.now() });
         if (link === undefined) {
             const left = scrollY;
             requestAnimationFrame(() => it.drawn || scrollTo(scrollX, left));
         }
         update();
         flush();
+        if (activeNav) syncNavIndicator(activeNav, true);
         return;
     }
     let draw = update;
@@ -256,7 +270,7 @@ export function go(update: () => void, from: number, link?: Element): void {
             if (put !== null && coming === 0) scrollTo(scrollX, put);
         };
     }
-    void swap(draw, motion, plan, dir ?? undefined);
+    void swap(draw, motion, plan, dir, axis, activeNav);
 }
 
 /** Whether the member page draws the address `path` later, from a copy it holds (member/page.tsx). */
@@ -267,14 +281,64 @@ export function drawsLater(check: (path: string) => boolean): () => void {
     return () => void (later === check && (later = null));
 }
 
-/** The direction of a move to `to` between the sections a `[data-vt-tabs]` nav links to, by their order; null for any other move. */
-export function sectionDir(to: string): 'forward' | 'back' | null {
-    for (const nav of document.querySelectorAll('[data-vt-tabs]')) {
-        const links = [...nav.querySelectorAll('a')];
-        const i = links.findIndex((a) => a.pathname + a.search === to);
-        if (i < 0) continue;
-        const j = links.findIndex((a) => a.hasAttribute('aria-current'));
-        return i === j ? null : i > j ? 'forward' : 'back';
+const NAV_SELECTOR = '[data-vt-nav], [data-vt-tabs]';
+
+function visible(el: Element): boolean {
+    if (typeof el.getBoundingClientRect !== 'function') return true;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+}
+
+/** Measures whether `nav` lays its links out vertically (`y`) or horizontally (`x`) at the current breakpoint. */
+function axisOf(nav: Element, links: Element[], from: Element, to: Element): NavAxis {
+    const explicit = nav.getAttribute?.('data-vt-axis');
+    if (explicit === 'x' || explicit === 'y') return explicit;
+    // Compare the first two visible sibling links so wrapped horizontal tab strips still measure as horizontal.
+    const shown = links.filter((el) => typeof el.getBoundingClientRect === 'function' && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
+    const aEl = shown.length >= 2 ? shown[0]! : from;
+    const bEl = shown.length >= 2 ? shown[1]! : to;
+    if (typeof aEl.getBoundingClientRect !== 'function' || typeof bEl.getBoundingClientRect !== 'function') return 'x';
+    const a = aEl.getBoundingClientRect();
+    const b = bEl.getBoundingClientRect();
+    if (a.width === 0 || a.height === 0 || b.width === 0 || b.height === 0) return 'x';
+    const dx = Math.abs(b.left + b.width / 2 - (a.left + a.width / 2));
+    const dy = Math.abs(b.top + b.height / 2 - (a.top + a.height / 2));
+    return dy > dx ? 'y' : 'x';
+}
+
+function checkNav(nav: Element, to: string, link?: Element): NavMove | null {
+    if (!visible(nav)) return null;
+    const links = [...nav.querySelectorAll('a')].filter((a) => typeof a.closest !== 'function' || a.closest(NAV_SELECTOR) === nav || a.closest(NAV_SELECTOR) === null);
+    let i = links.findIndex((a) => a.pathname + a.search === to);
+    if (i < 0 && link) i = links.indexOf(link as HTMLAnchorElement);
+    if (i < 0) return null;
+    const j = links.findIndex((a) => a.hasAttribute('aria-current') || a.hasAttribute('data-current'));
+    if (j < 0 || i === j) return null;
+    return { dir: i > j ? 'forward' : 'back', axis: axisOf(nav, links, links[j]!, links[i]!), nav };
+}
+
+/**
+ * Finds whether moving to `to` switches between two items of a persistent `[data-vt-nav]` navigator, along with its
+ * direction by item index and its rendered axis (`x` or `y`). On a link click, only the navigator enclosing that link
+ * is consulted; on Back/Forward, visible navigators are checked innermost-first.
+ */
+export function navMove(to: string, link?: Element): NavMove | null {
+    if (link) {
+        if (typeof link.closest !== 'function') return null;
+        const nav = link.closest(NAV_SELECTOR);
+        return nav ? checkNav(nav, to, link) : null;
+    }
+    const navs = [...document.querySelectorAll(NAV_SELECTOR)].reverse();
+    for (const nav of navs) {
+        const move = checkNav(nav, to);
+        if (move) return move;
     }
     return null;
 }
+
+/** The direction of a move to `to` between the sections a `[data-vt-nav]` / `[data-vt-tabs]` nav links to; null otherwise. */
+export function sectionDir(to: string): 'forward' | 'back' | null {
+    return navMove(to)?.dir ?? null;
+}
+
+observeNavIndicators();

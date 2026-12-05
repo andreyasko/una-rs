@@ -50,6 +50,7 @@ main:focus, main h1:focus { outline: none; }
 .sections a { flex: none; display: inline-flex; align-items: center; white-space: nowrap; color: var(--muted); text-decoration: none; min-block-size: var(--control-md); padding: 0 var(--space-3); border-radius: var(--radius-control); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
 .sections a:hover { color: var(--control-text-hover); background: var(--tint); }
 .sections a[aria-current='page'] { color: var(--accent-strong); background: var(--accent-soft); }
+.sections[data-has-indicator] a[aria-current='page'] { background: transparent; }
 /* The search field that opens the palette: a button that looks like one. */
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -199,16 +200,58 @@ main:focus, main h1:focus { outline: none; }
 }
 :root[data-vt~='section'] { --vt-shift: 24px; }
 :root[data-vt~='section'][data-vt~='back'] { --vt-shift: -24px; }
+:root[data-vt~='section'][data-vt~='vertical'] { --vt-shift: 14px; }
+:root[data-vt~='section'][data-vt~='vertical'][data-vt~='back'] { --vt-shift: -14px; }
 :root[data-vt] .bar { view-transition-name: vt-bar; }
 :root[data-vt] .shell > .rail { view-transition-name: vt-rail; }
 :root[data-vt] .tabbar { view-transition-name: vt-tabbar; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
 :root[data-vt~='section']::view-transition-old(root),
 :root[data-vt~='section']::view-transition-new(root) { animation-duration: var(--dur-slow); }
-:root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-old(root) { animation-name: vt-leave; }
-:root:is([data-vt~='forward'], [data-vt~='back'])::view-transition-new(root) { animation-name: vt-enter; }
+:root:is([data-vt~='forward'], [data-vt~='back']):not([data-vt~='vertical'])::view-transition-old(root) { animation-name: vt-leave; }
+:root:is([data-vt~='forward'], [data-vt~='back']):not([data-vt~='vertical'])::view-transition-new(root) { animation-name: vt-enter; }
+:root[data-vt~='vertical']:is([data-vt~='forward'], [data-vt~='back'])::view-transition-old(root) { animation-name: vt-leave-y; }
+:root[data-vt~='vertical']:is([data-vt~='forward'], [data-vt~='back'])::view-transition-new(root) { animation-name: vt-enter-y; }
 ::view-transition-group(vt-bar), ::view-transition-group(vt-rail), ::view-transition-group(vt-tabbar),
 ::view-transition-new(vt-bar), ::view-transition-new(vt-rail), ::view-transition-new(vt-tabbar) { animation: none; }
 ::view-transition-old(vt-bar), ::view-transition-old(vt-rail), ::view-transition-old(vt-tabbar) { display: none; }
 @keyframes vt-leave { to { opacity: 0; translate: calc(var(--vt-shift) * var(--vt-way) * -1) 0; } }
 @keyframes vt-enter { from { opacity: 0; translate: calc(var(--vt-shift) * var(--vt-way)) 0; } }
+@keyframes vt-leave-y { to { opacity: 0; translate: 0 calc(var(--vt-shift) * -1); } }
+@keyframes vt-enter-y { from { opacity: 0; translate: 0 var(--vt-shift); } }
+
+/*
+ * Sliding active indicator (app/indicator.ts): one positioned element per navigator that glides along its axis in
+ * sync with the content transition while the navigator itself stays pinned. `:where()` keeps zero specificity so
+ * sticky/fixed navigators keep their own positioning.
+ */
+:where([data-has-indicator]) { position: relative; isolation: isolate; }
+:where([data-has-indicator]) > :not(.nav-indicator) { position: relative; z-index: 1; }
+.nav-indicator {
+    position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; opacity: 0;
+    transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
+    width: var(--ind-w, 0px); height: var(--ind-h, 0px);
+    border-radius: var(--ind-r, var(--radius-s)); background: var(--accent-soft);
+}
+.nav-indicator[data-visible] { opacity: 1; }
+.nav-indicator[data-ready] {
+    transition:
+        transform var(--dur-slow) var(--ease),
+        width var(--dur-slow) var(--ease),
+        height var(--dur-slow) var(--ease),
+        border-radius var(--dur-slow) var(--ease),
+        opacity var(--dur-fast) ease-out;
+}
+.nav-indicator[data-indicator='chip'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.nav-indicator[data-indicator='line'] {
+    z-index: 2; height: 2px; border-radius: 1px; background: var(--accent-500);
+    transform: translate3d(var(--ind-x, 0px), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 2px), 0);
+}
+.nav-indicator[data-indicator='top-line'] {
+    z-index: 2; height: 2px; border-radius: 1px; background: var(--accent-500);
+    transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
+}
+@media (prefers-reduced-motion: reduce) {
+    .nav-indicator[data-ready] { transition: none; }
+}
+:root[data-motion='reduce'] .nav-indicator[data-ready] { transition: none; }

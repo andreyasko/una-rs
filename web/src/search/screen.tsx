@@ -132,7 +132,7 @@ export function Search(): JSX.Element {
             <Show when={shown()} fallback={<Recent list={recent()} keep={keep} focusField={() => input?.focus()} />}>
                 <Show when={tabs()}>
                     {(list) => (
-                        <nav class="search-kinds" aria-label={t('web.search.kinds')} data-ui="search-kinds">
+                        <nav class="search-kinds" aria-label={t('web.search.kinds')} data-ui="search-kinds" data-vt-nav data-vt-indicator="chip">
                             <For each={list()}>
                                 {(tab) => (
                                     <a class="button chip" href={searchPath(at().q, tab)} data-kind={tab} aria-current={tab === at().tab ? 'page' : undefined}>

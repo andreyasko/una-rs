@@ -131,6 +131,7 @@
 .button.chip[aria-expanded='true'] { background: var(--tint-hover); }
 .button.chip:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
 .button.chip:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+[data-has-indicator='chip'] .button.chip:is([aria-current='page'], [aria-current='true']) { background: transparent; border-color: transparent; }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
 .chip-x {

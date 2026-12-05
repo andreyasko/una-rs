@@ -19,12 +19,15 @@ use utoipa::ToSchema;
 
 mod api;
 mod export;
+pub mod governance;
 mod provider;
 mod run;
-mod tools;
+pub mod tools;
 
+pub use governance::{AgentApprovalStatus, AgentRuleMode, CompiledRule, compile_rule};
 pub use provider::ProviderKind;
 pub use run::Trigger;
+pub use tools::{ToolHandler, ToolInvocation, ToolRegistry, ToolSeverity, ToolSpec};
 
 pub mod permissions {
     pub const CHAT: &str = "agents.chat";
@@ -67,6 +70,7 @@ impl Module for AgentsModule {
             sensitive: false,
         });
         r.extension(|_state: AppState| async move { Ok(Http(Http::builder().build()?)) });
+        r.extension(|_state: AppState| async move { Ok(ToolRegistry::with_builtins()) });
         r.extension(|state: AppState| async move {
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
                 let admins: una_realtime::Authorize =
@@ -208,11 +212,25 @@ pub struct AgentsSettings {
     /// Runs an event or webhook can start for one agent in an hour; more
     /// are dropped, so an agent set off by what it posts can't loop.
     pub runs_per_hour: u32,
+    /// Global Emergency Stop halting all active, queued, and new agent runs.
+    pub emergency_stop: bool,
+    /// Site-wide daily token budget pre-reserved before each model step.
+    pub daily_token_budget: u32,
+    /// Daily ceiling on high- and critical-severity tool executions.
+    pub daily_high_severity_limit: u32,
+    /// Pause high- and critical-severity tool calls for digest-bound operator approval.
+    pub require_approval_for_high: bool,
 }
 
 impl Default for AgentsSettings {
     fn default() -> Self {
-        Self { runs_per_hour: 30 }
+        Self {
+            runs_per_hour: 30,
+            emergency_stop: false,
+            daily_token_budget: 500_000,
+            daily_high_severity_limit: 25,
+            require_approval_for_high: true,
+        }
     }
 }
 
@@ -220,14 +238,33 @@ impl SettingsGroup for AgentsSettings {
     const KEY: &'static str = "agents";
 
     fn validate(&self) -> std::result::Result<(), Vec<FieldError>> {
+        let mut errors = Vec::new();
         if !(1..=10_000).contains(&self.runs_per_hour) {
-            return Err(vec![FieldError::new(
+            errors.push(FieldError::new(
                 "runs_per_hour",
                 "out_of_range",
                 "Must be 1 to 10000.",
-            )]);
+            ));
         }
-        Ok(())
+        if !(1_000..=100_000_000).contains(&self.daily_token_budget) {
+            errors.push(FieldError::new(
+                "daily_token_budget",
+                "out_of_range",
+                "Must be 1000 to 100000000.",
+            ));
+        }
+        if self.daily_high_severity_limit > 10_000 {
+            errors.push(FieldError::new(
+                "daily_high_severity_limit",
+                "out_of_range",
+                "Must be 0 to 10000.",
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 }
 
@@ -270,6 +307,9 @@ pub(crate) async fn announce(conn: &mut sqlx::PgConnection) -> anyhow::Result<()
 const ACTOR_FIELDS: [&str; 4] = ["actor_id", "author_id", "profile_id", "by_id"];
 
 async fn on_event(state: AppState, event: AnyEvent) -> anyhow::Result<()> {
+    if state.settings().get::<AgentsSettings>().emergency_stop {
+        return Ok(());
+    }
     // An agent may name the event, or the event and the kind of item it is about.
     let of_kind = event.event["kind"]
         .as_str()
@@ -328,6 +368,10 @@ impl Job for RunAgent {
     const MAX_ATTEMPTS: i32 = 2;
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
+        if state.settings().get::<AgentsSettings>().emergency_stop {
+            tracing::warn!(agent = %self.agent_id, "agent run skipped: global emergency stop active");
+            return Ok(());
+        }
         let Some(agent) = run::load(&state, self.agent_id).await? else {
             return Ok(());
         };
@@ -357,7 +401,9 @@ impl Job for Tick {
     const KIND: &'static str = "agents.tick";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        if !state.modules().is_enabled("agents") {
+        if !state.modules().is_enabled("agents")
+            || state.settings().get::<AgentsSettings>().emergency_stop
+        {
             return Ok(());
         }
         let agents = sqlx::query!(

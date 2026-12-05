@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_budget_usage\n             SET high_severity_actions = GREATEST(0, high_severity_actions - 1), updated_at = now()\n             WHERE day = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8670cd78a3c69f7f2421860412b9a3385acc92ab6ee1ce2bb76e063e3b05d75"
+}

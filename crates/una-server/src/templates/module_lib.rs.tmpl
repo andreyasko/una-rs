@@ -1,0 +1,61 @@
+//! Custom una-rs module `__NAME__`.
+
+mod api;
+
+use serde::{Deserialize, Serialize};
+use sqlx::migrate::Migrator;
+use una_kernel::{AppState, Manifest, Module, PermissionSpec, Registrar, roles};
+
+pub use api::{New__PASCAL__Item, __PASCAL__Item};
+
+static MIGRATIONS: Migrator = sqlx::migrate!();
+
+pub mod permissions {
+    pub const CREATE: &str = "__NAME__.create";
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct __PASCAL__Config {
+    pub max_title_len: usize,
+}
+
+impl Default for __PASCAL__Config {
+    fn default() -> Self {
+        Self { max_title_len: 160 }
+    }
+}
+
+pub(crate) struct Limits(__PASCAL__Config);
+
+pub struct __PASCAL__Module;
+
+impl Module for __PASCAL__Module {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "__NAME__",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["acl", "identity"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.config::<__PASCAL__Config>("__NAME__");
+        r.permission(PermissionSpec {
+            key: permissions::CREATE,
+            description: "Create items in __NAME__.",
+            granted_to: roles::MEMBERS,
+            quota: None,
+            sensitive: false,
+        });
+        r.extension(|state: AppState| async move {
+            Ok(Limits(state.config().section::<__PASCAL__Config>("__NAME__")?))
+        });
+        r.routes(api::routes());
+    }
+
+    fn migrations(&self) -> Option<&'static Migrator> {
+        Some(&MIGRATIONS)
+    }
+}

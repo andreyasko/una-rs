@@ -14,6 +14,7 @@ export const ROUTE_PERMISSIONS = {
     createPage: ["studio.structure"],
     createPostCategory: ["studio.content","posts.manage_categories"],
     createRole: ["studio.configuration"],
+    createStudioCategory: ["studio.apps"],
     createStudioRole: ["studio.roles"],
     decideInviteRequest: ["studio.extensions","invites.manage"],
     deleteAgent: ["studio.configuration"],
@@ -29,6 +30,7 @@ export const ROUTE_PERMISSIONS = {
     deletePage: ["studio.structure"],
     deletePostCategory: ["studio.content","posts.manage_categories"],
     deleteRole: ["studio.configuration"],
+    deleteStudioCategory: ["studio.apps"],
     deleteStudioRole: ["studio.roles"],
     exportMessages: ["studio.appearance"],
     featureApp: ["studio.apps"],
@@ -87,6 +89,7 @@ export const ROUTE_PERMISSIONS = {
     revokeRole: ["studio.users","admin.assign_roles"],
     revokeStudioRole: ["studio.roles"],
     runAgent: ["studio.configuration"],
+    setAppCategory: ["studio.apps"],
     setBrandingImage: ["studio.appearance"],
     setGrant: ["studio.configuration"],
     setLauncherOrder: ["studio.apps"],
@@ -106,6 +109,7 @@ export const ROUTE_PERMISSIONS = {
     updatePostCategory: ["studio.content","posts.manage_categories"],
     updateRole: ["studio.configuration"],
     updateSettings: ["studio.configuration","studio.appearance","studio.content","studio.extensions","studio.structure"],
+    updateStudioCategory: ["studio.apps"],
     updateStudioRole: ["studio.roles"],
 } as const satisfies Record<string, readonly string[]>;
 

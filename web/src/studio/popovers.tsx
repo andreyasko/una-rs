@@ -8,7 +8,7 @@ import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { Popover } from '../ui/popover';
 import { may } from './access';
-import { areaPath, CATEGORIES, type Area } from './areas';
+import { areaPath, type Area } from './areas';
 import { AppBadge } from './icons';
 import type { StudioShell } from './launcher';
 
@@ -21,8 +21,11 @@ export function AppSwitcherPopover(props: {
 }): JSX.Element {
     let api: { close: () => void } | undefined;
     const grouped = () => {
-        const apps = props.shell.orderedApps();
-        return CATEGORIES.map((cat) => ({ cat, items: apps.filter((a) => a.category === cat) })).filter((g) => g.items.length > 0);
+        const apps = props.shell.visibleApps();
+        return props.shell
+            .categories()
+            .map((cat) => ({ cat, items: apps.filter((a) => props.shell.categoryOf(a) === cat.key) }))
+            .filter((g) => g.items.length > 0);
     };
     return (
         <Popover
@@ -48,8 +51,8 @@ export function AppSwitcherPopover(props: {
                 </a>
                 <For each={grouped()}>
                     {({ cat, items }) => (
-                        <div class="switcher-group">
-                            <p class="eyebrow">{t(`web.studio.category.${cat}`)}</p>
+                        <div class="switcher-group" data-category={cat.key}>
+                            <p class="eyebrow">{cat.label}</p>
                             <ul class="switcher-list">
                                 <For each={items}>
                                     {(a: Area) => {

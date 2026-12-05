@@ -12,6 +12,7 @@
 /* As UNA's and NEO's header items: 44 px, 12 px corners, meta ink; hovered the 8% tint, current the selected colours. */
 :is(.rail, .tabbar, .more-list) .nav-item:hover { background: var(--tint); color: var(--control-text-hover); }
 :is(.rail, .more-list) .nav-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
+.rail[data-has-indicator] .nav-item[aria-current='page'] { background: transparent; }
 .nav-icon { position: relative; display: inline-grid; place-items: center; flex: none; }
 .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { position: absolute; inset-block-start: -7px; inset-inline-end: -11px; min-inline-size: 17px; block-size: 17px; padding: 0 4px; font-size: 10px; }

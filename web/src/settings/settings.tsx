@@ -167,7 +167,7 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
         </li>
     );
     return (
-        <nav class="settings-list" aria-label={t('web.settings.title')} data-ui="settings-list">
+        <nav class="settings-list" aria-label={t('web.settings.title')} data-ui="settings-list" data-vt-nav>
             <p class="settings-list-title" aria-hidden="true">
                 {t('web.settings.title')}
             </p>

@@ -42,10 +42,10 @@ import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
 import { registerServiceWorker, sessionGone, writePointer } from './local';
 import * as outbox from './outbox';
-import { navigation } from './navigation';
+import { navigation, reloadNavigation } from './navigation';
 import { freshMe, loadMe, me, standingOf } from './session';
 import { afterPaint, capable, joinShared, type Shared } from './shared';
-import { branding } from './site';
+import { branding, loadBranding } from './site';
 import { keepSocket, MIN_WAIT, type Socket } from './socket';
 import type { Keep, KeptList, ViewType, Who } from '../sync/protocol';
 
@@ -252,6 +252,21 @@ function deliver(text: string): Frame | null {
         freshMe(frame.data as unknown as Me);
         const m = me();
         if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
+    }
+    // Hot Mode: a site configuration revision published or rolled back; reload branding and navigation live.
+    if (frame.type === 'config.changed') {
+        void loadBranding()
+            .then(() => {
+                const b = branding();
+                if (b) current?.shared()?.keep({ doc: 'branding', json: JSON.stringify(b) });
+            })
+            .catch(() => {});
+        void reloadNavigation()
+            .then(() => {
+                const n = navigation();
+                if (n) current?.shared()?.keep({ doc: 'navigation', json: JSON.stringify(n) });
+            })
+            .catch(() => {});
     }
     each(listeners, frame);
     return frame;

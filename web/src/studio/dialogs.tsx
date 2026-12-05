@@ -5,7 +5,7 @@
  * by a stray press outside; Escape, the close icon and Cancel give up, and
  * focus goes back to the button that opened it.
  */
-import { createEffect, createUniqueId, Show } from 'solid-js';
+import { createEffect, createMemo, createUniqueId, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Prompt } from '../ui/dialog';
 import { t } from '../app/i18n';
@@ -23,12 +23,14 @@ export function FormDialog(props: {
     children: JSX.Element;
     ui: string;
     danger?: boolean;
+    noValidate?: boolean;
 }): JSX.Element {
     return (
         <Prompt open={props.open} title={props.title} description={props.description} closeLabel={t('web.close')} onDismiss={() => props.onClose()}>
             <form
                 class="stack"
                 data-ui={props.ui}
+                novalidate={props.noValidate}
                 onSubmit={(e) => {
                     e.preventDefault();
                     if (!props.busy) props.onSubmit(new FormData(e.currentTarget));
@@ -63,17 +65,15 @@ export function TextField(props: {
 }): JSX.Element {
     const id = `d-${props.name}-${createUniqueId()}`;
     const describedBy = () => [props.help ? `${id}-help` : '', props.error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
-    // The field is the form's (read with FormData), so its value is set only when `value` itself changes: as an
-    // attribute beside the others, Solid would put it back whenever any of them changed (an error coming), and
-    // what was typed would be gone.
+    // Evaluate the initial value in the component body (never inside the ref callback) so Solid 2
+    // lazy prop memos are never created inside `runRefCallback`.
+    const value = createMemo(() => props.value ?? '');
+    const initial = untrack(value);
     let input: HTMLInputElement | undefined;
-    createEffect(
-        () => props.value ?? '',
-        (value, before) => {
-            // The first value is the ref's: an effect runs later, and would wipe what was typed meanwhile.
-            if (input && before !== undefined && value !== before) input.value = value;
-        },
-    );
+    createEffect(value, (next, before) => {
+        // The first value is the ref's: an effect runs later, and would wipe what was typed meanwhile.
+        if (input && before !== undefined && next !== before) input.value = next;
+    });
     return (
         <div class="ui-field" data-field={props.name}>
             <label class="ui-label" for={id}>
@@ -82,7 +82,7 @@ export function TextField(props: {
             <input
                 ref={(el: HTMLInputElement) => {
                     input = el;
-                    el.value = props.value ?? '';
+                    el.value = initial;
                 }}
                 id={id}
                 class="ui-input"

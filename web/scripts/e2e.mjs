@@ -1080,6 +1080,11 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clickOn('[data-ui="switcher-app"][href="/studio/fields"]');
         const fieldsReady = await until(`document.querySelectorAll('[data-ui="field-row"]').length > 0`, 8000);
         check(s, 'Studio App Switcher jumps to Profile fields and loads standard fields', fieldsReady, { count: await js(`document.querySelectorAll('[data-ui="field-row"]').length`) });
+        await clickOn('[data-ui="field-new"]');
+        const fieldDialogOpen = await until(`${ui('field-form')} && !document.querySelector('[data-ui="field-form"]')?.closest('[inert]')`, 5000);
+        check(s, 'Studio Profile fields New field button opens editor dialog', fieldDialogOpen, fieldDialogOpen);
+        await key('Escape');
+        await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
         await clickOn('[role="tab"][data-value="types"]');
         const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')}`, 8000);
         check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);

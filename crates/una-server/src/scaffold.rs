@@ -1,0 +1,701 @@
+//! Developer scaffolding commands: `una new site <dir>` and `una make module <name>`.
+//!
+//! Generates standalone site workspaces and external module crates that follow
+//! una-rs conventions (Rust 2024, static checked SQL, non-hour-00 UTC
+//! migrations, typed config, OpenAPI annotations, and `una_testkit` guardrails).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, bail};
+use chrono::{Timelike as _, Utc};
+use clap::Subcommand;
+
+const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
+
+#[derive(Subcommand)]
+pub(crate) enum NewCommand {
+    /// Scaffold a standalone site workspace built on una-rs.
+    Site {
+        /// Target directory for the new site workspace.
+        dir: PathBuf,
+        /// Use a local una-rs checkout path instead of a git tag dependency.
+        #[arg(long, conflicts_with_all = ["una_git", "una_tag"])]
+        una_path: Option<PathBuf>,
+        /// Git URL of una-rs (used when `--una-path` is not set).
+        #[arg(long, default_value = DEFAULT_GIT_URL)]
+        una_git: String,
+        /// Git tag of una-rs to pin (defaults to `v<version>`).
+        #[arg(long)]
+        una_tag: Option<String>,
+        /// Also scaffold and wire an initial custom module in `modules/<name>`.
+        #[arg(long)]
+        with_module: Option<String>,
+        /// Overwrite files inside an existing non-empty directory.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MakeCommand {
+    /// Scaffold a custom una-rs module crate under `modules/<name>`.
+    Module {
+        /// Module name in lowercase snake_case (e.g. `bookmarks`, `job_board`).
+        name: String,
+        /// Parent directory for modules (defaults to `./modules`).
+        #[arg(long, default_value = "modules")]
+        dir: PathBuf,
+        /// Overwrite an existing module directory.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
+    match cmd {
+        NewCommand::Site {
+            dir,
+            una_path,
+            una_git,
+            una_tag,
+            with_module,
+            force,
+        } => {
+            let tag = una_tag.unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
+            let dep = match una_path {
+                Some(path) => PlatformDep::Path(path),
+                None => PlatformDep::Git { url: una_git, tag },
+            };
+            scaffold_site(&dir, &dep, with_module.as_deref(), force)
+        }
+    }
+}
+
+pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
+    match cmd {
+        MakeCommand::Module { name, dir, force } => {
+            let created = scaffold_module(&name, &dir, force)?;
+            let pascal = to_pascal_case(&name);
+            println!("Created module `{name}` at {}", created.display());
+            println!("\nNext steps:");
+            println!(
+                "  1. Add `{name} = {{ path = \"modules/{name}\" }}` under [workspace.dependencies] in Cargo.toml"
+            );
+            println!(
+                "  2. Add `{name} = {{ workspace = true }}` under [dependencies] in site/Cargo.toml"
+            );
+            println!("  3. Register `Arc::new({name}::{pascal}Module)` in site/src/modules.rs");
+            println!("  4. Run `scripts/sqlx-prepare.sh` to prepare checked SQL queries");
+            Ok(())
+        }
+    }
+}
+
+pub(crate) enum PlatformDep {
+    Path(PathBuf),
+    Git { url: String, tag: String },
+}
+
+impl PlatformDep {
+    fn crate_line(&self, name: &str) -> String {
+        match self {
+            Self::Path(root) => {
+                let p = root.join("crates").join(name);
+                format!("{name} = {{ path = {:?} }}", p.to_string_lossy())
+            }
+            Self::Git { url, tag } => {
+                format!("{name} = {{ git = {url:?}, tag = {tag:?} }}")
+            }
+        }
+    }
+}
+
+pub(crate) fn validate_module_name(name: &str) -> anyhow::Result<()> {
+    const RESERVED: &[&str] = &[
+        "async", "await", "break", "const", "continue", "crate", "else", "enum", "extern", "false",
+        "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+        "ref", "return", "self", "site", "static", "struct", "super", "trait", "true", "type",
+        "una", "unsafe", "use", "where", "while",
+    ];
+    let bytes = name.as_bytes();
+    let valid = bytes.len() >= 2
+        && bytes.len() <= 32
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+        && !name.contains("__")
+        && !name.ends_with('_');
+    if !valid || RESERVED.contains(&name) {
+        bail!(
+            "invalid module name `{name}`: use 2 to 32 lowercase ASCII letters, digits and single underscores starting with a letter"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn to_pascal_case(snake: &str) -> String {
+    snake
+        .split('_')
+        .filter(|s| !s.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+/// UTC migration timestamp guaranteed outside the platform's reserved hour `00`.
+pub(crate) fn migration_timestamp() -> String {
+    let now = Utc::now();
+    let hour = if now.hour() == 0 { 1 } else { now.hour() };
+    format!(
+        "{}{:02}{:02}{:02}",
+        now.format("%Y%m%d"),
+        hour,
+        now.minute(),
+        now.second()
+    )
+}
+
+fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
+    if dir.exists() {
+        let non_empty = fs::read_dir(dir)
+            .with_context(|| format!("reading {}", dir.display()))?
+            .next()
+            .is_some();
+        if non_empty && !force {
+            bail!(
+                "directory {} is not empty (pass --force to overwrite)",
+                dir.display()
+            );
+        }
+    }
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
+}
+
+fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    }
+    fs::write(path, content).with_context(|| format!("writing {}", path.display()))
+}
+
+#[cfg(unix)]
+fn mark_executable(path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut perms = fs::metadata(path)?.permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms)?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn mark_executable(_path: &Path) -> anyhow::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn scaffold_site(
+    dir: &Path,
+    dep: &PlatformDep,
+    with_module: Option<&str>,
+    force: bool,
+) -> anyhow::Result<()> {
+    if let Some(m) = with_module {
+        validate_module_name(m)?;
+    }
+    ensure_writable_dir(dir, force)?;
+    write_site_root_files(dir, dep, with_module)?;
+    write_site_crate_files(dir, with_module)?;
+    if let Some(m) = with_module {
+        scaffold_module(m, &dir.join("modules"), force)?;
+    }
+    println!("Created una-rs site workspace at {}", dir.display());
+    println!("\nNext steps:");
+    println!("  1. cd {}", dir.display());
+    println!("  2. cp .env.example .env && cp una.example.toml una.toml");
+    if with_module.is_some() {
+        println!("  3. ./scripts/sqlx-prepare.sh");
+        println!("  4. cargo run -p site -- dev");
+    } else {
+        println!("  3. cargo run -p site -- dev");
+    }
+    Ok(())
+}
+
+fn write_site_root_files(
+    dir: &Path,
+    dep: &PlatformDep,
+    with_module: Option<&str>,
+) -> anyhow::Result<()> {
+    let mod_dep = with_module
+        .map(|m| format!("\n# Site modules.\n{m} = {{ path = \"modules/{m}\" }}\n"))
+        .unwrap_or_default();
+    let members = if with_module.is_some() {
+        r#"["site", "modules/*"]"#
+    } else {
+        r#"["site"]"#
+    };
+    let cargo_toml = format!(
+        r#"[workspace]
+resolver = "3"
+members = {members}
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = {{ level = "warn", priority = -1 }}
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.dependencies]
+{acl}
+{core}
+{identity}
+{kernel}
+{server}
+{testkit}
+{mod_dep}
+anyhow = "1.0.104"
+axum = {{ version = "0.8.9", features = ["macros"] }}
+chrono = {{ version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }}
+serde = {{ version = "1.0.229", features = ["derive"] }}
+serde_json = {{ version = "1.0.154", features = ["preserve_order"] }}
+sqlx = {{ version = "0.9.1", default-features = false, features = [
+    "chrono",
+    "json",
+    "macros",
+    "migrate",
+    "postgres",
+    "runtime-tokio",
+    "tls-rustls",
+] }}
+tokio = {{ version = "1.54.1", features = ["macros", "rt-multi-thread"] }}
+utoipa = {{ version = "6.0.0", features = ["axum_extras", "chrono", "preserve_order"] }}
+utoipa-axum = "0.3.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.build-override]
+debug = false
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"
+"#,
+        acl = dep.crate_line("una-acl"),
+        core = dep.crate_line("una-core"),
+        identity = dep.crate_line("una-identity"),
+        kernel = dep.crate_line("una-kernel"),
+        server = dep.crate_line("una-server"),
+        testkit = dep.crate_line("una-testkit"),
+    );
+    write_file(&dir.join("Cargo.toml"), &cargo_toml)?;
+    write_file(
+        &dir.join(".gitignore"),
+        "/target\n/.env\n/una.toml\n/openapi.json\n",
+    )?;
+    write_file(
+        &dir.join(".env.example"),
+        "DATABASE_URL=postgres://una:una@localhost:55432/una\nUNA_DATABASE__URL=postgres://una:una@localhost:55432/una\n",
+    )?;
+    write_file(
+        &dir.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99\"\ncomponents = [\"clippy\", \"rustfmt\"]\n",
+    )?;
+    write_file(&dir.join("rustfmt.toml"), "edition = \"2024\"\n")?;
+    write_file(
+        &dir.join("clippy.toml"),
+        "too-many-arguments-threshold = 7\n",
+    )?;
+    write_file(
+        &dir.join("una.example.toml"),
+        "[http]\nbind = \"127.0.0.1:8090\"\npublic_url = \"http://localhost:8090\"\n\n[database]\nurl = \"postgres://una:una@localhost:55432/una\"\n",
+    )?;
+    let prepare = dir.join("scripts/sqlx-prepare.sh");
+    write_file(&prepare, SQLX_PREPARE_SCRIPT)?;
+    mark_executable(&prepare)?;
+    write_file(
+        &dir.join("README.md"),
+        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`\n- Run guardrails: `cargo test -p site --test guardrails`\n",
+    )
+}
+
+fn write_site_crate_files(dir: &Path, with_module: Option<&str>) -> anyhow::Result<()> {
+    let mod_dep = with_module
+        .map(|m| format!("{m} = {{ workspace = true }}\n"))
+        .unwrap_or_default();
+    let site_cargo = format!(
+        r#"[package]
+name = "site"
+description = "Site server built on una-rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+{mod_dep}una-kernel = {{ workspace = true }}
+una-server = {{ workspace = true }}
+
+anyhow = {{ workspace = true }}
+tokio = {{ workspace = true }}
+
+[dev-dependencies]
+una-testkit = {{ workspace = true }}
+serde_json = {{ workspace = true }}
+sqlx = {{ workspace = true }}
+
+[lints]
+workspace = true
+"#
+    );
+    write_file(&dir.join("site/Cargo.toml"), &site_cargo)?;
+    write_file(
+        &dir.join("site/src/main.rs"),
+        "#[tokio::main]\nasync fn main() -> anyhow::Result<()> {\n    una_server::main(una_server::Site::new(site::modules())).await\n}\n",
+    )?;
+    write_file(
+        &dir.join("site/src/lib.rs"),
+        "mod modules;\n\npub use modules::all as modules;\n",
+    )?;
+    let push_line = with_module
+        .map(|m| {
+            let pascal = to_pascal_case(m);
+            format!("    modules.push(Arc::new({m}::{pascal}Module));\n")
+        })
+        .unwrap_or_default();
+    let modules_rs = format!(
+        r#"use std::sync::Arc;
+
+use una_kernel::Module;
+
+pub fn all() -> Vec<Arc<dyn Module>> {{
+    let mut modules = una_server::standard_modules();
+{push_line}    modules
+}}
+"#
+    );
+    write_file(&dir.join("site/src/modules.rs"), &modules_rs)?;
+    write_file(
+        &dir.join("site/tests/guardrails.rs"),
+        &site_guardrails_rs(with_module),
+    )
+}
+
+fn site_guardrails_rs(with_module: Option<&str>) -> String {
+    let (budget_entries, seed_body) = match with_module {
+        Some(m) => {
+            let pascal = to_pascal_case(m);
+            (
+                format!(
+                    r#"vec![Budget {{
+        operation: "list{pascal}Items",
+        path: "/api/v1/{m}/items".into(),
+        auth: Auth::None,
+        warm: 1,
+        cold: 1,
+    }}]"#
+                ),
+                format!(
+                    r#"    for name in ["ana", "bob", "cyd"] {{
+        let member = app.member(name).await;
+        let reply = app
+            .post(
+                "/api/v1/{m}/items",
+                &member.auth,
+                json!({{ "title": format!("Item from {{name}}") }}),
+            )
+            .await;
+        assert_eq!(reply.status, 201, "{{}}", reply.body);
+    }}"#
+                ),
+            )
+        }
+        None => ("Vec::new()".into(), "    let _ = app;".into()),
+    };
+    format!(
+        r#"#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::{{Path, PathBuf}};
+use std::sync::LazyLock;
+
+use serde_json::json;
+use sqlx::PgPool;
+use sqlx::migrate::Migrator;
+use una_testkit::guardrails::{{self, Budget, Guardrails}};
+use una_testkit::{{Auth, TestApp}};
+
+static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| una_testkit::migrator(&site::modules()));
+
+fn checks() -> Guardrails {{
+    Guardrails::added(&site::modules(), &una_server::standard_modules())
+}}
+
+fn sources() -> Vec<PathBuf> {{
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modules");
+    if dir.exists() {{ vec![dir] }} else {{ Vec::new() }}
+}}
+
+fn budgets() -> Vec<Budget> {{
+    {budget_entries}
+}}
+
+async fn seed(app: &TestApp) {{
+{seed_body}
+}}
+
+#[test]
+fn every_list_route_has_a_budget() {{
+    checks().list_routes_have_budgets(budgets().iter().map(|b| b.operation));
+}}
+
+#[test]
+fn every_bare_array_route_is_a_known_short_list() {{
+    checks().bare_arrays_are_short_lists(&[]);
+}}
+
+#[test]
+fn problem_codes_are_listed() {{
+    checks().problem_codes_are_listed(&sources());
+}}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn list_routes_cost_a_fixed_number_of_queries(pool: PgPool) {{
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
+    seed(&app).await;
+    guardrails::budgets_hold(&app, &budgets(), true).await;
+}}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn documented_security_matches_what_routes_require(pool: PgPool) {{
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
+    checks().documented_security_holds(&app).await;
+}}
+"#
+    )
+}
+
+pub(crate) fn scaffold_module(
+    name: &str,
+    modules_dir: &Path,
+    force: bool,
+) -> anyhow::Result<PathBuf> {
+    validate_module_name(name)?;
+    let root = modules_dir.join(name);
+    ensure_writable_dir(&root, force)?;
+    let pascal = to_pascal_case(name);
+    let ts = migration_timestamp();
+    write_file(&root.join("Cargo.toml"), &module_cargo_toml(name))?;
+    write_file(
+        &root.join("build.rs"),
+        "fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n",
+    )?;
+    write_file(
+        &root.join(format!("migrations/{ts}_{name}_items.sql")),
+        &module_migration_sql(name),
+    )?;
+    write_file(&root.join("src/lib.rs"), &module_lib_rs(name, &pascal))?;
+    write_file(&root.join("src/api.rs"), &module_api_rs(name, &pascal))?;
+    write_file(
+        &root.join(format!("tests/{name}.rs")),
+        &module_test_rs(name, &pascal),
+    )?;
+    Ok(root)
+}
+
+fn module_cargo_toml(name: &str) -> String {
+    format!(
+        r#"[package]
+name = "{name}"
+description = "Custom una-rs module: {name}"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = {{ workspace = true }}
+una-core = {{ workspace = true }}
+una-identity = {{ workspace = true }}
+una-kernel = {{ workspace = true }}
+
+anyhow = {{ workspace = true }}
+axum = {{ workspace = true }}
+chrono = {{ workspace = true }}
+serde = {{ workspace = true }}
+sqlx = {{ workspace = true }}
+utoipa = {{ workspace = true }}
+utoipa-axum = {{ workspace = true }}
+
+[dev-dependencies]
+una-testkit = {{ workspace = true }}
+serde_json = {{ workspace = true }}
+tokio = {{ workspace = true }}
+
+[lints]
+workspace = true
+"#
+    )
+}
+
+fn module_migration_sql(name: &str) -> String {
+    format!(
+        r#"CREATE TABLE {name}_items (
+    id BIGINT PRIMARY KEY,
+    profile_id BIGINT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_{name}_items_profile ON {name}_items (profile_id);
+"#
+    )
+}
+
+fn module_lib_rs(name: &str, pascal: &str) -> String {
+    include_str!("templates/module_lib.rs.tmpl")
+        .replace("__NAME__", name)
+        .replace("__PASCAL__", pascal)
+}
+
+fn module_api_rs(name: &str, pascal: &str) -> String {
+    include_str!("templates/module_api.rs.tmpl")
+        .replace("__NAME__", name)
+        .replace("__PASCAL__", pascal)
+}
+
+fn module_test_rs(name: &str, pascal: &str) -> String {
+    format!(
+        r#"#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::{{Arc, LazyLock}};
+
+use {name}::{pascal}Module;
+use serde_json::json;
+use sqlx::PgPool;
+use sqlx::migrate::Migrator;
+use una_testkit::{{Auth, TestApp}};
+
+static MIGRATOR: LazyLock<Migrator> =
+    LazyLock::new(|| una_testkit::migrator(&[Arc::new({pascal}Module)]));
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn creates_lists_and_deletes_items(pool: PgPool) {{
+    let app = TestApp::new(&pool, vec![Arc::new({pascal}Module)]).await;
+    let ana = app.member("ana").await;
+
+    let created = app
+        .post("/api/v1/{name}/items", &ana.auth, json!({{ "title": "First" }}))
+        .await;
+    assert_eq!(created.status, 201, "{{}}", created.body);
+    let id = created.body["id"].as_str().unwrap();
+
+    let listed = app.get("/api/v1/{name}/items", &Auth::None).await;
+    assert_eq!(listed.status, 200);
+    assert_eq!(listed.body["items"].as_array().unwrap().len(), 1);
+
+    let deleted = app
+        .delete(&format!("/api/v1/{name}/items/{{id}}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, 204);
+}}
+"#
+    )
+}
+
+const SQLX_PREPARE_SCRIPT: &str = r#"#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+url=${DATABASE_URL:-$(grep '^DATABASE_URL=' .env | cut -d= -f2-)}
+base=${url%/*}
+export DATABASE_URL="$base/site_sqlx_prepare_$$" SQLX_OFFLINE=false
+unset SQLX_PLATFORM_DATABASE_URL
+una_db=$(cargo metadata --format-version 1 \
+    | grep -o '"manifest_path":"[^"]*/una-db/Cargo.toml"' | head -n 1 | cut -d'"' -f4)
+platform="$(dirname "$una_db")/../../migrations"
+trap 'sqlx database drop -y >/dev/null 2>&1 || true' EXIT
+sqlx database create
+sqlx migrate run --source "$platform" >/dev/null
+for dir in modules/*/migrations; do
+    [ -d "$dir" ] && sqlx migrate run --source "$dir" --ignore-missing >/dev/null
+done
+cargo sqlx prepare --workspace "$@" -- --all-targets
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_module_names_and_pascal_case() {
+        assert!(validate_module_name("notes").is_ok());
+        assert!(validate_module_name("job_board_2").is_ok());
+        assert!(validate_module_name("a").is_err());
+        assert!(validate_module_name("BadName").is_err());
+        assert!(validate_module_name("bad-name").is_err());
+        assert!(validate_module_name("bad__name").is_err());
+        assert!(validate_module_name("match").is_err());
+        assert!(validate_module_name("site").is_err());
+        assert_eq!(to_pascal_case("job_board"), "JobBoard");
+    }
+
+    #[test]
+    fn migration_timestamp_never_uses_reserved_platform_hour_00() {
+        let ts = migration_timestamp();
+        assert_eq!(ts.len(), 14);
+        assert_ne!(&ts[8..10], "00");
+    }
+
+    #[test]
+    fn new_site_and_make_module_generate_valid_tree() {
+        let dir = std::env::temp_dir().join(format!(
+            "una_scaffold_test_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let dep = PlatformDep::Path(PathBuf::from("/opt/una-rs"));
+        scaffold_site(&dir, &dep, Some("bookmarks"), false).expect("scaffold site");
+
+        assert!(dir.join("Cargo.toml").is_file());
+        assert!(dir.join("site/src/main.rs").is_file());
+        assert!(dir.join("site/src/modules.rs").is_file());
+        assert!(dir.join("site/tests/guardrails.rs").is_file());
+        assert!(dir.join("modules/bookmarks/Cargo.toml").is_file());
+        assert!(dir.join("modules/bookmarks/build.rs").is_file());
+        assert!(dir.join("modules/bookmarks/src/lib.rs").is_file());
+        assert!(dir.join("modules/bookmarks/src/api.rs").is_file());
+        assert!(dir.join("modules/bookmarks/tests/bookmarks.rs").is_file());
+
+        // Refuses to overwrite non-empty directory without --force.
+        assert!(scaffold_site(&dir, &dep, None, false).is_err());
+
+        // Second module via `make module`.
+        let second = scaffold_module("polls_extra", &dir.join("modules"), false).expect("make");
+        assert!(second.join("src/api.rs").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

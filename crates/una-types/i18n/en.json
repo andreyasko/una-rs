@@ -2,5 +2,8 @@
   "problem.type_digest_mismatch": "The confirmation digest no longer matches this type draft.",
   "problem.type_disabled": "This custom type is currently disabled.",
   "problem.type_incompatible_change": "This version drops or retypes a field that existing items already store.",
-  "problem.type_not_draft": "This type manifest is no longer a draft."
+  "problem.type_not_draft": "This type manifest is no longer a draft.",
+  "problem.pack_digest_mismatch": "The confirmation digest no longer matches this App Pack draft.",
+  "problem.pack_not_draft": "This App Pack is no longer a draft.",
+  "problem.signal_key_taken": "A declared signal with that key already exists."
 }

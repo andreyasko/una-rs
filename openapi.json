@@ -8057,6 +8057,508 @@
         ]
       }
     },
+    "/admin/packs": {
+      "get": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Lists App Pack drafts and installed versions, newest first.",
+        "operationId": "listAppPacks",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pack_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AppPackInfo"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      },
+      "post": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Stages a declarative App Pack draft for digest-bound review and install.",
+        "operationId": "createAppPackDraft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppPackDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppPackInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/packs/recipes": {
+      "get": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Lists built-in starter App Pack recipes available to stage and install.",
+        "operationId": "listAppPackRecipes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppPackRecipe"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/admin/packs/{id}/discard": {
+      "post": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Discards an uninstalled App Pack draft.",
+        "operationId": "discardAppPackDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppPackInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`pack_not_draft`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      }
+    },
+    "/admin/packs/{id}/install": {
+      "post": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Atomically installs a draft App Pack by SHA-256 digest, publishing all bundled\n`TypeManifest`s and upserting all bundled budgeted `DeclaredSignal`s.",
+        "operationId": "installAppPack",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallAppPackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppPackInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`pack_not_draft`, `pack_digest_mismatch`, or `type_incompatible_change`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      }
+    },
+    "/admin/packs/{key}/disabled": {
+      "put": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Disables or re-enables an installed App Pack and its bundled signals without deleting data.",
+        "operationId": "setAppPackDisabled",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPackDisabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppPackInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      }
+    },
     "/admin/permissions": {
       "get": {
         "tags": [
@@ -9786,6 +10288,332 @@
           {
             "$ref": "#/components/parameters/IfNoneMatch"
           }
+        ]
+      }
+    },
+    "/admin/signals": {
+      "get": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Lists declared budgeted signals, newest first.",
+        "operationId": "listDeclaredSignals",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DeclaredSignalInfo"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ]
+      },
+      "post": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Registers a new budgeted declared signal.",
+        "operationId": "createDeclaredSignal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDeclaredSignal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclaredSignalInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "`signal_key_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/signals/{id}": {
+      "delete": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Removes a declared signal.",
+        "operationId": "deleteDeclaredSignal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ]
+      }
+    },
+    "/admin/signals/{id}/enabled": {
+      "put": {
+        "tags": [
+          "types"
+        ],
+        "summary": "Enables or pauses a declared signal.",
+        "operationId": "setDeclaredSignalEnabled",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSignalEnabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclaredSignalInfo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
         ]
       }
     },
@@ -35014,6 +35842,160 @@
           }
         }
       },
+      "AppPackInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "pack_key",
+          "version",
+          "status",
+          "label_en",
+          "label_ru",
+          "description_en",
+          "description_ru",
+          "manifest",
+          "digest",
+          "disabled",
+          "created_at",
+          "updated_at",
+          "created_by",
+          "installed_by",
+          "installed_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "pack_key": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "label_en": {
+            "type": "string"
+          },
+          "label_ru": {
+            "type": "string"
+          },
+          "description_en": {
+            "type": "string"
+          },
+          "description_ru": {
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/AppPackSpec"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "installed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AppPackRecipe": {
+        "type": "object",
+        "required": [
+          "pack_key",
+          "label_en",
+          "label_ru",
+          "description_en",
+          "description_ru",
+          "manifest"
+        ],
+        "properties": {
+          "pack_key": {
+            "type": "string"
+          },
+          "label_en": {
+            "type": "string"
+          },
+          "label_ru": {
+            "type": "string"
+          },
+          "description_en": {
+            "type": "string"
+          },
+          "description_ru": {
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/AppPackSpec"
+          }
+        }
+      },
+      "AppPackSpec": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateTypeDraftRequest"
+            }
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewDeclaredSignal"
+            }
+          }
+        },
+        "example": {
+          "types": [],
+          "signals": [
+            {
+              "signal_key": "sample_audit",
+              "label_en": "Sample audit",
+              "label_ru": "Пример аудита",
+              "event_type": "types.item_created",
+              "action_kind": "audit_event",
+              "action_config_json": "{}",
+              "daily_budget": 100
+            }
+          ]
+        }
+      },
       "ApproveWorkflowRequest": {
         "type": "object",
         "required": [
@@ -36840,6 +37822,38 @@
           }
         }
       },
+      "CreateAppPackDraftRequest": {
+        "type": "object",
+        "required": [
+          "pack_key",
+          "label_en",
+          "label_ru",
+          "manifest"
+        ],
+        "properties": {
+          "pack_key": {
+            "type": "string",
+            "example": "job_board"
+          },
+          "label_en": {
+            "type": "string",
+            "example": "Job Board"
+          },
+          "label_ru": {
+            "type": "string",
+            "example": "Биржа вакансий"
+          },
+          "description_en": {
+            "type": "string"
+          },
+          "description_ru": {
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/AppPackSpec"
+          }
+        }
+      },
       "CreateProfileRequest": {
         "type": "object",
         "required": [
@@ -37146,6 +38160,91 @@
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/ModerationDecision"
+          }
+        }
+      },
+      "DeclaredSignalInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "signal_key",
+          "label_en",
+          "label_ru",
+          "event_type",
+          "action_kind",
+          "action_config_json",
+          "daily_budget",
+          "fired_today",
+          "enabled",
+          "created_at",
+          "updated_at",
+          "pack_key",
+          "filter_type_key",
+          "created_by"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "signal_key": {
+            "type": "string"
+          },
+          "pack_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label_en": {
+            "type": "string"
+          },
+          "label_ru": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "filter_type_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action_kind": {
+            "type": "string"
+          },
+          "action_config_json": {
+            "type": "string",
+            "description": "JSON object of action parameters, serialized as a string."
+          },
+          "daily_budget": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fired_today": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -39861,6 +40960,18 @@
           }
         }
       },
+      "InstallAppPackRequest": {
+        "type": "object",
+        "required": [
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        }
+      },
       "InvitationRequest": {
         "type": "object",
         "required": [
@@ -41957,6 +43068,58 @@
         },
         "additionalProperties": false
       },
+      "NewDeclaredSignal": {
+        "type": "object",
+        "required": [
+          "signal_key",
+          "label_en",
+          "label_ru",
+          "event_type",
+          "action_kind"
+        ],
+        "properties": {
+          "signal_key": {
+            "type": "string",
+            "example": "job_listing_audit"
+          },
+          "label_en": {
+            "type": "string",
+            "example": "Audit new job listings"
+          },
+          "label_ru": {
+            "type": "string",
+            "example": "Аудит новых вакансий"
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Allowlisted event type: `types.item_created` or `config.changed`.",
+            "example": "types.item_created"
+          },
+          "filter_type_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional runtime type key filter (e.g. `job_listing`)."
+          },
+          "action_kind": {
+            "type": "string",
+            "description": "Allowlisted safe action: `audit_event` or `log_metric`.",
+            "example": "audit_event"
+          },
+          "action_config_json": {
+            "type": "string",
+            "example": "{}"
+          },
+          "daily_budget": {
+            "type": "integer",
+            "format": "int32",
+            "example": 100,
+            "maximum": 10000,
+            "minimum": 1
+          }
+        }
+      },
       "NewDiscussion": {
         "type": "object",
         "required": [
@@ -43923,6 +45086,29 @@
           }
         }
       },
+      "Page_AppPackInfo": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppPackInfo"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_AuditEntry": {
         "type": "object",
         "description": "A page of results.",
@@ -44073,6 +45259,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ConversationMember"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_DeclaredSignalInfo": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredSignalInfo"
             }
           },
           "next_cursor": {
@@ -45471,6 +46680,9 @@
           "type_disabled",
           "type_incompatible_change",
           "type_not_draft",
+          "pack_digest_mismatch",
+          "pack_not_draft",
+          "signal_key_taken",
           "unauthenticated",
           "unknown_field",
           "unsupported_media_type",
@@ -47241,6 +48453,28 @@
           "message": {
             "type": "string",
             "description": "1 to 10000 characters of plain text. Arguments are written\n`{name}` and may be only those the built-in message takes; words\nthat follow a number are written `{name, plural, one {…} other\n{…}}` on one of those arguments, with the forms the language has\nand always `other`; a literal brace is `{{`. No control characters\nbut line breaks and tabs."
+          }
+        }
+      },
+      "SetPackDisabledRequest": {
+        "type": "object",
+        "required": [
+          "disabled"
+        ],
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SetSignalEnabledRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         }
       },

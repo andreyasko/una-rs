@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE app_packs SET status = 'superseded', updated_at = now()\n         WHERE pack_key = $1 AND status = 'installed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4dcd7f7c51b2c41be28c8f74ae175e498c2563a9f9d3fcf689320c4ec5537b1"
+}

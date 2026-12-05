@@ -258,8 +258,62 @@ fn builtin_specs() -> Vec<ToolSpec> {
         ),
     ]
     .into_iter()
-    .chain(admin_tool_specs(id))
+    .chain(admin_tool_specs(id.clone()))
+    .chain(pack_tool_specs(id))
     .collect()
+}
+
+fn pack_tool_specs(id: Value) -> Vec<ToolSpec> {
+    vec![
+        api_tool(
+            "pack_catalog",
+            "List declarative App Packs (drafts and installed versions) and available starter recipes.",
+            ToolSeverity::Read,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "pack_key": { "type": "string", "maxLength": 48 },
+                    "status": { "type": "string", "enum": ["draft", "installed", "superseded", "discarded"] }
+                },
+                "additionalProperties": false
+            }),
+        ),
+        api_tool(
+            "pack_draft",
+            "Stage a declarative App Pack draft bundling zero-DDL custom types and budgeted signals for operator review.",
+            ToolSeverity::Medium,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "pack_key": { "type": "string", "maxLength": 48 },
+                    "label_en": { "type": "string", "maxLength": 80 },
+                    "label_ru": { "type": "string", "maxLength": 80 },
+                    "description_en": { "type": "string", "maxLength": 400 },
+                    "description_ru": { "type": "string", "maxLength": 400 },
+                    "manifest": { "type": "object" }
+                },
+                "required": ["pack_key", "label_en", "label_ru", "manifest"],
+                "additionalProperties": false
+            }),
+        ),
+        api_tool(
+            "pack_install",
+            "Install a reviewed App Pack draft atomically by its exact SHA-256 digest.",
+            ToolSeverity::High,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": id,
+                    "digest": { "type": "string", "minLength": 64, "maxLength": 64 }
+                },
+                "required": ["id", "digest"],
+                "additionalProperties": false
+            }),
+        ),
+    ]
 }
 
 fn admin_tool_specs(id: Value) -> Vec<ToolSpec> {
@@ -439,8 +493,72 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
         "config_propose" | "type_catalog" | "type_draft" | "type_publish" => {
             plan_admin_tool(name, input)?
         }
+        "pack_catalog" | "pack_draft" | "pack_install" => plan_pack_tool(name, input)?,
         _ => return Err(format!("there's no tool called {name}")),
     })
+}
+
+fn plan_pack_tool(name: &str, input: &Value) -> Result<Call, String> {
+    match name {
+        "pack_catalog" => {
+            let mut params = Vec::new();
+            if let Some(key) = input["pack_key"].as_str().filter(|s| !s.trim().is_empty()) {
+                if !key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    return Err("`pack_key` must be snake_case".into());
+                }
+                params.push(format!("pack_key={key}"));
+            }
+            if let Some(status) = input["status"].as_str() {
+                if !matches!(status, "draft" | "installed" | "superseded" | "discarded") {
+                    return Err("`status` must be draft, installed, superseded or discarded".into());
+                }
+                params.push(format!("status={status}"));
+            }
+            let path = if params.is_empty() {
+                "/api/v1/admin/packs".into()
+            } else {
+                format!("/api/v1/admin/packs?{}", params.join("&"))
+            };
+            Ok(Call {
+                method: Method::GET,
+                path,
+                body: None,
+            })
+        }
+        "pack_draft" => {
+            if !input["manifest"].is_object() {
+                return Err("`manifest` must be an object".into());
+            }
+            Ok(Call {
+                method: Method::POST,
+                path: "/api/v1/admin/packs".into(),
+                body: Some(json!({
+                    "pack_key": string(input, "pack_key", 48)?,
+                    "label_en": string(input, "label_en", 80)?,
+                    "label_ru": string(input, "label_ru", 80)?,
+                    "description_en": input["description_en"].as_str().unwrap_or(""),
+                    "description_ru": input["description_ru"].as_str().unwrap_or(""),
+                    "manifest": input["manifest"],
+                })),
+            })
+        }
+        "pack_install" => {
+            let pack_id = id(input, "id")?;
+            let digest = string(input, "digest", 64)?;
+            if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("`digest` must be a 64-character hex digest".into());
+            }
+            Ok(Call {
+                method: Method::POST,
+                path: format!("/api/v1/admin/packs/{pack_id}/install"),
+                body: Some(json!({ "digest": digest })),
+            })
+        }
+        _ => Err(format!("there's no tool called {name}")),
+    }
 }
 
 fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {

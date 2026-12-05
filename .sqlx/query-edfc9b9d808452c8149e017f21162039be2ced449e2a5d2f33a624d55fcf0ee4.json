@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM declared_signals WHERE id = $1 RETURNING signal_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signal_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "declared_signals",
+            "name": "signal_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "edfc9b9d808452c8149e017f21162039be2ced449e2a5d2f33a624d55fcf0ee4"
+}

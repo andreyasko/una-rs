@@ -369,6 +369,7 @@ async fn create_item(
     .execute(&mut *tx)
     .await?;
     announce(&mut tx, &state, id, &new_content).await?;
+    crate::signals::fire_item_created(&mut tx, &state, &manifest.type_key, id, author).await?;
     tx.commit().await?;
     let (maybe, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let mut views = load_views_for_ids(&state, &maybe, &ctx, &[id]).await?;

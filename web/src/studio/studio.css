@@ -303,6 +303,11 @@
 ::view-transition-group(vt-settings-nav), ::view-transition-new(vt-settings-nav) { animation: none; }
 .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .row-between > :first-child { min-inline-size: 0; flex: 1 1 18rem; }
+.row-between .card-title { margin-block-end: var(--space-1); }
+.row-between p, .audit-item p { margin: 0; }
+.jobs-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.jobs-filters > .ui-field { flex: 0 1 16rem; min-inline-size: min(100%, 12rem); }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); align-items: start; }
 .audit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .audit-item { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); min-inline-size: 0; }
 .type-section-title { margin: 0; font-size: var(--text-m); font-weight: 600; color: var(--fg); }

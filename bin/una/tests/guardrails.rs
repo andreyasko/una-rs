@@ -162,6 +162,20 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listAppPacks",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/packs".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listDeclaredSignals",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/signals".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listTypeItems",
         viewer: As::Guest,
         path: |_| "/api/v1/types/job_listing/items".into(),
@@ -744,6 +758,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ),
     ("listAgentProviders", "set up by admins"),
     ("listAgentTools", "compiled in"),
+    ("listAppPackRecipes", "compiled-in starter App Pack recipes"),
     ("listAgents", "set up by admins"),
     ("listAudienceRoles", "the site's roles; set up by admins"),
     ("listBlockTypes", "compiled in"),
@@ -1669,6 +1684,58 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             )
             .await,
             "seed type item",
+        )
+        .await;
+    }
+
+    for idx in 1..=3 {
+        ok(
+            app,
+            app.post(
+                "/api/v1/admin/signals",
+                &boss.auth,
+                json!({
+                    "signal_key": format!("seed_signal_{idx}"),
+                    "label_en": format!("Seed signal {idx}"),
+                    "label_ru": format!("Сигнал {idx}"),
+                    "event_type": "types.item_created",
+                    "filter_type_key": "job_listing",
+                    "action_kind": "log_metric",
+                    "action_config_json": "{}",
+                    "daily_budget": 100
+                }),
+            )
+            .await,
+            "seed declared signal",
+        )
+        .await;
+        ok(
+            app,
+            app.post(
+                "/api/v1/admin/packs",
+                &boss.auth,
+                json!({
+                    "pack_key": format!("seed_pack_{idx}"),
+                    "label_en": format!("Seed pack {idx}"),
+                    "label_ru": format!("Пакет {idx}"),
+                    "description_en": "Seeded pack draft",
+                    "description_ru": "Черновик пакета",
+                    "manifest": {
+                        "types": [],
+                        "signals": [{
+                            "signal_key": format!("pack_sig_{idx}"),
+                            "label_en": format!("Pack signal {idx}"),
+                            "label_ru": format!("Сигнал пакета {idx}"),
+                            "event_type": "types.item_created",
+                            "action_kind": "log_metric",
+                            "action_config_json": "{}",
+                            "daily_budget": 50
+                        }]
+                    }
+                }),
+            )
+            .await,
+            "seed app pack",
         )
         .await;
     }

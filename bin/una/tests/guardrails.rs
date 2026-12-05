@@ -134,6 +134,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listConfigRevisions",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/revisions".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listMessageOverrides",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/i18n".into(),
@@ -1503,6 +1510,16 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
          (9101, 'kernel.sample', 'completed', '{}'::jsonb),
          (9102, 'kernel.sample', 'waiting', '{}'::jsonb),
          (9103, 'kernel.sample', 'failed', '{}'::jsonb)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Seed three config revisions so `listConfigRevisions` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO config_revisions (id, revision, base_revision, status, title, operations, digest) VALUES
+         (9201, 1, 0, 'published', 'Initial switches', '[]'::jsonb, repeat('a', 64)),
+         (9202, NULL, 1, 'draft', 'Pending switch change', '[]'::jsonb, repeat('b', 64)),
+         (9203, NULL, 1, 'discarded', 'Abandoned change', '[]'::jsonb, repeat('c', 64))",
     )
     .execute(pool)
     .await

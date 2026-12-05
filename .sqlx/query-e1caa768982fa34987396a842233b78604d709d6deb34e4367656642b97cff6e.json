@@ -1,0 +1,203 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, revision, base_revision,\n                  status AS \"status: ConfigRevisionStatus\",\n                  title, summary, digest,\n                  jsonb_array_length(operations)::int AS \"operation_count!\",\n                  created_by, published_by, rolled_back_from,\n                  created_at, updated_at, published_at\n           FROM config_revisions\n           WHERE ($1::config_revision_status IS NULL OR status = $1)\n             AND ($2::bigint IS NULL OR id < $2)\n           ORDER BY id DESC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "base_revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "base_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status: ConfigRevisionStatus",
+        "type_info": {
+          "Custom": {
+            "name": "config_revision_status",
+            "kind": {
+              "Enum": [
+                "draft",
+                "published",
+                "discarded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "operation_count!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "published_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "published_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "rolled_back_from",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "rolled_back_from"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "config_revision_status",
+            "kind": {
+              "Enum": [
+                "draft",
+                "published",
+                "discarded"
+              ]
+            }
+          }
+        },
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e1caa768982fa34987396a842233b78604d709d6deb34e4367656642b97cff6e"
+}

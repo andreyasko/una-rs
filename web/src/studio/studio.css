@@ -301,4 +301,11 @@
 ::view-transition-group(vt-studio-bar), ::view-transition-new(vt-studio-bar),
 ::view-transition-group(vt-studio-head), ::view-transition-new(vt-studio-head),
 ::view-transition-group(vt-settings-nav), ::view-transition-new(vt-settings-nav) { animation: none; }
+.rev-digest { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-small); word-break: break-all; }
+.rev-diff-table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+.rev-diff-table th, .rev-diff-table td { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+.rev-diff-table th { color: var(--muted); font-weight: 600; }
+.rev-before code { color: var(--danger); }
+.rev-after code { color: var(--accent); }
+
 ::view-transition-old(vt-studio-bar), ::view-transition-old(vt-studio-head), ::view-transition-old(vt-settings-nav) { display: none; }

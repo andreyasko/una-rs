@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE config_revisions\n         SET status = 'published',\n             revision = $2,\n             before_snapshot = $3,\n             after_snapshot = $4,\n             published_by = $5,\n             published_at = now(),\n             updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Jsonb",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3b6b52862340550e7f05eb570e39ebf5440f14a52dc0e16a832c85b211d3dd7d"
+}

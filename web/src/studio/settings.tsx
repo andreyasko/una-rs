@@ -20,17 +20,20 @@ import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type SettingsGroupInfo } from '../app/api';
 import { send } from '../app/send';
-import { has, t } from '../app/i18n';
+import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { me } from '../app/session';
 import { reloadNavigation } from '../app/navigation';
 import { loadBranding } from '../app/site';
-import { holds } from './access';
+import { holds, may } from './access';
+import { FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
+import { Revisions } from './revisions';
 import { aboutOf, fieldsOf, titleOf } from './words';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
 import { useUnsaved } from './unsaved';
 import { ChoiceControl } from '../ui/form-controls';
+import { Tabs } from '../ui/tabs';
 
 /** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
 function focusWhen(find: () => HTMLElement | null, settle = 0) {
@@ -49,6 +52,10 @@ function focusWhen(find: () => HTMLElement | null, settle = 0) {
 export function Settings(props: { group?: string }): JSX.Element {
     const groups = load(() => get<SettingsGroupInfo[]>('/admin/settings'));
     const navigate = useNavigate();
+    const [tab, setTab] = createSignal(
+        !props.group && new URLSearchParams(location.search).get('tab') === 'revisions' ? 'revisions' : 'settings',
+    );
+    const [revRefresh, setRevRefresh] = createSignal(0);
     const [query, setQuery] = createSignal('');
     const sorted = createMemo(() => [...(groups.data() ?? [])].sort((a, b) => titleOf(a).localeCompare(titleOf(b))));
     const current = () => sorted().find((g) => g.key === props.group) ?? sorted()[0];
@@ -62,7 +69,11 @@ export function Settings(props: { group?: string }): JSX.Element {
         );
     });
     const replace = (saved: SettingsGroupInfo) => groups.set((groups.data() ?? []).map((g) => (g.key === saved.key ? saved : g)));
-    return (
+    const onStaged = () => {
+        setRevRefresh((n) => n + 1);
+        setTab('revisions');
+    };
+    const settingsPanel = () => (
         <Waiting loaded={groups}>
             <div class="studio-settings" data-ui="settings">
                 <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')} data-vt-nav>
@@ -133,7 +144,7 @@ export function Settings(props: { group?: string }): JSX.Element {
                         <For each={[g().key]}>
                             {() => {
                                 const group = untrack(g);
-                                return <GroupForm group={group} onSaved={replace} />;
+                                return <GroupForm group={group} onSaved={replace} onStaged={onStaged} />;
                             }}
                         </For>
                     )}
@@ -141,13 +152,36 @@ export function Settings(props: { group?: string }): JSX.Element {
             </div>
         </Waiting>
     );
+
+    const tabs = () => [
+        { value: 'settings', label: t('web.studio.settings.tab_settings'), panel: settingsPanel },
+        ...(may(me(), 'listConfigRevisions')
+            ? [
+                  {
+                      value: 'revisions',
+                      label: t('web.studio.settings.tab_revisions'),
+                      panel: () => <Revisions refreshToken={revRefresh()} onApplied={() => void groups.reload()} />,
+                  },
+              ]
+            : []),
+    ];
+
+    return (
+        <Show when={tabs().length > 1} fallback={settingsPanel()}>
+            <Tabs label={t('web.studio.area.settings')} tabs={tabs()} value={tab()} onChange={setTab} />
+        </Show>
+    );
 }
 
 /** `site`'s fields a viewer may change without `studio.configuration`: its default language, with `studio.appearance`. */
 const SITE_BY_APPEARANCE = new Set(['default_locale']);
 
 /** A group's form. It keeps what it saved itself, and tells the list (`onSaved`) for the next time the group is opened. */
-function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroupInfo) => void }): JSX.Element {
+function GroupForm(props: {
+    group: SettingsGroupInfo;
+    onSaved: (g: SettingsGroupInfo) => void;
+    onStaged: () => void;
+}): JSX.Element {
     const valueOf = (g: SettingsGroupInfo) => (g.value ?? {}) as Record<string, Json>;
     const [stored, setStored] = createSignal(valueOf(props.group));
     const localeOnly = () => props.group.key === 'site' && !holds(me(), ['studio.configuration']);
@@ -155,8 +189,11 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
     const [busy, setBusy] = createSignal(false);
+    const [staging, setStaging] = createSignal(false);
+    const [stageError, setStageError] = createSignal<unknown>(null);
     const [generation, setGeneration] = createSignal(0);
     const changed = () => JSON.stringify(draft()) !== JSON.stringify(stored());
+    const canStage = () => !localeOnly() && may(me(), 'createConfigRevision');
     // Another group, another area or closing the tab asks first (unsaved.ts).
     useUnsaved(changed);
     const errors = () => {
@@ -205,6 +242,35 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
         setGeneration(generation() + 1);
     };
     const undo = () => restart(stored());
+    const stageDraft = async (form: FormData) => {
+        if (busy() || !changed()) return;
+        const title = String(form.get('title') ?? '').trim();
+        const summary = String(form.get('summary') ?? '').trim();
+        if (!title) return;
+        setBusy(true);
+        setStageError(null);
+        try {
+            await send('POST', '/admin/revisions', {
+                title,
+                summary,
+                operations: [
+                    {
+                        kind: 'set_setting',
+                        group: props.group.key,
+                        value_json: JSON.stringify(draft()),
+                    },
+                ],
+            });
+            setStaging(false);
+            restart(stored());
+            notify({ title: t('web.studio.settings.staged'), kind: 'success' });
+            props.onStaged();
+        } catch (err) {
+            setStageError(err);
+        } finally {
+            setBusy(false);
+        }
+    };
     return (
         <section class="card studio-settings-form" aria-labelledby="group-title" data-ui="settings-form" data-group={props.group.key}>
             <h2 id="group-title" class="card-title">
@@ -227,6 +293,21 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
                     <button type="submit" class="button primary" aria-disabled={busy() || !changed() ? 'true' : undefined} data-ui="settings-save">
                         {t('web.save')}
                     </button>
+                    <Show when={canStage()}>
+                        <button
+                            type="button"
+                            class="button"
+                            aria-disabled={busy() || !changed() ? 'true' : undefined}
+                            data-ui="settings-stage-revision"
+                            onClick={() => {
+                                if (busy() || !changed()) return;
+                                setStageError(null);
+                                setStaging(true);
+                            }}
+                        >
+                            {t('web.studio.settings.stage_revision')}
+                        </button>
+                    </Show>
                     <button type="button" class="button" aria-disabled={!changed() ? 'true' : undefined} data-ui="settings-undo" onClick={() => changed() && undo()}>
                         {t('web.studio.settings.undo')}
                     </button>
@@ -237,6 +318,31 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
                     </Show>
                 </div>
             </form>
+            <FormDialog
+                open={staging()}
+                title={t('web.studio.settings.stage_title')}
+                submit={t('web.studio.revisions.create_submit')}
+                busy={busy()}
+                error={stageError()}
+                ui="settings-stage-dialog"
+                onClose={() => !busy() && setStaging(false)}
+                onSubmit={stageDraft}
+            >
+                <p class="muted">{t('web.studio.settings.stage_about')}</p>
+                <TextField
+                    name="title"
+                    label={t('web.studio.revisions.field_title')}
+                    value={`Update ${titleOf(props.group)}`}
+                    required
+                    maxlength={120}
+                />
+                <TextField
+                    name="summary"
+                    label={t('web.studio.revisions.field_summary')}
+                    help={t('web.studio.revisions.field_summary_placeholder')}
+                    maxlength={500}
+                />
+            </FormDialog>
         </section>
     );
 }

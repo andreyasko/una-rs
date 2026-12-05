@@ -256,6 +256,14 @@ fn builtin_specs() -> Vec<ToolSpec> {
             false,
             json!({ "type": "object", "properties": { "id": id, "text": text("The comment."), "parent_id": { "type": "string" } }, "required": ["id", "text"], "additionalProperties": false }),
         ),
+    ]
+    .into_iter()
+    .chain(admin_tool_specs(id))
+    .collect()
+}
+
+fn admin_tool_specs(id: Value) -> Vec<ToolSpec> {
+    vec![
         api_tool(
             "config_propose",
             "Stage a draft site configuration revision for operator review and approval. Never publishes without operator confirmation.",
@@ -269,6 +277,56 @@ fn builtin_specs() -> Vec<ToolSpec> {
                     "operations": { "type": "array", "minItems": 1, "maxItems": 32 }
                 },
                 "required": ["title", "operations"],
+                "additionalProperties": false
+            }),
+        ),
+        api_tool(
+            "type_catalog",
+            "List runtime custom content types (drafts and published versions) registered on the site.",
+            ToolSeverity::Read,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "type_key": { "type": "string", "maxLength": 40 },
+                    "status": { "type": "string", "enum": ["draft", "published", "superseded", "discarded"] }
+                },
+                "additionalProperties": false
+            }),
+        ),
+        api_tool(
+            "type_draft",
+            "Create a draft runtime custom content type manifest (zero-DDL schema with typed indexed slots) for operator review.",
+            ToolSeverity::Medium,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "type_key": { "type": "string", "maxLength": 40 },
+                    "label_en": { "type": "string", "maxLength": 80 },
+                    "label_ru": { "type": "string", "maxLength": 80 },
+                    "plural_en": { "type": "string", "maxLength": 80 },
+                    "plural_ru": { "type": "string", "maxLength": 80 },
+                    "description_en": { "type": "string", "maxLength": 400 },
+                    "description_ru": { "type": "string", "maxLength": 400 },
+                    "fields": { "type": "array", "minItems": 1, "maxItems": 32 }
+                },
+                "required": ["type_key", "label_en", "label_ru", "plural_en", "plural_ru", "fields"],
+                "additionalProperties": false
+            }),
+        ),
+        api_tool(
+            "type_publish",
+            "Publish a reviewed runtime custom content type draft by its exact SHA-256 digest.",
+            ToolSeverity::High,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": id,
+                    "digest": { "type": "string", "minLength": 64, "maxLength": 64 }
+                },
+                "required": ["id", "digest"],
                 "additionalProperties": false
             }),
         ),
@@ -378,6 +436,15 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
             path: format!("/api/v1/content/{}/reaction", id(input, "id")?),
             body: Some(json!({ "kind": string(input, "kind", 24)? })),
         },
+        "config_propose" | "type_catalog" | "type_draft" | "type_publish" => {
+            plan_admin_tool(name, input)?
+        }
+        _ => return Err(format!("there's no tool called {name}")),
+    })
+}
+
+fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {
+    match name {
         "config_propose" => {
             let title = string(input, "title", 120)?;
             let summary = input["summary"].as_str().unwrap_or("").trim();
@@ -390,18 +457,74 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
                 .ok_or_else(|| {
                     "`operations` must be a non-empty array of 1 to 32 operations".to_owned()
                 })?;
-            Call {
+            Ok(Call {
                 method: Method::POST,
                 path: "/api/v1/admin/revisions".into(),
-                body: Some(json!({
-                    "title": title,
-                    "summary": summary,
-                    "operations": ops,
-                })),
-            }
+                body: Some(json!({ "title": title, "summary": summary, "operations": ops })),
+            })
         }
-        _ => return Err(format!("there's no tool called {name}")),
-    })
+        "type_catalog" => {
+            let mut params = Vec::new();
+            if let Some(key) = input["type_key"].as_str().filter(|s| !s.trim().is_empty()) {
+                if !key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    return Err("`type_key` must be snake_case".into());
+                }
+                params.push(format!("type_key={key}"));
+            }
+            if let Some(status) = input["status"].as_str() {
+                if !matches!(status, "draft" | "published" | "superseded" | "discarded") {
+                    return Err("`status` must be draft, published, superseded or discarded".into());
+                }
+                params.push(format!("status={status}"));
+            }
+            let path = if params.is_empty() {
+                "/api/v1/admin/types".into()
+            } else {
+                format!("/api/v1/admin/types?{}", params.join("&"))
+            };
+            Ok(Call {
+                method: Method::GET,
+                path,
+                body: None,
+            })
+        }
+        "type_draft" => {
+            let fields = input["fields"]
+                .as_array()
+                .filter(|a| !a.is_empty() && a.len() <= 32)
+                .ok_or_else(|| "`fields` must be a non-empty array of 1 to 32 fields".to_owned())?;
+            Ok(Call {
+                method: Method::POST,
+                path: "/api/v1/admin/types".into(),
+                body: Some(json!({
+                    "type_key": string(input, "type_key", 40)?,
+                    "label_en": string(input, "label_en", 80)?,
+                    "label_ru": string(input, "label_ru", 80)?,
+                    "plural_en": string(input, "plural_en", 80)?,
+                    "plural_ru": string(input, "plural_ru", 80)?,
+                    "description_en": input["description_en"].as_str().unwrap_or(""),
+                    "description_ru": input["description_ru"].as_str().unwrap_or(""),
+                    "fields": fields,
+                })),
+            })
+        }
+        "type_publish" => {
+            let manifest_id = id(input, "id")?;
+            let digest = string(input, "digest", 64)?;
+            if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("`digest` must be a 64-character hex digest".into());
+            }
+            Ok(Call {
+                method: Method::POST,
+                path: format!("/api/v1/admin/types/{manifest_id}/publish"),
+                body: Some(json!({ "digest": digest })),
+            })
+        }
+        _ => Err(format!("there's no tool called {name}")),
+    }
 }
 
 /// Dry-run rehearses a tool call without executing side effects, returning a

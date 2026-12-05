@@ -1,0 +1,39 @@
+[package]
+name = "una-types"
+description = "Zero-DDL Runtime Type Kernel: versioned TypeManifest definitions and slotted type_items CRUD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-admin = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-realtime = { workspace = true }
+una-social = { workspace = true }
+
+anyhow = { workspace = true }
+arc-swap = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-db = { workspace = true }
+una-graph = { workspace = true }
+una-media = { workspace = true }
+una-testkit = { workspace = true }
+
+[lints]
+workspace = true

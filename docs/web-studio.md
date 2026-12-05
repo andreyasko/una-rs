@@ -31,7 +31,7 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
 | `web/src/studio/jobs.tsx`, `workflows.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget, paused kinds, and durable multi-step Workflows tab (step timeline, digest-bound approval review, cancellation). |
-| `web/src/studio/fields.tsx`, `field-lists.tsx` | Profile fields (People, Organizations) and choice lists with drag/keyboard/touch reordering. |
+| `web/src/studio/fields.tsx`, `field-lists.tsx`, `types.tsx` | Profile fields (People, Organizations), choice lists with drag/keyboard/touch reordering, and zero-DDL Runtime Custom Content Types (`TypeManifest` drafts, digest-bound publishing, slot inspection, enable/disable). |
 | `web/src/studio/agents.tsx`, `oversight.tsx` | Governed Agents (`/studio/agents`): Oversight-first landing view (Global Emergency Stop, daily token & high-severity budgets, digest-bound tool approvals queue with dry-run rehearsal, compiled `enforced` vs `advisory` rules), Agents list (with fixed tool severity badges), and Providers (Anthropic, OpenAI, Scripted). |
 | `web/src/studio/moderation.tsx`, `reports.ts` | Moderation: open reports of every type and what a moderator does with them ("Moderation", below). |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |

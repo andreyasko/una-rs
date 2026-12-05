@@ -158,8 +158,9 @@
 .figures dd { margin: 2px 0 0; font-size: var(--text-l); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .figures dt { font-size: var(--text-s); }
 
-/* Configuration. */
-.settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+/* Settings. */
+.studio-settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.studio-settings-form { min-inline-size: 0; }
 .settings-nav { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); max-block-size: calc(100vh - var(--bar-height) - var(--space-6)); overflow-y: auto; padding: var(--space-4); }
 .settings-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .settings-groups a { display: block; padding: 6px var(--space-2); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; }
@@ -212,15 +213,15 @@
 .grant .ui-field { margin-block-end: var(--space-2); }
 .grant .button { margin-block-end: var(--space-2); }
 
-.settings-select { display: none; }
+.studio-settings-select { display: none; }
 .setting-locked { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .setting-locked .ui-input, .setting-locked .ui-switch { opacity: 0.7; }
 
 @media (max-width: 960px) {
-    .settings { grid-template-columns: minmax(0, 1fr); }
+    .studio-settings { grid-template-columns: minmax(0, 1fr); }
     .settings-nav { position: relative; max-block-size: none; }
     /* The groups as a select: the form starts right under it. */
-    .settings-select { display: grid; margin-block-end: 0; }
+    .studio-settings-select { display: grid; margin-block-end: 0; }
     .settings-groups.all { display: none; }
 }
 

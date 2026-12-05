@@ -64,7 +64,7 @@ export function Settings(props: { group?: string }): JSX.Element {
     const replace = (saved: SettingsGroupInfo) => groups.set((groups.data() ?? []).map((g) => (g.key === saved.key ? saved : g)));
     return (
         <Waiting loaded={groups}>
-            <div class="settings" data-ui="settings">
+            <div class="studio-settings" data-ui="settings">
                 <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')} data-vt-nav>
                     <label class="ui-field">
                         <span class="ui-label">{t('web.studio.settings.search')}</span>
@@ -77,7 +77,7 @@ export function Settings(props: { group?: string }): JSX.Element {
                                 {/* The phone's group picker. It shows the page's group, so after Stay it shows the group the form is of again. */}
                                 <ChoiceControl
                                     id="settings-group"
-                                    class="settings-select"
+                                    class="studio-settings-select"
                                     ui="settings-select"
                                     label={t('web.studio.settings.group')}
                                     required
@@ -206,7 +206,7 @@ function GroupForm(props: { group: SettingsGroupInfo; onSaved: (g: SettingsGroup
     };
     const undo = () => restart(stored());
     return (
-        <section class="card settings-form" aria-labelledby="group-title" data-ui="settings-form" data-group={props.group.key}>
+        <section class="card studio-settings-form" aria-labelledby="group-title" data-ui="settings-form" data-group={props.group.key}>
             <h2 id="group-title" class="card-title">
                 {titleOf(props.group)}
             </h2>

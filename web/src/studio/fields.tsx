@@ -6,7 +6,7 @@
  * type-appropriate validation rules, and manage the choice lists they draw
  * from.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { send } from '../app/send';
@@ -97,6 +97,7 @@ function FieldsForm(props: { form: FieldForm; lists: ReturnType<typeof load<Admi
     const fields = load(() => get<AdminFields>(`/admin/fields?form=${props.form}`));
     const [moving, setMoving] = createSignal<string | null>(null);
     const [editing, setEditing] = createSignal<AdminField | 'new' | null>(null);
+    const editingTarget = createMemo(() => (editing() === 'new' ? null : (editing() as AdminField | null)));
     const [deleting, setDeleting] = createSignal<AdminField | null>(null);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -326,20 +327,19 @@ function FieldsForm(props: { form: FieldForm; lists: ReturnType<typeof load<Admi
                             </div>
                         </Show>
 
-                        <Show when={editing() !== null}>
-                            <FieldEditorDialog
-                                form={props.form}
-                                target={editing() === 'new' ? null : (editing() as AdminField)}
-                                locales={locales()}
-                                lists={props.lists.data()?.lists ?? []}
-                                onSaved={() => {
-                                    setEditing(null);
-                                    void fields.reload();
-                                    void props.lists.reload();
-                                }}
-                                onClose={() => setEditing(null)}
-                            />
-                        </Show>
+                        <FieldEditorDialog
+                            open={editing() !== null}
+                            form={props.form}
+                            target={editingTarget()}
+                            locales={locales()}
+                            lists={props.lists.data()?.lists ?? []}
+                            onSaved={() => {
+                                setEditing(null);
+                                void fields.reload();
+                                void props.lists.reload();
+                            }}
+                            onClose={() => setEditing(null)}
+                        />
 
                         <FormDialog
                             open={deleting() !== null}
@@ -363,6 +363,7 @@ function FieldsForm(props: { form: FieldForm; lists: ReturnType<typeof load<Admi
 }
 
 function FieldEditorDialog(props: {
+    open: boolean;
     form: FieldForm;
     target: AdminField | null;
     locales: string[];
@@ -370,16 +371,28 @@ function FieldEditorDialog(props: {
     onSaved: () => void;
     onClose: () => void;
 }): JSX.Element {
-    const existing = props.target;
-    const [fieldType, setFieldType] = createSignal<FieldType>(existing?.type ?? 'text');
-    const [listKey, setListKey] = createSignal<string>(existing?.list ?? '');
-    const [audience, setAudience] = createSignal<FieldAudience>(existing?.audience_default ?? 'public');
+    const existing = () => props.target;
+    const [fieldType, setFieldType] = createSignal<FieldType>('text');
+    const [listKey, setListKey] = createSignal<string>('');
+    const [audience, setAudience] = createSignal<FieldAudience>('public');
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [local, setLocal] = createSignal<Record<string, string>>({});
 
+    createEffect(
+        () => [props.open, props.target] as const,
+        ([isOpen, target]) => {
+            if (!isOpen) return;
+            setFieldType(target?.type ?? 'text');
+            setListKey(target?.list ?? '');
+            setAudience(target?.audience_default ?? 'public');
+            setError(null);
+            setLocal({});
+        },
+    );
+
     const typeChoices = () =>
-        (existing ? existing.types : ALL_TYPES).map((ft) => ({
+        (existing() ? existing()!.types : ALL_TYPES).map((ft) => ({
             value: ft,
             label: t(`web.studio.fields.type.${ft}`),
         }));
@@ -446,10 +459,11 @@ function FieldEditorDialog(props: {
         const searchable = form.get('searchable') === 'on';
         const audience_choosable = form.get('audience_choosable') === 'on';
 
+        const target = existing();
         setBusy(true);
         setError(null);
         try {
-            if (!existing) {
+            if (!target) {
                 const labels: Record<string, string> = {};
                 const help: Record<string, string> = {};
                 for (const loc of props.locales) {
@@ -480,9 +494,9 @@ function FieldEditorDialog(props: {
                 const help: Record<string, string | null> = {};
                 for (const loc of props.locales) {
                     const lv = text(`label:${loc}`);
-                    if (lv !== (existing.labels[loc] ?? '')) labels[loc] = lv || null;
+                    if (lv !== (target.labels[loc] ?? '')) labels[loc] = lv || null;
                     const hv = text(`help:${loc}`);
-                    if (hv !== (existing.help[loc] ?? '')) help[loc] = hv || null;
+                    if (hv !== (target.help[loc] ?? '')) help[loc] = hv || null;
                 }
                 const body: Record<string, unknown> = {
                     rules,
@@ -492,11 +506,11 @@ function FieldEditorDialog(props: {
                     audience_choosable,
                     searchable,
                 };
-                if (ft !== existing.type) body.type = ft;
-                if (isChoice(ft) && listKey() && listKey() !== existing.list) body.list = listKey();
+                if (ft !== target.type) body.type = ft;
+                if (isChoice(ft) && listKey() && listKey() !== target.list) body.list = listKey();
                 if (Object.keys(labels).length > 0) body.labels = labels;
                 if (Object.keys(help).length > 0) body.help = help;
-                await send<AdminField>('PATCH', `/admin/fields/${encodeURIComponent(existing.id)}`, body);
+                await send<AdminField>('PATCH', `/admin/fields/${encodeURIComponent(target.id)}`, body);
                 notify({ title: t('web.studio.fields.saved'), kind: 'success' });
             }
             props.onSaved();
@@ -508,13 +522,13 @@ function FieldEditorDialog(props: {
         }
     };
 
-    const initialDisplays = existing ? existing.displays : (['edit', 'info'] as FieldDisplay[]);
+    const initialDisplays = () => existing()?.displays ?? (['edit', 'info'] as FieldDisplay[]);
 
     return (
         <FormDialog
-            open
-            title={existing ? t('web.studio.fields.edit_field', { name: existing.name }) : t('web.studio.fields.new')}
-            submit={existing ? t('web.studio.fields.save') : t('web.studio.fields.create')}
+            open={props.open}
+            title={existing() ? t('web.studio.fields.edit_field', { name: existing()!.name }) : t('web.studio.fields.new')}
+            submit={existing() ? t('web.studio.fields.save') : t('web.studio.fields.create')}
             busy={busy()}
             error={error()}
             ui="field-form"
@@ -522,10 +536,10 @@ function FieldEditorDialog(props: {
             onClose={() => !busy() && props.onClose()}
         >
             <Show
-                when={!existing}
+                when={!existing()}
                 fallback={
                     <p class="muted">
-                        <code>{existing!.name}</code> · {t(`web.studio.fields.type.${existing!.type}`)}
+                        <code>{existing()?.name ?? ''}</code> · {existing() ? t(`web.studio.fields.type.${existing()!.type}`) : ''}
                     </p>
                 }
             >
@@ -533,6 +547,7 @@ function FieldEditorDialog(props: {
                     name="name"
                     label={t('web.studio.fields.name')}
                     help={t('web.studio.fields.name_help')}
+                    value=""
                     required
                     maxlength={32}
                     pattern="[a-z][a-z0-9_]{0,31}"
@@ -540,7 +555,7 @@ function FieldEditorDialog(props: {
                 />
             </Show>
 
-            <Show when={!existing || existing.types.length > 1}>
+            <Show when={!existing() || existing()!.types.length > 1}>
                 <ChoiceControl
                     id="field-type"
                     ui="field-type"
@@ -574,14 +589,14 @@ function FieldEditorDialog(props: {
                             <TextField
                                 name={`label:${loc}`}
                                 label={t('web.studio.fields.label_locale', { locale: loc })}
-                                value={existing?.labels[loc] ?? ''}
+                                value={existing()?.labels[loc] ?? ''}
                                 maxlength={200}
                                 error={fieldError(`labels.${loc}`)}
                             />
                             <TextField
                                 name={`help:${loc}`}
                                 label={t('web.studio.fields.help_locale', { locale: loc })}
-                                value={existing?.help[loc] ?? ''}
+                                value={existing()?.help[loc] ?? ''}
                                 maxlength={1000}
                                 error={fieldError(`help.${loc}`)}
                             />
@@ -601,7 +616,7 @@ function FieldEditorDialog(props: {
                                     type="checkbox"
                                     class="ui-switch"
                                     name={`display:${d}`}
-                                    checked={initialDisplays.includes(d)}
+                                    checked={initialDisplays().includes(d)}
                                 />
                                 <span>{t(`web.studio.fields.display.${d}`)}</span>
                             </label>
@@ -612,17 +627,17 @@ function FieldEditorDialog(props: {
 
             <div class="field-checks">
                 <label class="ui-field inline">
-                    <input type="checkbox" class="ui-switch" name="required" checked={existing?.required ?? false} />
+                    <input type="checkbox" class="ui-switch" name="required" checked={existing()?.required ?? false} />
                     <span>{t('web.studio.fields.required')}</span>
                 </label>
-                <Show when={!existing && canBeUnique(fieldType())}>
+                <Show when={!existing() && canBeUnique(fieldType())}>
                     <label class="ui-field inline">
-                        <input type="checkbox" class="ui-switch" name="unique" />
+                        <input type="checkbox" class="ui-switch" name="unique" checked={false} />
                         <span>{t('web.studio.fields.unique')}</span>
                     </label>
                 </Show>
                 <label class="ui-field inline">
-                    <input type="checkbox" class="ui-switch" name="searchable" checked={existing?.searchable ?? false} />
+                    <input type="checkbox" class="ui-switch" name="searchable" checked={existing()?.searchable ?? false} />
                     <span>{t('web.studio.fields.searchable')}</span>
                 </label>
                 <label class="ui-field inline">
@@ -630,7 +645,7 @@ function FieldEditorDialog(props: {
                         type="checkbox"
                         class="ui-switch"
                         name="audience_choosable"
-                        checked={existing?.audience_choosable ?? false}
+                        checked={existing()?.audience_choosable ?? false}
                     />
                     <span>{t('web.studio.fields.audience_choosable')}</span>
                 </label>
@@ -658,14 +673,14 @@ function FieldEditorDialog(props: {
                                 name="min_length"
                                 label={t('web.studio.fields.rule.min_length')}
                                 inputmode="numeric"
-                                value={existing?.rules.min_length != null ? String(existing.rules.min_length) : ''}
+                                value={existing()?.rules.min_length != null ? String(existing()!.rules.min_length) : ''}
                                 error={fieldError('min_length')}
                             />
                             <TextField
                                 name="max_length"
                                 label={t('web.studio.fields.rule.max_length')}
                                 inputmode="numeric"
-                                value={existing?.rules.max_length != null ? String(existing.rules.max_length) : ''}
+                                value={existing()?.rules.max_length != null ? String(existing()!.rules.max_length) : ''}
                                 error={fieldError('max_length')}
                             />
                         </div>
@@ -674,7 +689,7 @@ function FieldEditorDialog(props: {
                                 name="pattern"
                                 label={t('web.studio.fields.rule.pattern')}
                                 maxlength={200}
-                                value={existing?.rules.pattern ?? ''}
+                                value={existing()?.rules.pattern ?? ''}
                                 error={fieldError('pattern')}
                             />
                         </Show>
@@ -685,14 +700,14 @@ function FieldEditorDialog(props: {
                                 name="min"
                                 label={t('web.studio.fields.rule.min')}
                                 inputmode="decimal"
-                                value={existing?.rules.min != null ? String(existing.rules.min) : ''}
+                                value={existing()?.rules.min != null ? String(existing()!.rules.min) : ''}
                                 error={fieldError('min')}
                             />
                             <TextField
                                 name="max"
                                 label={t('web.studio.fields.rule.max')}
                                 inputmode="decimal"
-                                value={existing?.rules.max != null ? String(existing.rules.max) : ''}
+                                value={existing()?.rules.max != null ? String(existing()!.rules.max) : ''}
                                 error={fieldError('max')}
                             />
                         </div>
@@ -701,7 +716,7 @@ function FieldEditorDialog(props: {
                                 type="checkbox"
                                 class="ui-switch"
                                 name="integer"
-                                checked={existing?.rules.integer ?? false}
+                                checked={existing()?.rules.integer ?? false}
                             />
                             <span>{t('web.studio.fields.rule.integer')}</span>
                         </label>
@@ -712,14 +727,14 @@ function FieldEditorDialog(props: {
                                 name="min_age"
                                 label={t('web.studio.fields.rule.min_age')}
                                 inputmode="numeric"
-                                value={existing?.rules.min_age != null ? String(existing.rules.min_age) : ''}
+                                value={existing()?.rules.min_age != null ? String(existing()!.rules.min_age) : ''}
                                 error={fieldError('min_age')}
                             />
                             <TextField
                                 name="max_age"
                                 label={t('web.studio.fields.rule.max_age')}
                                 inputmode="numeric"
-                                value={existing?.rules.max_age != null ? String(existing.rules.max_age) : ''}
+                                value={existing()?.rules.max_age != null ? String(existing()!.rules.max_age) : ''}
                                 error={fieldError('max_age')}
                             />
                         </div>
@@ -730,14 +745,14 @@ function FieldEditorDialog(props: {
                                 name="min_choices"
                                 label={t('web.studio.fields.rule.min_choices')}
                                 inputmode="numeric"
-                                value={existing?.rules.min_choices != null ? String(existing.rules.min_choices) : ''}
+                                value={existing()?.rules.min_choices != null ? String(existing()!.rules.min_choices) : ''}
                                 error={fieldError('min_choices')}
                             />
                             <TextField
                                 name="max_choices"
                                 label={t('web.studio.fields.rule.max_choices')}
                                 inputmode="numeric"
-                                value={existing?.rules.max_choices != null ? String(existing.rules.max_choices) : ''}
+                                value={existing()?.rules.max_choices != null ? String(existing()!.rules.max_choices) : ''}
                                 error={fieldError('max_choices')}
                             />
                         </div>

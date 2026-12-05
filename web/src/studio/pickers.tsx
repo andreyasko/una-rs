@@ -4,7 +4,7 @@
  * checkboxes, or their keys typed when una-rs won't list roles to the
  * viewer), the screens something is hidden on, and its platforms.
  */
-import { createEffect, createUniqueId, For, Show } from 'solid-js';
+import { createEffect, createMemo, createUniqueId, For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -29,14 +29,13 @@ export function useRoles() {
 /** A text field drawn from a value the screen keeps (not a form's). */
 export function PlainField(props: { label: string; help?: string; value: string; error?: string | null; readonly?: boolean; onInput: (v: string) => void; ui?: string; multiline?: boolean; type?: string }): JSX.Element {
     const id = `p-${createUniqueId()}`;
+    const value = createMemo(() => props.value);
+    const initial = untrack(value);
     let el: HTMLInputElement | HTMLTextAreaElement | undefined;
     // What was typed is the screen's value already; only a value set from elsewhere (Undo) is written back.
-    createEffect(
-        () => props.value,
-        (value) => {
-            if (el && el.value !== value) el.value = value;
-        },
-    );
+    createEffect(value, (next) => {
+        if (el && el.value !== next) el.value = next;
+    });
     const described = () => [props.help ? `${id}-help` : '', props.error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
     const attrs = () => ({
         id,
@@ -53,9 +52,9 @@ export function PlainField(props: { label: string; help?: string; value: string;
             </label>
             <Show
                 when={props.multiline}
-                fallback={<input {...attrs()} type={props.type ?? 'text'} ref={(x: HTMLInputElement) => ((el = x), (x.value = props.value))} onInput={(e) => props.onInput(e.currentTarget.value)} />}
+                fallback={<input {...attrs()} type={props.type ?? 'text'} ref={(x: HTMLInputElement) => ((el = x), (x.value = initial))} onInput={(e) => props.onInput(e.currentTarget.value)} />}
             >
-                <textarea {...attrs()} rows={4} ref={(x: HTMLTextAreaElement) => ((el = x), (x.value = props.value))} onInput={(e) => props.onInput(e.currentTarget.value)} />
+                <textarea {...attrs()} rows={4} ref={(x: HTMLTextAreaElement) => ((el = x), (x.value = initial))} onInput={(e) => props.onInput(e.currentTarget.value)} />
             </Show>
             <Show when={props.help}>
                 <span class="ui-help" id={`${id}-help`}>

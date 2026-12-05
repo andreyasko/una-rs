@@ -186,7 +186,9 @@ pub struct Launcher {
 #[utoipa::path(get, path = "/admin/studio/launcher", tag = "admin", operation_id = "getLauncher", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), responses((status = 200, body = Launcher)))]
 async fn launcher(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Launcher>> {
     studio_user(&state, &viewer)?;
-    let can_manage = viewer.studio_permissions(&state).contains(permissions::APPS);
+    let can_manage = viewer
+        .studio_permissions(&state)
+        .contains(permissions::APPS);
     let db = state.db().ro();
     let apps =
         sqlx::query!("SELECT app, featured, category FROM studio_apps ORDER BY position, app")
@@ -459,7 +461,9 @@ async fn update_category(
     let title = match input.title {
         None => current.title,
         Some(None) if builtin_position(&key).is_some() => None,
-        Some(None) => return Err(Error::invalid("title", "invalid_title", "Name the category.").into()),
+        Some(None) => {
+            return Err(Error::invalid("title", "invalid_title", "Name the category.").into());
+        }
         Some(Some(t)) => Some(t.trim().to_owned()),
     };
     let position = input.position.unwrap_or(current.position);
@@ -483,7 +487,16 @@ async fn update_category(
         "position": position,
         "visible_to_roles": roles,
     });
-    audit_in(&mut tx, &state, by, ip, "studio_category.update", &key, details).await?;
+    audit_in(
+        &mut tx,
+        &state,
+        by,
+        ip,
+        "studio_category.update",
+        &key,
+        details,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(LauncherCategory {
         key,

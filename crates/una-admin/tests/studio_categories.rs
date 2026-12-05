@@ -312,7 +312,10 @@ async fn role_visibility_filters_launcher_without_changing_api_permissions(pool:
     let boss_launcher = app.get("/api/v1/admin/studio/launcher", &boss.auth).await;
     assert_eq!(boss_launcher.status, StatusCode::OK);
     assert_eq!(boss_launcher.body["hidden_categories"], json!([]));
-    assert_eq!(boss_launcher.body["categories"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        boss_launcher.body["categories"].as_array().unwrap().len(),
+        2
+    );
 
     // Operator (no `studio.apps`) sees `ops` and has `system` hidden.
     let ops_launcher = app

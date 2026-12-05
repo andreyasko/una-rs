@@ -9,7 +9,9 @@
 
 mod admin;
 mod items;
+mod packs;
 pub mod schema;
+mod signals;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -108,6 +110,8 @@ impl Module for TypesModule {
         r.routes(
             OpenApiRouter::new()
                 .merge(admin::routes())
+                .merge(packs::routes())
+                .merge(signals::routes())
                 .merge(items::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));

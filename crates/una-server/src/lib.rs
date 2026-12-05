@@ -15,6 +15,7 @@
 
 mod jobs;
 mod modules;
+mod routes_cmd;
 mod upgrade;
 
 use std::future::Future;
@@ -185,6 +186,27 @@ enum Command<C: Commands> {
         #[arg(long, short, default_value = "openapi.json")]
         out: PathBuf,
     },
+    /// Inspect every HTTP route registered by this binary's modules (no database required).
+    Routes {
+        /// Filter by OpenAPI tag (e.g. `types`, `admin`, `posts`).
+        #[arg(long)]
+        tag: Option<String>,
+        /// Filter by HTTP method (e.g. `GET`, `POST`).
+        #[arg(long)]
+        method: Option<String>,
+        /// Filter to paths containing this substring.
+        #[arg(long)]
+        path: Option<String>,
+        /// Show only guest-accessible routes.
+        #[arg(long, conflicts_with = "admin_only")]
+        guest_only: bool,
+        /// Show only Studio admin routes.
+        #[arg(long, conflicts_with = "guest_only")]
+        admin_only: bool,
+        /// Output routes as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
@@ -282,6 +304,24 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
     let modules = site.modules;
     match cli.command {
         Command::Openapi { out } => write_openapi(&modules, &out),
+        Command::Routes {
+            tag,
+            method,
+            path,
+            guest_only,
+            admin_only,
+            json,
+        } => routes_cmd::run(
+            &modules,
+            &routes_cmd::RoutesFilter {
+                tag,
+                method,
+                path,
+                guest_only,
+                admin_only,
+                json,
+            },
+        ),
         Command::Migrate { status, dry_run } => {
             let config = init(cli.config.as_deref())?;
             // Before connecting: two modules that claim one version are a
@@ -1066,7 +1106,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "serve", "worker", "migrate", "upgrade", "openapi", "admin", "jobs", "count"
+                "serve", "worker", "migrate", "upgrade", "openapi", "routes", "admin", "jobs",
+                "count"
             ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
@@ -1098,8 +1139,12 @@ mod tests {
         assert_eq!(
             names,
             [
-                "serve", "worker", "migrate", "upgrade", "openapi", "admin", "jobs"
+                "serve", "worker", "migrate", "upgrade", "openapi", "routes", "admin", "jobs"
             ]
+        );
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "routes", "--tag", "types", "--json"])
+                .is_ok()
         );
         assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check"]).is_ok());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check", "--json"]).is_ok());

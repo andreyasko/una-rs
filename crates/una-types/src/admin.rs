@@ -39,7 +39,7 @@ pub struct ManifestsQuery {
     pub type_key: Option<String>,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateTypeDraftRequest {
     #[schema(example = "job_listing")]
     pub type_key: String,
@@ -305,6 +305,78 @@ async fn create_draft(
             published_at: None,
         }),
     ))
+}
+
+pub(crate) async fn publish_spec_in_tx(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    by: Id,
+    req: &CreateTypeDraftRequest,
+) -> una_core::Result<i32> {
+    let digest = manifest_digest(
+        &req.type_key,
+        (&req.label_en, &req.label_ru, &req.plural_en, &req.plural_ru),
+        &req.fields,
+    );
+    let fields_json = serde_json::to_value(&req.fields).map_err(anyhow::Error::from)?;
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        format!("una.type_manifest.{}", req.type_key)
+    )
+    .execute(&mut *tx)
+    .await?;
+    let prev = sqlx::query!(
+        "SELECT id, fields, disabled FROM type_manifests
+         WHERE type_key = $1 AND status = 'published'",
+        req.type_key,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let mut disabled = false;
+    if let Some(p) = &prev {
+        let prev_fields: Vec<TypeFieldSpec> =
+            serde_json::from_value(p.fields.clone()).unwrap_or_default();
+        check_compatibility(&mut *tx, &req.type_key, &prev_fields, &req.fields).await?;
+        disabled = p.disabled;
+        sqlx::query!(
+            "UPDATE type_manifests SET status = 'superseded', updated_at = now() WHERE id = $1",
+            p.id,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    let next_version = sqlx::query_scalar!(
+        r#"SELECT COALESCE(MAX(version), 0)::int + 1 AS "next!"
+           FROM type_manifests WHERE type_key = $1"#,
+        req.type_key,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let id = state.new_id()?;
+    sqlx::query!(
+        "INSERT INTO type_manifests
+             (id, type_key, version, status, label_en, label_ru, plural_en, plural_ru,
+              description_en, description_ru, icon, fields, digest, disabled,
+              created_by, published_by, published_at)
+         VALUES ($1, $2, $3, 'published', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, now())",
+        id.get(),
+        req.type_key,
+        next_version,
+        req.label_en,
+        req.label_ru,
+        req.plural_en,
+        req.plural_ru,
+        req.description_en,
+        req.description_ru,
+        req.icon,
+        fields_json,
+        digest,
+        disabled,
+        by.get(),
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(next_version)
 }
 
 async fn check_compatibility(

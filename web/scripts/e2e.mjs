@@ -1050,8 +1050,9 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clickOn('[data-ui="studio-switcher-trigger"]');
         await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/agents"]')`, 5000);
         await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
-        const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')}`, 8000);
+        const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
         check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+        await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
         await clickOn('[data-ui="rule-new"]');
         await until(`${ui('rule-create-dialog')}`, 5000);
         await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="name"]').focus()`);

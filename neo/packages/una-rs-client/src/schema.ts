@@ -1466,6 +1466,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/studio/apps/{app}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Moves a Studio app into a Launcher category (or resets it to its built-in
+         *     default when `category` is `null`).
+         */
+        put: operations["setAppCategory"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/studio/bookmarks/{app}": {
         parameters: {
             query?: never;
@@ -1481,6 +1501,47 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/studio/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds a custom Launcher category (or records custom order, title or role
+         *     visibility for a built-in category).
+         */
+        post: operations["createStudioCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/studio/categories/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes a custom category (or resets a built-in category's overrides),
+         *     returning any apps assigned to it back to their built-in defaults.
+         */
+        delete: operations["deleteStudioCategory"];
+        options?: never;
+        head?: never;
+        /** Updates a Launcher category's title, position or Studio-role visibility. */
+        patch: operations["updateStudioCategory"];
         trace?: never;
     };
     "/admin/studio/featured/{app}": {
@@ -1507,7 +1568,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The launcher's order, the site's featured apps and the viewer's bookmarks. */
+        /** The launcher's order, featured apps, bookmarks, categories and role visibility. */
         get: operations["getLauncher"];
         /** Sets the launcher's order for everyone. */
         put: operations["setLauncherOrder"];
@@ -6399,6 +6460,10 @@ export interface components {
              */
             sunset: string | null;
         };
+        AppCategory: {
+            app: string;
+            category: string;
+        };
         AssignedRole: {
             role: string;
             /** Format: date-time */
@@ -8144,6 +8209,40 @@ export interface components {
             featured: string[];
             /** @description The viewer's own pins. */
             bookmarks: string[];
+            /**
+             * @description Custom categories (and any built-in categories given custom order,
+             *     title, or role visibility), filtered to what this viewer sees.
+             *     Operators holding `studio.apps` receive every category so they can
+             *     manage them.
+             */
+            categories: components["schemas"]["LauncherCategory"][];
+            /**
+             * @description Explicit app-to-category placements; apps not listed stay in their
+             *     built-in category.
+             */
+            app_categories: components["schemas"]["AppCategory"][];
+            /**
+             * @description Keys of categories hidden from this viewer by `visible_to_roles`
+             *     (always empty for operators holding `studio.apps`).
+             */
+            hidden_categories: string[];
+        };
+        LauncherCategory: {
+            key: string;
+            /**
+             * @description Custom category label; `null` on a built-in category key keeps its
+             *     localized built-in title.
+             */
+            title: string | null;
+            /** Format: int32 */
+            position: number;
+            /**
+             * @description Studio roles that see this category in Studio's Launcher and App
+             *     Switcher. Empty means every operator with access to Studio sees it.
+             *     Always a UI grouping hint; API authorization stays on each route's
+             *     `x-una-permission`.
+             */
+            visible_to_roles: string[];
         };
         LauncherOrder: {
             /** @description Every app, in the new order. */
@@ -9010,6 +9109,26 @@ export interface components {
             currency: string;
             period?: components["schemas"]["Period"] | null;
         };
+        NewStudioCategory: {
+            /**
+             * @description Lowercase letters, digits, `_` and `-`, starting with a letter (`system`, `operations`).
+             * @example system
+             */
+            key: string;
+            /**
+             * @description Display title (1 to 64 characters). May be `null` only when overriding a
+             *     built-in category key, which keeps its localized built-in title.
+             * @example Operations
+             */
+            title?: string | null;
+            /** Format: int32 */
+            position?: number;
+            /**
+             * @description Studio role keys that see this category; empty shows it to everyone.
+             * @example []
+             */
+            visible_to_roles?: string[];
+        };
         NewStudioRole: {
             /**
              * @description Lowercase letters, digits and `_`, starting with a letter: `editor`.
@@ -9849,7 +9968,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -10491,6 +10610,14 @@ export interface components {
             /** @description The devices it takes push notifications on. */
             push_devices: components["schemas"]["PushDevice"][];
         };
+        SetAppCategory: {
+            /**
+             * @description Target category key (a row in `studio_categories` or one of the seven
+             *     built-in categories); `null` returns the app to its built-in default.
+             * @example system
+             */
+            category?: string | null;
+        };
         SetMessageRequest: {
             /**
              * @description 1 to 10000 characters of plain text. Arguments are written
@@ -10858,6 +10985,21 @@ export interface components {
              *     (`GET /profiles/fields`); the others stay as they are.
              */
             fields?: components["schemas"]["FieldInput"][];
+        };
+        UpdateStudioCategory: {
+            /**
+             * @description New title; `null` clears a built-in category's custom label back to its
+             *     localized default.
+             * @example Operations
+             */
+            title?: string | null;
+            /** Format: int32 */
+            position?: number | null;
+            /**
+             * @description Studio role keys that see this category; `[]` shows it to everyone.
+             * @example []
+             */
+            visible_to_roles?: string[] | null;
         };
         UploadForm: {
             /** Format: binary */
@@ -18168,6 +18310,67 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    setAppCategory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAppCategory"];
+            };
+        };
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown category key. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     bookmarkApp: {
         parameters: {
             query?: never;
@@ -18218,6 +18421,187 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createStudioCategory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStudioCategory"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LauncherCategory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An unknown Studio role in `visible_to_roles`. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `category_taken`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteStudioCategory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateStudioCategory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStudioCategory"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LauncherCategory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

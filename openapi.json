@@ -8897,6 +8897,113 @@
         ]
       }
     },
+    "/admin/studio/apps/{app}/category": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Moves a Studio app into a Launcher category (or resets it to its built-in\ndefault when `category` is `null`).",
+        "operationId": "setAppCategory",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAppCategory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "description": "Unknown category key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      }
+    },
     "/admin/studio/bookmarks/{app}": {
       "put": {
         "tags": [
@@ -8999,6 +9106,321 @@
           "studio",
           "social.moderate",
           "admin.assign_roles"
+        ]
+      }
+    },
+    "/admin/studio/categories": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a custom Launcher category (or records custom order, title or role\nvisibility for a built-in category).",
+        "operationId": "createStudioCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStudioCategory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LauncherCategory"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "description": "An unknown Studio role in `visible_to_roles`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`category_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/admin/studio/categories/{key}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes a custom category (or resets a built-in category's overrides),\nreturning any apps assigned to it back to their built-in defaults.",
+        "operationId": "deleteStudioCategory",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Updates a Launcher category's title, position or Studio-role visibility.",
+        "operationId": "updateStudioCategory",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStudioCategory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LauncherCategory"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.apps"
         ]
       }
     },
@@ -9108,7 +9530,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The launcher's order, the site's featured apps and the viewer's bookmarks.",
+        "summary": "The launcher's order, featured apps, bookmarks, categories and role visibility.",
         "operationId": "getLauncher",
         "responses": {
           "200": {
@@ -32092,6 +32514,21 @@
           }
         }
       },
+      "AppCategory": {
+        "type": "object",
+        "required": [
+          "app",
+          "category"
+        ],
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        }
+      },
       "AssignedRole": {
         "type": "object",
         "required": [
@@ -37088,7 +37525,10 @@
         "required": [
           "order",
           "featured",
-          "bookmarks"
+          "bookmarks",
+          "categories",
+          "app_categories",
+          "hidden_categories"
         ],
         "properties": {
           "order": {
@@ -37111,6 +37551,59 @@
               "type": "string"
             },
             "description": "The viewer's own pins."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LauncherCategory"
+            },
+            "description": "Custom categories (and any built-in categories given custom order,\ntitle, or role visibility), filtered to what this viewer sees.\nOperators holding `studio.apps` receive every category so they can\nmanage them."
+          },
+          "app_categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppCategory"
+            },
+            "description": "Explicit app-to-category placements; apps not listed stay in their\nbuilt-in category."
+          },
+          "hidden_categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys of categories hidden from this viewer by `visible_to_roles`\n(always empty for operators holding `studio.apps`)."
+          }
+        }
+      },
+      "LauncherCategory": {
+        "type": "object",
+        "required": [
+          "key",
+          "position",
+          "visible_to_roles",
+          "title"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom category label; `null` on a built-in category key keeps its\nlocalized built-in title."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visible_to_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Studio roles that see this category in Studio's Launcher and App\nSwitcher. Empty means every operator with access to Studio sees it.\nAlways a UI grouping hint; API authorization stays on each route's\n`x-una-permission`."
           }
         }
       },
@@ -39500,6 +39993,39 @@
           }
         }
       },
+      "NewStudioCategory": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Lowercase letters, digits, `_` and `-`, starting with a letter (`system`, `operations`).",
+            "example": "system"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display title (1 to 64 characters). May be `null` only when overriding a\nbuilt-in category key, which keeps its localized built-in title.",
+            "example": "Operations"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "visible_to_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Studio role keys that see this category; empty shows it to everyone.",
+            "example": []
+          }
+        }
+      },
       "NewStudioRole": {
         "type": "object",
         "required": [
@@ -41822,6 +42348,7 @@
           "block_limit",
           "blocked",
           "category_not_empty",
+          "category_taken",
           "comments_closed",
           "confirm_with_password",
           "confirmation_required",
@@ -43736,6 +44263,19 @@
           }
         }
       },
+      "SetAppCategory": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target category key (a row in `studio_categories` or one of the seven\nbuilt-in categories); `null` returns the app to its built-in default.",
+            "example": "system"
+          }
+        }
+      },
       "SetMessageRequest": {
         "type": "object",
         "required": [
@@ -44717,6 +45257,37 @@
               "$ref": "#/components/schemas/FieldInput"
             },
             "description": "The profile's fields to change, of those its edit form shows\n(`GET /profiles/fields`); the others stay as they are."
+          }
+        }
+      },
+      "UpdateStudioCategory": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New title; `null` clears a built-in category's custom label back to its\nlocalized default.",
+            "example": "Operations"
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "visible_to_roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Studio role keys that see this category; `[]` shows it to everyone.",
+            "example": []
           }
         }
       },

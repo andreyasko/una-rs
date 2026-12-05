@@ -206,7 +206,7 @@ export function UiShowcase(): JSX.Element {
                     </ToolBar>
                 </div>
 
-                <nav class="ui-tab-list ui-tab-bar" aria-label="Component sections" data-ui="ui-sections" data-vt-tabs>
+                <nav class="ui-tab-list ui-tab-bar" aria-label="Component sections" data-ui="ui-sections" data-vt-nav data-vt-indicator="line">
                     <For each={TABS}>
                         {(tab) => (
                             <a class="ui-tab" href={tab.path} {...KEEP_SCROLL} data-section={tab.id} aria-current={activeSection() === tab.id ? 'page' : undefined}>

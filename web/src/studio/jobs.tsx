@@ -113,7 +113,7 @@ export function Jobs(): JSX.Element {
         }
     };
 
-    void fetchPage(filters(), false);
+    queueMicrotask(() => void fetchPage(filters(), false));
 
     const refreshAll = async () => {
         setDetails({});

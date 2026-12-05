@@ -21,7 +21,7 @@
  * with UI SDK's command behind ui/command.tsx.
  */
 import { createSignal, onCleanup } from 'solid-js';
-import { useNavigate } from '../app/router';
+import { useLocation, useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, type Profile } from '../app/api';
 import { profilePath } from '../app/embedded';
@@ -63,7 +63,9 @@ export function PaletteHost(): JSX.Element {
 }
 
 export function Palette(props: { open: boolean; opener: Element | null; typed?: string; onOpenChange: (open: boolean) => void }): JSX.Element {
+    const location = useLocation();
     const navigate = useNavigate();
+    const inStudio = () => (location.pathname === '/studio' || location.pathname.startsWith('/studio/')) && canOpenStudio(me());
     const icon = (name: string) => () => <Icon name={name} />;
 
     const goTo = (): CommandEntry[] => {
@@ -100,9 +102,13 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
     const actions = (): CommandEntry[] => {
         const m = me();
         const list: CommandEntry[] = [];
-        if (m) list.push({ value: 'go:/posts/new', label: t('menu.new_post'), icon: icon('square-pen') });
-        for (const p of m && m.profiles.length > 1 ? m.profiles : []) {
-            if (p.id !== m!.active_profile_id) list.push({ value: `switch:${p.id}`, label: t('web.palette.switch', { name: p.display_name }), hint: p.handle ? '@' + p.handle : undefined, icon: icon('arrow-left-right') });
+        if (inStudio()) {
+            list.push({ value: 'go:/', label: t('web.studio.back_to_site'), icon: icon('house') });
+        } else {
+            if (m) list.push({ value: 'go:/posts/new', label: t('menu.new_post'), icon: icon('square-pen') });
+            for (const p of m && m.profiles.length > 1 ? m.profiles : []) {
+                if (p.id !== m!.active_profile_id) list.push({ value: `switch:${p.id}`, label: t('web.palette.switch', { name: p.display_name }), hint: p.handle ? '@' + p.handle : undefined, icon: icon('arrow-left-right') });
+            }
         }
         for (const theme of ['light', 'dark', 'system'] as Theme[]) {
             list.push({ value: `theme:${theme}`, label: t('web.palette.theme', { theme: t(`web.display.theme.${theme}`) }), keywords: [t('web.display.theme')], icon: icon('sun-moon') });
@@ -127,7 +133,7 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         running?.abort();
         const q = query.trim();
         setWords('');
-        if (!searchable(q)) {
+        if (inStudio() || !searchable(q)) {
             setFound({ people: [], groups: [] });
             setStatus('idle');
             return;
@@ -156,17 +162,23 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         }, 250);
     };
 
-    const sections = (): CommandSection[] => [
-        { label: t('web.palette.go'), items: goTo() },
-        { label: t('web.palette.people'), items: found().people },
-        { label: t('web.palette.groups'), items: found().groups },
-        { label: t('menu.studio'), items: studio() },
-        { label: t('web.palette.actions'), items: actions() },
-        {
-            label: t('web.palette.search'),
-            items: words() ? [{ value: `go:${searchPath(words())}`, label: t('web.palette.search_all', { query: words() }), found: true, icon: () => <Magnifier /> }] : [],
-        },
-    ];
+    const sections = (): CommandSection[] =>
+        inStudio()
+            ? [
+                  { label: t('menu.studio'), items: studio() },
+                  { label: t('web.palette.actions'), items: actions() },
+              ]
+            : [
+                  { label: t('web.palette.go'), items: goTo() },
+                  { label: t('web.palette.people'), items: found().people },
+                  { label: t('web.palette.groups'), items: found().groups },
+                  { label: t('menu.studio'), items: studio() },
+                  { label: t('web.palette.actions'), items: actions() },
+                  {
+                      label: t('web.palette.search'),
+                      items: words() ? [{ value: `go:${searchPath(words())}`, label: t('web.palette.search_all', { query: words() }), found: true, icon: () => <Magnifier /> }] : [],
+                  },
+              ];
 
     const run = (value: string) => {
         const at = value.indexOf(':');
@@ -201,9 +213,9 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
             typed={props.typed}
             onRun={run}
             text={{
-                title: t('web.palette.title'),
-                input: t('web.palette.input'),
-                placeholder: t('web.palette.placeholder'),
+                title: inStudio() ? t('web.studio.search_title') : t('web.palette.title'),
+                input: inStudio() ? t('web.studio.search_title') : t('web.palette.input'),
+                placeholder: inStudio() ? t('web.studio.search_placeholder') : t('web.palette.placeholder'),
                 searching: t('web.palette.searching'),
                 failed: t('web.palette.failed'),
                 prompt: t('web.palette.min'),

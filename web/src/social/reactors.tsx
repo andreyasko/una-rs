@@ -65,7 +65,7 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
             put(kind, (l) => ({ ...l, loading: false, error: e }));
         }
     };
-    void load(null, false);
+    queueMicrotask(() => void load(null, false));
 
     const choose = (kind: string | null, focus: boolean) => {
         setAt(kind);

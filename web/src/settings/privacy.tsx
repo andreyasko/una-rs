@@ -40,7 +40,7 @@ function Privacy(props: { profile: string }): JSX.Element {
         setFailure(null);
         return loadProfileForm(props.profile).then(setForm, setFailure);
     };
-    void load();
+    queueMicrotask(() => void load());
     const values = () => (form()?.values ?? {}) as Record<string, unknown>;
     const fields = () => privacyFields((form()?.fields ?? []) as FormHint[], values());
     const patch = (body: Record<string, unknown>) => send('PATCH', `/profiles/${encodeURIComponent(props.profile)}`, body);
@@ -194,7 +194,7 @@ function Defaults(): JSX.Element {
         setFailure(null);
         return loadContentDefaults().then((d) => setAudience(d.audience), setFailure);
     };
-    void load();
+    queueMicrotask(() => void load());
     return (
         <section class="card" aria-labelledby="privacy-defaults-heading" data-ui="privacy-defaults">
             <h2 id="privacy-defaults-heading">{t('web.settings.privacy.defaults')}</h2>

@@ -29,7 +29,7 @@ export function Toasts(props: {
             else if (note.kind === 'success') toaster.success(note.title, options);
             else toaster(note.title, options);
         });
-        onCleanup(stop);
+        return stop;
     });
     onCleanup(() => toaster.dismiss());
     return (

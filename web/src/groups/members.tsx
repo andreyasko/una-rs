@@ -106,7 +106,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
             setLoading(false);
         }
     }
-    void more(true);
+    queueMicrotask(() => void more(true));
 
     /** Takes the row out, and puts focus on the row that took its place, or on the list's tabs. */
     function leaveRow(id: string) {

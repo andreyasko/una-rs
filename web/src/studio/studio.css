@@ -1,14 +1,111 @@
-/* Studio's layout: a rail of areas beside the area; on phones the rail is a strip that scrolls sideways. */
-.studio { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); gap: var(--space-5); max-inline-size: 1280px; margin-inline: auto; padding: var(--space-5) var(--space-4); }
-.studio-rail { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); align-self: start; }
-.studio-rail-title { margin: 0 0 var(--space-2); padding-inline: var(--space-3); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
-.studio-rail ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.studio-rail a { display: block; padding: 7px var(--space-3); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; }
-.studio-rail a:hover { background: var(--surface-2); }
-.studio-rail a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-.studio-main { min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
-.studio-head h1 { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
-.studio-head p { margin: 0; }
+/* Studio OS shell: dedicated top bar (breadcrumb, dock, Studio utilities) above a full-width app workspace. */
+.studio-os { min-block-size: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+.studio-bar {
+    position: sticky; inset-block-start: 0; z-index: 25;
+    display: flex; align-items: center; gap: var(--space-3);
+    min-block-size: var(--bar-height); padding: var(--space-2) var(--space-4);
+    background: var(--block); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: var(--shadow-header);
+}
+.studio-bar-start { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; flex: 1 1 auto; }
+.studio-bar-end { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-start: auto; }
+.studio-brand {
+    display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
+    padding: 4px var(--space-2) 4px 4px; border-radius: var(--radius-control);
+    color: var(--fg); text-decoration: none; font-weight: 700;
+    transition: background var(--dur-fast);
+}
+.studio-brand:hover { background: var(--tint); }
+.studio-brand-name { white-space: nowrap; }
+.studio-sep { inline-size: 1px; block-size: 18px; background: var(--line-strong); flex: none; }
+.studio-crumb { display: flex; align-items: center; min-inline-size: 0; }
+.studio-crumb-app {
+    display: inline-flex; align-items: center; gap: var(--space-2); min-inline-size: 0;
+    padding: 4px var(--space-2) 4px 4px; border-radius: var(--radius-control);
+    color: var(--fg); text-decoration: none; font-weight: 600;
+    transition: background var(--dur-fast);
+}
+.studio-crumb-app:hover { background: var(--tint); }
+.studio-crumb-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-search-wrap { position: relative; display: flex; align-items: center; flex: 0 1 18rem; min-inline-size: 0; inline-size: 100%; }
+.studio-search-icon { position: absolute; inset-inline-start: var(--space-3); color: var(--muted); display: inline-grid; pointer-events: none; }
+/* control-exception: inline search icon sits inside the start edge of the launcher filter input. */
+.studio-search { inline-size: 100%; padding-inline-start: calc(var(--space-3) + 24px); }
+
+/* Studio Dock: featured & bookmarked apps, divider, recent apps; carries data-vt-nav for horizontal pill glide. */
+.studio-dock { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: var(--radius-control); background: var(--tint); flex: none; }
+.studio-dock-item {
+    position: relative; display: inline-grid; place-items: center; inline-size: var(--control-sm); block-size: var(--control-sm);
+    border-radius: var(--radius-s); color: var(--fg); text-decoration: none;
+    transition: background var(--dur-fast);
+}
+.studio-dock-item:hover { background: var(--tint-hover); }
+.studio-dock-item[aria-current='page'] { background: var(--accent-soft); }
+.studio-dock[data-has-indicator] .studio-dock-item[aria-current='page'] { background: transparent; }
+.studio-dock-dot { position: absolute; inset-block-start: 3px; inset-inline-end: 3px; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
+
+/* Categorized App Switcher & Studio notices popovers. */
+.switcher-body { display: grid; gap: var(--space-3); }
+.switcher-home, .switcher-item {
+    display: flex; align-items: center; gap: var(--space-2);
+    padding: 6px var(--space-2); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; font-size: var(--text-s); font-weight: 500;
+}
+.switcher-home:hover, .switcher-item:hover { background: var(--surface-2); }
+.switcher-home[aria-current='page'], .switcher-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.switcher-group { display: grid; gap: var(--space-1); }
+.switcher-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.studio-notice-link { color: var(--fg); text-decoration: none; }
+.studio-notice-link:hover { color: var(--accent-strong); }
+.studio-notices-btn { position: relative; }
+.studio-notices-btn .badge { position: absolute; inset-block-start: 0; inset-inline-end: -4px; }
+
+/* App icon badges: clean category-tinted tiles in both light and dark modes. */
+.app-badge {
+    flex: none; display: inline-grid; place-items: center;
+    inline-size: 38px; block-size: 38px; border-radius: var(--radius-m);
+    background: var(--accent-soft); color: var(--accent-strong);
+}
+.app-badge.sm { inline-size: 28px; block-size: 28px; border-radius: var(--radius-s); }
+.app-badge[data-cat='appearance'] { background: color-mix(in srgb, #ec4899 14%, transparent); color: #be185d; }
+.app-badge[data-cat='structure'] { background: color-mix(in srgb, #6366f1 14%, transparent); color: #4338ca; }
+.app-badge[data-cat='content'] { background: color-mix(in srgb, #f59e0b 16%, transparent); color: #b45309; }
+.app-badge[data-cat='actors'] { background: color-mix(in srgb, #10b981 14%, transparent); color: #047857; }
+.app-badge[data-cat='system'] { background: color-mix(in srgb, #64748b 16%, transparent); color: var(--fg); }
+.app-badge[data-cat='agents'] { background: color-mix(in srgb, #8b5cf6 15%, transparent); color: #6d28d9; }
+.app-badge[data-cat='extensions'] { background: color-mix(in srgb, #06b6d4 15%, transparent); color: #0e7490; }
+:root[data-theme='dark'] .app-badge[data-cat='appearance'] { color: #f9a8d4; }
+:root[data-theme='dark'] .app-badge[data-cat='structure'] { color: #a5b4fc; }
+:root[data-theme='dark'] .app-badge[data-cat='content'] { color: #fcd34d; }
+:root[data-theme='dark'] .app-badge[data-cat='actors'] { color: #6ee7b7; }
+:root[data-theme='dark'] .app-badge[data-cat='agents'] { color: #c4b5fd; }
+:root[data-theme='dark'] .app-badge[data-cat='extensions'] { color: #67e8f9; }
+
+/* Full-width Studio workspace (no persistent sidebar). */
+.studio-workspace {
+    inline-size: 100%; max-inline-size: 1320px; margin-inline: auto;
+    padding: var(--space-5) var(--space-4) var(--space-7);
+    min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start;
+}
+.studio-head-row { display: flex; align-items: center; gap: var(--space-3); }
+.studio-head-words { min-inline-size: 0; }
+.studio-head h1, .launcher-head h1 { margin: 0 0 2px; font-size: var(--text-xl); }
+.studio-head p, .launcher-head p { margin: 0; }
+.launcher-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.launcher-head-words { min-inline-size: 0; }
+.launcher-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.launcher-library { display: grid; gap: var(--space-4); }
+.launcher-library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.launcher-library-head .card-title { margin: 0; }
+.category-pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.launcher-categories { display: grid; gap: var(--space-5); }
+.launcher-group { display: grid; gap: var(--space-2); border-radius: var(--radius-m); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
+.launcher-group.drop-target { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); padding: var(--space-3); }
+.launcher-group .tiles { margin-block-end: 0; }
+.category-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.category-head .eyebrow { margin: 0; }
+.category-roles { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.category-actions { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
+.category-drop-empty { margin: 0; padding: var(--space-3) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-m); font-size: var(--text-s); }
 .api-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }
 /* Routes are long unbroken words ("PUT /admin/accounts/{id}/roles/{role}"): they wrap rather than widen the page at 320 px. */
 .api-list code, code.wrap { overflow-wrap: anywhere; }
@@ -42,15 +139,20 @@
 .stat-link { display: grid; color: inherit; text-decoration: none; }
 .stat-figure { font-size: var(--text-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--muted); font-size: var(--text-s); }
-.tiles { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-3); }
+.tiles { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: var(--space-3); }
 .tile { position: relative; }
-.tile-link { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); padding-inline-end: 44px; block-size: 100%; border: 1px solid var(--line); border-radius: var(--radius-m); color: var(--fg); text-decoration: none; align-content: start; }
-.tile-link:hover { background: var(--surface-2); }
+.tile-customizing { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.tile-customizing .tile-link { border: 0; border-radius: var(--radius-m) var(--radius-m) 0 0; flex: 1 1 auto; }
+.tile-category-bar { padding: var(--space-2) var(--space-3); border-block-start: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--radius-m) var(--radius-m); }
+.tile-category-bar .ui-select-field { inline-size: 100%; }
+.tile-link { display: grid; gap: var(--space-2); padding: var(--space-4); block-size: 100%; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--fg); text-decoration: none; align-content: start; transition: border-color var(--dur-fast), background var(--dur-fast); }
+.tile-link:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.tile-top { display: flex; align-items: center; gap: var(--space-2); padding-inline-end: 40px; }
 .tile-name { font-weight: 600; }
 .tile-about { font-size: var(--text-s); }
 .tile-link .chip { justify-self: start; }
-.tile-pin { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }
-.tile-pin[aria-pressed='true'] { color: var(--accent-strong); }
+.tile-tools { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); display: inline-flex; align-items: center; gap: 2px; }
+.tile-pin-btn[aria-pressed='true'], .tile-tools [data-ui='feature'][aria-pressed='true'] { color: var(--accent-strong); }
 .glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); margin: 0; }
 .figures dd { margin: 2px 0 0; font-size: var(--text-l); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -63,6 +165,7 @@
 .settings-groups a { display: block; padding: 6px var(--space-2); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; }
 .settings-groups a:hover { background: var(--surface-2); }
 .settings-groups a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.settings-nav[data-has-indicator] .settings-groups a[aria-current='page'] { background: transparent; }
 .setting-group { border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-4); display: grid; gap: var(--space-1); min-inline-size: 0; }
 .setting-group legend { font-weight: 600; font-size: var(--text-s); padding-inline: var(--space-1); }
 .setting-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--space-3); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
@@ -115,19 +218,23 @@
 
 @media (max-width: 960px) {
     .settings { grid-template-columns: minmax(0, 1fr); }
-    .settings-nav { position: static; max-block-size: none; }
+    .settings-nav { position: relative; max-block-size: none; }
     /* The groups as a select: the form starts right under it. */
     .settings-select { display: grid; margin-block-end: 0; }
     .settings-groups.all { display: none; }
 }
 
+@media (max-width: 1023px) {
+    .studio-dock { display: none; }
+    .studio-cmd-btn .search-key { display: none; }
+}
+
 @media (max-width: 760px) {
-    .studio { grid-template-columns: minmax(0, 1fr); padding-block-start: var(--space-3); gap: var(--space-3); }
-    .studio-rail { position: static; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-1); }
-    .studio-rail-title { display: none; }
-    .studio-rail ul { display: flex; gap: var(--space-1); inline-size: max-content; }
-    .studio-rail a { white-space: nowrap; border: 1px solid var(--line); border-radius: var(--radius-full); padding: 5px 12px; }
-    .studio .card { padding: var(--space-4); }
+    .studio-bar { flex-wrap: wrap; padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+    .studio-brand-name, .studio-site-label, .studio-switcher-label { display: none; }
+    .studio-search-wrap { flex: 1 1 10rem; }
+    .studio-workspace { padding: var(--space-4) var(--space-3) var(--space-6); gap: var(--space-3); }
+    .studio-workspace .card { padding: var(--space-4); }
     .figures { grid-template-columns: minmax(0, 1fr); }
     .ui-grid tbody th[scope='row'], .ui-grid thead th:first-child { min-inline-size: 150px; }
     .row-actions { white-space: normal; }
@@ -135,8 +242,8 @@
 }
 
 /* Inside grids and tabs, a wide table scrolls in its own box rather than widening the page. */
-.studio .stack, .studio .ui-tabs, .studio .ui-tab-panel { min-inline-size: 0; }
-.studio .stack { grid-template-columns: minmax(0, 1fr); }
+.studio-workspace .stack, .studio-workspace .ui-tabs, .studio-workspace .ui-tab-panel { min-inline-size: 0; }
+.studio-workspace .stack { grid-template-columns: minmax(0, 1fr); }
 .table .chips { display: flex; margin-block: var(--space-1); }
 .table .chip { white-space: nowrap; }
 
@@ -181,3 +288,16 @@
 .paused-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface-2); }
 .job-error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-inline-size: 28rem; }
 .job-payload { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--surface); border: 1px solid var(--line); overflow-x: auto; max-block-size: 18rem; font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Profile fields & lists, plus checkbox groups in dialogs. */
+.field-checks, .checks { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-s); }
+
+/* Scoped view transitions: pin the Studio OS top bar (and inner navs when they drive the transition). */
+:root[data-vt] .studio-bar { view-transition-name: vt-studio-bar; }
+:root[data-vt] .studio-workspace:has([data-vt-active]) > .studio-head { view-transition-name: vt-studio-head; }
+:root[data-vt] .settings-nav[data-vt-active] { view-transition-name: vt-settings-nav; }
+::view-transition-group(vt-studio-bar), ::view-transition-new(vt-studio-bar),
+::view-transition-group(vt-studio-head), ::view-transition-new(vt-studio-head),
+::view-transition-group(vt-settings-nav), ::view-transition-new(vt-settings-nav) { animation: none; }
+::view-transition-old(vt-studio-bar), ::view-transition-old(vt-studio-head), ::view-transition-old(vt-settings-nav) { display: none; }

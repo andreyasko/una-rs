@@ -1,23 +1,26 @@
 /**
- * Studio, a section of the app under `/studio` with the same session
- * (review.md, stage 2, "One app, one session"). The rail lists the areas
- * the viewer's Studio permissions open (areas.ts, access.ts), each a lazy
- * chunk of its own; an area they can't open says so and loads nothing.
- * Everything here is a lazy chunk the member entry never imports
- * (scripts/check-build.mjs). docs/web-studio.md describes each screen.
+ * Studio's standalone OS shell under `/studio` (same session, lazy chunk,
+ * completely detached from the member site's top bar and rail). Renders the
+ * dedicated StudioBar (Breadcrumb + Launcher search + Dock + Studio notices +
+ * Back to site) above the full-width app workspace, so every app has at most
+ * one level of inner navigation.
  */
-import { createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
-import { patient } from '../app/chunks';
-import { useLocation } from '../app/router';
+import { createEffect, createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { t } from '../app/i18n';
-import { me } from '../app/session';
+import { patient } from '../app/chunks';
 import { gate } from '../app/embedded';
 import { answers } from '../app/gate';
-import { NotFound } from '../pages/not-found';
+import { t } from '../app/i18n';
+import { useLocation } from '../app/router';
+import { me } from '../app/session';
+import { installShortcut } from '../frame/shortcut';
 import { useTitle } from '../frame/title';
+import { NotFound } from '../pages/not-found';
 import { opens } from './access';
-import { AREAS, areaPath } from './areas';
+import { areaBySlug } from './areas';
+import { StudioBar } from './bar';
+import { AppBadge } from './icons';
+import { createStudioShell } from './launcher';
 import { useLeaveGuard } from './unsaved';
 import './studio.css';
 
@@ -30,45 +33,51 @@ const Audit = lazy(patient(() => import('./audit').then((m) => ({ default: m.Aud
 const Jobs = lazy(patient(() => import('./jobs').then((m) => ({ default: m.Jobs }))));
 const Languages = lazy(patient(() => import('./languages').then((m) => ({ default: m.Languages }))));
 const Pages = lazy(patient(() => import('./pages').then((m) => ({ default: m.Pages }))));
+const Fields = lazy(patient(() => import('./fields').then((m) => ({ default: m.Fields }))));
 const Modules = lazy(patient(() => import('./modules').then((m) => ({ default: m.Modules }))));
 const Agents = lazy(patient(() => import('./agents').then((m) => ({ default: m.Agents }))));
 const Moderation = lazy(patient(() => import('./moderation').then((m) => ({ default: m.Moderation }))));
 const LeaveDialog = lazy(patient(() => import('./leave').then((m) => ({ default: m.LeaveDialog }))));
 
 export function Studio(): JSX.Element {
+    installShortcut();
     const location = useLocation();
+    const shell = createStudioShell();
     const parts = createMemo(() => location.pathname.replace(/^\/studio\/?/, '').split('/'));
     const slug = () => parts()[0] || 'home';
-    const area = () => AREAS.find((a) => a.slug === slug());
-    const shown = () => AREAS.filter(opens);
+    const area = () => areaBySlug(slug());
+
+    // Record every opened app so the Dock's recent strip reflects the operator's active workflow.
+    createEffect(
+        () => area()?.app,
+        (app) => {
+            if (app && app !== 'dashboard') shell.recordVisit(app);
+        },
+    );
+
     // An unknown area is the not-found page, which names itself.
     useTitle(() => (area() ? t(`web.studio.area.${slug()}`) : null));
     // Unsaved changes in an editor are asked about before a navigation takes them away (unsaved.ts).
     const guard = useLeaveGuard();
+
     return (
-        <div class="studio" data-ui="studio">
-            <nav class="studio-rail" aria-label={t('menu.studio')}>
-                <p class="studio-rail-title">{t('menu.studio')}</p>
-                <ul>
-                    <For each={shown()}>
-                        {(a) => (
-                            <li>
-                                <a href={areaPath(a.slug)} aria-current={slug() === a.slug ? 'page' : undefined} data-ui="studio-area" data-area={a.slug}>
-                                    {t(`web.studio.area.${a.slug}`)}
-                                </a>
-                            </li>
-                        )}
-                    </For>
-                </ul>
-            </nav>
-            <div class="studio-main" data-ui="studio-main">
+        <div class="studio-os" data-ui="studio">
+            <StudioBar shell={shell} slug={slug()} area={area()} />
+            <div class="studio-workspace" data-ui="studio-main">
                 <Show when={area()} fallback={<NotFound />}>
                     {(a) => (
                         <>
-                            <header class="studio-head">
-                                <h1>{t(`web.studio.area.${a().slug}`)}</h1>
-                                <p class="muted">{t(`web.studio.area.${a().slug}.about`)}</p>
-                            </header>
+                            <Show when={a().slug !== 'home'}>
+                                <header class="studio-head">
+                                    <div class="studio-head-row">
+                                        <AppBadge icon={a().icon} category={a().category} />
+                                        <div class="studio-head-words">
+                                            <h1>{t(`web.studio.area.${a().slug}`)}</h1>
+                                            <p class="muted">{t(`web.studio.area.${a().slug}.about`)}</p>
+                                        </div>
+                                    </div>
+                                </header>
+                            </Show>
                             <Show when={me() && !me()!.account.two_factor}>
                                 <p class="notice warn" role="note" data-ui="two-factor-notice">
                                     {t('problem.two_factor_required')}{' '}
@@ -83,7 +92,7 @@ export function Studio(): JSX.Element {
                                 <Loading fallback={<div class="card" aria-busy="true" />}>
                                     <Switch fallback={<Placeholder api={a().api ?? []} />}>
                                         <Match when={a().slug === 'home'}>
-                                            <Home />
+                                            <Home shell={shell} />
                                         </Match>
                                         <Match when={a().slug === 'settings'}>
                                             <Settings group={parts()[1]} />
@@ -108,6 +117,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'pages'}>
                                             <Pages parts={parts()} />
+                                        </Match>
+                                        <Match when={a().slug === 'fields'}>
+                                            <Fields />
                                         </Match>
                                         <Match when={a().slug === 'modules'}>
                                             <Modules />

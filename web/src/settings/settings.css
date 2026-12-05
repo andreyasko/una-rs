@@ -23,6 +23,7 @@
 }
 .settings-link:hover { background: var(--surface-2); }
 .settings-link[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.settings-list[data-has-indicator] .settings-link[aria-current='page'] { background: transparent; }
 .settings-mark { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; background: var(--danger); color: var(--on-danger); font-size: 12px; font-weight: 800; }
 .settings-switch { position: relative; }
 .settings-switch-list { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + 4px); min-inline-size: 220px; list-style: none; margin: 0; padding: var(--space-1); box-shadow: var(--shadow-2); }
@@ -56,7 +57,11 @@
 @container settings (min-width: 720px) {
     .settings { grid-template-columns: 240px minmax(0, 1fr); }
     .settings-list { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); }
+    /* Side by side, the vertical menu stays pinned while its active indicator glides and only the pane slides vertically. */
+    :root[data-vt] .settings-list[data-vt-active] { view-transition-name: vt-settings-nav; }
 }
+::view-transition-group(vt-settings-nav), ::view-transition-new(vt-settings-nav) { animation: none; }
+::view-transition-old(vt-settings-nav) { display: none; }
 @container settings (min-width: 720px) and (max-width: 899px) {
     .settings { grid-template-columns: 220px minmax(0, 1fr); }
 }

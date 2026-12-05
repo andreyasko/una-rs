@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT app, featured FROM studio_apps ORDER BY position, app",
+  "query": "SELECT app, featured, category FROM studio_apps ORDER BY position, app",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "featured"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "category",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_apps",
+            "name": "category"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "edd59f3c4632d89c4798dc97e8dc2548f9b29c158f8eb70bbbdd5e81340ca39c"
+  "hash": "cc887fec9a04e5a124ed3f4127609930461a9e37f3cc0abeb424aeb5fa11b0e8"
 }

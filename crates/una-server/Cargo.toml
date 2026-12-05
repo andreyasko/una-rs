@@ -41,6 +41,7 @@ una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-social = { workspace = true }
 una-timeline = { workspace = true }
+una-types = { workspace = true }
 una-web = { workspace = true }
 
 anyhow = { workspace = true }

@@ -1145,9 +1145,9 @@ mod tests {
         };
         let platform = names(super::platform_modules());
         let standard = names(super::standard_modules());
-        assert_eq!(platform.len(), 16);
-        assert_eq!(standard.len(), 29);
-        assert_eq!(standard[..16], platform[..]);
+        assert_eq!(platform.len(), 17);
+        assert_eq!(standard.len(), 30);
+        assert_eq!(standard[..17], platform[..]);
         assert!(una_kernel::Registry::build(&super::platform_modules()).is_ok());
         assert!(una_kernel::Registry::build(&super::standard_modules()).is_ok());
     }

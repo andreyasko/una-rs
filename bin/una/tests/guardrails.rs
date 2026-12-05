@@ -155,6 +155,20 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listTypeManifests",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/types".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listTypeItems",
+        viewer: As::Guest,
+        path: |_| "/api/v1/types/job_listing/items".into(),
+        warm: 3,
+        cold: 4,
+    },
+    Budget {
         operation: "listMessageOverrides",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/i18n".into(),
@@ -769,6 +783,10 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     (
         "listProfileFields",
         "set up by admins; at most 100 per kind",
+    ),
+    (
+        "listPublicTypes",
+        "published runtime content types; set up by admins",
     ),
     ("listReactionKinds", "a setting"),
     ("listRoles", "set up by admins"),
@@ -1563,6 +1581,102 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     .execute(pool)
     .await
     .unwrap();
+    // Seed a published runtime type manifest (+ draft + discarded) and three items for guardrails.
+    let job_draft = ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "job_listing",
+                "label_en": "Job listing",
+                "label_ru": "Вакансия",
+                "plural_en": "Job listings",
+                "plural_ru": "Вакансии",
+                "fields": [
+                    { "name": "location", "label_en": "Location", "label_ru": "Локация", "kind": "text", "slot": "text_slot_1", "required": true }
+                ]
+            }),
+        )
+        .await,
+        "draft job_listing",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            &format!("/api/v1/admin/types/{}/publish", id(&job_draft)),
+            &boss.auth,
+            json!({ "digest": job_draft["digest"] }),
+        )
+        .await,
+        "publish job_listing",
+    )
+    .await;
+    let extra_draft = ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "book_note",
+                "label_en": "Book note",
+                "label_ru": "Заметка о книге",
+                "plural_en": "Book notes",
+                "plural_ru": "Заметки о книгах",
+                "fields": []
+            }),
+        )
+        .await,
+        "draft book_note",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            &format!("/api/v1/admin/types/{}/discard", id(&extra_draft)),
+            &boss.auth,
+            json!({}),
+        )
+        .await,
+        "discard book_note",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "gear_review",
+                "label_en": "Gear review",
+                "label_ru": "Обзор",
+                "plural_en": "Gear reviews",
+                "plural_ru": "Обзоры",
+                "fields": []
+            }),
+        )
+        .await,
+        "draft gear_review",
+    )
+    .await;
+    for idx in 1..=3 {
+        ok(
+            app,
+            app.post(
+                "/api/v1/types/job_listing/items",
+                &ana.auth,
+                json!({
+                    "title": format!("Rust role {idx}"),
+                    "summary": "Remote backend team",
+                    "data_json": "{\"location\":\"Remote\"}"
+                }),
+            )
+            .await,
+            "seed type item",
+        )
+        .await;
+    }
 
     World {
         ana_profile: ana.profile_id,
@@ -2151,6 +2265,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "crates/una-testkit/src/guardrails.rs",
         6,
         "this guardrail spells the names it looks for",
+    ),
+    (
+        "crates/una-types/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
     ),
     (
         "modules/agents/src/lib.rs",

@@ -240,76 +240,15 @@ fn write_site_root_files(
     } else {
         r#"["site"]"#
     };
-    let cargo_toml = format!(
-        r#"[workspace]
-resolver = "3"
-members = {members}
-
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
-license = "MIT"
-publish = false
-
-[workspace.lints.rust]
-unsafe_code = "forbid"
-
-[workspace.lints.clippy]
-all = {{ level = "warn", priority = -1 }}
-dbg_macro = "warn"
-todo = "warn"
-unwrap_used = "warn"
-expect_used = "warn"
-
-[workspace.dependencies]
-{acl}
-{core}
-{identity}
-{kernel}
-{server}
-{testkit}
-{mod_dep}
-anyhow = "1.0.104"
-axum = {{ version = "0.8.9", features = ["macros"] }}
-chrono = {{ version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }}
-serde = {{ version = "1.0.229", features = ["derive"] }}
-serde_json = {{ version = "1.0.154", features = ["preserve_order"] }}
-sqlx = {{ version = "0.9.1", default-features = false, features = [
-    "chrono",
-    "json",
-    "macros",
-    "migrate",
-    "postgres",
-    "runtime-tokio",
-    "tls-rustls",
-] }}
-tokio = {{ version = "1.54.1", features = ["macros", "rt-multi-thread"] }}
-utoipa = {{ version = "6.0.0", features = ["axum_extras", "chrono", "preserve_order"] }}
-utoipa-axum = "0.3.0"
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
-opt-level = 1
-
-[profile.dev.build-override]
-debug = false
-opt-level = 1
-
-[profile.release]
-lto = "thin"
-debug = "line-tables-only"
-"#,
-        acl = dep.crate_line("una-acl"),
-        core = dep.crate_line("una-core"),
-        identity = dep.crate_line("una-identity"),
-        kernel = dep.crate_line("una-kernel"),
-        server = dep.crate_line("una-server"),
-        testkit = dep.crate_line("una-testkit"),
-    );
+    let cargo_toml = include_str!("templates/site_workspace.toml.tmpl")
+        .replace("__MEMBERS__", members)
+        .replace("__ACL__", &dep.crate_line("una-acl"))
+        .replace("__CORE__", &dep.crate_line("una-core"))
+        .replace("__IDENTITY__", &dep.crate_line("una-identity"))
+        .replace("__KERNEL__", &dep.crate_line("una-kernel"))
+        .replace("__SERVER__", &dep.crate_line("una-server"))
+        .replace("__TESTKIT__", &dep.crate_line("una-testkit"))
+        .replace("__MOD_DEP__", &mod_dep);
     write_file(&dir.join("Cargo.toml"), &cargo_toml)?;
     write_file(
         &dir.join(".gitignore"),

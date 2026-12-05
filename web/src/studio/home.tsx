@@ -1,40 +1,73 @@
 /**
- * Studio's home: what needs an admin (`getStudioNotices`, counts), the
- * areas this viewer may open with the ones they pinned first
- * (`getLauncher`'s bookmarks, `bookmarkApp` and `unbookmarkApp`, shared
- * with the Next Studio's dock), in the site's launcher order, with the
- * apps featured for every admin first, and the site at a glance
- * (`getDashboard`). Each part shows only when the viewer holds what its
- * route names. Arranging the launcher and featuring apps
- * (`setLauncherOrder`, `featureApp`) are the Next Studio's still
- * (docs/web-studio.md, "Not done").
+ * Studio's Launcher (`/studio`): operational notices ("Waiting for you"),
+ * pinned/featured apps, the auto-categorized App Library across the seven
+ * single-word categories (Appearance, Structure, Content, Actors, System,
+ * Agents, Extensions), launcher customization (`setLauncherOrder`,
+ * `featureApp`), and dashboard widgets (`getDashboard`).
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get } from '../app/api';
-import { send } from '../app/send';
-import type { Schemas } from '../app/api';
+import { get, type Schemas } from '../app/api';
 import { catalog, has, t } from '../app/i18n';
-import { notify } from '../app/notify';
-import { problemText } from '../app/problems';
 import { me } from '../app/session';
-import { may, opens } from './access';
-import { AREAS, areaPath, type Area } from './areas';
+import { may } from './access';
+import { areaPath, CATEGORIES, type Area, type CategoryKey } from './areas';
+import { AppBadge, PinIcon, StarIcon } from './icons';
+import type { Notices, StudioShell } from './launcher';
 import { load, ProblemNote, Waiting } from './load';
+import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
 
-type Launcher = Schemas['Launcher'];
-type Notices = Schemas['Notices'];
 type Dashboard = Schemas['Dashboard'];
 
-export function Home(): JSX.Element {
-    const launcher = may(me(), 'getLauncher') ? load(() => get<Launcher>('/admin/studio/launcher')) : null;
-    const notices = may(me(), 'getStudioNotices') ? load(() => get<Notices>('/admin/studio/notices')) : null;
+export function Home(props: { shell: StudioShell }): JSX.Element {
     const dashboard = may(me(), 'getDashboard') ? load(() => get<Dashboard>('/admin/dashboard')) : null;
+    const [category, setCategory] = createSignal<CategoryKey | 'all'>('all');
+    const [editing, setEditing] = createSignal(false);
+    const canCustomize = () => may(me(), 'setLauncherOrder') || may(me(), 'featureApp');
+
     return (
         <>
-            <Show when={notices}>{(n) => <Waiting loaded={n()}><Attention notices={n().data()!} /></Waiting>}</Show>
-            <Show when={launcher}>{(l) => <Waiting loaded={l()}><Launch launcher={l()} /></Waiting>}</Show>
-            <Show when={dashboard}>{(d) => <Waiting loaded={d()}><Glance dashboard={d().data()!} /></Waiting>}</Show>
+            <header class="launcher-head">
+                <div class="launcher-head-words">
+                    <h1>{t('web.studio.area.home')}</h1>
+                    <p class="muted">{t('web.studio.area.home.about')}</p>
+                </div>
+                <Show when={canCustomize()}>
+                    <button
+                        type="button"
+                        class={editing() ? 'button primary small' : 'button small'}
+                        data-ui="launcher-customize"
+                        aria-pressed={editing() ? 'true' : 'false'}
+                        onClick={() => setEditing((v) => !v)}
+                    >
+                        {t(editing() ? 'web.studio.home.customize_done' : 'web.studio.home.customize')}
+                    </button>
+                </Show>
+            </header>
+
+            <Show when={props.shell.notices}>
+                {(n) => (
+                    <Waiting loaded={n()}>
+                        <Attention notices={n().data()!} />
+                    </Waiting>
+                )}
+            </Show>
+
+            <Show when={props.shell.launcher}>
+                {(l) => (
+                    <Waiting loaded={l()}>
+                        <AppLibrary shell={props.shell} category={category()} onCategory={setCategory} editing={editing()} />
+                    </Waiting>
+                )}
+            </Show>
+
+            <Show when={dashboard}>
+                {(d) => (
+                    <Waiting loaded={d()}>
+                        <Glance dashboard={d().data()!} />
+                    </Waiting>
+                )}
+            </Show>
         </>
     );
 }
@@ -43,21 +76,23 @@ function Attention(props: { notices: Notices }): JSX.Element {
     const items = () =>
         (
             [
-                ['moderation', props.notices.moderation],
-                ['invite_requests', props.notices.invite_requests],
-                ['failed_jobs', props.notices.failed_jobs],
+                ['moderation', props.notices.moderation, '/studio/moderation'],
+                ['invite_requests', props.notices.invite_requests, undefined],
+                ['failed_jobs', props.notices.failed_jobs, may(me(), 'listJobs') ? '/studio/jobs?status=dead' : undefined],
             ] as const
         ).filter(([, n]) => n > 0);
     return (
         <section class="card" aria-labelledby="attention-title" data-ui="notices">
-            <h2 id="attention-title" class="card-title">{t('web.studio.home.attention')}</h2>
+            <h2 id="attention-title" class="card-title">
+                {t('web.studio.home.attention')}
+            </h2>
             <Show when={items().length > 0} fallback={<p class="muted" data-ui="notices-none">{t('web.studio.home.nothing_waiting')}</p>}>
                 <ul class="stat-row">
                     <For each={items()}>
-                        {([name, n]) => (
+                        {([name, n, href]) => (
                             <li class="stat" data-ui="notice" data-notice={name}>
                                 <Show
-                                    when={name === 'failed_jobs' && may(me(), 'listJobs')}
+                                    when={href}
                                     fallback={
                                         <>
                                             <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
@@ -65,10 +100,12 @@ function Attention(props: { notices: Notices }): JSX.Element {
                                         </>
                                     }
                                 >
-                                    <a class="stat-link" href="/studio/jobs?status=dead">
-                                        <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
-                                        <span class="stat-label">{t(`web.studio.home.notice.${name}`, { count: n })}</span>
-                                    </a>
+                                    {(to) => (
+                                        <a class="stat-link" href={to()}>
+                                            <span class="stat-figure">{n >= 100 ? '99+' : n}</span>
+                                            <span class="stat-label">{t(`web.studio.home.notice.${name}`, { count: n })}</span>
+                                        </a>
+                                    )}
                                 </Show>
                             </li>
                         )}
@@ -79,90 +116,256 @@ function Attention(props: { notices: Notices }): JSX.Element {
     );
 }
 
-function Launch(props: { launcher: ReturnType<typeof load<Launcher>> }): JSX.Element {
-    const [error, setError] = createSignal<unknown>(null);
-    const [busy, setBusy] = createSignal<string | null>(null);
-    const bookmarks = () => props.launcher.data()?.bookmarks ?? [];
-    const featured = () => props.launcher.data()?.featured ?? [];
-    /** The site's order (`order`), then Studio's own for the apps it doesn't list. */
-    const rank = (a: Area) => {
-        const at = (props.launcher.data()?.order ?? []).indexOf(a.app);
-        return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+function AppLibrary(props: {
+    shell: StudioShell;
+    category: CategoryKey | 'all';
+    onCategory: (cat: CategoryKey | 'all') => void;
+    editing: boolean;
+}): JSX.Element {
+    const [moving, setMoving] = createSignal<string | null>(null);
+    const allApps = () => props.shell.orderedApps();
+    const bookmarks = () => props.shell.bookmarks();
+    const featured = () => props.shell.featured();
+    const query = () => props.shell.query().trim().toLowerCase();
+    const canPin = () => may(me(), 'bookmarkApp');
+    const canFeature = () => may(me(), 'featureApp');
+    const canOrder = () => may(me(), 'setLauncherOrder');
+
+    const isPinned = (a: Area) => featured().includes(a.app) || bookmarks().includes(a.app);
+
+    const pinned = () => [
+        ...allApps().filter((a) => featured().includes(a.app)),
+        ...allApps().filter((a) => !featured().includes(a.app) && bookmarks().includes(a.app)),
+    ];
+
+    const unpinned = () => allApps().filter((a) => !isPinned(a));
+
+    /** Categories that have at least one app this operator can open. */
+    const activeCategories = () => CATEGORIES.filter((cat) => allApps().some((a) => a.category === cat));
+
+    /** Filtered apps when searching by query or narrowing to one category. */
+    const filtered = () => {
+        const q = query();
+        const cat = props.category;
+        return allApps().filter((a) => {
+            if (cat !== 'all' && a.category !== cat) return false;
+            if (!q) return true;
+            const name = t(`web.studio.area.${a.slug}`).toLowerCase();
+            const about = t(`web.studio.area.${a.slug}.about`).toLowerCase();
+            const catName = a.category ? t(`web.studio.category.${a.category}`).toLowerCase() : '';
+            return name.includes(q) || about.includes(q) || catName.includes(q) || a.slug.includes(q);
+        });
     };
-    const areas = () =>
-        AREAS.filter((a) => a.slug !== 'home' && opens(a))
-            .map((a, i) => ({ a, i }))
-            .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
-            .map(({ a }) => a);
-    const first = (a: Area) => featured().includes(a.app) || bookmarks().includes(a.app);
-    // Featured for everyone first, then the viewer's own pins, each in the launcher's order.
-    const pinned = () => [...areas().filter((a) => featured().includes(a.app)), ...areas().filter((a) => !featured().includes(a.app) && bookmarks().includes(a.app))];
-    const rest = () => areas().filter((a) => !first(a));
-    const toggle = async (area: Area) => {
-        if (busy()) return;
-        const on = !bookmarks().includes(area.app);
-        setBusy(area.app);
-        setError(null);
-        try {
-            await send(on ? 'PUT' : 'DELETE', `/admin/studio/bookmarks/${encodeURIComponent(area.app)}`);
-            await props.launcher.reload();
-            notify({ title: t(on ? 'web.studio.home.pinned_note' : 'web.studio.home.unpinned_note', { area: t(`web.studio.area.${area.slug}`) }), kind: 'success' });
-        } catch (e) {
-            setError(e);
-            notify({ title: problemText(e), kind: 'error' });
-        } finally {
-            setBusy(null);
+
+    const groupedRest = () =>
+        CATEGORIES.map((cat) => ({ cat, items: unpinned().filter((a) => a.category === cat) })).filter((g) => g.items.length > 0);
+
+    const applyOrder = async (next: Area[], movedApp: string) => {
+        const idx = next.findIndex((a) => a.app === movedApp);
+        await props.shell.saveOrder(next.map((a) => a.app));
+        if (idx >= 0) {
+            announce(t('web.studio.move.moved', { position: idx + 1, count: next.length, place: t('web.studio.area.home') }));
+            refocus(`app:${movedApp}`);
         }
     };
-    const Tile = (p: { area: Area }) => {
+
+    const moveByDirection = (app: string, d: Direction) => {
+        const list = allApps();
+        const at = list.findIndex((a) => a.app === app);
+        if (at < 0) return;
+        const to = d === 'up' || d === 'prev' ? at - 1 : d === 'down' || d === 'next' ? at + 1 : -1;
+        if (to < 0 || to >= list.length) {
+            announce(t('web.studio.move.edge'));
+            return;
+        }
+        const next = [...list];
+        const [item] = next.splice(at, 1);
+        next.splice(to, 0, item!);
+        void applyOrder(next, app);
+    };
+
+    const dropOnto = (targetApp: string, after: boolean) => {
+        const raw = dragged();
+        if (!raw || !raw.startsWith('app:')) return;
+        const sourceApp = raw.slice(4);
+        if (sourceApp === targetApp) return;
+        const list = allApps();
+        const from = list.findIndex((a) => a.app === sourceApp);
+        if (from < 0) return;
+        const next = [...list];
+        const [item] = next.splice(from, 1);
+        const dest = next.findIndex((a) => a.app === targetApp);
+        if (dest < 0) return;
+        next.splice(after ? dest + 1 : dest, 0, item!);
+        void applyOrder(next, sourceApp);
+    };
+
+    const Tile = (p: { area: Area; reorderable?: boolean }) => {
         const name = () => t(`web.studio.area.${p.area.slug}`);
-        const on = () => bookmarks().includes(p.area.app);
+        const onPin = () => bookmarks().includes(p.area.app);
+        const onFeature = () => featured().includes(p.area.app);
+        const count = () => (p.area.notice ? props.shell.noticeCount(p.area.notice) : 0);
+        const itemKey = () => `app:${p.area.app}`;
         return (
-            <li class="tile" data-ui="tile" data-area={p.area.slug}>
-                <a class="tile-link" href={areaPath(p.area.slug)}>
+            <li
+                class="tile"
+                data-ui="tile"
+                data-area={p.area.slug}
+                data-category={p.area.category}
+                onDragOver={p.reorderable ? (e) => e.preventDefault() : undefined}
+                onDrop={
+                    p.reorderable
+                        ? (e) => {
+                              e.preventDefault();
+                              dropOnto(p.area.app, afterHalf(e, e.currentTarget));
+                          }
+                        : undefined
+                }
+            >
+                <a class="tile-link" href={areaPath(p.area.slug)} data-ui="studio-app" data-area={p.area.slug}>
+                    <div class="tile-top">
+                        <AppBadge icon={p.area.icon} category={p.area.category} />
+                        <Show when={count() > 0}>
+                            <span class="badge" aria-hidden="true" data-ui="tile-notice">
+                                {count() >= 100 ? '99+' : count()}
+                            </span>
+                        </Show>
+                    </div>
                     <span class="tile-name">{name()}</span>
                     <span class="tile-about muted">{t(`web.studio.area.${p.area.slug}.about`)}</span>
-                    <Show when={!p.area.built}>
-                        <span class="chip">{t('web.studio.placeholder')}</span>
-                    </Show>
-                    <Show when={featured().includes(p.area.app)}>
-                        <span class="chip accent" data-ui="featured">{t('web.studio.home.featured')}</span>
+                    <Show when={onFeature()}>
+                        <span class="chip accent" data-ui="featured">
+                            {t('web.studio.home.featured')}
+                        </span>
                     </Show>
                 </a>
-                <Show when={may(me(), 'bookmarkApp')}>
-                    <button
-                        type="button"
-                        class="button ghost icon small tile-pin"
-                        aria-pressed={on() ? 'true' : 'false'}
-                        aria-label={t('web.studio.home.pin', { area: name() })}
-                        aria-disabled={busy() ? 'true' : undefined}
-                        data-ui="pin"
-                        onClick={() => void toggle(p.area)}
-                    >
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill={on() ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="M19 21 12 16 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                        </svg>
-                    </button>
-                </Show>
+                <div class="tile-tools">
+                    <Show when={p.reorderable && canOrder()}>
+                        <MoveHandle
+                            id={itemKey()}
+                            label={name()}
+                            moving={moving() === itemKey()}
+                            onPick={(on) => setMoving(on ? itemKey() : null)}
+                            onMove={(d) => moveByDirection(p.area.app, d)}
+                        />
+                    </Show>
+                    <Show when={p.reorderable && canFeature()}>
+                        <button
+                            type="button"
+                            class="button ghost icon small"
+                            aria-pressed={onFeature() ? 'true' : 'false'}
+                            aria-label={t('web.studio.home.feature', { area: name() })}
+                            title={t('web.studio.home.feature', { area: name() })}
+                            aria-disabled={props.shell.busy() ? 'true' : undefined}
+                            data-ui="feature"
+                            onClick={() => void props.shell.toggleFeatured(p.area)}
+                        >
+                            <StarIcon filled={onFeature()} />
+                        </button>
+                    </Show>
+                    <Show when={canPin()}>
+                        <button
+                            type="button"
+                            class="button ghost icon small tile-pin-btn"
+                            aria-pressed={onPin() ? 'true' : 'false'}
+                            aria-label={t('web.studio.home.pin', { area: name() })}
+                            title={t('web.studio.home.pin', { area: name() })}
+                            aria-disabled={props.shell.busy() ? 'true' : undefined}
+                            data-ui="pin"
+                            onClick={() => void props.shell.toggleBookmark(p.area)}
+                        >
+                            <PinIcon filled={onPin()} />
+                        </button>
+                    </Show>
+                </div>
             </li>
         );
     };
+
+    const filtering = () => query().length > 0 || props.category !== 'all';
+
     return (
-        <section class="card" aria-labelledby="areas-title" data-ui="launcher">
-            <h2 id="areas-title" class="card-title">{t('web.studio.home.areas')}</h2>
-            <Show when={pinned().length > 0}>
-                <h3 class="eyebrow">{t('web.studio.home.pinned')}</h3>
-                <ul class="tiles" data-ui="pinned">
-                    <For each={pinned()}>{(a) => <Tile area={a} />}</For>
+        <section class="card launcher-library" aria-labelledby="areas-title" data-ui="launcher">
+            <div class="launcher-library-head">
+                <h2 id="areas-title" class="card-title">
+                    {t('web.studio.home.areas')}
+                </h2>
+                <Show when={!props.editing && activeCategories().length > 1}>
+                    <div class="category-pills" role="group" aria-label={t('web.studio.categories')} data-ui="category-pills">
+                        <button
+                            type="button"
+                            class="button chip small"
+                            aria-pressed={props.category === 'all' ? 'true' : 'false'}
+                            data-ui="category-pill"
+                            data-category="all"
+                            onClick={() => props.onCategory('all')}
+                        >
+                            {t('web.studio.category.all')}
+                        </button>
+                        <For each={activeCategories()}>
+                            {(cat) => (
+                                <button
+                                    type="button"
+                                    class="button chip small"
+                                    aria-pressed={props.category === cat ? 'true' : 'false'}
+                                    data-ui="category-pill"
+                                    data-category={cat}
+                                    onClick={() => props.onCategory(cat)}
+                                >
+                                    {t(`web.studio.category.${cat}`)}
+                                </button>
+                            )}
+                        </For>
+                    </div>
+                </Show>
+            </div>
+
+            <Show when={props.editing}>
+                <MoveHow />
+                <ul class="tiles" data-ui="launcher-order">
+                    <For each={allApps()}>{(a) => <Tile area={a} reorderable />}</For>
                 </ul>
             </Show>
-            <Show when={pinned().length > 0 && rest().length > 0}>
-                <h3 class="eyebrow">{t('web.studio.home.other')}</h3>
+
+            <Show when={!props.editing && filtering()}>
+                <Show
+                    when={filtered().length > 0}
+                    fallback={
+                        <p class="muted" data-ui="launcher-empty">
+                            {t('web.studio.home.no_matches')}
+                        </p>
+                    }
+                >
+                    <ul class="tiles" data-ui="launcher-filtered">
+                        <For each={filtered()}>{(a) => <Tile area={a} />}</For>
+                    </ul>
+                </Show>
             </Show>
-            <ul class="tiles" data-ui="unpinned">
-                <For each={rest()}>{(a) => <Tile area={a} />}</For>
-            </ul>
-            <ProblemNote error={error()} />
+
+            <Show when={!props.editing && !filtering()}>
+                <Show when={pinned().length > 0}>
+                    <div class="launcher-group" data-ui="pinned">
+                        <h3 class="eyebrow">{t('web.studio.home.pinned')}</h3>
+                        <ul class="tiles">
+                            <For each={pinned()}>{(a) => <Tile area={a} />}</For>
+                        </ul>
+                    </div>
+                </Show>
+                <div class="launcher-categories" data-ui="unpinned">
+                    <For each={groupedRest()}>
+                        {({ cat, items }) => (
+                            <div class="launcher-group" data-ui="category-group" data-category={cat}>
+                                <h3 class="eyebrow">{t(`web.studio.category.${cat}`)}</h3>
+                                <ul class="tiles">
+                                    <For each={items}>{(a) => <Tile area={a} />}</For>
+                                </ul>
+                            </div>
+                        )}
+                    </For>
+                </div>
+            </Show>
+
+            <ProblemNote error={props.shell.error()} />
         </section>
     );
 }

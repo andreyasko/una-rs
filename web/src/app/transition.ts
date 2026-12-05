@@ -229,7 +229,7 @@ export function go(update: () => void, from: number, link?: Element): void {
     const fromNav = !nav && link && typeof link.closest === 'function' ? link.closest(NAV_SELECTOR) : null;
     // Peer frame links whose nav has no current item to slide from (e.g. clicking the rail from /settings, or the brand)
     // crossfade in place rather than sliding as a drill-in.
-    const peer = !nav && !!link && typeof link.closest === 'function' && !!link.closest('.rail, .sections, .tabbar, .brand');
+    const peer = !nav && !!link && typeof link.closest === 'function' && !!link.closest('.rail, .sections, .tabbar, .brand, .studio-site-link');
     const motion: Motion = nav ? 'section' : peer ? 'same' : to < from ? 'back' : 'forward';
     const dir = nav?.dir;
     const axis = nav?.axis;

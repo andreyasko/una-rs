@@ -1,0 +1,51 @@
+# cargo-deny policy for desktop/src-tauri (Tauri 2 desktop app).
+
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+# Unmaintained transitive dependencies of Tauri 2 plugins (no vulnerabilities).
+# Drop each entry once upstream Tauri / zbus releases replace them.
+ignore = [
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; transitive build dependency of Tauri 2" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5 is unmaintained (merged into zbus 6); transitive dependency of tauri-plugin-notification/opener/single-instance" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 is unmaintained (merged into zbus 6); transitive dependency of tauri-plugin-notification/opener/single-instance" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 is unmaintained (merged into zbus 6); transitive dependency of tauri-plugin-notification/opener/single-instance" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+# MPL-2.0 is file-level copyleft; using these unmodified transitive crates
+# imposes no obligation on una-rs-desktop.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    { allow = ["MPL-2.0"], crate = "selectors" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

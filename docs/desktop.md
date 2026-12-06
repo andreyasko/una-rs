@@ -349,9 +349,15 @@ script 6.3 KB, the store's calls awaited and the relay.
 ## What is left
 
 - **The question below**: the app serving the bundle, with a keychain
-  token.
-- **CI**: a macOS job for `desktop/src-tauri` (`cargo test`, clippy), and
-  the driven run; `cargo deny` over its lockfile.
+  token (system-browser external sign-in via `open_in_browser` and
+  `una-rs://auth/callback` deep links are in place).
+- **CI**: macOS `Desktop` workflow (`.github/workflows/desktop.yml`) now runs
+  `cargo fmt`, `clippy`, unit/IPC capability tests, `cargo deny`
+  (`desktop/src-tauri/deny.toml`), and release build; the live driven run is
+  left.
+- **Native menu bar**: localized (EN/RU) App (`Change server…`, `Reload`,
+  `Quit`), Edit (Undo/Redo/Cut/Copy/Paste/Select All) and Window menus are
+  installed at startup (`src/menu.rs`).
 - **The updater, signing and notarisation**, a real icon, starting at login.
 - **Notifications with their words**: the web app's renderer, in the page,
   told by the app (an event) when to speak.

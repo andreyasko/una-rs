@@ -16,6 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 use una_sync_host::Stores;
 
 pub mod drive;
+pub mod menu;
 pub mod server;
 pub mod sync;
 pub mod tray;
@@ -28,7 +29,7 @@ use words::{Lang, Words};
 /// The one window's label.
 pub const WINDOW: &str = "main";
 
-/// The commands the server's pages may call: the store's (sync.rs).
+/// The commands the server's pages may call: the store's (sync.rs) and system-browser auth.
 pub const SERVER_COMMANDS: &[&str] = &[
     "allow-sync-open",
     "allow-sync-call",
@@ -36,6 +37,7 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "allow-sync-stores",
     "allow-sync-has",
     "allow-sync-remove",
+    "allow-open-in-browser",
 ];
 
 /// Grants the server's pages, and only its origin's, the store's commands in the main window. Any other page the
@@ -50,6 +52,24 @@ pub fn grant<R: Runtime>(app: &AppHandle<R>, server: &Server) -> tauri::Result<(
         capability = capability.permission(*permission);
     }
     app.add_capability(capability)
+}
+
+/// Opens a same-origin `/auth/...` flow in the user's system browser (e.g. OAuth or
+/// passkey sign-in) so the user can authenticate with their browser session and return
+/// via an `una-rs://auth/...` deep link.
+#[tauri::command]
+fn open_in_browser<R: Runtime>(
+    app: AppHandle<R>,
+    chosen: tauri::State<'_, Chosen>,
+    path: String,
+) -> Result<(), String> {
+    let server = chosen.0.as_ref().ok_or("no_server")?;
+    let target = server
+        .external_sign_in_url(&path)
+        .ok_or("invalid_auth_path")?;
+    app.opener()
+        .open_url(target.as_str(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// The server's origin, or none while one is to be chosen (the app's own page asks).
@@ -167,6 +187,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             NewWindowResponse::Deny
         })
         .build()?;
+    menu::build(&handle, &words)?;
     tray::build(&handle, &words)?;
     links(&handle);
     drive::start(&handle, server.as_ref())?;
@@ -214,6 +235,7 @@ pub fn run() {
             sync::sync_stores,
             sync::sync_has,
             sync::sync_remove,
+            open_in_browser,
             server,
             set_server,
             drive::drive_report,

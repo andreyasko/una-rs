@@ -1,0 +1,257 @@
+import Foundation
+import XCTest
+@testable import UnaCore
+
+final class UnaCoreTests: XCTestCase {
+    private let baseURL = URL(string: "http://fixture.una.local")!
+
+    func testOpenEnumDecodesKnownAndUnknownLosslessly() throws {
+        let json = """
+        {
+          "id": "b1",
+          "kind": "future.ai_canvas",
+          "title": "Future Block",
+          "title_key": null,
+          "description": null,
+          "description_key": null,
+          "icon": "unknown-icon",
+          "endpoint": null,
+          "paged": false,
+          "data": {"score": 99},
+          "error": null
+        }
+        """
+        let block = try JSONDecoder.una.decode(ResolvedBlock.self, from: Data(json.utf8))
+        XCTAssertEqual(block.kind, .unknown("future.ai_canvas"))
+        XCTAssertTrue(block.kind.isUnknown)
+        XCTAssertEqual(block.kind.rawValue, "future.ai_canvas")
+
+        let reencoded = try JSONEncoder.una.encode(block)
+        let roundTripped = try JSONDecoder.una.decode(ResolvedBlock.self, from: reencoded)
+        XCTAssertEqual(roundTripped, block)
+        XCTAssertEqual(UnaIcons.sfSymbol(for: block.icon), "square.grid.2x2")
+        XCTAssertEqual(UnaIcons.sfSymbol(for: "briefcase"), "briefcase")
+    }
+
+    func testLiveServerClientConfigurationPayloadDecodesCleanly() throws {
+        let livePayload = """
+        {
+          "revision": 3,
+          "server": "0.6.0",
+          "site": { "name": "UNA", "default_locale": "en" },
+          "modules": [
+            { "name": "timeline", "version": "0.6.0" },
+            { "name": "posts", "version": "0.6.0" },
+            { "name": "types", "version": "0.6.0" }
+          ],
+          "features": {
+            "comments_enabled": true,
+            "reactions_enabled": true,
+            "uploads_enabled": true,
+            "reports_enabled": true,
+            "member_agents_enabled": false,
+            "invite_only_signup": false
+          },
+          "types": [
+            {
+              "type_key": "job_listing",
+              "version": 1,
+              "label_en": "Job listing",
+              "label_ru": "Вакансия",
+              "plural_en": "Job listings",
+              "plural_ru": "Вакансии",
+              "icon": "briefcase",
+              "field_count": 2
+            }
+          ],
+          "realtime": {
+            "path": "/api/v1/realtime",
+            "protocols": [1],
+            "limits": {
+              "max_frame_bytes": 524288,
+              "max_holds": 2000,
+              "max_topics": 16,
+              "list_limit": 200,
+              "max_cursor_bytes": 4096,
+              "ping_seconds": 30,
+              "max_connections_per_profile": 8
+            }
+          },
+          "push": { "providers": [], "vapid_public_key": null },
+          "sign_in": { "password": true, "registration": true, "providers": [] },
+          "min_client": {}
+        }
+        """
+        let cfg = try JSONDecoder.una.decode(ClientConfiguration.self, from: Data(livePayload.utf8))
+        XCTAssertEqual(cfg.revision, 3)
+        XCTAssertEqual(cfg.modules.count, 3)
+        XCTAssertEqual(cfg.modules[0].name, "timeline")
+        XCTAssertEqual(cfg.types.count, 1)
+        XCTAssertEqual(cfg.types[0].typeKey, "job_listing")
+        XCTAssertEqual(cfg.types[0].localizedLabel(locale: "ru"), "Вакансия")
+        XCTAssertEqual(cfg.realtime.limits.maxFrameBytes, 524_288)
+    }
+
+    func testAppConfigStoreFourTierHotModeLifecycle() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("una-ios-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let cacheURL = tempDir.appendingPathComponent("client-config.json")
+
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        // 1. Bundled defaults on fresh start
+        let store1 = AppConfigStore(client: client, cacheURL: cacheURL)
+        let initialSource = await store1.source
+        let initialRev = await store1.configuration.revision
+        XCTAssertEqual(initialSource, .bundled)
+        XCTAssertEqual(initialRev, 0)
+
+        // 2. Live refresh persists to disk and caches ETag
+        let changed1 = try await store1.refresh()
+        XCTAssertTrue(changed1)
+        let liveSource = await store1.source
+        let liveRev = await store1.configuration.revision
+        let liveTag = await store1.etag
+        XCTAssertEqual(liveSource, .live)
+        XCTAssertEqual(liveRev, 1)
+        XCTAssertEqual(liveTag, "W/\"fixture-rev-1\"")
+
+        // 3. Cold restart reads disk cache immediately
+        let store2 = AppConfigStore(client: client, cacheURL: cacheURL)
+        let diskSource = await store2.source
+        let diskRev = await store2.configuration.revision
+        XCTAssertEqual(diskSource, .diskCache)
+        XCTAssertEqual(diskRev, 1)
+
+        // 4. Conditional GET hits 304 Not Modified
+        let changed304 = try await store2.refresh()
+        XCTAssertFalse(changed304)
+
+        // 5. Server publishes revision 2 + Hot Mode realtime frame arrives
+        await fixture.publishHotModeRevision(
+            adding: ClientTypeInfo(
+                typeKey: "kb_article",
+                version: 1,
+                labelEn: "Article",
+                labelRu: "Статья",
+                pluralEn: "Articles",
+                pluralRu: "Статьи",
+                icon: "book-open",
+                fieldCount: 1
+            ),
+            fullType: PublicTypeInfo(
+                typeKey: "kb_article",
+                version: 1,
+                labelEn: "Article",
+                labelRu: "Статья",
+                pluralEn: "Articles",
+                pluralRu: "Статьи",
+                fields: []
+            )
+        )
+
+        // Stale revision frame is ignored
+        let ignoredStale = try await store2.handleRealtimeFrame(
+            RealtimeFrame(type: .known(.configChanged), revision: 1)
+        )
+        XCTAssertFalse(ignoredStale)
+
+        // Newer revision triggers immediate Hot Mode refresh
+        let hotUpdated = try await store2.handleRealtimeFrame(
+            RealtimeFrame(type: .known(.configChanged), revision: 2)
+        )
+        XCTAssertTrue(hotUpdated)
+        let updatedConfig = await store2.configuration
+        XCTAssertEqual(updatedConfig.revision, 2)
+        XCTAssertTrue(updatedConfig.types.contains(where: { $0.typeKey == "kb_article" }))
+    }
+
+    func testOperatorApprovalFlowTriggersHotModeUpdate() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+        let configStore = AppConfigStore(client: client)
+        _ = try await configStore.refresh()
+
+        let pending = try await client.fetchPendingApprovals().items
+        XCTAssertEqual(pending.count, 1)
+        let approval = pending[0]
+        XCTAssertEqual(approval.toolName, "type_publish")
+
+        // Wrong digest must fail with 409 problem document
+        do {
+            _ = try await client.decideApproval(
+                id: approval.id,
+                decision: AgentApprovalDecisionRequest(approve: true, digest: "sha256:wrong")
+            )
+            XCTFail("Expected digest mismatch error")
+        } catch UnaAPIError.problem(let doc) {
+            XCTAssertEqual(doc.code, "digest_mismatch")
+        }
+
+        // Valid digest approves and bumps fixture revision
+        let decided = try await client.decideApproval(
+            id: approval.id,
+            decision: AgentApprovalDecisionRequest(approve: true, digest: approval.digest)
+        )
+        XCTAssertEqual(decided.status, .known(.approved))
+
+        let updated = try await configStore.handleRealtimeFrame(
+            RealtimeFrame(type: .known(.configChanged), revision: 2)
+        )
+        XCTAssertTrue(updated)
+        let types = await configStore.configuration.types
+        XCTAssertTrue(types.contains(where: { $0.typeKey == "kb_article" }))
+    }
+
+    func testFixtureNavigationPagesTypesAndSyncBridge() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        let nav = try await client.fetchNavigation()
+        XCTAssertEqual(nav.layout, .known(.rail))
+        XCTAssertEqual(nav.bar?.items.count, 3)
+
+        let page = try await client.resolvePage(path: "/")
+        XCTAssertEqual(page.cells.first?.blocks.count, 2)
+        XCTAssertEqual(page.cells.first?.blocks[1].kind, .unknown("custom.telemetry_sparkline"))
+
+        let created = try await client.createTypeItem(
+            key: "job_listing",
+            request: CreateTypeItemRequest(
+                title: "iOS Staff Engineer",
+                body: "SwiftUI + UniFFI",
+                fields: ["location": .string("Remote"), "salary_k": .integer(190)]
+            )
+        )
+        XCTAssertEqual(created.title, "iOS Staff Engineer")
+
+        let items = try await client.fetchTypeItems(key: "job_listing").items
+        XCTAssertEqual(items.count, 2)
+
+        // Exercise OfflineSyncStore parity surface
+        let sync = InMemorySyncStore()
+        try await sync.putDoc(name: "me", json: #"{"id":"7"}"#)
+        let me = try await sync.doc(name: "me")
+        XCTAssertEqual(me, #"{"id":"7"}"#)
+
+        let count = try await sync.keep(list: "home", entitiesJSON: #"[{"id":"1"},{"id":"2"}]"#, fresh: true)
+        XCTAssertEqual(count, 2)
+
+        _ = try await sync.applyWith(answerJSON: #"{"cursor":"c42"}"#, toldJSON: "{}", writeCursor: true)
+        let cur = try await sync.cursor()
+        XCTAssertEqual(cur, "c42")
+
+        let hintResult = try await sync.applyFrame(frameJSON: #"{"type":"sync.hint"}"#)
+        XCTAssertNil(hintResult)
+
+        let write = try await sync.enqueueWrite(method: "POST", path: "/api/v1/types/job_listing/items", body: "{}", key: "k1")
+        let pendingBefore = try await sync.pendingWrites()
+        XCTAssertEqual(pendingBefore.count, 1)
+
+        try await sync.settleWrite(seq: write.seq, status: 201)
+        let pendingAfter = try await sync.pendingWrites()
+        XCTAssertEqual(pendingAfter.count, 0)
+    }
+}

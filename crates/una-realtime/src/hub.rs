@@ -299,6 +299,14 @@ impl Hub {
         }
     }
 
+    /// Hands a message to every open connection on this node (site-wide hints).
+    pub(crate) fn deliver_all(&self, text: &str) {
+        let c = self.lock();
+        for sender in c.senders.values() {
+            let _ = sender.try_send(Signal::Hint(text.to_owned()));
+        }
+    }
+
     /// Hands a message to each connection; a full queue means the client
     /// isn't reading, and it misses the message rather than slowing others.
     fn deliver(&self, profile: Id, text: &str) {
@@ -499,6 +507,12 @@ pub(crate) fn dispatch_envelope(hub: &Hub, payload: &str) {
         Ok(envelope) => {
             if let Some(topic) = &envelope.topic {
                 hub.deliver_topic(topic, &envelope.data);
+                return;
+            }
+            if envelope.broadcast {
+                let text =
+                    serde_json::json!({ "type": envelope.kind, "data": envelope.data }).to_string();
+                hub.deliver_all(&text);
                 return;
             }
             if envelope.kind == crate::RECHECK {

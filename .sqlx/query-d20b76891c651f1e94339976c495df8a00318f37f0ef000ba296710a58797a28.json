@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO studio_categories (key, title, position)\n                 VALUES ($1, NULL, $2)\n                 ON CONFLICT (key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d20b76891c651f1e94339976c495df8a00318f37f0ef000ba296710a58797a28"
+}

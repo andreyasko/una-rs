@@ -6,6 +6,8 @@
 //
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
+// E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
+// Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
@@ -881,7 +883,7 @@ if (process.env.E2E_ONLY === 'sign-up') {
 }
 
 // ---------- Guest ----------
-{
+async function guestScenarios() {
     const s = 'guest';
     await clearSession();
     await go('/');
@@ -944,6 +946,209 @@ if (process.env.E2E_ONLY === 'sign-up') {
     const wrong = await js(`${ui('form-error')}?.textContent.trim()`);
     check(s, 'a wrong password shows problem.invalid_credentials from the catalog', wrong === words['problem.invalid_credentials'], wrong);
 }
+
+if (process.env.E2E_ONLY === 'smoke') {
+    await guestScenarios();
+    // Public SSR takeover check.
+    {
+        const s = 'public-smoke';
+        await clearSession();
+        const served = await fetch(BASE + '/updates');
+        const html = await served.text();
+        check(
+            s,
+            'una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN',
+            served.status === 200 && html.includes('data-public') && html.includes('class="block block-feed"') && html.includes('id="una-page"') && served.headers.get('cache-control')?.includes('s-maxage=60'),
+            { status: served.status, cache: served.headers.get('cache-control') },
+        );
+        const before = errors.length;
+        await go('/updates');
+        const took = await js(`[!document.querySelector('[data-public]'), document.querySelectorAll('.block-feed .activity').length]`);
+        const asked = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
+        check(s, 'the app takes over /updates without refetching /layout/resolve or throwing', took[0] && took[1] > 0 && asked.length === 0 && errors.length === before, { took, asked: asked.length, errors: errors.slice(before) });
+    }
+    // Member gate, feeds, paging, realtime and item view.
+    await memberScenarios();
+    // Admin 2FA sign-in and Studio lazy chunk + 13 areas + Jobs overview.
+    {
+        const s = 'studio-smoke';
+        await clearSession();
+        await signInAs(admin, { code: true });
+        const link = await js(`!!${ui('nav-studio')}`);
+        check(s, 'Studio shows in the bar for an admin', link, link);
+        await clickOn('[data-ui="nav-studio"]');
+        await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+        const apps = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
+        const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
+        const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
+        const chunks = await loadedChunks();
+        check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+        // Custom Launcher categories + accessible app-to-category placement + cleanup.
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`${ui('new-category')}`, 5000);
+        await clickOn('[data-ui="new-category"]');
+        await until(`${ui('category-form')}`, 5000);
+        await js(`document.querySelector('[data-ui="category-form"] input[name=title]').focus()`);
+        await typeText('Operations');
+        await clickOn('[data-ui="category-form-submit"]');
+        const asked = await until(`${ui('confirm-form')} && document.activeElement?.getAttribute('name') === 'password'`, 6000);
+        if (asked) {
+            await typeText(admin.password);
+            await js(`document.querySelector('[data-ui="confirm-form"] input[name=code]').focus()`);
+            await typeText(await nextCode(admin));
+            await key('Enter');
+        }
+        const createdCat = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"]') && !document.querySelector('[data-ui="prompt"]') && !document.querySelector('[data-ui="tile-category"][data-area="jobs"]')?.closest('[inert]')`, 8000);
+        check(s, 'Customize creates a custom Launcher category (after confirming)', createdCat, createdCat);
+        await pick('[data-ui="tile-category"][data-area="jobs"]', 'operations');
+        const movedApp = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"] [data-area="jobs"]')`, 8000);
+        check(s, 'Customize moves an app into the custom category via its category picker', movedApp, movedApp);
+        await clickOn('[data-ui="launcher-customize"]');
+        const shownCat = await until(`document.querySelector('[data-ui="category-group"][data-category="operations"] [data-area="jobs"]')`, 5000);
+        check(s, 'Launcher displays the custom category with the moved app outside Customize mode', shownCat, shownCat);
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`document.querySelector('[data-ui="delete-category"][data-category="operations"]')`, 5000);
+        await clickOn('[data-ui="delete-category"][data-category="operations"]');
+        await until(`${ui('category-delete')}`, 5000);
+        await clickOn('[data-ui="category-delete-submit"]');
+        const deletedCat = await until(`!document.querySelector('[data-ui="customize-category"][data-category="operations"]') && document.querySelector('[data-ui="customize-category"][data-category="system"] [data-area="jobs"]')`, 8000);
+        check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
+        await clickOn('[data-ui="launcher-customize"]');
+        await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
+        await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
+        const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
+        check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+        await clickOn('[role="tab"][data-value="workflows"]');
+        const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
+        check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
+        await clickOn('[data-ui="studio-switcher-trigger"]');
+        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
+        await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
+        await until(`${ui('settings-form')}`, 8000);
+        await clickOn('[role="tab"][data-value="revisions"]');
+        const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
+        check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
+        await clickOn('[data-ui="revision-new"]');
+        await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
+        await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
+        await typeText('Smoke invite-only toggle');
+        await pick('[data-ui="revision-draft-switch"]', 'invite_only_signup');
+        await clickOn('[data-ui="revision-create-dialog-submit"]');
+        const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('invite_only_signup') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
+        await clickOn('[data-ui="revision-publish"]');
+        await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="revision-confirm-dialog-submit"]');
+        const revPublished = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r1') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Publishing a configuration revision advances current revision to r1', revPublished, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
+        await until(`document.querySelector('[data-ui="revision-rollback"]') && !document.querySelector('[data-ui="prompt"]')`, 5000);
+        await clickOn('[data-ui="revision-rollback"]');
+        await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="revision-confirm-dialog-submit"]');
+        const revRolled = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r2') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Rolling back a published revision appends r2 and restores prior state', revRolled, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
+        await clickOn('[data-ui="studio-switcher-trigger"]');
+        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/agents"]')`, 5000);
+        await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
+        const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
+        check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+        await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
+        await clickOn('[data-ui="rule-new"]');
+        await until(`${ui('rule-create-dialog')}`, 5000);
+        await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="name"]').focus()`);
+        await typeText('Smoke deny feed');
+        await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="param"]').focus()`);
+        await typeText('post_to_feed');
+        await clickOn('[data-ui="rule-create-dialog-submit"]');
+        const ruleAdded = await until(`document.querySelector('[data-ui="agent-rule-row"][data-mode="enforced"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Oversight workbench compiles and displays a new enforced rule', ruleAdded, ruleAdded);
+        await clickOn('[data-ui="emergency-stop"]');
+        await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="emergency-stop-dialog-submit"]');
+        const stoppedBanner = await until(`${ui('emergency-stop-banner')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Global Emergency Stop engages immediately from Studio Oversight', stoppedBanner, stoppedBanner);
+        await clickOn('[data-ui="emergency-resume"]');
+        await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="emergency-stop-dialog-submit"]');
+        const resumed = await until(`!document.querySelector('[data-ui="emergency-stop-banner"]') && ${ui('emergency-stop')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Global Emergency Stop releases cleanly from Studio Oversight', resumed, resumed);
+        await clickOn('[data-ui="rule-delete"]');
+        await until(`${ui('rule-delete-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="rule-delete-dialog-submit"]');
+        await until(`!document.querySelector('[data-ui="agent-rule-row"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        await clickOn('[data-ui="studio-switcher-trigger"]');
+        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/fields"]')`, 5000);
+        await clickOn('[data-ui="switcher-app"][href="/studio/fields"]');
+        const fieldsReady = await until(`document.querySelectorAll('[data-ui="field-row"]').length > 0`, 8000);
+        check(s, 'Studio App Switcher jumps to Profile fields and loads standard fields', fieldsReady, { count: await js(`document.querySelectorAll('[data-ui="field-row"]').length`) });
+        await clickOn('[data-ui="field-new"]');
+        const fieldDialogOpen = await until(`${ui('field-form')} && !document.querySelector('[data-ui="field-form"]')?.closest('[inert]')`, 5000);
+        check(s, 'Studio Profile fields New field button opens editor dialog', fieldDialogOpen, fieldDialogOpen);
+        await key('Escape');
+        await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
+        await clickOn('[role="tab"][data-value="types"]');
+        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')}`, 8000);
+        check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);
+        await clickOn('[data-ui="type-new-draft"]');
+        await until(`${ui('type-draft-dialog')}`, 5000);
+        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="type_key"]').focus()`);
+        await typeText('job_listing');
+        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_en"]').focus()`);
+        await typeText('Job listing');
+        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_ru"]').focus()`);
+        await typeText('Вакансия');
+        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_en"]').focus()`);
+        await typeText('Job listings');
+        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_ru"]').focus()`);
+        await typeText('Вакансии');
+        await clickOn('[data-ui="type-draft-dialog-submit"]');
+        const typeDrafted = await until(`(() => { const b = document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
+        check(s, 'Studio Custom types creates a zero-DDL TypeManifest draft', typeDrafted, typeDrafted);
+        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]');
+        await until(`${ui('type-confirm-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="type-confirm-dialog-submit"]');
+        const typePublished = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Studio Custom types publishes v1 by SHA-256 digest', typePublished, typePublished);
+        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"] [data-ui="type-toggle-disabled"]');
+        const typeDisabled = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"]')`, 8000);
+        check(s, 'Studio Custom types disables a published type without dropping data', typeDisabled, typeDisabled);
+        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"] [data-ui="type-toggle-disabled"]');
+        await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="false"]')`, 8000);
+        await clickOn('[data-ui="studio-switcher-trigger"]');
+        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/modules"]')`, 5000);
+        await clickOn('[data-ui="switcher-app"][href="/studio/modules"]');
+        await until(`document.querySelector('[role="tab"][data-value="packs"]')`, 8000);
+        await clickOn('[role="tab"][data-value="packs"]');
+        const packsReady = await until(`document.querySelector('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]')`, 8000);
+        check(s, 'Studio Modules opens App packs tab with starter recipes', packsReady, packsReady);
+        await clickOn('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]');
+        const packDrafted = await until(`(() => { const b = document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
+        check(s, 'Studio App packs stages job_board starter recipe as a draft', packDrafted, packDrafted);
+        await clickOn('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]');
+        await until(`${ui('pack-confirm-dialog-submit')}`, 5000);
+        await clickOn('[data-ui="pack-confirm-dialog-submit"]');
+        const packInstalled = await until(`document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="installed"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Studio App packs installs job_board v1 atomically by SHA-256 digest', packInstalled, packInstalled);
+        await clickOn('[role="tab"][data-value="signals"]');
+        const signalFromPack = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="job_listing_audit"]')`, 8000);
+        check(s, 'Studio Signals tab shows bundled job_listing_audit signal from installed App pack', signalFromPack, signalFromPack);
+        await clickOn('[data-ui="signal-new"]');
+        await until(`${ui('signal-create-dialog')}`, 5000);
+        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="signal_key"]').focus()`);
+        await typeText('smoke_audit');
+        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_en"]').focus()`);
+        await typeText('Smoke audit');
+        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_ru"]').focus()`);
+        await typeText('Тестовый аудит');
+        await clickOn('[data-ui="signal-create-dialog-submit"]');
+        const signalCreated = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="smoke_audit"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        check(s, 'Studio Signals creates a budgeted declared signal', signalCreated, signalCreated);
+        await clearSession();
+    }
+    await finish();
+}
+
+await guestScenarios();
 
 // ---------- Sign-up, and the pages its mail and a forgotten password lead to ----------
 await signUpScenarios();
@@ -1247,16 +1452,17 @@ await signUpScenarios();
     const link = await js(`!!${ui('nav-studio')}`);
     check(s, 'Studio shows in the bar for an admin', link, link);
     await clickOn('[data-ui="nav-studio"]');
-    await until(ui('studio'), 8000);
-    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.textContent)`);
+    await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
+    const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own chunk and lists the owner's twelve areas", chunks.includes(STUDIO_CHUNK) && areas.length === 12, { chunk: STUDIO_CHUNK, areas });
+    check(s, "Studio loads as its own OS shell chunk and lists the owner's twelve apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 12, { chunk: STUDIO_CHUNK, detached, areas });
     await shot('studio-1280-light');
-    await clickOn('[data-ui="studio-area"][href="/studio/accounts"]');
+    await clickOn('[data-ui="studio-app"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
     await until(`document.activeElement?.tagName === 'H1'`, 2000);
     const moved = await js(`[document.activeElement?.tagName, document.activeElement?.textContent, document.title]`);
-    check(s, "a rail link moves focus to the new page's heading and names it in the title", moved[0] === 'H1' && moved[1] === words['web.studio.area.accounts'] && moved[2] === `${words['web.studio.area.accounts']} · ${originalName}`, moved);
+    check(s, "a launcher app link moves focus to the new page's heading and names it in the title", moved[0] === 'H1' && moved[1] === words['web.studio.area.accounts'] && moved[2] === `${words['web.studio.area.accounts']} · ${originalName}`, moved);
 
     // The people search: two characters at least (GET /search/profiles takes 2 to 200), arrows, Enter, Escape.
     const search = () => requests.filter((u) => u.includes('/api/v1/search/profiles')).length;
@@ -1388,17 +1594,17 @@ await signUpScenarios();
     const kept = () => api('GET', '/admin/settings', undefined, admin.token);
     const confirmApi = () => confirmed(admin);
 
-    // Home: what waits, the areas with the pinned first, the dashboard.
+    // Home: what waits, the categorized apps with pinned first, the dock, and the dashboard.
     await go('/studio');
     const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
     const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
-    check(s, 'home: what waits, a tile for each area but home, and the dashboard', home && tiles.length === 11, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 12, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
     await shot('studio-home-1280-light');
     await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
     await key('Enter');
-    const pinned = await until(`document.querySelector('[data-ui="pinned"] [data-area="audit"]')`, 5000);
+    const pinned = await until(`document.querySelector('[data-ui="pinned"] [data-area="audit"]') && document.querySelector('[data-ui="studio-dock"] [data-area="audit"]')`, 5000);
     const bookmarks = (await api('GET', '/admin/studio/launcher', undefined, admin.token)).bookmarks;
-    check(s, 'home: pinning an area puts it first and is the launcher bookmark the Next Studio shares', pinned && bookmarks.includes('audit'), bookmarks);
+    check(s, 'home: pinning an app puts it first, adds it to the dock, and saves the launcher bookmark', pinned && bookmarks.includes('audit'), bookmarks);
     await clickOn('[data-ui="pinned"] [data-area="audit"] [data-ui="pin"]');
     const unpinned = await until(`!document.querySelector('[data-ui="pinned"]') && document.querySelector('[data-ui="unpinned"] [data-area="audit"]')`, 5000);
     check(s, 'home: unpinning puts it back', unpinned && !(await api('GET', '/admin/studio/launcher', undefined, admin.token)).bookmarks.includes('audit'), unpinned);
@@ -1789,8 +1995,8 @@ await signUpScenarios();
     check(s, "languages: a search finds the key, with its built-in words beside the field for the site's", shipped === words['menu.sign_in'], shipped);
     await js(`document.querySelector('${keyRow('menu.sign_in')} [data-ui="word-box"]').focus()`);
     await typeText(`Enter ${tag}`);
-    // Unsaved: a rail link asks first, Stay keeps the words.
-    await clickOn('[data-ui="studio-area"][href="/studio/modules"]');
+    // Unsaved: leaving back to the launcher asks first, Stay keeps the words.
+    await clickOn('[data-ui="studio-home-link"]');
     const asked = await until(ui('leave'), 4000);
     await clickOn('[data-ui="leave-stay"]');
     await until(`!${ui('leave')}`, 3000);
@@ -2426,9 +2632,9 @@ await signUpScenarios();
     await signInAs(pager, { code: true });
     await go('/studio');
     await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
-    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
-    // Configuration too since stage 2c: the `navigation` settings group is studio.structure's.
-    check(s, 'Studio shows the areas studio.structure opens: home, configuration (the navigation group), pages and menus, profile fields, and modules', areas.join() === 'home,settings,pages,fields,modules', areas);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area).sort()`);
+    // Settings too since stage 2c: the `navigation` settings group is studio.structure's.
+    check(s, 'Studio shows the apps studio.structure opens: settings (navigation), pages and menus, profile fields, and modules', areas.join() === 'fields,modules,pages,settings', areas);
     await go('/studio/pages');
     await until(ui('pages-table'), 8000);
     const first = await js(`document.querySelector('[data-ui="page-link"]')?.getAttribute('href')`);
@@ -2471,8 +2677,8 @@ await signUpScenarios();
     const link = await js(`!!${ui('nav-studio')}`);
     await go('/studio');
     await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
-    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
-    check(s, 'Studio shows, with only the areas studio.content opens: home, configuration, and modules (any part lists them)', link && areas.join() === 'home,settings,modules', areas);
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area).sort()`);
+    check(s, 'Studio shows only the apps studio.content opens: settings and modules (any part lists them)', link && areas.join() === 'modules,settings', areas);
     await go('/studio/settings');
     await until(`document.querySelector('[data-ui="settings-group"]')`, 8000);
     const groups = await js(`[...document.querySelectorAll('[data-ui="settings-group"]')].map((g) => g.dataset.group).sort()`);
@@ -2497,8 +2703,8 @@ await signUpScenarios();
     const link = await js(`!!${ui('nav-studio')}`);
     await go('/studio');
     await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
-    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-area"]')].map((a) => a.dataset.area)`);
-    check(s, 'Studio shows to staff holding admin.assign_roles and no Studio role, with what it opens: home, roles and accounts', link && areas.join() === 'home,roles,accounts', { link, areas });
+    const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area).sort()`);
+    check(s, 'Studio shows to staff holding admin.assign_roles and no Studio role, with what it opens: roles and accounts', link && areas.join() === 'accounts,roles', { link, areas });
     await go('/studio/accounts');
     const listed = await until(`document.querySelector('[data-ui="account"]')`, 8000);
     check(s, 'and Accounts lists the accounts for them, as una-rs answers', listed, await js(`${ui('accounts-count')}?.textContent ?? null`));

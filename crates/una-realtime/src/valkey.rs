@@ -16,7 +16,7 @@
 //! for by the client's next round, as with `NOTIFY`.
 
 use std::collections::{BTreeSet, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use fred::clients::{Client, SubscriberClient};
@@ -96,6 +96,8 @@ pub struct ValkeyStats {
     pub published: AtomicU64,
     /// Messages this server received.
     pub received: AtomicU64,
+    /// Whether this server's subscriber finished its initial `SUBSCRIBE`.
+    pub subscribed: AtomicBool,
 }
 
 pub(crate) async fn run(state: AppState, shutdown: CancellationToken, url: String) {
@@ -235,12 +237,12 @@ async fn drain(state: &AppState, publisher: &Client, prefix: &str) -> anyhow::Re
             .await?;
         published += 1;
     }
-    tx.commit().await?;
     let stats = state.ext::<ValkeyStats>();
     stats
         .relayed_rows
         .fetch_add(rows.len() as u64, Ordering::Relaxed);
-    stats.published.fetch_add(published, Ordering::Relaxed);
+    stats.published.fetch_add(published, Ordering::Release);
+    tx.commit().await?;
     metrics::counter!("una_realtime_relayed_rows_total").increment(rows.len() as u64);
     metrics::counter!("una_realtime_published_total").increment(published);
     Ok(rows.len())
@@ -258,14 +260,16 @@ async fn receive(
     let mut messages = subscriber.message_rx();
     // Subscribes again after every reconnect.
     let manage = subscriber.manage_subscriptions();
+    let hub = state.ext::<Hub>();
+    let stats = state.ext::<ValkeyStats>();
     if let Err(e) = subscriber
         .subscribe(vec![items_channel.clone(), hints_channel.clone()])
         .await
     {
         tracing::warn!(error = %e, "realtime: couldn't subscribe yet; will on reconnect");
+    } else {
+        stats.subscribed.store(true, Ordering::Release);
     }
-    let hub = state.ext::<Hub>();
-    let stats = state.ext::<ValkeyStats>();
     loop {
         let message = tokio::select! {
             m = messages.recv() => m,

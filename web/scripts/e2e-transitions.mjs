@@ -299,6 +299,36 @@ export async function transitionChecks(ctx) {
         const held = ranOne(again);
         check(S, 'to a profile this tab holds, the row’s picture and name morph into the header’s', held?.vt === 'forward' && has(held.old, 'vt-face', 'vt-name') && has(held.new, 'vt-face', 'vt-name') && unique(held.old) && unique(held.new), again.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
 
+        // ---------- Settings: vertical desktop menu stays pinned and slides vertically; mobile drills in ----------
+        {
+            await viewport(1280, 800);
+            await ready('/settings/account', `[data-ui="settings-list"] a[data-section="account"][aria-current="page"]`);
+            await clickOn(`[data-ui="settings-list"] a[data-section="security"]`);
+            await until(`location.pathname === '/settings/security' && document.querySelector('[data-ui="settings-list"] a[data-section="security"][aria-current="page"]')`, 8000);
+            await sleep(450);
+            await clickOn(`[data-ui="settings-list"] a[data-section="account"]`);
+            await until(`location.pathname === '/settings/account'`, 8000);
+            await sleep(450);
+            await js(`window.__vts.length = 0`);
+            const beforeY = await js(`parseFloat(getComputedStyle(document.querySelector('[data-ui="settings-list"] .nav-indicator')).getPropertyValue('--ind-y'))`);
+            await clickOn(`[data-ui="settings-list"] a[data-section="security"]`);
+            await until(`location.pathname === '/settings/security'`, 8000);
+            await sleep(450);
+            const down = ranOne(await records());
+            const afterY = await js(`parseFloat(getComputedStyle(document.querySelector('[data-ui="settings-list"] .nav-indicator')).getPropertyValue('--ind-y'))`);
+            await js(`window.__vts.length = 0`);
+            await clickOn(`[data-ui="settings-list"] a[data-section="account"]`);
+            await until(`location.pathname === '/settings/account'`, 8000);
+            await sleep(450);
+            const up = ranOne(await records());
+            check(
+                S,
+                'desktop Settings keeps its vertical nav pinned, glides the indicator down/up, and slides the pane vertically',
+                down?.vt === 'section forward vertical' && up?.vt === 'section back vertical' && has(down.old, 'vt-settings-nav') && has(down.new, 'vt-settings-nav') && unique(down.old) && unique(down.new) && Number.isFinite(beforeY) && Number.isFinite(afterY) && afterY > beforeY,
+                { down: down && { vt: down.vt, old: down.old, new: down.new }, up: up && { vt: up.vt }, beforeY, afterY },
+            );
+        }
+
         // ---------- The messenger on a phone: a conversation slides in from its row, and back ----------
         {
             const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;

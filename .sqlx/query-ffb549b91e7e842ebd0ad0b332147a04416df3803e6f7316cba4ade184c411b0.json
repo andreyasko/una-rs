@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\n           SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status\n                             ELSE 'queued'::job_status END,\n               run_at = GREATEST(\n                   now() + make_interval(secs => $3),\n                   COALESCE(debounce_run_at, '-infinity'::timestamptz)\n               ),\n               debounce_run_at = NULL,\n               last_error = left($4, $5),\n               locked_by = NULL, locked_until = NULL, updated_at = now()\n           WHERE id = $1 AND locked_by = $2\n           RETURNING status AS \"status: JobStatus\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status: JobStatus",
+        "type_info": {
+          "Custom": {
+            "name": "job_status",
+            "kind": {
+              "Enum": [
+                "queued",
+                "running",
+                "dead"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ffb549b91e7e842ebd0ad0b332147a04416df3803e6f7316cba4ade184c411b0"
+}

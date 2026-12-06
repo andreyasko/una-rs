@@ -1,5 +1,5 @@
 //! The UNA server as a library: its commands (`serve`, `worker`,
-//! `migrate`, `openapi`, `admin`) and run loop, for whatever list of
+//! `migrate`, `upgrade`, `openapi`, `admin`, `jobs`) and run loop, for whatever list of
 //! modules a binary passes. `bin/una` passes [`standard_modules`] and adds
 //! `seed` and `import`; a site's own binary passes those modules and its
 //! own, and may add commands of its own the same way.
@@ -13,7 +13,12 @@
 //! }
 //! ```
 
+mod dev_cmd;
+mod jobs;
 mod modules;
+mod routes_cmd;
+mod scaffold;
+mod upgrade;
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -33,7 +38,7 @@ use una_db::sqlx::migrate::Migrator;
 use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, IdSource, Kernel, KernelOptions, Module, Registry, Roles, telemetry};
 
-pub use modules::{platform_modules, standard_modules};
+pub use modules::{ModuleSet, platform_modules, standard_modules};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 
@@ -167,14 +172,74 @@ enum Command<C: Commands> {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Inspect what upgrading to this binary requires before migrating.
+    Upgrade {
+        /// Report pending migrations, locked tables with row counts,
+        /// applicable `docs/upgrade.md` sections and config issues. Exits
+        /// non-zero when any step is manual.
+        #[arg(long)]
+        check: bool,
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Write the OpenAPI document.
     Openapi {
         #[arg(long, short, default_value = "openapi.json")]
         out: PathBuf,
     },
+    /// Inspect every HTTP route registered by this binary's modules (no database required).
+    Routes {
+        /// Filter by OpenAPI tag (e.g. `types`, `admin`, `posts`).
+        #[arg(long)]
+        tag: Option<String>,
+        /// Filter by HTTP method (e.g. `GET`, `POST`).
+        #[arg(long)]
+        method: Option<String>,
+        /// Filter to paths containing this substring.
+        #[arg(long)]
+        path: Option<String>,
+        /// Show only guest-accessible routes.
+        #[arg(long, conflicts_with = "admin_only")]
+        guest_only: bool,
+        /// Show only Studio admin routes.
+        #[arg(long, conflicts_with = "guest_only")]
+        admin_only: bool,
+        /// Output routes as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a local development supervisor (migrations + API + worker + optional Vite dev server).
+    /// Refuses non-local database URLs unless `--allow-remote-db` is passed.
+    Dev {
+        /// Path to the web app directory (defaults to `./web` when present).
+        #[arg(long)]
+        web_dir: Option<PathBuf>,
+        /// Port for the Vite web dev server.
+        #[arg(long, default_value_t = 5173)]
+        web_port: u16,
+        /// Do not start the Vite web dev server.
+        #[arg(long)]
+        no_web: bool,
+        /// Skip running pending migrations before starting.
+        #[arg(long)]
+        no_migrate: bool,
+        /// Allow running `una dev` against a non-local database URL.
+        #[arg(long)]
+        allow_remote_db: bool,
+    },
+    /// Scaffold a new site workspace.
+    #[command(subcommand)]
+    New(scaffold::NewCommand),
+    /// Generate a new component (e.g. a custom module crate).
+    #[command(subcommand)]
+    Make(scaffold::MakeCommand),
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Inspect and manage background jobs.
+    #[command(subcommand)]
+    Jobs(jobs::JobsCommand),
     #[command(flatten)]
     Site(C),
 }
@@ -266,21 +331,29 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
     let modules = site.modules;
     match cli.command {
         Command::Openapi { out } => write_openapi(&modules, &out),
+        Command::Routes {
+            tag,
+            method,
+            path,
+            guest_only,
+            admin_only,
+            json,
+        } => routes_cmd::run(
+            &modules,
+            &routes_cmd::RoutesFilter {
+                tag,
+                method,
+                path,
+                guest_only,
+                admin_only,
+                json,
+            },
+        ),
         Command::Migrate { status, dry_run } => {
-            let config = init(cli.config.as_deref())?;
-            // Before connecting: two modules that claim one version are a
-            // build to fix, whatever the database holds.
-            let migrator = una_kernel::migrator(&modules)?;
-            let db = Db::connect(&config.database, "una-migrate").await?;
-            if status {
-                return migration_status(&db, &migrator).await;
-            }
-            if dry_run {
-                return migration_plan(&db, &migrator).await;
-            }
-            db.migrate(&migrator).await?;
-            info!("migrations applied");
-            Ok(())
+            run_migrate(cli.config.as_deref(), &modules, status, dry_run).await
+        }
+        Command::Upgrade { check, json } => {
+            run_upgrade(cli.config.as_deref(), &modules, check, json).await
         }
         Command::Serve {
             with_worker,
@@ -307,11 +380,39 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             )
             .await
         }
+        Command::Dev {
+            web_dir,
+            web_port,
+            no_web,
+            no_migrate,
+            allow_remote_db,
+        } => {
+            dev_cmd::run(
+                &modules,
+                dev_cmd::DevArgs {
+                    config: cli.config,
+                    web_dir,
+                    web_port,
+                    no_web,
+                    no_migrate,
+                    allow_remote_db,
+                },
+            )
+            .await
+        }
+        Command::New(cmd) => scaffold::run_new(cmd),
+        Command::Make(cmd) => scaffold::run_make(cmd),
         Command::Admin(command) => {
             // A kernel of its own for the ids of the audit rows it writes,
             // given back when it ends.
             let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-admin").await?;
             let done = admin(kernel.state(), command).await;
+            kernel.release_node().await;
+            done
+        }
+        Command::Jobs(command) => {
+            let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-jobs").await?;
+            let done = jobs::run(&kernel, command).await;
             kernel.release_node().await;
             done
         }
@@ -334,6 +435,46 @@ fn init(path: Option<&std::path::Path>) -> anyhow::Result<Config> {
     Ok(config)
 }
 
+async fn run_migrate(
+    config_path: Option<&Path>,
+    modules: &[Arc<dyn Module>],
+    status: bool,
+    dry_run: bool,
+) -> anyhow::Result<()> {
+    let config = init(config_path)?;
+    // Before connecting: two modules that claim one version are a
+    // build to fix, whatever the database holds.
+    let migrator = una_kernel::migrator(modules)?;
+    let db = Db::connect(&config.database, "una-migrate").await?;
+    if status {
+        return migration_status(&db, &migrator).await;
+    }
+    if dry_run {
+        return migration_plan(&db, &migrator).await;
+    }
+    db.migrate(&migrator).await?;
+    info!("migrations applied");
+    Ok(())
+}
+
+async fn run_upgrade(
+    config_path: Option<&Path>,
+    modules: &[Arc<dyn Module>],
+    check: bool,
+    json: bool,
+) -> anyhow::Result<()> {
+    if !check {
+        anyhow::bail!(
+            "pass --check to inspect a pending upgrade (run `una migrate` to apply migrations)"
+        );
+    }
+    let config = init(config_path)?;
+    let registry = Registry::build(modules)?;
+    let migrator = una_kernel::migrator(modules)?;
+    let db = Db::connect(&config.database, "una-upgrade-check").await?;
+    upgrade::run(config_path, &db, &migrator, &registry, json).await
+}
+
 async fn run(
     path: Option<&std::path::Path>,
     modules: &[Arc<dyn Module>],
@@ -342,6 +483,16 @@ async fn run(
     migrate: bool,
 ) -> anyhow::Result<()> {
     let config = init(path)?;
+    run_loaded(config, modules, roles, http, migrate).await
+}
+
+pub(crate) async fn run_loaded(
+    config: Config,
+    modules: &[Arc<dyn Module>],
+    roles: Roles,
+    http: bool,
+    migrate: bool,
+) -> anyhow::Result<()> {
     info!(
         version = una_api::VERSION,
         commit = una_api::commit().unwrap_or("unknown"),
@@ -1031,7 +1182,10 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["serve", "worker", "migrate", "openapi", "admin", "count"]
+            [
+                "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
+                "admin", "jobs", "count"
+            ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
             .unwrap();
@@ -1059,9 +1213,46 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_owned())
             .collect();
-        assert_eq!(names, ["serve", "worker", "migrate", "openapi", "admin"]);
+        assert_eq!(
+            names,
+            [
+                "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
+                "admin", "jobs"
+            ]
+        );
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "routes", "--tag", "types", "--json"])
+                .is_ok()
+        );
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "dev", "--no-web", "--web-port", "5174"])
+                .is_ok()
+        );
+        assert!(
+            Cli::<NoCommands>::try_parse_from([
+                "una",
+                "new",
+                "site",
+                "my-site",
+                "--with-module",
+                "notes"
+            ])
+            .is_ok()
+        );
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "make", "module", "notes"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check", "--json"]).is_ok());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "worker"]).is_ok());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "list", "--status", "dead"]).is_ok()
+        );
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "--all-dead"]).is_ok());
+        assert!(Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry"]).is_err());
+        assert!(
+            Cli::<NoCommands>::try_parse_from(["una", "jobs", "retry", "123", "--all-dead"])
+                .is_err()
+        );
     }
 
     /// The way back in for a site that turned passwords off.
@@ -1093,9 +1284,9 @@ mod tests {
         };
         let platform = names(super::platform_modules());
         let standard = names(super::standard_modules());
-        assert_eq!(platform.len(), 16);
-        assert_eq!(standard.len(), 28);
-        assert_eq!(standard[..16], platform[..]);
+        assert_eq!(platform.len(), 17);
+        assert_eq!(standard.len(), 29);
+        assert_eq!(standard[..17], platform[..]);
         assert!(una_kernel::Registry::build(&super::platform_modules()).is_ok());
         assert!(una_kernel::Registry::build(&super::standard_modules()).is_ok());
     }

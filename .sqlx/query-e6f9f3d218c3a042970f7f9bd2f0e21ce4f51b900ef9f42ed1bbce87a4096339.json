@@ -1,0 +1,219 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, revision, base_revision,\n                  status AS \"status: ConfigRevisionStatus\",\n                  title, summary, operations,\n                  before_snapshot, after_snapshot, digest,\n                  created_by, published_by, rolled_back_from,\n                  created_at, updated_at, published_at\n           FROM config_revisions\n           WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "base_revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "base_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status: ConfigRevisionStatus",
+        "type_info": {
+          "Custom": {
+            "name": "config_revision_status",
+            "kind": {
+              "Enum": [
+                "draft",
+                "published",
+                "discarded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "operations",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "operations"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "before_snapshot",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "before_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "after_snapshot",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "after_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "published_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "published_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "rolled_back_from",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "rolled_back_from"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "config_revisions",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e6f9f3d218c3a042970f7f9bd2f0e21ce4f51b900ef9f42ed1bbce87a4096339"
+}

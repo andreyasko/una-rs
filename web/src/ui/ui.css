@@ -59,8 +59,14 @@
 }
 .ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 12px; scale: 0.97; }
 .ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--text-l); line-height: 28px; font-weight: 600; color: var(--fg); padding-inline-end: var(--space-6); }
+.ui-dialog-title:not(:has(+ .ui-dialog-description)) { margin-block-end: var(--space-3); }
 .ui-dialog-description { margin: 0 0 var(--space-4); color: var(--muted); }
 .ui-dialog-x { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
+.ui-dialog form > .actions {
+    position: sticky; inset-block-end: calc(-1 * var(--space-4)); z-index: 2;
+    margin-block-end: calc(-1 * var(--space-4)); padding-block: var(--space-3);
+    background: var(--surface); border-block-start: 1px solid var(--line);
+}
 
 /* Tabs. */
 .ui-tab-list { display: flex; flex-wrap: nowrap; gap: var(--space-1); border-block-end: 1px solid var(--line); margin-block-end: var(--space-4); overflow-x: auto; scrollbar-width: none; }
@@ -75,8 +81,13 @@
 .ui-tab:hover { color: var(--fg); }
 /* Current, as UNA's: accent words over a 2 px step-500 line. */
 .ui-tab:is([data-selected], [aria-current='page']) { color: var(--accent-strong); border-block-end-color: var(--accent-500); }
+.ui-tab-list[data-has-indicator] .ui-tab:is([data-selected], [aria-current='page']) { border-block-end-color: transparent; }
 .ui-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ui-tab-panel:focus-visible { outline-offset: 4px; }
+.ui-tabs[data-dir='forward'] .ui-tab-panel:not([hidden]) { animation: ui-tab-in-forward var(--dur-slow) var(--ease); }
+.ui-tabs[data-dir='back'] .ui-tab-panel:not([hidden]) { animation: ui-tab-in-back var(--dur-slow) var(--ease); }
+@keyframes ui-tab-in-forward { from { opacity: 0; translate: calc(16px * var(--vt-way, 1)) 0; } }
+@keyframes ui-tab-in-back { from { opacity: 0; translate: calc(-16px * var(--vt-way, 1)) 0; } }
 
 /* Toolbar & icon toggle groups. */
 .ui-toolbar { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control-sm); }
@@ -123,8 +134,10 @@
 
 @media (prefers-reduced-motion: reduce) {
     .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
+    .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
 }
 :root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast) { transition: none; }
+:root[data-motion='reduce'] .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
 
 /* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */
 .ui-grid-scroll { position: relative; overflow-x: auto; max-inline-size: 100%; contain: inline-size; border: 1px solid var(--line); border-radius: var(--radius-m); }

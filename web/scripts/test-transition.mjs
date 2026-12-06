@@ -50,7 +50,7 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
             let m;
             if (sel === '[data-vt]:not(:root)') return els.filter((e) => e.hasAttribute('data-vt'));
             if ((m = /^\[data-vt="([^"]+)"\]$/.exec(sel))) return [root, ...els].filter((e) => e.getAttribute('data-vt') === m[1]);
-            if (sel === '[data-vt-tabs]') return els.filter((e) => e.tabs);
+            if (sel === '[data-vt-nav], [data-vt-tabs]') return els.filter((e) => e.tabs);
             throw new Error(`unexpected selector ${sel}`);
         },
     };
@@ -88,6 +88,19 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
     globalThis.matchMedia = (q) => ({ matches: reduce && q === '(prefers-reduced-motion: reduce)' });
     return { doc, root, els, started, el: (attrs) => (els.push(new El(attrs)), els.at(-1)) };
 }
+
+// The modules import their neighbours without extensions, as Vite does: Node is told to try `.ts`.
+const { registerHooks } = await import('node:module');
+registerHooks({
+    resolve(specifier, context, next) {
+        try {
+            return next(specifier, context);
+        } catch (e) {
+            if (specifier.startsWith('.') && !/\.[a-z]+$/.test(specifier)) return next(`${specifier}.ts`, context);
+            throw e;
+        }
+    },
+});
 
 const T = await import('../src/app/transition.ts');
 
@@ -269,18 +282,64 @@ test('the update’s error passes through; the transition’s own promises are n
     assert.deepEqual(unhandled.map(String), [], 'a skip and a failed update leave nothing unhandled');
 });
 
-test('a section’s direction is the tabs’ order, from the one that is current', () => {
+test('a section’s direction and axis follow its navigator’s item order and rendered geometry', () => {
     const s = stage();
-    const links = ['/people/1', '/people/1/about', '/people/1/followers'].map((p, i) => ({ pathname: p.split('?')[0], search: '', hasAttribute: (n) => n === 'aria-current' && i === 1 }));
-    s.el().tabs = true;
-    s.els[0].querySelectorAll = () => links;
+    const makeLink = (p, active, rect) => ({
+        pathname: p.split('?')[0],
+        search: '',
+        hasAttribute: (n) => n === 'aria-current' && active,
+        getBoundingClientRect: () => rect,
+    });
+    const horiz = s.el();
+    horiz.tabs = true;
+    horiz.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 40 });
+    horiz.querySelectorAll = () => [
+        makeLink('/people/1', false, { left: 0, top: 0, width: 100, height: 40 }),
+        makeLink('/people/1/about', true, { left: 100, top: 0, width: 100, height: 40 }),
+        makeLink('/people/1/followers', false, { left: 200, top: 0, width: 100, height: 40 }),
+    ];
+    assert.deepEqual(T.navMove('/people/1/followers'), { dir: 'forward', axis: 'x', nav: horiz });
+    assert.deepEqual(T.navMove('/people/1'), { dir: 'back', axis: 'x', nav: horiz });
     assert.equal(T.sectionDir('/people/1/followers'), 'forward');
     assert.equal(T.sectionDir('/people/1'), 'back');
     assert.equal(T.sectionDir('/people/1/about'), null, 'the current one');
     assert.equal(T.sectionDir('/people/2'), null, 'not a section');
+
+    // Vertical navigator (e.g. desktop rail or settings sidebar): items stacked by Y produce axis 'y'.
+    const vert = s.el();
+    vert.tabs = true;
+    vert.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 300 });
+    const vLinks = [
+        makeLink('/settings/account', false, { left: 0, top: 0, width: 220, height: 40 }),
+        makeLink('/settings/security', true, { left: 0, top: 44, width: 220, height: 40 }),
+        makeLink('/settings/privacy', false, { left: 0, top: 88, width: 220, height: 40 }),
+    ];
+    vert.querySelectorAll = () => vLinks;
+    assert.deepEqual(T.navMove('/settings/privacy'), { dir: 'forward', axis: 'y', nav: vert });
+    assert.deepEqual(T.navMove('/settings/account'), { dir: 'back', axis: 'y', nav: vert });
 });
 
-test('a top-level peer link in the rail or tabbar crossfades in place (same) rather than sliding sideways', async () => {
+test('a vertical navigator sets section + vertical + data-vt-active while running and cleans it up', async () => {
+    const s = stage();
+    globalThis.location = { pathname: '/groups', search: '' };
+    globalThis.history = { state: { i: 2 } };
+    const rail = s.el();
+    rail.tabs = true;
+    rail.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 400 });
+    const home = { pathname: '/', search: '', hasAttribute: (n) => n === 'aria-current', getBoundingClientRect: () => ({ left: 8, top: 10, width: 200, height: 44 }), closest: (sel) => (sel.includes('data-vt-nav') ? rail : null) };
+    const groups = { pathname: '/groups', search: '', hasAttribute: () => false, getBoundingClientRect: () => ({ left: 8, top: 58, width: 200, height: 44 }), closest: (sel) => (sel.includes('data-vt-nav') ? rail : null) };
+    rail.querySelectorAll = () => [home, groups];
+    T.go(() => {}, 1, groups);
+    assert.equal(s.started.length, 1);
+    assert.equal(s.started[0].vt, 'section forward vertical');
+    assert.equal(rail.hasAttribute('data-vt-active'), true, 'active nav marked for scoped pinning');
+    await later(5);
+    s.started[0].end();
+    await later();
+    assert.equal(rail.hasAttribute('data-vt-active'), false, 'cleaned up when transition ends');
+});
+
+test('a peer frame link whose nav has no active item (or the brand) crossfades in place (same)', async () => {
     const s = stage();
     globalThis.location = { pathname: '/videos', search: '' };
     globalThis.history = { state: { i: 2 } };

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidates AS (\n             SELECT id, unique_key,\n                    row_number() OVER (\n                        PARTITION BY unique_key\n                        ORDER BY id DESC\n                    ) AS rn\n             FROM jobs\n             WHERE status = 'dead'\n               AND ($1::text IS NULL OR kind = $1)\n               AND (unique_key IS NULL OR NOT EXISTS (\n                   SELECT 1 FROM jobs live\n                   WHERE live.unique_key = jobs.unique_key\n                     AND live.status <> 'dead'\n               ))\n         )\n         UPDATE jobs\n         SET status = 'queued', attempts = 0, run_at = now(), debounce_run_at = NULL,\n             last_error = NULL, locked_by = NULL, locked_until = NULL, updated_at = now()\n         WHERE id IN (\n             SELECT id FROM candidates WHERE unique_key IS NULL OR rn = 1\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b201697d642786eefb179aef51080c21d3ca35566de6afba8652e6ba88dc097"
+}

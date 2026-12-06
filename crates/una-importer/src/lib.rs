@@ -80,6 +80,7 @@
 //! check them at compile time. Writes to una-rs are checked as usual.
 
 mod attachments;
+mod check;
 mod content;
 mod events;
 mod extras;
@@ -110,6 +111,8 @@ use una_core::Id;
 use una_kernel::AppState;
 
 use crate::map::Entity;
+
+pub use check::{CheckOptions, CheckReport, ModuleAssessment, ModuleStatus, SiteSummary, check};
 
 pub struct Options {
     /// `mysql://user:password@host:port/database`

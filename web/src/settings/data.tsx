@@ -64,7 +64,7 @@ function ExportCard(): JSX.Element {
         setFailure(null);
         return loadExport().then(setMy, setFailure);
     };
-    void load();
+    queueMicrotask(() => void load());
     // While it is prepared, asked again when the person comes back to the tab (the mail may have come meanwhile).
     const shown = () => {
         if (document.visibilityState === 'visible' && my()?.export?.state === 'building') void load();

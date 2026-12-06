@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE studio_categories\n         SET title = $2, position = $3, visible_to_roles = $4\n         WHERE key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e3493bde8d5b648b2bed238681e29b10ccbe6252939388fdd428d502f814b6bc"
+}

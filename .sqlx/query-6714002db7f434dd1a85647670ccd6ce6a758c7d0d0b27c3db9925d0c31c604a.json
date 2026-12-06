@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM jobs WHERE kind = 'agents.run' AND status = 'queued'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6714002db7f434dd1a85647670ccd6ce6a758c7d0d0b27c3db9925d0c31c604a"
+}

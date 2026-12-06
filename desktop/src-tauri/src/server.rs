@@ -67,22 +67,41 @@ impl Server {
         format!("{}_{host}_{port}", self.0.scheme())
     }
 
-    /// The page an `una-rs:` link names on this server (`una-rs://open/notifications`, `una-rs:/people/5`): its
-    /// path and query on this origin, never another's. A link with none opens the home.
+    /// The page an `una-rs:` link names on this server (`una-rs://open/notifications`,
+    /// `una-rs://auth/callback?code=...`, `una-rs:/people/5`): its path and query on this
+    /// origin, never another's. A link with none opens the home.
     pub fn link(&self, link: &Url) -> Option<Url> {
         if link.scheme() != "una-rs" {
             return None;
         }
         let path = match link.host_str() {
-            Some("open") | None => link.path(),
+            Some("open") | None => link.path().trim_start_matches('/').to_owned(),
+            Some("auth") => {
+                let rest = link.path().trim_start_matches('/');
+                if rest.is_empty() {
+                    return None;
+                }
+                format!("auth/external/{rest}")
+            }
             Some(_) => return None,
         };
-        let path = path.trim_start_matches('/');
         let mut target = self.0.clone();
         target.set_path(&format!("/{path}"));
         target.set_query(link.query());
         target.set_fragment(None);
         self.owns(&target).then_some(target)
+    }
+
+    /// Resolves a relative `/auth/...` path on this server's origin for opening in the
+    /// system browser (OAuth / passkey / external sign-in). Rejects cross-origin URLs,
+    /// scheme-relative paths, parent directory traversal, and non-auth paths.
+    pub fn external_sign_in_url(&self, path: &str) -> Option<Url> {
+        let trimmed = path.trim();
+        if !trimmed.starts_with("/auth/") || trimmed.starts_with("//") || trimmed.contains("..") {
+            return None;
+        }
+        let target = self.0.join(trimmed).ok()?;
+        (self.owns(&target) && target.path().starts_with("/auth/")).then_some(target)
     }
 }
 
@@ -190,8 +209,34 @@ mod tests {
             Some("http://localhost:8093/evil.example/x"),
             "a path that looks like another host stays a path here"
         );
+        assert_eq!(
+            open("una-rs://auth/callback?code=xyz&state=s1").as_deref(),
+            Some("http://localhost:8093/auth/external/callback?code=xyz&state=s1")
+        );
+        assert_eq!(open("una-rs://auth"), None);
         assert_eq!(open("una-rs://evil.example/x"), None);
         assert_eq!(open("https://evil.example/x"), None);
+    }
+
+    #[test]
+    fn external_sign_in_url_only_allows_same_origin_auth_paths() {
+        let s = Server::parse("https://una.example").expect("parsed");
+        assert_eq!(
+            s.external_sign_in_url("/auth/external/apple/start?client=desktop")
+                .map(|u| u.to_string())
+                .as_deref(),
+            Some("https://una.example/auth/external/apple/start?client=desktop")
+        );
+        for bad in [
+            "",
+            "/messages",
+            "//evil.example/auth/login",
+            "https://evil.example/auth/login",
+            "/auth/../settings",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(s.external_sign_in_url(bad), None, "{bad}");
+        }
     }
 
     #[test]

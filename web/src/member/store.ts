@@ -20,7 +20,7 @@
  *
  * Nothing here is asked for on a timer.
  */
-import { createSignal, type Accessor, type Setter } from 'solid-js';
+import { createSignal, getOwner, type Accessor, type Setter } from 'solid-js';
 import type { ResolvedPage } from '../app/api';
 import { offline } from '../app/kept';
 import { hold, keepList, onChange, onFrame, storeDoc, storeList } from '../app/realtime';
@@ -84,7 +84,8 @@ export function keep(a: Activity): void {
     if (known) {
         if (known.now.version === a.version) return;
         known.now = a;
-        known.set(() => a);
+        if (getOwner()) queueMicrotask(() => known.set(() => a));
+        else known.set(() => a);
     } else {
         if (activities.size >= MAX_HOLDS) return;
         const [get, set] = createSignal<Activity>(a, { equals: false });
@@ -168,8 +169,18 @@ export function openFeed(endpoint: string, source: FeedSource, page: Page, again
     }
     page.items.forEach(keep);
     if (feed) {
-        put(feed, firstPage(page));
-        feed.setFailed(null);
+        const next = firstPage(page);
+        if (getOwner()) {
+            feed.now = next;
+            const target = feed;
+            queueMicrotask(() => {
+                target.setState(() => next);
+                target.setFailed(null);
+            });
+        } else {
+            put(feed, next);
+            feed.setFailed(null);
+        }
     } else {
         const now = firstPage(page);
         const [state, setState] = createSignal<FeedState>(now);

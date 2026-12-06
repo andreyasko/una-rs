@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE type_items\n         SET manifest_version = $2, title = $3, summary = $4,\n             text_slot_1 = $5, text_slot_2 = $6, text_slot_3 = $7,\n             num_slot_1 = $8, num_slot_2 = $9, time_slot_1 = $10, ref_slot_1 = $11,\n             data = $12, updated_at = now()\n         WHERE id = $1 AND type_key = $13",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "400c06027d561431e9a369deef9af65bc98ae283dc1d152b1ee07bc0b9278b08"
+}

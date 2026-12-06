@@ -257,8 +257,6 @@ const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.
 
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
-    // Before anything held is read: what another viewer was answered in this tab is forgotten.
-    claim(props.me.active_profile_id);
     let turn = 0;
     /**
      * What is at the address `at`, at once when this tab holds it, and what to ask for otherwise: the layout's page
@@ -390,7 +388,12 @@ function Answered(props: { me: Me }): JSX.Element {
             }
         }
     };
-    show(location.pathname);
+    // Before anything held is read: what another viewer was answered in this tab is forgotten,
+    // then the initial address is shown outside this component's owned scope (Solid 2 dev mode).
+    queueMicrotask(() => {
+        claim(props.me.active_profile_id);
+        show(location.pathname);
+    });
     // Between a profile's sections the page stays: only what its main column shows changes.
     const shows = (at: string) => pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at);
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it

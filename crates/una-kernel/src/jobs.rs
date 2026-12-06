@@ -32,6 +32,12 @@ use una_db::Db;
 
 use crate::state::AppState;
 
+pub use crate::jobs_ops::{
+    BulkRetry, ForgetOne, JobDetail, JobSummary, ListFilter, PausedKind, RetryOne, forget_dead_in,
+    forget_one_in, list, pause_kind_in, paused_kinds, resume_kind_in, retry_dead_in, retry_one_in,
+    show,
+};
+
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
 const MAX_ERROR_LEN: i32 = 4_000;
@@ -48,13 +54,25 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     fn run(self, state: AppState) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema,
+)]
 #[sqlx(type_name = "job_status", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum JobStatus {
     Queued,
     Running,
     Dead,
+}
+
+impl std::fmt::Display for JobStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Dead => "dead",
+        })
+    }
 }
 
 /// Runs `batch` again and again until it reports fewer than `size` rows or
@@ -111,6 +129,7 @@ pub struct Enqueue {
     run_at: Option<DateTime<Utc>>,
     max_attempts: i32,
     unique_key: Option<String>,
+    debounce: Option<Duration>,
 }
 
 impl Enqueue {
@@ -133,6 +152,7 @@ impl Enqueue {
             run_at: None,
             max_attempts,
             unique_key: None,
+            debounce: None,
         }
     }
 
@@ -148,14 +168,29 @@ impl Enqueue {
         self
     }
 
+    /// Coalesces repeated enqueues under `key` into one run once `key` has
+    /// been quiet for `wait`: each call pushes the scheduled run to
+    /// `now() + wait` and keeps the latest payload. If a run for `key` is
+    /// already in flight, another run is scheduled for `now() + wait` once it
+    /// finishes so changes written mid-run are not missed.
+    pub fn debounce(mut self, key: impl Into<String>, wait: Duration) -> Self {
+        self.unique_key = Some(key.into());
+        self.debounce = Some(wait);
+        self
+    }
+
     /// Queues the job on `conn`, normally inside the transaction whose
-    /// changes the job acts on. Returns `None` if the unique key was taken.
+    /// changes the job acts on. Returns `None` if a non-debounced unique key
+    /// was already taken.
     pub async fn send(
         self,
         conn: &mut PgConnection,
         ids: &IdGenerator,
     ) -> una_core::Result<Option<Id>> {
         let new_id = crate::node::patient_id(ids).await?;
+        if let Some(wait) = self.debounce {
+            return self.send_debounced(conn, new_id, wait).await;
+        }
         let id = sqlx::query_scalar!(
             r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
                VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)
@@ -179,9 +214,54 @@ impl Enqueue {
         Ok(id)
     }
 
+    async fn send_debounced(
+        self,
+        conn: &mut PgConnection,
+        new_id: Id,
+        wait: Duration,
+    ) -> una_core::Result<Option<Id>> {
+        let row = sqlx::query!(
+            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
+               VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6)
+               ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
+               DO UPDATE SET
+                   payload = EXCLUDED.payload,
+                   max_attempts = EXCLUDED.max_attempts,
+                   run_at = CASE
+                       WHEN jobs.status = 'queued' THEN
+                           CASE WHEN jobs.attempts > 0
+                                THEN GREATEST(jobs.run_at, EXCLUDED.run_at)
+                                ELSE EXCLUDED.run_at
+                           END
+                       ELSE jobs.run_at
+                   END,
+                   debounce_run_at = CASE
+                       WHEN jobs.status = 'running' THEN EXCLUDED.run_at
+                       ELSE NULL
+                   END,
+                   updated_at = now()
+               RETURNING id AS "id: Id", status = 'queued' AS "queued!""#,
+            new_id.get(),
+            &*self.kind,
+            self.payload,
+            wait.as_secs_f64(),
+            self.max_attempts,
+            self.unique_key,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if row.queued && wait.is_zero() {
+            sqlx::query("SELECT pg_notify('una_jobs', '')")
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(Some(row.id))
+    }
+
     /// Queues several jobs on `conn` in one statement, as [`Enqueue::send`]
     /// queues one: a batch's jobs cost what one does. Returns how many were
-    /// queued (a taken unique key queues nothing).
+    /// queued (a taken unique key queues nothing). Debounced entries are sent
+    /// individually so each updates its quiet window.
     pub async fn send_all(
         jobs: Vec<Self>,
         conn: &mut PgConnection,
@@ -189,6 +269,17 @@ impl Enqueue {
     ) -> una_core::Result<u64> {
         if jobs.is_empty() {
             return Ok(0);
+        }
+        let (debounced, jobs): (Vec<_>, Vec<_>) =
+            jobs.into_iter().partition(|j| j.debounce.is_some());
+        let mut total = 0u64;
+        for job in debounced {
+            if job.send(&mut *conn, ids).await?.is_some() {
+                total += 1;
+            }
+        }
+        if jobs.is_empty() {
+            return Ok(total);
         }
         let mut new_ids = Vec::with_capacity(jobs.len());
         for _ in &jobs {
@@ -221,7 +312,7 @@ impl Enqueue {
                 .execute(&mut *conn)
                 .await?;
         }
-        Ok(queued)
+        Ok(total + queued)
     }
 }
 
@@ -433,6 +524,9 @@ impl Worker {
                    SELECT id FROM jobs
                    WHERE status = 'queued' AND run_at <= now()
                      AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind
+                     )
                    ORDER BY run_at, id
                    LIMIT $3
                    FOR UPDATE SKIP LOCKED
@@ -517,14 +611,45 @@ async fn execute(
 }
 
 async fn complete(db: &Db, id: Id, worker_id: &str) -> sqlx::Result<()> {
-    sqlx::query!(
-        "DELETE FROM jobs WHERE id = $1 AND locked_by = $2",
+    // Fast path for non-debounced jobs (and debounced jobs that stayed quiet
+    // while running): delete directly if no follow-up was requested.
+    let deleted = sqlx::query!(
+        "DELETE FROM jobs WHERE id = $1 AND locked_by = $2 AND debounce_run_at IS NULL",
         id.get(),
         worker_id
     )
     .execute(db.rw())
-    .await
-    .map(|_| ())
+    .await?
+    .rows_affected();
+    if deleted > 0 {
+        return Ok(());
+    }
+    // A concurrent debounce set `debounce_run_at` while we ran; move the row
+    // back to `queued` for that time instead of deleting it. If our lease was
+    // reaped, `locked_by` no longer matches and nothing is changed.
+    let requeued = sqlx::query!(
+        "UPDATE jobs
+         SET status = 'queued',
+             run_at = debounce_run_at,
+             debounce_run_at = NULL,
+             attempts = 0,
+             last_error = NULL,
+             locked_by = NULL,
+             locked_until = NULL,
+             updated_at = now()
+         WHERE id = $1 AND locked_by = $2 AND debounce_run_at IS NOT NULL",
+        id.get(),
+        worker_id
+    )
+    .execute(db.rw())
+    .await?
+    .rows_affected();
+    if requeued > 0 {
+        sqlx::query("SELECT pg_notify('una_jobs', '')")
+            .execute(db.rw())
+            .await?;
+    }
+    Ok(())
 }
 
 async fn fail(
@@ -538,7 +663,11 @@ async fn fail(
         r#"UPDATE jobs
            SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status
                              ELSE 'queued'::job_status END,
-               run_at = now() + make_interval(secs => $3),
+               run_at = GREATEST(
+                   now() + make_interval(secs => $3),
+                   COALESCE(debounce_run_at, '-infinity'::timestamptz)
+               ),
+               debounce_run_at = NULL,
                last_error = left($4, $5),
                locked_by = NULL, locked_until = NULL, updated_at = now()
            WHERE id = $1 AND locked_by = $2
@@ -559,6 +688,8 @@ async fn reap(db: &Db) -> sqlx::Result<()> {
         r#"UPDATE jobs
            SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status
                              ELSE 'queued'::job_status END,
+               run_at = GREATEST(run_at, COALESCE(debounce_run_at, run_at)),
+               debounce_run_at = NULL,
                last_error = COALESCE(last_error, 'lease expired'),
                locked_by = NULL, locked_until = NULL, updated_at = now()
            WHERE status = 'running' AND locked_until < now()"#,

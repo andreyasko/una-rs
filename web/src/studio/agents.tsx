@@ -36,6 +36,7 @@ import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 import { parseNumber } from './numbers';
+import { AgentsOversight } from './oversight';
 
 type Agent = Schemas['AgentInfo'];
 type Provider = Schemas['AgentProvider'];
@@ -50,15 +51,16 @@ const i18nLocale = () => catalog()?.locale ?? 'en';
 
 export function Agents(): JSX.Element {
     const providers = load(() => get<Provider[]>('/admin/agents/providers'));
+    const tabs = () => [
+        ...(may(me(), 'getAgentsOversight')
+            ? [{ value: 'oversight', label: t('web.studio.oversight.tab'), panel: () => <AgentsOversight /> }]
+            : []),
+        { value: 'agents', label: t('web.studio.agents.agents'), panel: () => <AgentList providers={providers} /> },
+        { value: 'providers', label: t('web.studio.agents.providers'), panel: () => <ProviderList providers={providers} /> },
+    ];
     return (
         <div class="card">
-            <Tabs
-                label={t('web.studio.area.agents')}
-                tabs={[
-                    { value: 'agents', label: t('web.studio.agents.agents'), panel: () => <AgentList providers={providers} /> },
-                    { value: 'providers', label: t('web.studio.agents.providers'), panel: () => <ProviderList providers={providers} /> },
-                ]}
-            />
+            <Tabs label={t('web.studio.area.agents')} tabs={tabs()} />
         </div>
     );
 }
@@ -292,7 +294,11 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
                         {(tool) => (
                             <label class="check block">
                                 <input type="checkbox" name="tool" value={tool.name} checked={!!current()?.tools.includes(tool.name)} />
-                                <code>{tool.name}</code> <span class="muted">{tool.description}</span>
+                                <code>{tool.name}</code>{' '}
+                                <span class={tool.severity === 'high' || tool.severity === 'critical' ? 'chip warn' : 'chip'}>
+                                    {t(`web.studio.oversight.severity.${tool.severity}`)}
+                                </span>{' '}
+                                <span class="muted">{tool.description}</span>
                             </label>
                         )}
                     </For>
@@ -353,9 +359,9 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
             >
                 <></>
             </FormDialog>
-            <Show when={key()}>
-                {(k) => (
-                    <Prompt open title={t('web.studio.agents.key_title')} description={t('web.studio.agents.key_once')} closeLabel={t('web.close')} onDismiss={() => setKey(null)}>
+            <Prompt open={key() !== null} title={t('web.studio.agents.key_title')} description={t('web.studio.agents.key_once')} closeLabel={t('web.close')} onDismiss={() => setKey(null)}>
+                <Show when={key()}>
+                    {(k) => (
                         <div class="stack" data-ui="agent-key-shown">
                             <label class="ui-field">
                                 <span class="ui-label">{t('web.studio.agents.key')}</span>
@@ -384,9 +390,9 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
                                 </button>
                             </div>
                         </div>
-                    </Prompt>
-                )}
-            </Show>
+                    )}
+                </Show>
+            </Prompt>
             <FormDialog
                 open={deleting() !== null}
                 title={t('web.studio.agents.delete_named', { agent: deleting()?.name ?? '' })}
@@ -427,7 +433,7 @@ function Runs(props: { agent: Agent }): JSX.Element {
             setLoading(false);
         }
     };
-    void more(null);
+    queueMicrotask(() => void more(null));
     return (
         <div class="runs" data-ui="agent-run-list">
             <ProblemNote error={error()} />
@@ -626,6 +632,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                         choices={[
                             { value: 'anthropic', label: t('web.studio.agents.kind.anthropic') },
                             { value: 'openai', label: t('web.studio.agents.kind.openai') },
+                            { value: 'scripted', label: t('web.studio.agents.kind.scripted') },
                         ]}
                         value={kind()}
                         onChange={(k) => setKind(k as Schemas['ProviderKind'])}

@@ -35,7 +35,7 @@ use words::{Lang, Words};
 pub const WINDOW: &str = "main";
 
 /// What the server's pages may call in the main window: the store's commands (sync.rs), a window of its own for an
-/// item (windows.rs) and pop-up menus (popup.rs).
+/// item (windows.rs), pop-up menus (popup.rs) and sign-in in the system browser.
 pub const SERVER_COMMANDS: &[&str] = &[
     "allow-sync-open",
     "allow-sync-call",
@@ -45,6 +45,7 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "allow-sync-remove",
     "allow-open-window",
     "allow-popup-menu",
+    "allow-open-in-browser",
 ];
 
 /// What they may call in an item's window (windows.rs): the store's calls, so its page can lead when the main
@@ -78,6 +79,24 @@ pub fn grant<R: Runtime>(app: &AppHandle<R>, server: &Server) -> tauri::Result<(
         &format!("{}*", windows::PREFIX),
         ITEM_COMMANDS,
     ))
+}
+
+/// Opens a same-origin `/auth/...` flow in the user's system browser (e.g. OAuth or
+/// passkey sign-in) so the user can authenticate with their browser session and return
+/// via an `una-rs://auth/...` deep link.
+#[tauri::command]
+fn open_in_browser<R: Runtime>(
+    app: AppHandle<R>,
+    chosen: tauri::State<'_, Chosen>,
+    path: String,
+) -> Result<(), String> {
+    let server = chosen.0.as_ref().ok_or("no_server")?;
+    let target = server
+        .external_sign_in_url(&path)
+        .ok_or("invalid_auth_path")?;
+    app.opener()
+        .open_url(target.as_str(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// The server's origin, or none while one is to be chosen (the app's own page asks).
@@ -255,6 +274,7 @@ pub fn run() {
             sync::sync_remove,
             windows::open_window,
             popup::popup_menu,
+            open_in_browser,
             server,
             set_server,
             drive::drive_report,
@@ -273,6 +293,9 @@ pub fn run() {
             let id = event.id().as_ref();
             if popup::chosen(app, id) {
                 return;
+            }
+            if id == menu::CHANGE_SERVER {
+                return choose_server(app);
             }
             if let Some(command) = menu::parse_id(id) {
                 menu::run(app, command);

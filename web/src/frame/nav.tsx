@@ -114,7 +114,7 @@ export function Item(props: { link: NavLink; icon?: boolean; onClick?: () => voi
 function Rail(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     return (
-        <nav class="rail" id="rail" data-ui="rail" aria-label={t('web.nav.sections')}>
+        <nav class="rail" id="rail" data-ui="rail" data-vt-nav aria-label={t('web.nav.sections')}>
             <ul>
                 <For each={items()}>
                     {(link) => (
@@ -167,7 +167,7 @@ function Bar(): JSX.Element {
     const elsewhere = () => rest().some((l) => isCurrent(location.pathname, hrefOf(l)));
     const inside = () => rest().reduce((sum, l) => sum + countOf(l), 0);
     return (
-        <nav class="tabbar" data-ui="tabbar" aria-label={t('web.nav.sections')}>
+        <nav class="tabbar" data-ui="tabbar" data-vt-nav data-vt-indicator="top-line" aria-label={t('web.nav.sections')}>
             <ul>
                 <For each={shown()}>
                     {(link) => (
@@ -230,7 +230,7 @@ function Bar(): JSX.Element {
 function Sections(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     return (
-        <nav class="sections" aria-label={t('web.nav.sections')} data-ui="sections">
+        <nav class="sections" aria-label={t('web.nav.sections')} data-ui="sections" data-vt-nav>
             <For each={items()}>{(link) => <Item link={link} icon={false} />}</For>
         </nav>
     );

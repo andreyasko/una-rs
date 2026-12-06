@@ -13,7 +13,8 @@
             "kind": {
               "Enum": [
                 "anthropic",
-                "openai"
+                "openai",
+                "scripted"
               ]
             }
           }

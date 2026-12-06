@@ -60,11 +60,13 @@ export function SecuritySection(props: { me: Me }): JSX.Element {
         setFailure(null);
         return Promise.all([ways().then(setHow), loadLinks(props.me.account.id, true)]).catch(setFailure);
     };
-    void load().then(() =>
-        queueMicrotask(() => {
-            if (linked && !linked.code) focusHash(`#provider-${linked.provider}`);
-            else focusHash(location.hash);
-        }),
+    queueMicrotask(() =>
+        void load().then(() =>
+            queueMicrotask(() => {
+                if (linked && !linked.code) focusHash(`#provider-${linked.provider}`);
+                else focusHash(location.hash);
+            }),
+        ),
     );
     // Sessions end with a new password or a link removed: the list is asked again.
     const [ended, setEnded] = createSignal(0);

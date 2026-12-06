@@ -18,17 +18,22 @@ where the choice matters, alternatives for the user to pick.
 
 | Path | What |
 |---|---|
-| `web/src/studio/studio.tsx` | The rail and the area: only the areas the viewer's Studio permissions open; an area they can't open says so and loads nothing. Each area is a lazy chunk. |
-| `web/src/studio/areas.ts` | The areas, each with the route whose permissions open it (`opens`), or a member permission (`holds`, Moderation's), and its launcher id (`app`, shared with the Next Studio's apps). |
+| `web/src/studio/studio.tsx` | Studio's standalone OS shell (detached from the user site's top bar and rail): renders `StudioBar` above the full-width app workspace, lazy-loading each app chunk only when the viewer's permissions open it. |
+| `web/src/studio/bar.tsx`, `popovers.tsx`, `account-menu.tsx` | Dedicated Studio Top Bar: Studio launcher link + inline app filter (on `/studio`) or Breadcrumb + categorized App Switcher (inside an app), horizontal Dock (`featured + bookmarks | recent`, with sliding active indicator), Studio-scoped `⌘K` search, Studio operational notices, Back to site, Display settings, and Operator account menu. |
+| `web/src/studio/areas.ts`, `icons.tsx`, `launcher.ts`, `category-dialog.tsx` | The 12 Studio apps, 7 canonical single-word built-in categories (`Appearance`, `Structure`, `Content`, `Actors`, `System`, `Agents`, `Extensions`), custom Launcher categories and per-Studio-role visibility dialogs, vector app badges, and shared reactive launcher/notices/recent state. |
 | `web/src/studio/access.ts` | `holds`, `may(me, route)`, `opens(area)`, `isOwner`: the one place that reads permissions in Studio. |
 | `web/src/studio/permissions.gen.ts` | Generated from `openapi.json`: each admin operation and its `x-una-permission`. |
 | `web/scripts/studio-permissions.mjs` | Writes that file (`--write`) and, in `npm test`, fails when it and `openapi.json` disagree; it also checks the API client's `UNKEYED` against the routes marked `x-una-secret`. |
-| `web/src/studio/home.tsx` | Home: notices, the areas with pins, the dashboard. |
-| `web/src/studio/settings.tsx`, `schema-form.tsx` | Configuration: groups, search, forms made from schemas. |
+| `web/src/studio/home.tsx` | Launcher Home (`/studio`): operational notices ("Waiting for you"), pinned/featured apps, categorized App Library with single-word built-in + custom categories, live search, Customize mode (`setLauncherOrder`, `featureApp`, custom category CRUD + role visibility, drag-and-drop & dropdown app category placement), and dashboard widgets. |
+| `web/src/studio/settings.tsx`, `revisions.tsx`, `schema-form.tsx` | Settings (`/studio/settings`): groups, search, schema-driven forms with "Stage as revision", plus the Revisions tab (draft creation, live rehearsal & typed before/after diff, SHA-256 digest-bound atomic publish emitting `config.changed`, discard, and one-click rollback). |
 | `web/src/studio/permissions.tsx` | The member permissions grid and its quotas. |
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
+| `web/src/studio/jobs.tsx`, `workflows.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget, paused kinds, and durable multi-step Workflows tab (step timeline, digest-bound approval review, cancellation). |
+| `web/src/studio/fields.tsx`, `field-lists.tsx`, `types.tsx` | Profile fields (People, Organizations), choice lists with drag/keyboard/touch reordering, and zero-DDL Runtime Custom Content Types (`TypeManifest` drafts, digest-bound publishing, slot inspection, enable/disable). |
+| `web/src/studio/modules.tsx`, `packs.tsx`, `signals.tsx` | Modules toggle & dependency inspector, declarative App Packs (starter recipes, digest-bound atomic install, enable/disable), and budgeted Declared Signals (`types.item_created` / `config.changed`, per-day execution ceilings). |
+| `web/src/studio/agents.tsx`, `oversight.tsx` | Governed Agents (`/studio/agents`): Oversight-first landing view (Global Emergency Stop, daily token & high-severity budgets, digest-bound tool approvals queue with dry-run rehearsal, compiled `enforced` vs `advisory` rules), Agents list (with fixed tool severity badges), and Providers (Anthropic, OpenAI, Scripted). |
 | `web/src/studio/moderation.tsx`, `reports.ts` | Moderation: open reports of every type and what a moderator does with them ("Moderation", below). |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |
 | `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN, a whole-number field refuses any point or comma (`1.000`, `1,0000`), and in a decimal field a point or a comma before three digits (`1,000`, `10.000`) is refused as ambiguous rather than read as 1 or 10. |
@@ -443,10 +448,7 @@ and `studio-roles-studio-1280-light.png` for the Studio roles grid).
   display name, or a route would read a page's names at once.
 - Unsaved settings aren't guarded when leaving the page. (Done in the
   second batch.)
-- Arranging the launcher and featuring apps (`setLauncherOrder`,
-  `featureApp`, `unfeatureApp`, for `studio.apps`): Overview shows the
-  site's order and the featured apps, but they are arranged in the Next
-  Studio still.
+- ~~Arranging the launcher and featuring apps (`setLauncherOrder`, `featureApp`, `unfeatureApp`, for `studio.apps`)~~ — wired into Launcher's **Customize** mode (`home.tsx`, `launcher.ts`).
 - Notification defaults (`listNotificationDefaults`,
   `updateNotificationDefaults`, for `studio.extensions`), which the Next
   Studio has under Settings: not a settings group, so not in

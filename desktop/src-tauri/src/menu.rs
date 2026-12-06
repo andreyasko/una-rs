@@ -7,7 +7,8 @@
 //! of a build that doesn't know the id) gets what the table says it does done plainly: its page loaded, or Back,
 //! Forward, Reload. Only a window showing the server's pages is told anything.
 //!
-//! Edit keeps the system's own items, or ⌘C, ⌘V and ⌘A would stop working in the web view.
+//! Edit keeps the system's own items, or ⌘C, ⌘V and ⌘A would stop working in the web view. The app menu also has
+//! Change server…, which is the app's and not the page's, so it is not in the table and has no key (⌘, is Settings).
 use serde::Deserialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
@@ -19,6 +20,8 @@ use crate::words::{Lang, Words};
 const TABLE: &str = include_str!("../../../web/src/desktop/commands.json");
 /// A menu bar item's id: the command's, namespaced, so neither the tray's nor a pop-up's is taken for one.
 const PREFIX: &str = "cmd:";
+/// The app menu's own item, not the page's: the app's page, where another server is chosen (lib.rs).
+pub const CHANGE_SERVER: &str = "menu.change_server";
 
 #[derive(Debug, Deserialize)]
 pub struct Table {
@@ -131,6 +134,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, words: &Words) -> tauri::Result<Men
     let sep = || PredefinedMenuItem::separator(app);
 
     let app_items = items("app")?;
+    let change_server = MenuItem::with_id(
+        app,
+        CHANGE_SERVER,
+        words.change_server(),
+        true,
+        None::<&str>,
+    )?;
     let mut app_menu: Vec<&dyn tauri::menu::IsMenuItem<R>> = Vec::new();
     let about = PredefinedMenuItem::about(app, None, None)?;
     let (s1, s2, s3, s4) = (sep()?, sep()?, sep()?, sep()?);
@@ -142,6 +152,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, words: &Words) -> tauri::Result<Men
     app_menu.push(&about);
     app_menu.push(&s1);
     app_menu.extend(refs(&app_items));
+    app_menu.push(&change_server);
     app_menu.push(&s2);
     app_menu.push(&services);
     app_menu.push(&s3);

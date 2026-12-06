@@ -79,10 +79,11 @@ The lint always reads the real document.
 A client that compiles can still be wrong, so each script also counts what
 it knows is wrong and fails when the count changes in either direction:
 
-- `kotlin.sh`, `UNTYPED=16`: properties and request bodies typed
-  `kotlin.Any` (K2). Eleven are values the document leaves open; five are
-  the `data` of notification kinds that carry nothing (`NoData`, an object
-  with no properties, which this generator types as `Any`).
+- `kotlin.sh`, `UNTYPED=0`: properties and request bodies typed
+  `kotlin.Any` (K2). Open JSON schemas and empty `NoData` payloads map to
+  `kotlinx.serialization.json.JsonElement` and `JsonObject`, so every
+  generated property compiles and serializes cleanly with
+  `kotlinx.serialization`.
 - `swift.sh`, `SKIPPED=0`: schemas the Swift generator skipped. Reading the
   document untranslated it skips the nullable references, 179 of them (S1).
 

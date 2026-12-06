@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO paused_job_kinds (kind) VALUES ($1) ON CONFLICT (kind) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf74d08a071f10f4a7799239aa967c28eaee09d4e73d1e589f1c4e26ff72be10"
+}

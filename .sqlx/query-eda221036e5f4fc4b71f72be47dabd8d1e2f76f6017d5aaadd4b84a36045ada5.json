@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_budget_usage (day, reserved_tokens, used_tokens, high_severity_actions)\n         VALUES ($1, $2, 0, 0)\n         ON CONFLICT (day) DO UPDATE\n             SET reserved_tokens = agent_budget_usage.reserved_tokens + EXCLUDED.reserved_tokens,\n                 updated_at = now()\n             WHERE agent_budget_usage.reserved_tokens + EXCLUDED.reserved_tokens <= $3\n         RETURNING reserved_tokens",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reserved_tokens",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agent_budget_usage",
+            "name": "reserved_tokens"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "eda221036e5f4fc4b71f72be47dabd8d1e2f76f6017d5aaadd4b84a36045ada5"
+}

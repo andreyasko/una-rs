@@ -4413,6 +4413,7 @@ dependencies = [
  "futures",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tokio",
  "tokio-util",
@@ -5220,7 +5221,9 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
+ "chrono",
  "clap",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -5253,6 +5256,7 @@ dependencies = [
  "una-search",
  "una-social",
  "una-timeline",
+ "una-types",
  "una-web",
 ]
 
@@ -5396,6 +5400,35 @@ dependencies = [
  "una-media",
  "una-notify",
  "una-posts",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "una-types"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "una-acl",
+ "una-admin",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-identity",
+ "una-kernel",
+ "una-media",
  "una-realtime",
  "una-social",
  "una-testkit",

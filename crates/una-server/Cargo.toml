@@ -8,43 +8,72 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Standard build includes every optional feature module. A custom site binary
+# may disable defaults (`default-features = false`) and opt into only the
+# feature modules it wants.
+default = ["full"]
+full = [
+    "groups",
+    "posts",
+    "discussions",
+    "timeline",
+    "invites",
+    "files",
+    "albums",
+    "events",
+    "agents",
+    "messages",
+]
+groups = ["dep:una-groups"]
+posts = ["dep:una-posts"]
+discussions = ["dep:una-discussions"]
+timeline = ["dep:una-timeline"]
+invites = ["dep:una-invites"]
+files = ["dep:una-files"]
+albums = ["dep:una-albums", "files"]
+events = ["dep:una-events"]
+agents = ["dep:una-agents"]
+messages = ["dep:una-messages"]
 # Builds the web app (web/dist) into the binary: docs/operations.md, "The web app".
 embed-web = ["una-web/embed"]
 
 [dependencies]
 una-acl = { workspace = true }
 una-admin = { workspace = true }
-una-agents = { workspace = true }
-una-albums = { workspace = true }
+una-agents = { workspace = true, optional = true }
+una-albums = { workspace = true, optional = true }
 una-api = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
-una-discussions = { workspace = true }
-una-events = { workspace = true }
+una-discussions = { workspace = true, optional = true }
+una-events = { workspace = true, optional = true }
 una-export = { workspace = true }
 una-fields = { workspace = true }
-una-files = { workspace = true }
+una-files = { workspace = true, optional = true }
 una-graph = { workspace = true }
-una-groups = { workspace = true }
+una-groups = { workspace = true, optional = true }
 una-identity = { workspace = true }
-una-invites = { workspace = true }
+una-invites = { workspace = true, optional = true }
 una-kernel = { workspace = true }
 una-layout = { workspace = true }
 una-mail = { workspace = true }
 una-media = { workspace = true }
-una-messages = { workspace = true }
+una-messages = { workspace = true, optional = true }
 una-notify = { workspace = true }
-una-posts = { workspace = true }
+una-posts = { workspace = true, optional = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-social = { workspace = true }
-una-timeline = { workspace = true }
+una-timeline = { workspace = true, optional = true }
+una-types = { workspace = true }
 una-web = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
+chrono = { workspace = true }
 clap = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

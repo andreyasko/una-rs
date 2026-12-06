@@ -1,0 +1,376 @@
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::json;
+use sqlx::PgPool;
+use una_admin::{AdminModule, FeatureSwitches, StudioSettings};
+use una_kernel::{Manifest, Module, Registrar};
+use una_realtime::RealtimeModule;
+use una_testkit::TestApp;
+
+struct SampleOptionalModule;
+
+impl Module for SampleOptionalModule {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "sample_opt",
+            version: "0.1.0",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, _r: &mut Registrar<'_>) {}
+}
+
+async fn boot(pool: &PgPool) -> TestApp {
+    let app = TestApp::new(
+        pool,
+        vec![
+            Arc::new(RealtimeModule),
+            Arc::new(AdminModule),
+            Arc::new(SampleOptionalModule),
+        ],
+    )
+    .await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            StudioSettings {
+                require_two_factor: false,
+                ..StudioSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    app
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
+    let app = boot(&pool).await;
+    let owner = app.member("owner").await;
+    app.grant_studio(&owner, "owner").await;
+    app.confirm(&owner).await;
+
+    // 1. Draft a revision changing feature switches and disabling an optional module.
+    let reply = app
+        .post(
+            "/api/v1/admin/revisions",
+            &owner.auth,
+            json!({
+                "title": "Enable invite-only and pause sample module",
+                "summary": "Tighten onboarding for beta",
+                "operations": [
+                    {
+                        "kind": "set_setting",
+                        "group": "feature_switches",
+                        "value_json": json!({
+                            "comments_enabled": true,
+                            "reactions_enabled": true,
+                            "uploads_enabled": true,
+                            "reports_enabled": true,
+                            "member_agents_enabled": false,
+                            "invite_only_signup": true
+                        }).to_string()
+                    },
+                    {
+                        "kind": "set_module",
+                        "name": "sample_opt",
+                        "enabled": false
+                    }
+                ]
+            }),
+        )
+        .await;
+    let draft = &reply.body;
+    assert_eq!(reply.status, StatusCode::CREATED, "{draft}");
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(draft["base_revision"], 0);
+    assert!(draft["rehearsal"]["valid"].as_bool().unwrap());
+    assert!(!draft["rehearsal"]["stale"].as_bool().unwrap());
+    assert_eq!(draft["diff"].as_array().unwrap().len(), 2);
+    let draft_id = draft["id"].as_str().unwrap().to_owned();
+    let digest = draft["digest"].as_str().unwrap().to_owned();
+    assert_eq!(digest.len(), 64);
+
+    // 2. Stage a second competing draft anchored at base_revision 0.
+    let reply = app
+        .post(
+            "/api/v1/admin/revisions",
+            &owner.auth,
+            json!({
+                "title": "Toggle member agents",
+                "operations": [
+                    {
+                        "kind": "set_setting",
+                        "group": "feature_switches",
+                        "value_json": json!({ "member_agents_enabled": true }).to_string()
+                    }
+                ]
+            }),
+        )
+        .await;
+    let second = &reply.body;
+    assert_eq!(reply.status, StatusCode::CREATED, "{second}");
+    let second_id = second["id"].as_str().unwrap().to_owned();
+    let second_digest = second["digest"].as_str().unwrap().to_owned();
+
+    // 3. Wrong digest is refused with 409 revision_digest_mismatch.
+    let reply = app
+        .post(
+            &format!("/api/v1/admin/revisions/{draft_id}/publish"),
+            &owner.auth,
+            json!({ "digest": "f".repeat(64) }),
+        )
+        .await;
+    let bad = &reply.body;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{bad}");
+    assert_eq!(bad["code"], "revision_digest_mismatch");
+
+    // 4. Publish first draft with matching digest.
+    let reply = app
+        .post(
+            &format!("/api/v1/admin/revisions/{draft_id}/publish"),
+            &owner.auth,
+            json!({ "digest": digest }),
+        )
+        .await;
+    let published = &reply.body;
+    assert_eq!(reply.status, StatusCode::OK, "{published}");
+    assert_eq!(published["status"], "published");
+    assert_eq!(published["revision"], 1);
+    assert!(
+        app.state()
+            .settings()
+            .get::<FeatureSwitches>()
+            .invite_only_signup
+    );
+    assert!(!app.state().modules().is_enabled("sample_opt"));
+
+    // 5. Competing draft now shows stale in rehearsal and fails publish with revision_conflict.
+    let reply = app
+        .get(&format!("/api/v1/admin/revisions/{second_id}"), &owner.auth)
+        .await;
+    let detail = &reply.body;
+    assert_eq!(reply.status, StatusCode::OK, "{detail}");
+    assert!(detail["rehearsal"]["stale"].as_bool().unwrap());
+
+    let reply = app
+        .post(
+            &format!("/api/v1/admin/revisions/{second_id}/publish"),
+            &owner.auth,
+            json!({ "digest": second_digest }),
+        )
+        .await;
+    let conflict = &reply.body;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{conflict}");
+    assert_eq!(conflict["code"], "revision_conflict");
+
+    // 6. Discard the stale draft.
+    let reply = app
+        .post(
+            &format!("/api/v1/admin/revisions/{second_id}/discard"),
+            &owner.auth,
+            json!({}),
+        )
+        .await;
+    let discarded = &reply.body;
+    assert_eq!(reply.status, StatusCode::OK, "{discarded}");
+    assert_eq!(discarded["status"], "discarded");
+
+    // 7. One-click rollback appends revision 2 restoring both feature switch and module.
+    let reply = app
+        .post(
+            &format!("/api/v1/admin/revisions/{draft_id}/rollback"),
+            &owner.auth,
+            json!({}),
+        )
+        .await;
+    let rolled = &reply.body;
+    assert_eq!(reply.status, StatusCode::CREATED, "{rolled}");
+    assert_eq!(rolled["status"], "published");
+    assert_eq!(rolled["revision"], 2);
+    assert_eq!(rolled["rolled_back_from"], 1);
+    assert!(
+        !app.state()
+            .settings()
+            .get::<FeatureSwitches>()
+            .invite_only_signup
+    );
+    assert!(app.state().modules().is_enabled("sample_opt"));
+
+    // 8. Overview and paginated list reflect current revision 2, 0 drafts, 2 published, 1 discarded.
+    let reply = app
+        .get("/api/v1/admin/revisions/overview", &owner.auth)
+        .await;
+    let overview = &reply.body;
+    assert_eq!(reply.status, StatusCode::OK, "{overview}");
+    assert_eq!(overview["current_revision"], 2);
+    assert_eq!(overview["drafts"], 0);
+    assert_eq!(overview["published"], 2);
+    assert_eq!(overview["discarded"], 1);
+
+    let reply = app
+        .get("/api/v1/admin/revisions?limit=2", &owner.auth)
+        .await;
+    let page = &reply.body;
+    assert_eq!(reply.status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    assert!(page["next_cursor"].is_string());
+
+    // 9. Audit log recorded create, publish, discard and rollback entries.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM admin_audit WHERE action LIKE 'config_revision.%' ORDER BY id",
+    )
+    .fetch_all(app.state().db().ro())
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        vec![
+            "config_revision.create",
+            "config_revision.create",
+            "config_revision.publish",
+            "config_revision.discard",
+            "config_revision.rollback",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn permission_boundaries_are_enforced_in_revisions(pool: PgPool) {
+    let app = boot(&pool).await;
+    let owner = app.member("owner2").await;
+    app.grant_studio(&owner, "owner").await;
+    app.confirm(&owner).await;
+    let operator = app.member("operator").await;
+
+    // Create a Studio role holding ONLY studio.configuration (not owner, not studio.apps).
+    let created = app
+        .post(
+            "/api/v1/admin/studio/roles",
+            &owner.auth,
+            json!({
+                "key": "config_only",
+                "title": "Config Only",
+                "permissions": ["studio.configuration"]
+            }),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    app.grant_studio(&operator, "config_only").await;
+    app.confirm(&operator).await;
+
+    // Cannot stage an owners-only settings group (studio).
+    let reply = app
+        .post(
+            "/api/v1/admin/revisions",
+            &operator.auth,
+            json!({
+                "title": "Try touching studio settings",
+                "operations": [{
+                    "kind": "set_setting",
+                    "group": "studio",
+                    "value_json": "{\"require_two_factor\":false}"
+                }]
+            }),
+        )
+        .await;
+    let body = &reply.body;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "owners_only");
+
+    // Cannot stage a module toggle without studio.apps.
+    let reply = app
+        .post(
+            "/api/v1/admin/revisions",
+            &operator.auth,
+            json!({
+                "title": "Try toggling module",
+                "operations": [{
+                    "kind": "set_module",
+                    "name": "sample_opt",
+                    "enabled": false
+                }]
+            }),
+        )
+        .await;
+    let body = &reply.body;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "permission_denied");
+
+    // Can stage a non-owner settings group (feature_switches).
+    let reply = app
+        .post(
+            "/api/v1/admin/revisions",
+            &operator.auth,
+            json!({
+                "title": "Pause uploads",
+                "operations": [{
+                    "kind": "set_setting",
+                    "group": "feature_switches",
+                    "value_json": "{\"uploads_enabled\":false}"
+                }]
+            }),
+        )
+        .await;
+    let draft = &reply.body;
+    assert_eq!(reply.status, StatusCode::CREATED, "{draft}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn client_configuration_tracks_revisions_and_feature_switches(pool: PgPool) {
+    let app = boot(&pool).await;
+    let boss = app.member("owner").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+
+    // Guest reads baseline revision 0 with default feature switches.
+    let before = app
+        .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+        .await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+    assert_eq!(before.body["revision"], 0);
+    assert_eq!(before.body["features"]["comments_enabled"], true);
+    assert_eq!(before.body["site"]["name"], "UNA");
+
+    // Stage & publish a revision disabling comments.
+    let draft = app
+        .post(
+            "/api/v1/admin/revisions",
+            &boss.auth,
+            json!({
+                "title": "Pause comments",
+                "operations": [{
+                    "kind": "set_setting",
+                    "group": "feature_switches",
+                    "value_json": "{\"comments_enabled\":false}"
+                }]
+            }),
+        )
+        .await;
+    assert_eq!(draft.status, StatusCode::CREATED, "{}", draft.body);
+    let published = app
+        .post(
+            &format!(
+                "/api/v1/admin/revisions/{}/publish",
+                draft.body["id"].as_str().unwrap()
+            ),
+            &boss.auth,
+            json!({ "digest": draft.body["digest"] }),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+
+    // Client configuration immediately reflects revision 1 and updated switches.
+    let after = app
+        .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+        .await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_eq!(after.body["revision"], 1);
+    assert_eq!(after.body["features"]["comments_enabled"], false);
+}

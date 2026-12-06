@@ -15,6 +15,8 @@ on:
     paths:
       - openapi.json
       - api/**
+      - ios/**
+      - android/**
       - docs/api-changelog.md
       - Cargo.toml
       - .github/workflows/api.yml
@@ -22,6 +24,8 @@ on:
     paths:
       - openapi.json
       - api/**
+      - ios/**
+      - android/**
       - docs/api-changelog.md
       - Cargo.toml
       - .github/workflows/api.yml
@@ -113,3 +117,48 @@ jobs:
           key: api-swift-${{ hashFiles('api/swift/Package.resolved') }}
       - name: Generate the Swift client and compile it
         run: ./swift.sh
+
+  ios:
+    runs-on: ubuntu-latest
+    container: swift:6.4.2
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run ios:lint self-test and static guardrails
+        run: |
+          node ios/scripts/lint.mjs --self-test
+          node ios/scripts/lint.mjs
+      - name: Build and test UnaCore Swift package
+        run: cd ios && swift test
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts', 'android/una-core/build.gradle.kts', 'android/app/build.gradle.kts') }}
+      - name: Run android:lint self-test and static guardrails
+        run: |
+          node android/scripts/lint.mjs --self-test
+          node android/scripts/lint.mjs
+      - name: Test una-core and build Android debug APK
+        run: cd android && ./gradlew :una-core:test :app:assembleDebug --no-daemon

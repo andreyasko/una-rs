@@ -1,0 +1,32 @@
+name: UnaRS
+options:
+  bundleIdPrefix: io.unacms
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  UnaRS:
+    path: .
+
+targets:
+  UnaRS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.unacms.unars
+        INFOPLIST_FILE: App/Info.plist
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - package: UnaRS
+        product: UnaCore
+      - package: UnaRS
+        product: UnaUI
+    scheme:
+      testTargets: []

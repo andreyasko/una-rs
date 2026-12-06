@@ -132,7 +132,7 @@ export function Search(): JSX.Element {
             <Show when={shown()} fallback={<Recent list={recent()} keep={keep} focusField={() => input?.focus()} />}>
                 <Show when={tabs()}>
                     {(list) => (
-                        <nav class="search-kinds" aria-label={t('web.search.kinds')} data-ui="search-kinds">
+                        <nav class="search-kinds" aria-label={t('web.search.kinds')} data-ui="search-kinds" data-vt-nav data-vt-indicator="chip">
                             <For each={list()}>
                                 {(tab) => (
                                     <a class="button chip" href={searchPath(at().q, tab)} data-kind={tab} aria-current={tab === at().tab ? 'page' : undefined}>
@@ -298,7 +298,7 @@ function Everything(props: { q: string }): JSX.Element {
     const content = paged((cursor) => api.content(props.q, null, cursor));
     let hits: HTMLUListElement | undefined;
     const ask = () => Promise.all([people.more(), groups.more(), content.more()]);
-    void ask();
+    queueMicrotask(() => void ask());
     const settled = () => people.list() !== null && groups.list() !== null && content.list() !== null;
     const nothing = () => settled() && !people.list()!.items.length && !groups.list()!.items.length && !content.list()!.items.length;
     const failed = () => people.failed() ?? groups.failed() ?? content.failed();
@@ -375,7 +375,7 @@ function Kind(props: { q: string; tab: Exclude<Tab, 'all'> }): JSX.Element {
               : paged((cursor) => api.content(props.q, isContent(tab) ? tab : null, cursor));
     // Each kind's rows lead with their name's link; focus goes to the first a page more added.
     const first = tab === 'people' ? '[data-ui="person"] a.person-name' : tab === 'groups' ? '[data-ui="group-card"] a.name' : '[data-ui="search-hit"] a.search-hit-link';
-    void list.more();
+    queueMicrotask(() => void list.more());
     return (
         <section class="search-results search-section" data-ui="search-kind" data-kind={tab} aria-label={label} aria-busy={list.list() || list.failed() ? undefined : 'true'} ref={(el: HTMLElement) => (root = el)}>
             <p class="visually-hidden" role="status" aria-live="polite" data-ui="search-status">

@@ -1,0 +1,256 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, type_key, version,\n                  status AS \"status: TypeManifestStatus\",\n                  label_en, label_ru, plural_en, plural_ru,\n                  description_en, description_ru, icon, fields, digest, disabled,\n                  created_by, published_by, created_at, updated_at, published_at\n           FROM type_manifests WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "type_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "type_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status: TypeManifestStatus",
+        "type_info": {
+          "Custom": {
+            "name": "type_manifest_status",
+            "kind": {
+              "Enum": [
+                "draft",
+                "published",
+                "superseded",
+                "discarded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "label_en",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "label_en"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "label_ru",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "label_ru"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "plural_en",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "plural_en"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "plural_ru",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "plural_ru"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "description_en",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "description_en"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "description_ru",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "description_ru"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "fields",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "fields"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "disabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "disabled"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "created_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "published_by",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "published_by"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "type_manifests",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "0f4fe48a90c1f1b401f779eccf6e4db7c9bd03a0cdad5b2234f34e6c7419f89f"
+}

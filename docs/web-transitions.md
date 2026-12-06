@@ -58,7 +58,7 @@ it comes with their chunk.
 | `tag(el, name)` | Names a part that morphs. See "Names". |
 | `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
-| `sectionDir(to)` | Whether `to` is one of the sections a `[data-vt-tabs]` nav links to, and which way it lies from the current one. |
+| `sectionDir(to)` / `navMove(to, link?)` | Whether moving to `to` switches between two items of a persistent `[data-vt-nav]` navigator, its direction (`forward` / `back`) by item index, and its rendered axis (`x` or `y`) from DOM geometry. |
 | `morphs.plan` | Set by `member/morph.ts`: what a navigation morphs, by the link followed and the history entries. |
 
 **What the app's own code navigates swaps at once.** A transition draws the
@@ -133,8 +133,9 @@ first gives the page asked for from the server its crossfade too.
 |---|---|---|
 | `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A drill-in link (card → item, row → profile), Forward. |
 | `back` | The same, from the start side. | Back. |
-| `section forward` / `section back` | What is under an entity's header or `/ui` toolbar slides 24 px over `--dur-slow` (280 ms) by tab order; the header, tabs and side column stay pinned. | A profile's and a group's sections (`data-vt-tabs` on their nav), and `/ui` tabs. |
-| `same` | A calm crossfade in place (no horizontal slide). | Top-level peer navigation (`.rail`, `.sections`, `.tabbar`, `.brand`: e.g. Files ↔ Videos ↔ Albums), the picture viewer, marking every notification read. |
+| `section forward` / `section back` | What is under a horizontal `[data-vt-nav]` (profile/group tabs, top `.sections`, phone `.tabbar`, mobile horizontal strip, `/ui`, group/search filter chips) slides 24 px horizontally over `--dur-slow` (250 ms) by tab order; the navigator stays pinned and its active indicator glides horizontally in sync. | Horizontal route navigators (`data-vt-nav`), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
+| `section forward vertical` / `section back vertical` | What sits beside a vertical `[data-vt-nav]` (desktop `.rail`, desktop User Settings `.settings-list`, desktop `.studio-rail`, Studio Settings `.settings-nav`) slides 14 px vertically over `--dur-slow` (250 ms) by item order; the navigator stays pinned and its active indicator glides vertically in sync. | Vertical route navigators (`data-vt-nav`). |
+| `same` | A calm crossfade in place (no directional slide). | `.brand` or a peer nav link when no item in that nav was active (e.g. leaving `/settings` via `.rail`), the picture viewer, marking every notification read. |
 | `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
 
 Durations and easing are the tokens': `--dur` (200 ms) for route crossfades
@@ -312,9 +313,7 @@ comes) while the page under it moves to its place
 - **An in-page swap** the viewer caused (a dialog, a pane, a list's own
   change) calls `swap(update, 'same', plan)`; the update is the draw, with
   what it needs already loaded.
-- **Sections**: `data-vt-tabs` on the nav whose links switch them, with the
-  current one `aria-current`; the header that stays is named in
-  `member.css` under `[data-vt~='section']`.
+- **Persistent navigators (`data-vt-nav`)**: add `data-vt-nav` (with optional `data-vt-indicator="pill" | "line" | "top-line" | "chip" | "none"`) to any navigator whose links switch peer sections. `transition.ts` measures whether the navigator's items sit horizontally (`x`) or vertically (`y`) at the current breakpoint, marks that specific navigator with `data-vt-active` for the duration of the transition so only its surrounding chrome stays pinned (never an unrelated nav on the page), slides the swapped content along the matching axis, and `indicator.ts` glides the active item indicator in sync (snapping without travel on mount, resize, or reduced motion). In-page `<Tabs>` (`ui/tabs.tsx`) use the same sliding underline and horizontal panel reveal.
 - **A row that shows a person or a group**: `data-vt-row` on the row, with
   the picture (`.face`, `.avatar`, `.group-mark`) and the link with their
   name in it, and `data-ui` with `data-id` on it or on what holds it, so

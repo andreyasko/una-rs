@@ -194,6 +194,8 @@ channels:
         $ref: '#/components/messages/notificationsRead'
       feedNew:
         $ref: '#/components/messages/feedNew'
+      configChanged:
+        $ref: '#/components/messages/configChanged'
       messagesCreated:
         $ref: '#/components/messages/messagesCreated'
       messagesUpdated:
@@ -284,6 +286,7 @@ operations:
       - $ref: '#/channels/realtime/messages/notification'
       - $ref: '#/channels/realtime/messages/notificationsRead'
       - $ref: '#/channels/realtime/messages/feedNew'
+      - $ref: '#/channels/realtime/messages/configChanged'
       - $ref: '#/channels/realtime/messages/messagesCreated'
       - $ref: '#/channels/realtime/messages/messagesUpdated'
       - $ref: '#/channels/realtime/messages/messagesDeleted'
@@ -481,6 +484,15 @@ components:
         list of the `sync` frame that follows.
       payload:
         $ref: '#/components/schemas/FeedNewFrame'
+    configChanged:
+      name: config.changed
+      title: A site configuration revision was published
+      description: |
+        Broadcast by `admin` to every open connection when a site configuration
+        revision publishes or rolls back, carrying the new revision number so
+        clients can reload branding, navigation and client configuration live.
+      payload:
+        $ref: '#/components/schemas/ConfigChangedFrame'
     messagesCreated:
       name: messages.created
       title: A message was sent
@@ -777,6 +789,20 @@ components:
             unread:
               type: integer
               format: int64
+    ConfigChangedFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: config.changed
+        data:
+          type: object
+          required: [revision]
+          properties:
+            revision:
+              description: The monotonically increasing published configuration revision number.
+              type: integer
+              format: int32
     FeedNewFrame:
       type: object
       required: [type, data]

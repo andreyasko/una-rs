@@ -11,6 +11,7 @@ fn main() {
         "sync_remove",
         "open_window",
         "popup_menu",
+        "open_in_browser",
         "server",
         "set_server",
         "drive_report",

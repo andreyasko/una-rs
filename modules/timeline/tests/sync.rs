@@ -681,9 +681,52 @@ async fn valkey_carries_pushes_between_servers(pool: PgPool) {
     };
     let writer = TestApp::with_config(&outbox_pool, modules(), valkey).await;
     let reader = TestApp::with_config(&outbox_pool, modules(), valkey).await;
+    // Wait until the reader's Valkey subscriber is live before seeding so
+    // every setup message published over Valkey is accounted for on `reader`.
+    let sub_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !reader
+        .state()
+        .ext::<una_realtime::ValkeyStats>()
+        .subscribed
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        assert!(
+            tokio::time::Instant::now() < sub_deadline,
+            "reader did not subscribe to Valkey in time"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let w_stats = writer.state().ext::<una_realtime::ValkeyStats>();
+    let r_stats = reader.state().ext::<una_realtime::ValkeyStats>();
+    let pub0 = w_stats.published.load(std::sync::atomic::Ordering::Acquire)
+        + r_stats.published.load(std::sync::atomic::Ordering::Acquire);
+    let recv0 = r_stats.received.load(std::sync::atomic::Ordering::Acquire);
+
     let (ana, bob) = (writer.member("ana").await, writer.member("bob").await);
     let post = say(&writer, &ana, "Over Valkey").await;
     writer.kernel.run_pending().await.unwrap();
+    // Wait until setup's outbox rows have drained and reached `reader` so an
+    // earlier Valkey message cannot arm the socket's 250 ms debounce timer and
+    // race ahead of the reaction's Valkey push.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM realtime_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let published = w_stats.published.load(std::sync::atomic::Ordering::Acquire)
+            + r_stats.published.load(std::sync::atomic::Ordering::Acquire)
+            - pub0;
+        let received = r_stats.received.load(std::sync::atomic::Ordering::Acquire) - recv0;
+        if waiting == 0 && received >= published {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "Valkey did not settle before connecting (waiting={waiting}, published={published}, received={received})"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let shown = writer
         .get(
             &format!("/api/v1/activities/{}", post["id"].as_str().unwrap()),

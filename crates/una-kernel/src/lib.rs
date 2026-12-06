@@ -21,6 +21,7 @@ pub mod http;
 pub mod i18n;
 mod idempotency;
 pub mod jobs;
+mod jobs_ops;
 pub mod jose;
 mod kernel;
 pub mod layout;
@@ -37,6 +38,8 @@ pub mod rate;
 pub mod settings;
 mod state;
 pub mod telemetry;
+pub mod workflow;
+mod workflow_ops;
 
 pub use builtin::{KernelSettings, SiteSettings};
 pub use cache::IdCache;
@@ -44,8 +47,8 @@ pub use config::{
     CacheConfig, Config, EntriesSpec, Environment, MAX_LOST_WRITE_MARGIN_MS, SectionSpec,
 };
 pub use discovery::{
-    PushInfo, PushService, RealtimeInfo, RealtimeLimits, SignIn, SignInInfo, SignInProvider,
-    SignInProviderKind,
+    ClientConfigInfo, ClientFeatures, ClientTypeInfo, ClientTypesInfo, PushInfo, PushService,
+    RealtimeInfo, RealtimeLimits, SignIn, SignInInfo, SignInProvider, SignInProviderKind,
 };
 pub use events::{AnyEvent, DomainEvent, Envelope, publish};
 pub use extension::{notify, notify_detail};
@@ -65,6 +68,10 @@ pub use permission::{PermissionSpec, Quota, STUDIO_PREFIX, is_studio, roles};
 pub use profile_type::{ProfilePath, ProfileType, ProfileTypes};
 pub use settings::{Settings, SettingsGroup, SettingsGroupInfo, WrittenSettings};
 pub use state::AppState;
+pub use workflow::{
+    ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext, WorkflowError,
+    WorkflowResult, WorkflowStatus, WorkflowStepStatus,
+};
 
 /// Re-exported so modules use the same versions as the kernel.
 pub use {axum, utoipa, utoipa_axum};

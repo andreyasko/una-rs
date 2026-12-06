@@ -1,0 +1,342 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public struct HTTPRequest: Sendable, Equatable {
+    public var method: String
+    public var path: String
+    public var query: [(String, String)]
+    public var headers: [String: String]
+    public var body: Data?
+
+    public init(
+        method: String = "GET",
+        path: String,
+        query: [(String, String)] = [],
+        headers: [String: String] = [:],
+        body: Data? = nil
+    ) {
+        self.method = method
+        self.path = path
+        self.query = query
+        self.headers = headers
+        self.body = body
+    }
+
+    public static func == (lhs: HTTPRequest, rhs: HTTPRequest) -> Bool {
+        lhs.method == rhs.method
+            && lhs.path == rhs.path
+            && lhs.query.count == rhs.query.count
+            && zip(lhs.query, rhs.query).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+            && lhs.headers == rhs.headers
+            && lhs.body == rhs.body
+    }
+}
+
+public struct HTTPResponse: Sendable, Equatable {
+    public var statusCode: Int
+    public var headers: [String: String]
+    public var body: Data
+
+    public init(statusCode: Int, headers: [String: String] = [:], body: Data = Data()) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = body
+    }
+
+    public func header(_ name: String) -> String? {
+        let needle = name.lowercased()
+        return headers.first(where: { $0.key.lowercased() == needle })?.value
+    }
+}
+
+public protocol HTTPTransport: Sendable {
+    func send(_ request: HTTPRequest, baseURL: URL) async throws -> HTTPResponse
+}
+
+public enum UnaAPIError: Error, Equatable, Sendable {
+    case invalidURL(String)
+    case problem(ProblemDocument)
+    case unexpectedStatus(Int, String)
+    case decodingFailed(String)
+    case transportError(String)
+}
+
+public struct URLSessionTransport: HTTPTransport {
+    public init() {}
+
+    public func send(_ request: HTTPRequest, baseURL: URL) async throws -> HTTPResponse {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw UnaAPIError.invalidURL(baseURL.absoluteString)
+        }
+        let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        let reqPath = request.path.hasPrefix("/") ? request.path : "/\(request.path)"
+        components.path = basePath + reqPath
+        if !request.query.isEmpty {
+            components.queryItems = request.query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        }
+        guard let url = components.url else {
+            throw UnaAPIError.invalidURL(reqPath)
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = request.method
+        urlRequest.httpBody = request.body
+        for (key, value) in request.headers {
+            urlRequest.setValue(value, forHTTPHeaderField: key)
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: urlRequest)
+        } catch {
+            throw UnaAPIError.transportError(error.localizedDescription)
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw UnaAPIError.transportError("Non-HTTP response")
+        }
+        var mappedHeaders: [String: String] = [:]
+        for (k, v) in http.allHeaderFields {
+            mappedHeaders[String(describing: k)] = String(describing: v)
+        }
+        return HTTPResponse(statusCode: http.statusCode, headers: mappedHeaders, body: data)
+    }
+}
+
+public struct UnaAPIClient: Sendable {
+    public let baseURL: URL
+    public let transport: any HTTPTransport
+    public let tokenStore: any TokenStore
+
+    public init(
+        baseURL: URL,
+        transport: any HTTPTransport = URLSessionTransport(),
+        tokenStore: any TokenStore = InMemoryTokenStore()
+    ) {
+        self.baseURL = baseURL
+        self.transport = transport
+        self.tokenStore = tokenStore
+    }
+
+    public enum ConditionalResult<T: Sendable>: Sendable {
+        case modified(T, etag: String?)
+        case notModified
+    }
+
+    public func fetchClientConfiguration(ifNoneMatch: String? = nil) async throws -> ConditionalResult<ClientConfiguration> {
+        var headers = ["Accept": "application/json"]
+        if let etag = ifNoneMatch, !etag.isEmpty {
+            headers["If-None-Match"] = etag
+        }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/configuration/client", headers: headers)
+        )
+        if response.statusCode == 304 {
+            return .notModified
+        }
+        let decoded: ClientConfiguration = try decodeResponse(response)
+        return .modified(decoded, etag: response.header("ETag"))
+    }
+
+    public func fetchNavigation() async throws -> Navigation {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/layout/navigation", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func resolvePage(path: String) async throws -> ResolvedPage {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/layout/resolve",
+                query: [("path", path)],
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchForm(name: String) async throws -> FormSpec {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/forms/\(name)", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchPublicTypes() async throws -> [PublicTypeInfo] {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/types", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchPublicType(key: String) async throws -> PublicTypeInfo {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/types/\(key)", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchTypeItems(key: String, cursor: String? = nil, limit: Int = 20) async throws -> KeysetPage<TypeItemView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/types/\(key)/items", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func createTypeItem(
+        key: String,
+        request: CreateTypeItemRequest,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> TypeItemView {
+        let body = try JSONEncoder.una.encode(request)
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/types/\(key)/items",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchPublicFeed(cursor: String? = nil, limit: Int = 20) async throws -> KeysetPage<Activity> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/feeds/public", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchHomeFeed(cursor: String? = nil, limit: Int = 20) async throws -> KeysetPage<Activity> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/feeds/home", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchMe() async throws -> ViewerMe {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/me", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func logout() async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/auth/logout",
+                headers: ["Accept": "application/json"]
+            )
+        )
+        if !(200...299).contains(response.statusCode) && response.statusCode != 401 {
+            throw parseError(response)
+        }
+    }
+
+    public func submitForm(
+        method: String,
+        action: String,
+        values: [String: JSONValue],
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> HTTPResponse {
+        let body = try JSONEncoder.una.encode(values)
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: method,
+                path: action,
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+        return response
+    }
+
+    public func fetchPendingApprovals() async throws -> KeysetPage<AgentApprovalInfo> {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/admin/agents/approvals",
+                query: [("status", "pending")],
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func decideApproval(
+        id: String,
+        decision: AgentApprovalDecisionRequest,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> AgentApprovalInfo {
+        let body = try JSONEncoder.una.encode(decision)
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/admin/agents/approvals/\(id)/decide",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    private func rawRequest(_ request: HTTPRequest) async throws -> HTTPResponse {
+        var enriched = request
+        if let token = await tokenStore.accessToken(), !token.isEmpty {
+            enriched.headers["Authorization"] = "Bearer \(token)"
+        }
+        return try await transport.send(enriched, baseURL: baseURL)
+    }
+
+    private func decodeResponse<T: Decodable>(_ response: HTTPResponse) throws -> T {
+        guard (200...299).contains(response.statusCode) else {
+            throw parseError(response)
+        }
+        do {
+            return try JSONDecoder.una.decode(T.self, from: response.body)
+        } catch {
+            throw UnaAPIError.decodingFailed(String(describing: error))
+        }
+    }
+
+    private func parseError(_ response: HTTPResponse) -> UnaAPIError {
+        if let problem = try? JSONDecoder.una.decode(ProblemDocument.self, from: response.body) {
+            return .problem(problem)
+        }
+        let bodyText = String(data: response.body, encoding: .utf8) ?? ""
+        return .unexpectedStatus(response.statusCode, bodyText)
+    }
+}

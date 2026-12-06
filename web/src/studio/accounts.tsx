@@ -76,7 +76,7 @@ export function Accounts(): JSX.Element {
             if (mine === seq) setBusy(false);
         }
     };
-    void fetchPage(false);
+    queueMicrotask(() => void fetchPage(false));
     const submit = (e: SubmitEvent) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget as HTMLFormElement);

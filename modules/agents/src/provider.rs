@@ -25,6 +25,8 @@ pub enum ProviderKind {
     Anthropic,
     /// Anything that speaks OpenAI's chat completions.
     Openai,
+    /// Deterministic zero-cost scripted provider for tests and local verification.
+    Scripted,
 }
 
 #[derive(Clone)]
@@ -77,7 +79,9 @@ impl Provider {
             ProviderKind::Anthropic => {
                 json!({ "role": "user", "content": [{ "type": "text", "text": text }] })
             }
-            ProviderKind::Openai => json!({ "role": "user", "content": text }),
+            ProviderKind::Openai | ProviderKind::Scripted => {
+                json!({ "role": "user", "content": text })
+            }
         };
         Turn {
             format: self.kind,
@@ -94,7 +98,7 @@ impl Provider {
                     "type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": error,
                 })).collect::<Vec<_>>(),
             })],
-            ProviderKind::Openai => results
+            ProviderKind::Openai | ProviderKind::Scripted => results
                 .iter()
                 .map(|(call, content, _)| json!({ "role": "tool", "tool_call_id": call.id, "content": content }))
                 .collect(),
@@ -134,7 +138,9 @@ impl Provider {
             ProviderKind::Anthropic => {
                 json!({ "role": role, "content": [{ "type": "text", "text": text }] })
             }
-            ProviderKind::Openai => json!({ "role": role, "content": text }),
+            ProviderKind::Openai | ProviderKind::Scripted => {
+                json!({ "role": role, "content": text })
+            }
         }
     }
 
@@ -150,7 +156,48 @@ impl Provider {
         match self.kind {
             ProviderKind::Anthropic => self.anthropic(http, system, history, tools, on_text).await,
             ProviderKind::Openai => self.openai(http, system, history, tools, on_text).await,
+            ProviderKind::Scripted => self.scripted(history, on_text),
         }
+    }
+
+    fn scripted(
+        &self,
+        history: &[Turn],
+        on_text: &mut (dyn FnMut(&str) + Send),
+    ) -> anyhow::Result<Step> {
+        let step_index = history
+            .iter()
+            .filter(|t| t.messages.iter().any(|m| m["role"] == "assistant"))
+            .count();
+        let last_user = history
+            .iter()
+            .rev()
+            .flat_map(|t| t.messages.iter())
+            .find(|m| m["role"] == "user")
+            .map(text_of)
+            .unwrap_or_default();
+        let (text, calls, input_tokens, output_tokens) =
+            scripted_preset(self.model.trim(), step_index, &last_user);
+        if !text.is_empty() {
+            on_text(&text);
+        }
+        let stop = if calls.is_empty() {
+            "end_turn"
+        } else {
+            "tool_use"
+        };
+        let assistant = Turn {
+            format: ProviderKind::Scripted,
+            messages: vec![json!({ "role": "assistant", "content": text })],
+        };
+        Ok(Step {
+            assistant,
+            text,
+            calls,
+            stop: stop.to_owned(),
+            input_tokens,
+            output_tokens,
+        })
     }
 
     async fn anthropic(
@@ -614,6 +661,78 @@ fn find_event_end(buffer: &[u8]) -> Option<(usize, usize)> {
 /// Whether a provider's base URL is one a client can call. Unless private
 /// networks are allowed, an address literal or `localhost` must be public;
 /// names are checked when they're resolved, before each call.
+fn scripted_preset(
+    model: &str,
+    step_index: usize,
+    last_user: &str,
+) -> (String, Vec<ToolCall>, i32, i32) {
+    match model {
+        "parallel_reads" if step_index == 0 => (
+            String::new(),
+            vec![
+                ToolCall {
+                    id: "script_read_1".into(),
+                    name: "recent_posts".into(),
+                    input: Some(json!({ "limit": 5 })),
+                    raw: String::new(),
+                },
+                ToolCall {
+                    id: "script_read_2".into(),
+                    name: "search".into(),
+                    input: Some(json!({ "query": "hello" })),
+                    raw: String::new(),
+                },
+            ],
+            25,
+            15,
+        ),
+        "parallel_reads" => (
+            "Completed parallel read summary.".into(),
+            Vec::new(),
+            30,
+            12,
+        ),
+        "propose_config" if step_index == 0 => (
+            String::new(),
+            vec![ToolCall {
+                id: "script_cfg_1".into(),
+                name: "config_propose".into(),
+                input: Some(json!({
+                    "title": "Agent proposed invite-only signup",
+                    "summary": "Proposed by governed agent for operator approval",
+                    "operations": [{
+                        "kind": "set_setting",
+                        "group": "feature_switches",
+                        "value_json": "{\"invite_only_signup\":true}"
+                    }]
+                })),
+                raw: String::new(),
+            }],
+            20,
+            20,
+        ),
+        "propose_config" => (
+            "Configuration revision staged for operator review.".into(),
+            Vec::new(),
+            20,
+            10,
+        ),
+        "post_denied_phrase" if step_index == 0 => (
+            String::new(),
+            vec![ToolCall {
+                id: "script_post_1".into(),
+                name: "post_to_feed".into(),
+                input: Some(json!({ "text": "Leaking secret token here" })),
+                raw: String::new(),
+            }],
+            15,
+            15,
+        ),
+        "post_denied_phrase" => ("Handled blocked action.".into(), Vec::new(), 15, 8),
+        _ => (format!("Scripted reply: {last_user}"), Vec::new(), 12, 10),
+    }
+}
+
 pub(crate) fn check_url(url: &str, allow_private: bool) -> anyhow::Result<()> {
     let parsed = reqwest::Url::parse(url).map_err(|_| anyhow!("not a URL"))?;
     if !matches!(parsed.scheme(), "http" | "https") {

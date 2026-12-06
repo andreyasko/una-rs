@@ -319,8 +319,9 @@ accelerator for the menu bar, keys the page reads where there is no menu
 bar (or always, for Escape), a path or an action, whether it goes to the
 main window or the focused one, and its English and Russian labels.
 
-- **The menu bar** (macOS): the app menu (About, Settings ⌘,, Services,
-  Hide, Quit), File (New message ⌘N, Open in a new window ⌘↩, Close
+- **The menu bar** (macOS): the app menu (About, Settings ⌘,, Change
+  server…, Services, Hide, Quit; Change server… is the app's own item, not
+  in the table, with no key since ⌘, is Settings), File (New message ⌘N, Open in a new window ⌘↩, Close
   Window), Edit (the system's own items: undo, redo, cut, copy, paste,
   select all), View (Search, Close pane, Reload ⌘R, full screen), Go (Home
   ⌘1, Messages ⌘2, Notifications ⌘3, Back ⌘[, Forward ⌘]) and Window.
@@ -581,9 +582,12 @@ menu's hook rather than a module of its own, left the graph as it was.
 ## What is left
 
 - **The question below**: the app serving the bundle, with a keychain
-  token.
-- **CI**: a macOS job for `desktop/src-tauri` (`cargo test`, clippy), and
-  the driven run; `cargo deny` over its lockfile.
+  token (system-browser external sign-in via `open_in_browser` and
+  `una-rs://auth/callback` deep links are in place).
+- **CI**: macOS `Desktop` workflow (`.github/workflows/desktop.yml`) now runs
+  `cargo fmt`, `clippy`, unit/IPC capability tests, `cargo deny`
+  (`desktop/src-tauri/deny.toml`), and release build; the live driven run is
+  left.
 - **The updater, signing and notarisation**, a real icon, starting at login.
 - **Notifications with their words**: the web app's renderer, in the page,
   told by the app (an event) when to speak.

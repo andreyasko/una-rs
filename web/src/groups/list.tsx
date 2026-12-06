@@ -145,7 +145,7 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
                     {t('menu.new_group')}
                 </a>
             </div>
-            <nav class="group-tabs" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs">
+            <nav class="group-tabs" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
                 <a class="button chip" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
                     {t('web.groups.list.all')}
                 </a>

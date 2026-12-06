@@ -163,6 +163,10 @@ impl Kernel {
             .with_labels(registry.label_prefixes.clone());
         i18n.reload_all(&db).await?;
         i18n.reload_languages(&db).await?;
+        let mut job_kinds: Vec<String> = registry.jobs.keys().cloned().collect();
+        job_kinds.sort();
+        let mut workflow_kinds: Vec<String> = registry.workflows.keys().cloned().collect();
+        workflow_kinds.sort();
         let state = AppState::new(Inner {
             config,
             primary: db.reading_primary(),
@@ -179,6 +183,9 @@ impl Kernel {
             sync_types: registry.sync_types,
             problem_codes: registry.problem_codes,
             profile_types: registry.profile_types,
+            job_kinds: job_kinds.into(),
+            workflows: Arc::new(registry.workflows),
+            workflow_kinds: workflow_kinds.into(),
             extensions: Extensions::new(registry.change_hooks),
             metrics,
             internal_api: arc_swap::ArcSwapOption::empty(),
@@ -237,6 +244,18 @@ impl Kernel {
 
     pub fn state(&self) -> &AppState {
         &self.state
+    }
+
+    /// Whether `kind` is registered as a job handler on this site.
+    pub fn has_job_kind(&self, kind: &str) -> bool {
+        self.jobs.contains_key(kind)
+    }
+
+    /// Every registered job kind on this site, sorted alphabetically.
+    pub fn job_kinds(&self) -> Vec<&str> {
+        let mut kinds: Vec<&str> = self.jobs.keys().map(String::as_str).collect();
+        kinds.sort_unstable();
+        kinds
     }
 
     /// The modules' routes, each answering 404 while its module is disabled.

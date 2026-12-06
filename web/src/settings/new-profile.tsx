@@ -50,7 +50,7 @@ export function NewProfile(props: { me: Me }): JSX.Element {
         setFailure(null);
         return loadNewProfileForm().then(setForm, setFailure);
     };
-    void load();
+    queueMicrotask(() => void load());
     const hints = () => ((form()?.fields ?? []) as FormHint[]).filter((h) => !UNSHOWN.has(h.widget));
     const sites = () => hints().filter((h) => !OWN.includes(h.field) && (!h.when || h.when.equals === kind()));
     const shownFields = () => [...OWN, ...sites().map(errorField)];

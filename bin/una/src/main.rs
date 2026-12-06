@@ -65,6 +65,11 @@ enum Tools {
         /// Leave fan-out into home feeds to a running `una worker`.
         #[arg(long)]
         no_drain: bool,
+        /// Read the UNA database without writing anything: report per-module
+        /// coverage, unported installed modules, row counts and manual steps.
+        /// Connects only to `--source` (no PostgreSQL database required).
+        #[arg(long, conflicts_with_all = ["full", "no_drain"])]
+        check: bool,
     },
 }
 
@@ -106,7 +111,18 @@ impl Commands for Tools {
                 files,
                 json,
                 no_drain,
+                check,
             } => {
+                if check {
+                    let report =
+                        una_importer::check(&una_importer::CheckOptions { source, files }).await?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&report)?);
+                    } else {
+                        println!("{report}");
+                    }
+                    return Ok(());
+                }
                 let options = una_importer::Options {
                     source,
                     full,

@@ -7,9 +7,10 @@ cd "$(dirname "$0")"
 
 # How many properties and request bodies come out as `kotlin.Any`. They
 # compile, and fail when used: kotlinx.serialization has no serializer for
-# `Any`. docs/api-clients.md, finding K2. Lower this when the document
-# improves; the run fails if the count differs.
-UNTYPED=16
+# `Any`. docs/api-clients.md, finding K2. Open JSON values and empty `NoData`
+# objects map to `kotlinx.serialization.json.JsonElement` / `JsonObject`, so
+# this stays 0.
+UNTYPED=0
 out=.build/kotlin
 rm -rf "$out"
 node prepare.mjs
@@ -21,13 +22,15 @@ npx openapi-generator-cli generate \
   --input-spec .build/openapi.json \
   --generator-name kotlin \
   --library jvm-ktor \
+  --type-mappings object=JsonObject,AnyType=JsonElement \
+  --import-mappings JsonObject=kotlinx.serialization.json.JsonObject,JsonElement=kotlinx.serialization.json.JsonElement \
   --additional-properties=serializationLibrary=kotlinx_serialization,dateLibrary=kotlinx-datetime,packageName=una.api,enumPropertyNaming=UPPERCASE,omitGradleWrapper=false \
   --output "$out" "$@"
 cd "$out"
 chmod +x gradlew
 ./gradlew --no-daemon --console=plain compileKotlin
 
-untyped=$(grep -rhoE '(val `?[A-Za-z]+`?|body): kotlin\.Any' src/main/kotlin | wc -l | tr -d ' ')
+untyped=$((grep -rhoE '(val `?[A-Za-z]+`?|body): kotlin\.Any' src/main/kotlin || true) | wc -l | tr -d ' ')
 echo "$untyped untyped values in the Kotlin client (expected $UNTYPED)"
 if [ "$untyped" -ne "$UNTYPED" ]; then
   grep -rnE '(val `?[A-Za-z]+`?|body): kotlin\.Any' src/main/kotlin | cut -c1-160 >&2

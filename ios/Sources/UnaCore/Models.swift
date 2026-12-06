@@ -1,0 +1,1150 @@
+import Foundation
+
+// MARK: - Open Enums (Wire-Tolerant)
+
+public enum KnownBlockKind: String, OpenStringRaw {
+    case layoutForm = "layout.form"
+    case layoutText = "layout.text"
+    case timelineFeed = "timeline.feed"
+    case typesList = "types.list"
+    case profilesDirectory = "profiles.directory"
+    case groupsDirectory = "groups.directory"
+    case postsList = "posts.list"
+    case eventsList = "events.list"
+    case discussionsList = "discussions.list"
+}
+public typealias BlockKind = OpenEnum<KnownBlockKind>
+
+public enum KnownFormWidget: String, OpenStringRaw {
+    case text
+    case email
+    case password
+    case textarea
+    case richText = "rich_text"
+    case number
+    case checkbox
+    case select
+    case multiselect
+    case date
+    case datetime
+    case url
+    case file
+    case hidden
+    case audience
+}
+public typealias FormWidget = OpenEnum<KnownFormWidget>
+
+public enum KnownTypeFieldKind: String, OpenStringRaw {
+    case text
+    case number
+    case boolean
+    case date
+    case choice = "select"
+    case url
+}
+public typealias TypeFieldKind = OpenEnum<KnownTypeFieldKind>
+
+public enum KnownActivityVerb: String, OpenStringRaw {
+    case posted
+    case created
+    case shared
+    case reposted
+    case commented
+    case joined
+    case updated
+}
+public typealias ActivityVerb = OpenEnum<KnownActivityVerb>
+
+public enum KnownMenuTargetType: String, OpenStringRaw {
+    case route
+    case url
+    case action
+}
+public typealias MenuTargetType = OpenEnum<KnownMenuTargetType>
+
+public enum KnownRealtimeFrameType: String, OpenStringRaw {
+    case hello
+    case configChanged = "config.changed"
+    case syncHint = "sync.hint"
+    case syncChanges = "sync.changes"
+    case ping
+    case pong
+}
+public typealias RealtimeFrameType = OpenEnum<KnownRealtimeFrameType>
+
+public enum KnownApprovalStatus: String, OpenStringRaw {
+    case pending
+    case approved
+    case rejected
+    case expired
+    case executed
+}
+public typealias ApprovalStatus = OpenEnum<KnownApprovalStatus>
+
+public enum KnownNavigationLayout: String, OpenStringRaw {
+    case rail
+    case bar
+    case minimal
+}
+public typealias NavigationLayout = OpenEnum<KnownNavigationLayout>
+
+// MARK: - Client Configuration (GET /api/v1/configuration/client)
+
+public struct ModuleInfo: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var version: String
+
+    public init(name: String, version: String) {
+        self.name = name
+        self.version = version
+    }
+}
+
+public struct ClientConfiguration: Codable, Equatable, Sendable {
+    public var revision: Int32
+    public var server: String
+    public var site: SiteSummary
+    public var modules: [ModuleInfo]
+    public var features: ClientFeatures
+    public var types: [ClientTypeInfo]
+    public var realtime: RealtimeConfig
+    public var push: PushConfig
+    public var signIn: SignInConfig
+    public var minClient: [String: String]
+
+    enum CodingKeys: String, CodingKey {
+        case revision, server, site, modules, features, types, realtime, push
+        case signIn = "sign_in"
+        case minClient = "min_client"
+    }
+
+    public init(
+        revision: Int32,
+        server: String,
+        site: SiteSummary,
+        modules: [ModuleInfo],
+        features: ClientFeatures,
+        types: [ClientTypeInfo],
+        realtime: RealtimeConfig,
+        push: PushConfig,
+        signIn: SignInConfig,
+        minClient: [String: String]
+    ) {
+        self.revision = revision
+        self.server = server
+        self.site = site
+        self.modules = modules
+        self.features = features
+        self.types = types
+        self.realtime = realtime
+        self.push = push
+        self.signIn = signIn
+        self.minClient = minClient
+    }
+
+    public static let bundledDefault = ClientConfiguration(
+        revision: 0,
+        server: "0.6.0",
+        site: SiteSummary(name: "UNA", defaultLocale: "en"),
+        modules: [
+            ModuleInfo(name: "timeline", version: "0.6.0"),
+            ModuleInfo(name: "posts", version: "0.6.0"),
+            ModuleInfo(name: "profiles", version: "0.6.0"),
+            ModuleInfo(name: "groups", version: "0.6.0"),
+            ModuleInfo(name: "types", version: "0.6.0"),
+        ],
+        features: ClientFeatures(
+            commentsEnabled: true,
+            reactionsEnabled: true,
+            uploadsEnabled: true,
+            reportsEnabled: true,
+            memberAgentsEnabled: false,
+            inviteOnlySignup: false
+        ),
+        types: [],
+        realtime: RealtimeConfig(
+            path: "/api/v1/realtime",
+            protocols: [1],
+            limits: RealtimeLimits(
+                maxFrameBytes: 524_288,
+                maxHolds: 2_000,
+                maxTopics: 16,
+                listLimit: 200,
+                maxCursorBytes: 4_096,
+                pingSeconds: 30,
+                maxConnectionsPerProfile: 8
+            )
+        ),
+        push: PushConfig(providers: [], vapidPublicKey: nil),
+        signIn: SignInConfig(password: true, registration: true, providers: []),
+        minClient: [:]
+    )
+}
+
+public struct SiteSummary: Codable, Equatable, Sendable {
+    public var name: String
+    public var defaultLocale: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case defaultLocale = "default_locale"
+    }
+
+    public init(name: String, defaultLocale: String) {
+        self.name = name
+        self.defaultLocale = defaultLocale
+    }
+}
+
+public struct ClientFeatures: Codable, Equatable, Sendable {
+    public var commentsEnabled: Bool
+    public var reactionsEnabled: Bool
+    public var uploadsEnabled: Bool
+    public var reportsEnabled: Bool
+    public var memberAgentsEnabled: Bool
+    public var inviteOnlySignup: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case commentsEnabled = "comments_enabled"
+        case reactionsEnabled = "reactions_enabled"
+        case uploadsEnabled = "uploads_enabled"
+        case reportsEnabled = "reports_enabled"
+        case memberAgentsEnabled = "member_agents_enabled"
+        case inviteOnlySignup = "invite_only_signup"
+    }
+
+    public init(
+        commentsEnabled: Bool,
+        reactionsEnabled: Bool,
+        uploadsEnabled: Bool,
+        reportsEnabled: Bool,
+        memberAgentsEnabled: Bool,
+        inviteOnlySignup: Bool
+    ) {
+        self.commentsEnabled = commentsEnabled
+        self.reactionsEnabled = reactionsEnabled
+        self.uploadsEnabled = uploadsEnabled
+        self.reportsEnabled = reportsEnabled
+        self.memberAgentsEnabled = memberAgentsEnabled
+        self.inviteOnlySignup = inviteOnlySignup
+    }
+}
+
+public struct ClientTypeInfo: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { typeKey }
+    public var typeKey: String
+    public var version: Int32
+    public var labelEn: String
+    public var labelRu: String
+    public var pluralEn: String
+    public var pluralRu: String
+    public var icon: String?
+    public var fieldCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case version, icon
+        case typeKey = "type_key"
+        case labelEn = "label_en"
+        case labelRu = "label_ru"
+        case pluralEn = "plural_en"
+        case pluralRu = "plural_ru"
+        case fieldCount = "field_count"
+    }
+
+    public init(
+        typeKey: String,
+        version: Int32,
+        labelEn: String,
+        labelRu: String,
+        pluralEn: String,
+        pluralRu: String,
+        icon: String?,
+        fieldCount: Int
+    ) {
+        self.typeKey = typeKey
+        self.version = version
+        self.labelEn = labelEn
+        self.labelRu = labelRu
+        self.pluralEn = pluralEn
+        self.pluralRu = pluralRu
+        self.icon = icon
+        self.fieldCount = fieldCount
+    }
+
+    public func localizedLabel(locale: String = "en") -> String {
+        locale.hasPrefix("ru") ? labelRu : labelEn
+    }
+
+    public func localizedPlural(locale: String = "en") -> String {
+        locale.hasPrefix("ru") ? pluralRu : pluralEn
+    }
+}
+
+public struct RealtimeConfig: Codable, Equatable, Sendable {
+    public var path: String
+    public var protocols: [Int]
+    public var limits: RealtimeLimits
+
+    public init(path: String, protocols: [Int], limits: RealtimeLimits) {
+        self.path = path
+        self.protocols = protocols
+        self.limits = limits
+    }
+}
+
+public struct RealtimeLimits: Codable, Equatable, Sendable {
+    public var maxFrameBytes: Int
+    public var maxHolds: Int
+    public var maxTopics: Int
+    public var listLimit: Int
+    public var maxCursorBytes: Int
+    public var pingSeconds: Int
+    public var maxConnectionsPerProfile: Int
+
+    enum CodingKeys: String, CodingKey {
+        case maxFrameBytes = "max_frame_bytes"
+        case maxHolds = "max_holds"
+        case maxTopics = "max_topics"
+        case listLimit = "list_limit"
+        case maxCursorBytes = "max_cursor_bytes"
+        case pingSeconds = "ping_seconds"
+        case maxConnectionsPerProfile = "max_connections_per_profile"
+    }
+
+    public init(
+        maxFrameBytes: Int,
+        maxHolds: Int,
+        maxTopics: Int,
+        listLimit: Int,
+        maxCursorBytes: Int,
+        pingSeconds: Int,
+        maxConnectionsPerProfile: Int
+    ) {
+        self.maxFrameBytes = maxFrameBytes
+        self.maxHolds = maxHolds
+        self.maxTopics = maxTopics
+        self.listLimit = listLimit
+        self.maxCursorBytes = maxCursorBytes
+        self.pingSeconds = pingSeconds
+        self.maxConnectionsPerProfile = maxConnectionsPerProfile
+    }
+}
+
+public struct PushConfig: Codable, Equatable, Sendable {
+    public var providers: [String]
+    public var vapidPublicKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case providers
+        case vapidPublicKey = "vapid_public_key"
+    }
+
+    public init(providers: [String], vapidPublicKey: String?) {
+        self.providers = providers
+        self.vapidPublicKey = vapidPublicKey
+    }
+}
+
+public struct SignInConfig: Codable, Equatable, Sendable {
+    public var password: Bool
+    public var registration: Bool
+    public var providers: [OAuthProviderInfo]
+
+    public init(password: Bool = true, registration: Bool = true, providers: [OAuthProviderInfo] = []) {
+        self.password = password
+        self.registration = registration
+        self.providers = providers
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.password = try container.decodeIfPresent(Bool.self, forKey: .password) ?? true
+        self.registration = try container.decodeIfPresent(Bool.self, forKey: .registration) ?? true
+        self.providers = try container.decodeIfPresent([OAuthProviderInfo].self, forKey: .providers) ?? []
+    }
+}
+
+public struct OAuthProviderInfo: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { slug }
+    public var slug: String
+    public var name: String
+
+    public init(slug: String, name: String) {
+        self.slug = slug
+        self.name = name
+    }
+}
+
+// MARK: - Navigation & Layout (GET /api/v1/layout/navigation, /layout/resolve)
+
+public struct Navigation: Codable, Equatable, Sendable {
+    public var layout: NavigationLayout
+    public var barItems: Int?
+    public var bar: Menu?
+    public var rail: Menu?
+    public var account: Menu?
+
+    enum CodingKeys: String, CodingKey {
+        case layout, bar, rail, account
+        case barItems = "bar_items"
+    }
+
+    public init(
+        layout: NavigationLayout,
+        barItems: Int? = nil,
+        bar: Menu? = nil,
+        rail: Menu? = nil,
+        account: Menu? = nil
+    ) {
+        self.layout = layout
+        self.barItems = barItems
+        self.bar = bar
+        self.rail = rail
+        self.account = account
+    }
+}
+
+public struct Menu: Codable, Equatable, Sendable {
+    public var name: String?
+    public var items: [MenuItem]
+
+    public init(name: String? = nil, items: [MenuItem]) {
+        self.name = name
+        self.items = items
+    }
+}
+
+public struct MenuItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var labelKey: String?
+    public var icon: String?
+    public var target: MenuTarget?
+    public var hiddenOn: [String]?
+    public var count: Int?
+    public var children: [MenuItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, icon, target, count, children
+        case labelKey = "label_key"
+        case hiddenOn = "hidden_on"
+    }
+
+    public init(
+        id: String,
+        label: String,
+        labelKey: String? = nil,
+        icon: String? = nil,
+        target: MenuTarget? = nil,
+        hiddenOn: [String]? = nil,
+        count: Int? = nil,
+        children: [MenuItem]? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.labelKey = labelKey
+        self.icon = icon
+        self.target = target
+        self.hiddenOn = hiddenOn
+        self.count = count
+        self.children = children
+    }
+}
+
+public struct MenuTarget: Codable, Equatable, Sendable {
+    public var type: MenuTargetType
+    public var path: String?
+    public var url: String?
+
+    public init(type: MenuTargetType, path: String? = nil, url: String? = nil) {
+        self.type = type
+        self.path = path
+        self.url = url
+    }
+}
+
+public struct ResolvedPage: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var uri: String
+    public var title: String
+    public var titleKey: String?
+    public var layout: String
+    public var version: String?
+    public var cells: [PageCell]
+
+    enum CodingKeys: String, CodingKey {
+        case id, uri, title, layout, version, cells
+        case titleKey = "title_key"
+    }
+
+    public init(
+        id: String,
+        uri: String,
+        title: String,
+        titleKey: String? = nil,
+        layout: String,
+        version: String? = nil,
+        cells: [PageCell]
+    ) {
+        self.id = id
+        self.uri = uri
+        self.title = title
+        self.titleKey = titleKey
+        self.layout = layout
+        self.version = version
+        self.cells = cells
+    }
+
+    public var displayTitle: String {
+        if !title.isEmpty { return title }
+        if let key = titleKey, !key.isEmpty {
+            return key.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? "Page"
+        }
+        return uri == "/" ? "Home" : uri
+    }
+}
+
+public struct PageCell: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var blocks: [ResolvedBlock]
+
+    public init(name: String, blocks: [ResolvedBlock]) {
+        self.name = name
+        self.blocks = blocks
+    }
+}
+
+public struct ResolvedBlock: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: BlockKind
+    public var title: String
+    public var titleKey: String?
+    public var description: String?
+    public var descriptionKey: String?
+    public var icon: String?
+    public var endpoint: String?
+    public var paged: Bool?
+    public var data: JSONValue?
+    public var error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, title, description, icon, endpoint, paged, data, error
+        case titleKey = "title_key"
+        case descriptionKey = "description_key"
+    }
+
+    public init(
+        id: String,
+        kind: BlockKind,
+        title: String,
+        titleKey: String? = nil,
+        description: String? = nil,
+        descriptionKey: String? = nil,
+        icon: String? = nil,
+        endpoint: String? = nil,
+        paged: Bool? = nil,
+        data: JSONValue? = nil,
+        error: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.titleKey = titleKey
+        self.description = description
+        self.descriptionKey = descriptionKey
+        self.icon = icon
+        self.endpoint = endpoint
+        self.paged = paged
+        self.data = data
+        self.error = error
+    }
+
+    public var displayTitle: String {
+        if !title.isEmpty { return title }
+        if let key = titleKey, !key.isEmpty {
+            return key.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? kind.rawValue
+        }
+        return kind.rawValue
+    }
+}
+
+// MARK: - Forms (GET /api/v1/forms/{name})
+
+public struct FormSpec: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var description: String?
+    public var method: String
+    public var action: String
+    public var fields: [FormField]
+    public var allowed: Bool
+    public var values: [String: JSONValue]?
+
+    public init(
+        name: String,
+        description: String? = nil,
+        method: String,
+        action: String,
+        fields: [FormField],
+        allowed: Bool = true,
+        values: [String: JSONValue]? = nil
+    ) {
+        self.name = name
+        self.description = description
+        self.method = method
+        self.action = action
+        self.fields = fields
+        self.allowed = allowed
+        self.values = values
+    }
+}
+
+public struct FormField: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { field }
+    public var field: String
+    public var widget: FormWidget
+    public var options: [FormOption]?
+    public var accept: String?
+    public var labelKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case field, widget, options, accept
+        case labelKey = "label_key"
+    }
+
+    public init(
+        field: String,
+        widget: FormWidget,
+        options: [FormOption]? = nil,
+        accept: String? = nil,
+        labelKey: String? = nil
+    ) {
+        self.field = field
+        self.widget = widget
+        self.options = options
+        self.accept = accept
+        self.labelKey = labelKey
+    }
+
+    public var displayLabel: String {
+        field.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+public struct FormOption: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { value }
+    public var value: String
+    public var label: String?
+    public var labelKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case value, label
+        case labelKey = "label_key"
+    }
+
+    public init(value: String, label: String? = nil, labelKey: String? = nil) {
+        self.value = value
+        self.label = label
+        self.labelKey = labelKey
+    }
+
+    public var displayLabel: String {
+        label ?? value.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+// MARK: - Runtime Content Types (/api/v1/types/{key})
+
+public struct PublicTypeInfo: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { typeKey }
+    public var typeKey: String
+    public var version: Int32
+    public var labelEn: String
+    public var labelRu: String
+    public var pluralEn: String
+    public var pluralRu: String
+    public var descriptionEn: String?
+    public var descriptionRu: String?
+    public var icon: String?
+    public var fields: [TypeFieldSpec]
+
+    enum CodingKeys: String, CodingKey {
+        case version, icon, fields
+        case typeKey = "type_key"
+        case labelEn = "label_en"
+        case labelRu = "label_ru"
+        case pluralEn = "plural_en"
+        case pluralRu = "plural_ru"
+        case descriptionEn = "description_en"
+        case descriptionRu = "description_ru"
+    }
+
+    public init(
+        typeKey: String,
+        version: Int32,
+        labelEn: String,
+        labelRu: String,
+        pluralEn: String,
+        pluralRu: String,
+        descriptionEn: String? = nil,
+        descriptionRu: String? = nil,
+        icon: String? = nil,
+        fields: [TypeFieldSpec]
+    ) {
+        self.typeKey = typeKey
+        self.version = version
+        self.labelEn = labelEn
+        self.labelRu = labelRu
+        self.pluralEn = pluralEn
+        self.pluralRu = pluralRu
+        self.descriptionEn = descriptionEn
+        self.descriptionRu = descriptionRu
+        self.icon = icon
+        self.fields = fields
+    }
+}
+
+public struct TypeFieldSpec: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var labelEn: String
+    public var labelRu: String
+    public var kind: TypeFieldKind
+    public var required: Bool
+    public var slot: String?
+    public var choices: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case name, kind, required, slot, choices
+        case labelEn = "label_en"
+        case labelRu = "label_ru"
+    }
+
+    public init(
+        name: String,
+        labelEn: String,
+        labelRu: String,
+        kind: TypeFieldKind,
+        required: Bool,
+        slot: String? = nil,
+        choices: [String] = []
+    ) {
+        self.name = name
+        self.labelEn = labelEn
+        self.labelRu = labelRu
+        self.kind = kind
+        self.required = required
+        self.slot = slot
+        self.choices = choices
+    }
+}
+
+public struct TypeItemView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var typeKey: String
+    public var title: String
+    public var body: String?
+    public var fields: [String: JSONValue]
+    public var createdAt: String
+    public var authorId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, body, fields
+        case typeKey = "type_key"
+        case createdAt = "created_at"
+        case authorId = "author_id"
+    }
+
+    public init(
+        id: String,
+        typeKey: String,
+        title: String,
+        body: String? = nil,
+        fields: [String: JSONValue] = [:],
+        createdAt: String,
+        authorId: String? = nil
+    ) {
+        self.id = id
+        self.typeKey = typeKey
+        self.title = title
+        self.body = body
+        self.fields = fields
+        self.createdAt = createdAt
+        self.authorId = authorId
+    }
+}
+
+public struct CreateTypeItemRequest: Codable, Equatable, Sendable {
+    public var title: String
+    public var body: String?
+    public var fields: [String: JSONValue]
+
+    public init(title: String, body: String? = nil, fields: [String: JSONValue] = [:]) {
+        self.title = title
+        self.body = body
+        self.fields = fields
+    }
+}
+
+// MARK: - Feeds & Keyset Pagination
+
+public struct KeysetPage<Item: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
+    public var items: [Item]
+    public var nextCursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case nextCursor = "next_cursor"
+    }
+
+    public init(items: [Item], nextCursor: String? = nil) {
+        self.items = items
+        self.nextCursor = nextCursor
+    }
+}
+
+public struct Activity: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var verb: ActivityVerb
+    public var createdAt: String
+    public var actor: ActivityActor?
+    public var object: JSONValue?
+    public var pinned: Bool
+    public var promoted: Bool
+    public var sticky: Bool
+    public var version: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, verb, actor, object, pinned, promoted, sticky, version
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        verb: ActivityVerb,
+        createdAt: String,
+        actor: ActivityActor? = nil,
+        object: JSONValue? = nil,
+        pinned: Bool = false,
+        promoted: Bool = false,
+        sticky: Bool = false,
+        version: String? = nil
+    ) {
+        self.id = id
+        self.verb = verb
+        self.createdAt = createdAt
+        self.actor = actor
+        self.object = object
+        self.pinned = pinned
+        self.promoted = promoted
+        self.sticky = sticky
+        self.version = version
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.verb = try container.decode(ActivityVerb.self, forKey: .verb)
+        self.createdAt = try container.decode(String.self, forKey: .createdAt)
+        self.actor = try container.decodeIfPresent(ActivityActor.self, forKey: .actor)
+        self.object = try container.decodeIfPresent(JSONValue.self, forKey: .object)
+        self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        self.promoted = try container.decodeIfPresent(Bool.self, forKey: .promoted) ?? false
+        self.sticky = try container.decodeIfPresent(Bool.self, forKey: .sticky) ?? false
+        self.version = try container.decodeIfPresent(String.self, forKey: .version)
+    }
+
+    public var cardTitle: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let title = card["title"]?.stringValue, !title.isEmpty
+        {
+            return title
+        }
+        if let title = map["title"]?.stringValue, !title.isEmpty {
+            return title
+        }
+        return nil
+    }
+
+    public var cardBody: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let text = card["text"]?.stringValue, !text.isEmpty
+        {
+            return text
+        }
+        for key in ["text", "body", "excerpt"] {
+            if let value = map[key]?.stringValue, !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    public var objectKind: String? {
+        object?.objectValue?["kind"]?.stringValue
+    }
+
+    public var statsSummary: (reactions: Int64, comments: Int64, reposts: Int64)? {
+        guard let stats = object?.objectValue?["stats"]?.objectValue else { return nil }
+        let reactions = stats["reactions"]?.intValue ?? 0
+        let comments = stats["comments"]?.intValue ?? 0
+        let reposts = stats["reposts"]?.intValue ?? 0
+        return (reactions, comments, reposts)
+    }
+
+    public var summaryText: String {
+        if let cardTitle, !cardTitle.isEmpty { return cardTitle }
+        if let cardBody, !cardBody.isEmpty { return cardBody }
+        return "\(actor?.displayName ?? "Member") \(verb.rawValue)"
+    }
+}
+
+public struct ActivityActor: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String?
+    public var displayNameRaw: String?
+    public var handle: String?
+    public var avatarUrl: String?
+    public var avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, handle, avatar
+        case displayNameRaw = "display_name"
+        case avatarUrl = "avatar_url"
+    }
+
+    public init(
+        id: String,
+        name: String? = nil,
+        displayNameRaw: String? = nil,
+        handle: String? = nil,
+        avatarUrl: String? = nil,
+        avatar: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.displayNameRaw = displayNameRaw
+        self.handle = handle
+        self.avatarUrl = avatarUrl
+        self.avatar = avatar
+    }
+
+    public var displayName: String {
+        if let displayNameRaw, !displayNameRaw.isEmpty { return displayNameRaw }
+        if let name, !name.isEmpty { return name }
+        if let handle, !handle.isEmpty { return "@\(handle)" }
+        return "Member"
+    }
+
+    public var resolvedAvatarPath: String? {
+        avatar ?? avatarUrl
+    }
+}
+
+// MARK: - Realtime & Hot Mode Frames
+
+public struct RealtimeFrame: Codable, Equatable, Sendable {
+    public var type: RealtimeFrameType
+    public var revision: Int32?
+    public var reason: String?
+
+    public init(type: RealtimeFrameType, revision: Int32? = nil, reason: String? = nil) {
+        self.type = type
+        self.revision = revision
+        self.reason = reason
+    }
+}
+
+// MARK: - Operator Console (Governed Agent Approvals)
+
+public struct AgentApprovalInfo: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var toolName: String
+    public var summary: String
+    public var digest: String
+    public var status: ApprovalStatus
+    public var createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, summary, digest, status
+        case toolName = "tool_name"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        toolName: String,
+        summary: String,
+        digest: String,
+        status: ApprovalStatus,
+        createdAt: String
+    ) {
+        self.id = id
+        self.toolName = toolName
+        self.summary = summary
+        self.digest = digest
+        self.status = status
+        self.createdAt = createdAt
+    }
+}
+
+public struct AgentApprovalDecisionRequest: Codable, Equatable, Sendable {
+    public var approve: Bool
+    public var digest: String
+    public var note: String?
+
+    public init(approve: Bool, digest: String, note: String? = nil) {
+        self.approve = approve
+        self.digest = digest
+        self.note = note
+    }
+}
+
+// MARK: - Authentication & Viewer Session (/auth/login, /me, /auth/logout)
+
+public enum KnownLoginStatus: String, OpenStringRaw {
+    case signedIn = "signed_in"
+    case twoFactorRequired = "two_factor_required"
+}
+public typealias LoginStatus = OpenEnum<KnownLoginStatus>
+
+public struct LoginResult: Codable, Equatable, Sendable {
+    public var status: LoginStatus
+    public var session: SessionInfo?
+    public var challenge: String?
+
+    public init(status: LoginStatus, session: SessionInfo? = nil, challenge: String? = nil) {
+        self.status = status
+        self.session = session
+        self.challenge = challenge
+    }
+}
+
+public struct SessionInfo: Codable, Equatable, Sendable {
+    public var sessionId: String
+    public var expiresAt: String
+    public var csrfToken: String?
+    public var token: String?
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case sessionId = "session_id"
+        case expiresAt = "expires_at"
+        case csrfToken = "csrf_token"
+    }
+
+    public init(sessionId: String, expiresAt: String, csrfToken: String? = nil, token: String? = nil) {
+        self.sessionId = sessionId
+        self.expiresAt = expiresAt
+        self.csrfToken = csrfToken
+        self.token = token
+    }
+}
+
+public struct ViewerMe: Codable, Equatable, Sendable {
+    public var account: ViewerAccount
+    public var activeProfileId: String?
+    public var profiles: [ViewerProfile]
+    public var studioRoles: [String]
+    public var permissions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case account, profiles, permissions
+        case activeProfileId = "active_profile_id"
+        case studioRoles = "studio_roles"
+    }
+
+    public init(
+        account: ViewerAccount,
+        activeProfileId: String? = nil,
+        profiles: [ViewerProfile] = [],
+        studioRoles: [String] = [],
+        permissions: [String] = []
+    ) {
+        self.account = account
+        self.activeProfileId = activeProfileId
+        self.profiles = profiles
+        self.studioRoles = studioRoles
+        self.permissions = permissions
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.account = try container.decode(ViewerAccount.self, forKey: .account)
+        self.activeProfileId = try container.decodeIfPresent(String.self, forKey: .activeProfileId)
+        self.profiles = try container.decodeIfPresent([ViewerProfile].self, forKey: .profiles) ?? []
+        self.studioRoles = try container.decodeIfPresent([String].self, forKey: .studioRoles) ?? []
+        self.permissions = try container.decodeIfPresent([String].self, forKey: .permissions) ?? []
+    }
+
+    public var activeProfile: ViewerProfile? {
+        if let id = activeProfileId, let match = profiles.first(where: { $0.id == id }) {
+            return match
+        }
+        return profiles.first
+    }
+
+    public var displayName: String {
+        activeProfile?.displayName ?? account.email
+    }
+}
+
+public struct ViewerAccount: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var email: String
+    public var emailVerified: Bool
+    public var locale: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, email, locale
+        case emailVerified = "email_verified"
+    }
+
+    public init(id: String, email: String, emailVerified: Bool = true, locale: String = "en") {
+        self.id = id
+        self.email = email
+        self.emailVerified = emailVerified
+        self.locale = locale
+    }
+}
+
+public struct ViewerProfile: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var displayName: String
+    public var handle: String?
+    public var avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, handle, avatar
+        case displayName = "display_name"
+    }
+
+    public init(id: String, displayName: String, handle: String? = nil, avatar: String? = nil) {
+        self.id = id
+        self.displayName = displayName
+        self.handle = handle
+        self.avatar = avatar
+    }
+}
+
+// MARK: - RFC 9457 Problem Document
+
+public struct ProblemDocument: Codable, Equatable, Error, Sendable {
+    public var type: String?
+    public var title: String?
+    public var status: Int?
+    public var code: String
+    public var detail: String?
+
+    public init(type: String? = nil, title: String? = nil, status: Int? = nil, code: String, detail: String? = nil) {
+        self.type = type
+        self.title = title
+        self.status = status
+        self.code = code
+        self.detail = detail
+    }
+}

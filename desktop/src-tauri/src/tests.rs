@@ -35,6 +35,7 @@ fn app() -> App {
             crate::sync::sync_remove,
             crate::windows::open_window,
             crate::popup::popup_menu,
+            crate::open_in_browser,
             crate::server,
             crate::set_server,
         ])
@@ -192,6 +193,29 @@ fn no_other_page_may_use_the_store() {
         );
         assert!(answer.is_err(), "{cmd}: {answer:?}");
     }
+    // System-browser auth rejects non-auth or cross-origin paths, and never works from other origins.
+    assert_eq!(
+        call(
+            &app,
+            PAGE,
+            "open_in_browser",
+            json!({"path": "https://evil.example/auth/login"})
+        ),
+        Err(json!("invalid_auth_path"))
+    );
+    assert_eq!(
+        call(&app, PAGE, "open_in_browser", json!({"path": "/messages"})),
+        Err(json!("invalid_auth_path"))
+    );
+    assert!(
+        call(
+            &app,
+            "http://evil.example/",
+            "open_in_browser",
+            json!({"path": "/auth/external/apple/start"})
+        )
+        .is_err()
+    );
     // Nor does another origin get a window or a menu.
     for (cmd, args) in [
         ("open_window", json!({"path": "/posts/1"})),

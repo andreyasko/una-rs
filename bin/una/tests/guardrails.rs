@@ -79,6 +79,20 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listAgentApprovals",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/agents/approvals".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listAgentRules",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/agents/rules".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listAudit",
         viewer: As::Boss,
         path: |_| "/api/v1/admin/audit".into(),
@@ -118,6 +132,55 @@ const BUDGETS: &[Budget] = &[
         },
         warm: 1,
         cold: 2,
+    },
+    Budget {
+        operation: "listJobs",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/jobs".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listWorkflows",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/workflows".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listConfigRevisions",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/revisions".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listTypeManifests",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/types".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listAppPacks",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/packs".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listDeclaredSignals",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/signals".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listTypeItems",
+        viewer: As::Guest,
+        path: |_| "/api/v1/types/job_listing/items".into(),
+        warm: 3,
+        cold: 4,
     },
     Budget {
         operation: "listMessageOverrides",
@@ -695,6 +758,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ),
     ("listAgentProviders", "set up by admins"),
     ("listAgentTools", "compiled in"),
+    ("listAppPackRecipes", "compiled-in starter App Pack recipes"),
     ("listAgents", "set up by admins"),
     ("listAudienceRoles", "the site's roles; set up by admins"),
     ("listBlockTypes", "compiled in"),
@@ -729,6 +793,10 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     (
         "listProfileFields",
         "set up by admins; at most 100 per kind",
+    ),
+    (
+        "listPublicTypes",
+        "published runtime content types; set up by admins",
     ),
     ("listReactionKinds", "a setting"),
     ("listRoles", "set up by admins"),
@@ -1248,13 +1316,33 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             .execute(pool)
             .await
             .unwrap();
+        let run_id = app.state().new_id().unwrap().get();
         sqlx::query(
             "INSERT INTO agent_runs (id, agent_id, trigger, thread_id, status, input, output, finished_at)
              VALUES ($1, $2, 'chat', $3, 'done', 'hi', 'hello', now())",
         )
-        .bind(app.state().new_id().unwrap().get())
+        .bind(run_id)
         .bind(agent_id)
         .bind(thread)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_approvals (id, run_id, agent_id, tool_name, severity, input_json, rehearsal_summary, digest, status)
+             VALUES ($1, $2, $3, 'config_propose', 'high', '{}', 'Dry-run valid', repeat('a', 64), 'pending')",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(run_id)
+        .bind(agent_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_rules (id, name, mode, kind, config, guidance)
+             VALUES ($1, $2, 'advisory', 'advisory', '{}'::jsonb, 'Be helpful')",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(format!("Rule {n}"))
         .execute(pool)
         .await
         .unwrap();
@@ -1473,6 +1561,184 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await
         .unwrap();
     app.kernel.run_pending().await.unwrap();
+    // Seed three dead jobs after draining so `listJobs` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, status, attempts, max_attempts, last_error) VALUES
+         (9001, 'mail.send', 'dead', 5, 5, 'smtp timeout'),
+         (9002, 'mail.send', 'dead', 5, 5, 'smtp 550'),
+         (9003, 'notify.email', 'dead', 3, 3, 'template error')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Seed three workflows so `listWorkflows` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO workflows (id, kind, status, input) VALUES
+         (9101, 'kernel.sample', 'completed', '{}'::jsonb),
+         (9102, 'kernel.sample', 'waiting', '{}'::jsonb),
+         (9103, 'kernel.sample', 'failed', '{}'::jsonb)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Seed three config revisions so `listConfigRevisions` pages at least three rows.
+    sqlx::query(
+        "INSERT INTO config_revisions (id, revision, base_revision, status, title, operations, digest) VALUES
+         (9201, 1, 0, 'published', 'Initial switches', '[]'::jsonb, repeat('a', 64)),
+         (9202, NULL, 1, 'draft', 'Pending switch change', '[]'::jsonb, repeat('b', 64)),
+         (9203, NULL, 1, 'discarded', 'Abandoned change', '[]'::jsonb, repeat('c', 64))",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Seed a published runtime type manifest (+ draft + discarded) and three items for guardrails.
+    let job_draft = ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "job_listing",
+                "label_en": "Job listing",
+                "label_ru": "Вакансия",
+                "plural_en": "Job listings",
+                "plural_ru": "Вакансии",
+                "fields": [
+                    { "name": "location", "label_en": "Location", "label_ru": "Локация", "kind": "text", "slot": "text_slot_1", "required": true }
+                ]
+            }),
+        )
+        .await,
+        "draft job_listing",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            &format!("/api/v1/admin/types/{}/publish", id(&job_draft)),
+            &boss.auth,
+            json!({ "digest": job_draft["digest"] }),
+        )
+        .await,
+        "publish job_listing",
+    )
+    .await;
+    let extra_draft = ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "book_note",
+                "label_en": "Book note",
+                "label_ru": "Заметка о книге",
+                "plural_en": "Book notes",
+                "plural_ru": "Заметки о книгах",
+                "fields": []
+            }),
+        )
+        .await,
+        "draft book_note",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            &format!("/api/v1/admin/types/{}/discard", id(&extra_draft)),
+            &boss.auth,
+            json!({}),
+        )
+        .await,
+        "discard book_note",
+    )
+    .await;
+    ok(
+        app,
+        app.post(
+            "/api/v1/admin/types",
+            &boss.auth,
+            json!({
+                "type_key": "gear_review",
+                "label_en": "Gear review",
+                "label_ru": "Обзор",
+                "plural_en": "Gear reviews",
+                "plural_ru": "Обзоры",
+                "fields": []
+            }),
+        )
+        .await,
+        "draft gear_review",
+    )
+    .await;
+    for idx in 1..=3 {
+        ok(
+            app,
+            app.post(
+                "/api/v1/types/job_listing/items",
+                &ana.auth,
+                json!({
+                    "title": format!("Rust role {idx}"),
+                    "summary": "Remote backend team",
+                    "data_json": "{\"location\":\"Remote\"}"
+                }),
+            )
+            .await,
+            "seed type item",
+        )
+        .await;
+    }
+
+    for idx in 1..=3 {
+        ok(
+            app,
+            app.post(
+                "/api/v1/admin/signals",
+                &boss.auth,
+                json!({
+                    "signal_key": format!("seed_signal_{idx}"),
+                    "label_en": format!("Seed signal {idx}"),
+                    "label_ru": format!("Сигнал {idx}"),
+                    "event_type": "types.item_created",
+                    "filter_type_key": "job_listing",
+                    "action_kind": "log_metric",
+                    "action_config_json": "{}",
+                    "daily_budget": 100
+                }),
+            )
+            .await,
+            "seed declared signal",
+        )
+        .await;
+        ok(
+            app,
+            app.post(
+                "/api/v1/admin/packs",
+                &boss.auth,
+                json!({
+                    "pack_key": format!("seed_pack_{idx}"),
+                    "label_en": format!("Seed pack {idx}"),
+                    "label_ru": format!("Пакет {idx}"),
+                    "description_en": "Seeded pack draft",
+                    "description_ru": "Черновик пакета",
+                    "manifest": {
+                        "types": [],
+                        "signals": [{
+                            "signal_key": format!("pack_sig_{idx}"),
+                            "label_en": format!("Pack signal {idx}"),
+                            "label_ru": format!("Сигнал пакета {idx}"),
+                            "event_type": "types.item_created",
+                            "action_kind": "log_metric",
+                            "action_config_json": "{}",
+                            "daily_budget": 50
+                        }]
+                    }
+                }),
+            )
+            .await,
+            "seed app pack",
+        )
+        .await;
+    }
 
     World {
         ana_profile: ana.profile_id,
@@ -2053,9 +2319,19 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "`/admin` is a reserved path, not a role",
     ),
     (
+        "crates/una-server/src/upgrade.rs",
+        1,
+        "flags the renamed `[admin]` configuration section, not a role",
+    ),
+    (
         "crates/una-testkit/src/guardrails.rs",
         6,
         "this guardrail spells the names it looks for",
+    ),
+    (
+        "crates/una-types/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
     ),
     (
         "modules/agents/src/lib.rs",
@@ -2138,4 +2414,142 @@ fn permission_defaults_are_not_read() {
         &["crates", "modules", "bin"],
         READS_DEFAULTS,
     );
+}
+
+/// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
+/// agents must have supporting indexes and never fall back to an unexpected
+/// `Seq Scan` on seeded data after `ANALYZE`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hot_queries_use_indexes(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let world = seed(&app, &pool).await;
+    let p = world.ana_profile.get();
+    let g: i64 = world.group.parse().unwrap();
+    let post: i64 = world.post.parse().unwrap();
+    let agent: i64 = world.agent.parse().unwrap();
+
+    // Negative self-check: prove the EXPLAIN gate catches an unindexed predicate.
+    let unindexed = guardrails::explain_seq_scans(
+        &pool,
+        "SELECT id FROM jobs WHERE last_error = 'unindexed_probe'",
+    )
+    .await;
+    assert!(
+        unindexed.iter().any(|(rel, _)| rel == "jobs"),
+        "EXPLAIN gate must detect an unindexed Seq Scan, got: {unindexed:?}"
+    );
+
+    let checks = [
+        guardrails::ExplainCheck {
+            name: "feed_inbox_home",
+            sql: format!("SELECT activity_id FROM feed_inbox WHERE profile_id = {p} ORDER BY activity_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "activities_by_actor",
+            sql: format!("SELECT id FROM activities WHERE actor_id = {p} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "content_docs_batch",
+            sql: format!("SELECT content_id, version, doc FROM content_docs WHERE content_id = ANY(ARRAY[{post}]::bigint[])"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "hot_scores_ranked",
+            sql: "SELECT activity_id FROM hot_scores ORDER BY score DESC, activity_id DESC LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "content_search_fts",
+            sql: "SELECT content_id FROM content_search WHERE document @@ websearch_to_tsquery('simple', 'post') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "message_search_fts",
+            sql: "SELECT message_id FROM message_search WHERE document @@ websearch_to_tsquery('simple', 'hello') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "profile_by_handle",
+            sql: "SELECT id FROM profiles WHERE handle = 'ana'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "notifications_by_recipient",
+            sql: format!("SELECT id FROM notifications WHERE recipient_id = {p} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "notifications_unread",
+            sql: format!("SELECT count(*) FROM notifications WHERE recipient_id = {p} AND read_at IS NULL"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "realtime_outbox_drain",
+            sql: "SELECT id FROM realtime_outbox ORDER BY id LIMIT 500".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_ready",
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_dead_list",
+            sql: "SELECT id FROM jobs WHERE status = 'dead' ORDER BY updated_at DESC LIMIT 50".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "outbox_pending",
+            sql: "SELECT id FROM outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT 100".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "session_by_token",
+            sql: "SELECT id, account_id FROM sessions WHERE token_hash = '\\xdeadbeef'::bytea".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "account_by_email",
+            sql: "SELECT id FROM accounts WHERE email = 'ana@example.test'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "idempotency_lookup",
+            sql: "SELECT status FROM idempotency_keys WHERE scope = '\\x01'::bytea AND key = 'k'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "settings_by_key",
+            sql: "SELECT value FROM settings WHERE key = 'site'".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "comments_by_target",
+            sql: format!("SELECT id FROM comments WHERE target_id = {post} AND parent_id IS NULL ORDER BY id LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "follows_by_follower",
+            sql: format!("SELECT followee_id FROM follows WHERE follower_id = {p} ORDER BY created_at DESC, followee_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "group_members_by_group",
+            sql: format!("SELECT profile_id FROM group_members WHERE group_id = {g} LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "agent_runs_by_agent",
+            sql: format!("SELECT id FROM agent_runs WHERE agent_id = {agent} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "agent_threads_by_agent",
+            sql: format!("SELECT id FROM agent_threads WHERE agent_id = {agent} ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+    ];
+    guardrails::explain_queries_use_indexes(&pool, &checks).await;
 }

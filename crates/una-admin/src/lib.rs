@@ -31,11 +31,14 @@ use utoipa_axum::routes;
 mod accounts;
 mod audit_log;
 mod i18n;
+mod jobs;
+pub mod revisions;
 mod role_admin;
 mod settings_checks;
 mod sign_in;
 mod studio;
 mod studio_roles;
+mod workflows;
 
 pub use audit_log::{AuditEntry, AuditQuery};
 pub use role_admin::RemindExpiring;
@@ -133,7 +136,29 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<StudioSettings>();
+        r.settings::<FeatureSwitches>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
+        r.extension(|state: AppState| async move {
+            let rev = revisions::current_revision(&state).await?;
+            Ok(una_kernel::ClientConfigInfo::new(rev, |s: &AppState| {
+                let sw = s.settings().get::<FeatureSwitches>();
+                una_kernel::ClientFeatures {
+                    comments_enabled: sw.comments_enabled,
+                    reactions_enabled: sw.reactions_enabled,
+                    uploads_enabled: sw.uploads_enabled,
+                    reports_enabled: sw.reports_enabled,
+                    member_agents_enabled: sw.member_agents_enabled,
+                    invite_only_signup: sw.invite_only_signup,
+                }
+            }))
+        });
+        r.on_change(revisions::CHANGE_TOPIC, |state: AppState| async move {
+            let rev = revisions::current_revision(&state).await?;
+            if let Some(cfg) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+                cfg.set_revision(rev);
+            }
+            Ok(())
+        });
         // Studio's live topics. Social registers before realtime, so its
         // moderation queue is declared here, by the key of social's
         // `social.moderate` (social's crate depends on this one).
@@ -187,10 +212,13 @@ impl Module for AdminModule {
                 .routes(routes!(audit_log::list_audit))
                 .merge(accounts::routes())
                 .merge(i18n::routes())
+                .merge(jobs::routes())
+                .merge(revisions::routes())
                 .merge(role_admin::routes())
                 .merge(sign_in::routes())
                 .merge(studio::routes())
-                .merge(studio_roles::routes()),
+                .merge(studio_roles::routes())
+                .merge(workflows::routes()),
         );
     }
 }
@@ -220,6 +248,41 @@ impl Default for StudioSettings {
 
 impl SettingsGroup for StudioSettings {
     const KEY: &'static str = "studio";
+}
+
+/// Site-wide feature switches that take effect across clients without a deploy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct FeatureSwitches {
+    /// Allow members to post new comments across content.
+    pub comments_enabled: bool,
+    /// Allow members to react and vote on content.
+    pub reactions_enabled: bool,
+    /// Allow members to upload new images, files and media.
+    pub uploads_enabled: bool,
+    /// Allow members to flag content for moderation.
+    pub reports_enabled: bool,
+    /// Allow members to interact with configured site agents.
+    pub member_agents_enabled: bool,
+    /// Require a valid invitation to create a new account.
+    pub invite_only_signup: bool,
+}
+
+impl Default for FeatureSwitches {
+    fn default() -> Self {
+        Self {
+            comments_enabled: true,
+            reactions_enabled: true,
+            uploads_enabled: true,
+            reports_enabled: true,
+            member_agents_enabled: false,
+            invite_only_signup: false,
+        }
+    }
+}
+
+impl SettingsGroup for FeatureSwitches {
+    const KEY: &'static str = "feature_switches";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

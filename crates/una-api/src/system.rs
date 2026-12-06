@@ -8,8 +8,9 @@ use una_core::FieldError;
 use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem};
 use una_kernel::i18n::Direction;
 use una_kernel::{
-    AppState, Manifest, Module, PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar,
-    SettingsGroup, SignIn, SignInInfo, SiteSettings,
+    AppState, ClientConfigInfo, ClientFeatures, ClientTypeInfo, ClientTypesInfo, Manifest, Module,
+    PushInfo, PushService, RealtimeInfo, RealtimeLimits, Registrar, SettingsGroup, SignIn,
+    SignInInfo, SiteSettings,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -34,6 +35,7 @@ impl Module for SystemModule {
             OpenApiRouter::new()
                 .routes(routes!(info))
                 .routes(routes!(discovery))
+                .routes(routes!(client_configuration))
                 .routes(routes!(languages))
                 .routes(routes!(catalog)),
         );
@@ -197,6 +199,96 @@ async fn discovery(State(state): State<AppState>) -> Json<Discovery> {
                     .unwrap_or_default(),
                 vapid_public_key: info.and_then(|p| p.vapid_public_key.clone()),
             }
+        },
+        sign_in: state
+            .try_ext::<SignInInfo>()
+            .map(|info| info.read(&state))
+            .unwrap_or_default(),
+        min_client: state.settings().get::<ClientSettings>().min.clone(),
+    })
+}
+
+/// Site identity shown in client chrome and boot configuration.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClientSite {
+    pub name: String,
+    pub default_locale: String,
+}
+
+/// Unified client configuration snapshot for web, desktop, iOS and Android
+/// `AppConfigStore`s. Clients cache this payload locally and refresh it live
+/// whenever a `config.changed` realtime event arrives.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClientConfiguration {
+    /// Monotonic published site configuration revision (0 before first revision).
+    pub revision: i32,
+    /// Server software version, semver.
+    pub server: &'static str,
+    /// Site name and default served locale.
+    pub site: ClientSite,
+    /// Enabled modules.
+    pub modules: Vec<DiscoveryModule>,
+    /// Bounded site-wide feature switches.
+    pub features: ClientFeatures,
+    /// Active published zero-DDL runtime content types.
+    pub types: Vec<ClientTypeInfo>,
+    /// The WebSocket realtime endpoint and limits; `null` when disabled.
+    pub realtime: Option<DiscoveryRealtime>,
+    /// Push notification services supported by this server.
+    pub push: DiscoveryPush,
+    /// How people sign in: password and external providers.
+    pub sign_in: SignIn,
+    /// Per client family (`unars-ios`, `unars-android`, ...), oldest supported version.
+    pub min_client: BTreeMap<String, String>,
+}
+
+/// Returns the versioned Hot Mode client configuration snapshot (zero database queries).
+#[utoipa::path(
+    get,
+    path = "/configuration/client",
+    tag = "system",
+    operation_id = "getClientConfiguration",
+    security((), ("session" = []), ("bearer" = [])),
+    responses((status = 200, body = ClientConfiguration)),
+)]
+async fn client_configuration(State(state): State<AppState>) -> Json<ClientConfiguration> {
+    let modules = state.modules();
+    let site = state.settings().get::<SiteSettings>();
+    let realtime = state.try_ext::<RealtimeInfo>().map(|r| DiscoveryRealtime {
+        path: format!("{API_PREFIX}{}", r.path),
+        protocols: r.protocols.to_vec(),
+        limits: r.limits,
+    });
+    let push_info = state.try_ext::<PushInfo>();
+    let cfg_info = state.try_ext::<ClientConfigInfo>();
+    Json(ClientConfiguration {
+        revision: cfg_info.as_deref().map_or(0, ClientConfigInfo::revision),
+        server: VERSION,
+        site: ClientSite {
+            name: site.name.clone(),
+            default_locale: state.site_locale(),
+        },
+        modules: modules
+            .manifests()
+            .iter()
+            .filter(|m| modules.is_enabled(m.name))
+            .map(|m| DiscoveryModule {
+                name: m.name,
+                version: m.version,
+            })
+            .collect(),
+        features: cfg_info.map(|c| c.features(&state)).unwrap_or_default(),
+        types: state
+            .try_ext::<ClientTypesInfo>()
+            .map(|t| t.read(&state))
+            .unwrap_or_default(),
+        realtime,
+        push: DiscoveryPush {
+            providers: push_info
+                .as_ref()
+                .map(|p| p.services.clone())
+                .unwrap_or_default(),
+            vapid_public_key: push_info.and_then(|p| p.vapid_public_key.clone()),
         },
         sign_in: state
             .try_ext::<SignInInfo>()

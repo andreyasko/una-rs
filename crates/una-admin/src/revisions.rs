@@ -33,6 +33,11 @@ const MAX_SUMMARY_LEN: usize = 500;
 const MAX_OPERATIONS: usize = 32;
 const ADVISORY_LOCK_KEY: &str = "una.config_revisions";
 pub const CONFIG_CHANGED_EVENT: &str = "config.changed";
+pub(crate) const CHANGE_TOPIC: &str = "admin.revisions";
+
+pub(crate) async fn current_revision(state: &AppState) -> Result<i32> {
+    current_revision_in(state.db().ro()).await
+}
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -633,6 +638,7 @@ pub async fn publish(
         }),
     )
     .await?;
+    una_kernel::notify(&mut tx, CHANGE_TOPIC).await?;
     una_realtime::broadcast(
         &mut tx,
         CONFIG_CHANGED_EVENT,
@@ -643,6 +649,9 @@ pub async fn publish(
         .await?
         .ok_or(Error::not_found("config revision"))?;
     tx.commit().await?;
+    if let Some(cfg) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+        cfg.set_revision(next_rev);
+    }
     finish_apply(state, applied).await?;
     build_detail(state, viewer, account, updated, next_rev).await
 }
@@ -720,6 +729,7 @@ pub async fn rollback(
         }),
     )
     .await?;
+    una_kernel::notify(&mut tx, CHANGE_TOPIC).await?;
     una_realtime::broadcast(
         &mut tx,
         CONFIG_CHANGED_EVENT,
@@ -730,6 +740,9 @@ pub async fn rollback(
         .await?
         .ok_or(Error::not_found("config revision"))?;
     tx.commit().await?;
+    if let Some(cfg) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+        cfg.set_revision(next_rev);
+    }
     finish_apply(state, applied).await?;
     build_detail(state, viewer, account, created, next_rev).await
 }

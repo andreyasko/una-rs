@@ -143,3 +143,97 @@ impl SignInInfo {
         (self.0)(state)
     }
 }
+
+/// Site-wide bounded feature switches exposed to web, desktop and native clients
+/// via `GET /configuration/client` and refreshed live on `config.changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ClientFeatures {
+    pub comments_enabled: bool,
+    pub reactions_enabled: bool,
+    pub uploads_enabled: bool,
+    pub reports_enabled: bool,
+    pub member_agents_enabled: bool,
+    pub invite_only_signup: bool,
+}
+
+impl Default for ClientFeatures {
+    fn default() -> Self {
+        Self {
+            comments_enabled: true,
+            reactions_enabled: true,
+            uploads_enabled: true,
+            reports_enabled: true,
+            member_agents_enabled: false,
+            invite_only_signup: false,
+        }
+    }
+}
+
+/// Lightweight summary of an active published zero-DDL runtime content type,
+/// included in `GET /configuration/client` so native & web clients discover
+/// custom types immediately on Hot Mode `config.changed` updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ClientTypeInfo {
+    pub type_key: String,
+    pub version: i32,
+    pub label_en: String,
+    pub label_ru: String,
+    pub plural_en: String,
+    pub plural_ru: String,
+    pub icon: String,
+    pub field_count: u32,
+}
+
+/// Registered by `una-admin` with `Registrar::extension`: tracks the current
+/// published configuration revision in memory (updated on `admin.revisions`
+/// notifications) and reads bounded site feature switches with zero DB queries.
+#[derive(Clone)]
+pub struct ClientConfigInfo {
+    revision: std::sync::Arc<std::sync::atomic::AtomicI32>,
+    features: std::sync::Arc<dyn Fn(&crate::AppState) -> ClientFeatures + Send + Sync>,
+}
+
+impl ClientConfigInfo {
+    pub fn new(
+        initial_revision: i32,
+        features: impl Fn(&crate::AppState) -> ClientFeatures + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            revision: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(initial_revision)),
+            features: std::sync::Arc::new(features),
+        }
+    }
+
+    pub fn revision(&self) -> i32 {
+        self.revision.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn set_revision(&self, revision: i32) {
+        self.revision
+            .store(revision, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn features(&self, state: &crate::AppState) -> ClientFeatures {
+        (self.features)(state)
+    }
+}
+
+type ClientTypesReader =
+    std::sync::Arc<dyn Fn(&crate::AppState) -> Vec<ClientTypeInfo> + Send + Sync>;
+
+/// Registered by `una-types` with `Registrar::extension`: reads active
+/// published runtime content types from `TypeRegistry` with zero DB queries.
+#[derive(Clone)]
+pub struct ClientTypesInfo(ClientTypesReader);
+
+impl ClientTypesInfo {
+    pub fn new(
+        read: impl Fn(&crate::AppState) -> Vec<ClientTypeInfo> + Send + Sync + 'static,
+    ) -> Self {
+        Self(std::sync::Arc::new(read))
+    }
+
+    pub fn read(&self, state: &crate::AppState) -> Vec<ClientTypeInfo> {
+        (self.0)(state)
+    }
+}

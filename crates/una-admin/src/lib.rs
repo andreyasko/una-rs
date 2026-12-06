@@ -138,6 +138,27 @@ impl Module for AdminModule {
         r.settings::<StudioSettings>();
         r.settings::<FeatureSwitches>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
+        r.extension(|state: AppState| async move {
+            let rev = revisions::current_revision(&state).await?;
+            Ok(una_kernel::ClientConfigInfo::new(rev, |s: &AppState| {
+                let sw = s.settings().get::<FeatureSwitches>();
+                una_kernel::ClientFeatures {
+                    comments_enabled: sw.comments_enabled,
+                    reactions_enabled: sw.reactions_enabled,
+                    uploads_enabled: sw.uploads_enabled,
+                    reports_enabled: sw.reports_enabled,
+                    member_agents_enabled: sw.member_agents_enabled,
+                    invite_only_signup: sw.invite_only_signup,
+                }
+            }))
+        });
+        r.on_change(revisions::CHANGE_TOPIC, |state: AppState| async move {
+            let rev = revisions::current_revision(&state).await?;
+            if let Some(cfg) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+                cfg.set_revision(rev);
+            }
+            Ok(())
+        });
         // Studio's live topics. Social registers before realtime, so its
         // moderation queue is declared here, by the key of social's
         // `social.moderate` (social's crate depends on this one).

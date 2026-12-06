@@ -55,9 +55,14 @@ public final class AppSessionModel {
             .appendingPathComponent("client-config.json")
     }
 
+    public static let savedServerURLKey = "una.ios.serverURL"
+    public static let savedFixtureModeKey = "una.ios.useFixtureMode"
+
     public func reconfigure(serverURLString: String, useFixtureMode: Bool) async {
         self.serverURLString = serverURLString
         self.useFixtureMode = useFixtureMode
+        UserDefaults.standard.set(serverURLString, forKey: Self.savedServerURLKey)
+        UserDefaults.standard.set(useFixtureMode, forKey: Self.savedFixtureModeKey)
         guard let url = URL(string: serverURLString) else {
             self.lastError = "Invalid server URL."
             return
@@ -66,6 +71,14 @@ public final class AppSessionModel {
         self.apiClient = UnaAPIClient(baseURL: url, transport: transport, tokenStore: tokenStore)
         self.configStore = AppConfigStore(client: apiClient, cacheURL: useFixtureMode ? nil : cacheURL)
         await bootstrap()
+    }
+
+    /// Retries loading when returning to foreground (for example, right after
+    /// dismissing the iOS Local Network permission dialog on first launch).
+    public func retryIfNeededOnForeground() async {
+        if configSource == .bundled || lastError != nil || feed.isEmpty {
+            await bootstrap()
+        }
     }
 
     public func bootstrap() async {

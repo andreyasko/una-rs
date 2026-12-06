@@ -13,11 +13,17 @@ public struct CustomTypesScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: UnaMetrics.space3) {
                 if session.config.types.isEmpty {
-                    ContentUnavailableView(
-                        "No custom types enabled",
-                        systemImage: "square.stack.3d.up",
-                        description: Text("Publish a custom type or install an App Pack in Studio, then refresh Hot Mode.")
-                    )
+                    ContentUnavailableView {
+                        Label("No custom types enabled", systemImage: "square.stack.3d.up")
+                    } description: {
+                        Text(session.lastError ?? "Publish a custom type or install an App Pack in Studio, then refresh.")
+                    } actions: {
+                        Button("Refresh") {
+                            Task { await session.forceHotModeRefresh() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: UnaMetrics.controlRegular)
+                    }
                     .padding(.top, UnaMetrics.space8)
                 } else {
                     ForEach(session.config.types) { typeInfo in

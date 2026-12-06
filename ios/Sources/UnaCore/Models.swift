@@ -856,13 +856,49 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
         self.version = try container.decodeIfPresent(String.self, forKey: .version)
     }
 
-    public var summaryText: String {
-        if let map = object?.objectValue {
-            if let title = map["title"]?.stringValue, !title.isEmpty { return title }
-            if let text = map["text"]?.stringValue, !text.isEmpty { return text }
-            if let body = map["body"]?.stringValue, !body.isEmpty { return body }
-            if let excerpt = map["excerpt"]?.stringValue, !excerpt.isEmpty { return excerpt }
+    public var cardTitle: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let title = card["title"]?.stringValue, !title.isEmpty
+        {
+            return title
         }
+        if let title = map["title"]?.stringValue, !title.isEmpty {
+            return title
+        }
+        return nil
+    }
+
+    public var cardBody: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let text = card["text"]?.stringValue, !text.isEmpty
+        {
+            return text
+        }
+        for key in ["text", "body", "excerpt"] {
+            if let value = map[key]?.stringValue, !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    public var objectKind: String? {
+        object?.objectValue?["kind"]?.stringValue
+    }
+
+    public var statsSummary: (reactions: Int64, comments: Int64, reposts: Int64)? {
+        guard let stats = object?.objectValue?["stats"]?.objectValue else { return nil }
+        let reactions = stats["reactions"]?.intValue ?? 0
+        let comments = stats["comments"]?.intValue ?? 0
+        let reposts = stats["reposts"]?.intValue ?? 0
+        return (reactions, comments, reposts)
+    }
+
+    public var summaryText: String {
+        if let cardTitle, !cardTitle.isEmpty { return cardTitle }
+        if let cardBody, !cardBody.isEmpty { return cardBody }
         return "\(actor?.displayName ?? "Member") \(verb.rawValue)"
     }
 }
@@ -870,25 +906,42 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
 public struct ActivityActor: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String?
+    public var displayNameRaw: String?
     public var handle: String?
     public var avatarUrl: String?
+    public var avatar: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, handle
+        case id, name, handle, avatar
+        case displayNameRaw = "display_name"
         case avatarUrl = "avatar_url"
     }
 
-    public init(id: String, name: String? = nil, handle: String? = nil, avatarUrl: String? = nil) {
+    public init(
+        id: String,
+        name: String? = nil,
+        displayNameRaw: String? = nil,
+        handle: String? = nil,
+        avatarUrl: String? = nil,
+        avatar: String? = nil
+    ) {
         self.id = id
         self.name = name
+        self.displayNameRaw = displayNameRaw
         self.handle = handle
         self.avatarUrl = avatarUrl
+        self.avatar = avatar
     }
 
     public var displayName: String {
+        if let displayNameRaw, !displayNameRaw.isEmpty { return displayNameRaw }
         if let name, !name.isEmpty { return name }
         if let handle, !handle.isEmpty { return "@\(handle)" }
         return "Member"
+    }
+
+    public var resolvedAvatarPath: String? {
+        avatar ?? avatarUrl
     }
 }
 

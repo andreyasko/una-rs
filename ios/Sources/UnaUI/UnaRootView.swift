@@ -4,6 +4,7 @@ import UnaCore
 
 public struct UnaRootView: View {
     @Bindable public var session: AppSessionModel
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(session: AppSessionModel) {
         self.session = session
@@ -56,6 +57,11 @@ public struct UnaRootView: View {
         }
         .task {
             await session.bootstrap()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task { await session.retryIfNeededOnForeground() }
+            }
         }
     }
 

@@ -856,13 +856,49 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
         self.version = try container.decodeIfPresent(String.self, forKey: .version)
     }
 
-    public var summaryText: String {
-        if let map = object?.objectValue {
-            if let title = map["title"]?.stringValue, !title.isEmpty { return title }
-            if let text = map["text"]?.stringValue, !text.isEmpty { return text }
-            if let body = map["body"]?.stringValue, !body.isEmpty { return body }
-            if let excerpt = map["excerpt"]?.stringValue, !excerpt.isEmpty { return excerpt }
+    public var cardTitle: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let title = card["title"]?.stringValue, !title.isEmpty
+        {
+            return title
         }
+        if let title = map["title"]?.stringValue, !title.isEmpty {
+            return title
+        }
+        return nil
+    }
+
+    public var cardBody: String? {
+        guard let map = object?.objectValue else { return nil }
+        if let card = map["card"]?.objectValue,
+           let text = card["text"]?.stringValue, !text.isEmpty
+        {
+            return text
+        }
+        for key in ["text", "body", "excerpt"] {
+            if let value = map[key]?.stringValue, !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    public var objectKind: String? {
+        object?.objectValue?["kind"]?.stringValue
+    }
+
+    public var statsSummary: (reactions: Int64, comments: Int64, reposts: Int64)? {
+        guard let stats = object?.objectValue?["stats"]?.objectValue else { return nil }
+        let reactions = stats["reactions"]?.intValue ?? 0
+        let comments = stats["comments"]?.intValue ?? 0
+        let reposts = stats["reposts"]?.intValue ?? 0
+        return (reactions, comments, reposts)
+    }
+
+    public var summaryText: String {
+        if let cardTitle, !cardTitle.isEmpty { return cardTitle }
+        if let cardBody, !cardBody.isEmpty { return cardBody }
         return "\(actor?.displayName ?? "Member") \(verb.rawValue)"
     }
 }
@@ -870,25 +906,42 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
 public struct ActivityActor: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String?
+    public var displayNameRaw: String?
     public var handle: String?
     public var avatarUrl: String?
+    public var avatar: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, handle
+        case id, name, handle, avatar
+        case displayNameRaw = "display_name"
         case avatarUrl = "avatar_url"
     }
 
-    public init(id: String, name: String? = nil, handle: String? = nil, avatarUrl: String? = nil) {
+    public init(
+        id: String,
+        name: String? = nil,
+        displayNameRaw: String? = nil,
+        handle: String? = nil,
+        avatarUrl: String? = nil,
+        avatar: String? = nil
+    ) {
         self.id = id
         self.name = name
+        self.displayNameRaw = displayNameRaw
         self.handle = handle
         self.avatarUrl = avatarUrl
+        self.avatar = avatar
     }
 
     public var displayName: String {
+        if let displayNameRaw, !displayNameRaw.isEmpty { return displayNameRaw }
         if let name, !name.isEmpty { return name }
         if let handle, !handle.isEmpty { return "@\(handle)" }
         return "Member"
+    }
+
+    public var resolvedAvatarPath: String? {
+        avatar ?? avatarUrl
     }
 }
 
@@ -948,6 +1001,133 @@ public struct AgentApprovalDecisionRequest: Codable, Equatable, Sendable {
         self.approve = approve
         self.digest = digest
         self.note = note
+    }
+}
+
+// MARK: - Authentication & Viewer Session (/auth/login, /me, /auth/logout)
+
+public enum KnownLoginStatus: String, OpenStringRaw {
+    case signedIn = "signed_in"
+    case twoFactorRequired = "two_factor_required"
+}
+public typealias LoginStatus = OpenEnum<KnownLoginStatus>
+
+public struct LoginResult: Codable, Equatable, Sendable {
+    public var status: LoginStatus
+    public var session: SessionInfo?
+    public var challenge: String?
+
+    public init(status: LoginStatus, session: SessionInfo? = nil, challenge: String? = nil) {
+        self.status = status
+        self.session = session
+        self.challenge = challenge
+    }
+}
+
+public struct SessionInfo: Codable, Equatable, Sendable {
+    public var sessionId: String
+    public var expiresAt: String
+    public var csrfToken: String?
+    public var token: String?
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case sessionId = "session_id"
+        case expiresAt = "expires_at"
+        case csrfToken = "csrf_token"
+    }
+
+    public init(sessionId: String, expiresAt: String, csrfToken: String? = nil, token: String? = nil) {
+        self.sessionId = sessionId
+        self.expiresAt = expiresAt
+        self.csrfToken = csrfToken
+        self.token = token
+    }
+}
+
+public struct ViewerMe: Codable, Equatable, Sendable {
+    public var account: ViewerAccount
+    public var activeProfileId: String?
+    public var profiles: [ViewerProfile]
+    public var studioRoles: [String]
+    public var permissions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case account, profiles, permissions
+        case activeProfileId = "active_profile_id"
+        case studioRoles = "studio_roles"
+    }
+
+    public init(
+        account: ViewerAccount,
+        activeProfileId: String? = nil,
+        profiles: [ViewerProfile] = [],
+        studioRoles: [String] = [],
+        permissions: [String] = []
+    ) {
+        self.account = account
+        self.activeProfileId = activeProfileId
+        self.profiles = profiles
+        self.studioRoles = studioRoles
+        self.permissions = permissions
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.account = try container.decode(ViewerAccount.self, forKey: .account)
+        self.activeProfileId = try container.decodeIfPresent(String.self, forKey: .activeProfileId)
+        self.profiles = try container.decodeIfPresent([ViewerProfile].self, forKey: .profiles) ?? []
+        self.studioRoles = try container.decodeIfPresent([String].self, forKey: .studioRoles) ?? []
+        self.permissions = try container.decodeIfPresent([String].self, forKey: .permissions) ?? []
+    }
+
+    public var activeProfile: ViewerProfile? {
+        if let id = activeProfileId, let match = profiles.first(where: { $0.id == id }) {
+            return match
+        }
+        return profiles.first
+    }
+
+    public var displayName: String {
+        activeProfile?.displayName ?? account.email
+    }
+}
+
+public struct ViewerAccount: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var email: String
+    public var emailVerified: Bool
+    public var locale: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, email, locale
+        case emailVerified = "email_verified"
+    }
+
+    public init(id: String, email: String, emailVerified: Bool = true, locale: String = "en") {
+        self.id = id
+        self.email = email
+        self.emailVerified = emailVerified
+        self.locale = locale
+    }
+}
+
+public struct ViewerProfile: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var displayName: String
+    public var handle: String?
+    public var avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, handle, avatar
+        case displayName = "display_name"
+    }
+
+    public init(id: String, displayName: String, handle: String? = nil, avatar: String? = nil) {
+        self.id = id
+        self.displayName = displayName
+        self.handle = handle
+        self.avatar = avatar
     }
 }
 

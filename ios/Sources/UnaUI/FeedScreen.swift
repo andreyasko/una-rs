@@ -24,15 +24,21 @@ public struct FeedScreen: View {
                 }
 
                 if session.feed.isEmpty && !session.isLoading {
-                    ContentUnavailableView(
-                        "No activity yet",
-                        systemImage: "flame",
-                        description: Text("Pull to refresh or check your server connection.")
-                    )
+                    ContentUnavailableView {
+                        Label("No activity yet", systemImage: "flame")
+                    } description: {
+                        Text(session.lastError ?? "Pull to refresh or check your server connection.")
+                    } actions: {
+                        Button("Retry") {
+                            Task { await session.forceHotModeRefresh() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: UnaMetrics.controlRegular)
+                    }
                     .padding(.top, UnaMetrics.space8)
                 } else {
                     ForEach(session.feed) { item in
-                        ActivityRowCard(activity: item)
+                        FeedActivityCard(activity: item)
                     }
                 }
             }
@@ -40,15 +46,19 @@ public struct FeedScreen: View {
         }
         .background(Color.unaCanvas)
         .refreshable {
-            await session.refreshContent()
+            await session.forceHotModeRefresh()
         }
     }
 }
 
-private struct ActivityRowCard: View {
-    let activity: Activity
+public struct FeedActivityCard: View {
+    public let activity: Activity
 
-    var body: some View {
+    public init(activity: Activity) {
+        self.activity = activity
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: UnaMetrics.space2) {
             HStack(spacing: UnaMetrics.space3) {
                 ZStack {
@@ -71,21 +81,49 @@ private struct ActivityRowCard: View {
                                 .foregroundStyle(.tint)
                         }
                     }
-                    Text(activity.verb.rawValue)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: UnaMetrics.space1) {
+                        if let handle = activity.actor?.handle, !handle.isEmpty {
+                            Text("@\(handle)")
+                        }
+                        Text("·")
+                        Text(activity.verb.rawValue)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 0)
             }
 
-            Text(activity.summaryText)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
+            if let title = activity.cardTitle {
+                Text(title)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            Text(shortDate)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            if let body = activity.cardBody {
+                Text(body)
+                    .font(.body)
+                    .foregroundStyle(activity.cardTitle == nil ? .primary : .secondary)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if activity.cardTitle == nil {
+                Text(activity.summaryText)
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: UnaMetrics.space4) {
+                if let stats = activity.statsSummary {
+                    Label("\(stats.reactions)", systemImage: "heart")
+                    Label("\(stats.comments)", systemImage: "bubble.right")
+                    Label("\(stats.reposts)", systemImage: "arrow.2.squarepath")
+                }
+                Spacer(minLength: 0)
+                Text(shortDate)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
         .unaCard()
     }

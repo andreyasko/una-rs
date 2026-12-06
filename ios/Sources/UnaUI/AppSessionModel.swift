@@ -12,6 +12,7 @@ public final class AppSessionModel {
     public private(set) var config: ClientConfiguration = .bundledDefault
     public private(set) var configSource: ConfigSource = .bundled
     public private(set) var configETag: String?
+    public private(set) var currentUser: ViewerMe?
     public private(set) var navigation: Navigation?
     public private(set) var homePage: ResolvedPage?
     public private(set) var feed: [Activity] = []
@@ -55,9 +56,14 @@ public final class AppSessionModel {
             .appendingPathComponent("client-config.json")
     }
 
+    public static let savedServerURLKey = "una.ios.serverURL"
+    public static let savedFixtureModeKey = "una.ios.useFixtureMode"
+
     public func reconfigure(serverURLString: String, useFixtureMode: Bool) async {
         self.serverURLString = serverURLString
         self.useFixtureMode = useFixtureMode
+        UserDefaults.standard.set(serverURLString, forKey: Self.savedServerURLKey)
+        UserDefaults.standard.set(useFixtureMode, forKey: Self.savedFixtureModeKey)
         guard let url = URL(string: serverURLString) else {
             self.lastError = "Invalid server URL."
             return
@@ -66,6 +72,14 @@ public final class AppSessionModel {
         self.apiClient = UnaAPIClient(baseURL: url, transport: transport, tokenStore: tokenStore)
         self.configStore = AppConfigStore(client: apiClient, cacheURL: useFixtureMode ? nil : cacheURL)
         await bootstrap()
+    }
+
+    /// Retries loading when returning to foreground (for example, right after
+    /// dismissing the iOS Local Network permission dialog on first launch).
+    public func retryIfNeededOnForeground() async {
+        if configSource == .bundled || lastError != nil || feed.isEmpty {
+            await bootstrap()
+        }
     }
 
     public func bootstrap() async {
@@ -104,14 +118,35 @@ public final class AppSessionModel {
     }
 
     public func refreshContent() async {
+        // Restore signed-in session if a Bearer token is present in TokenStore.
+        if let token = await tokenStore.accessToken(), !token.isEmpty {
+            if let me = try? await apiClient.fetchMe() {
+                self.currentUser = me
+            } else {
+                self.currentUser = nil
+            }
+        } else {
+            self.currentUser = nil
+        }
+
         async let navTask: Navigation? = try? apiClient.fetchNavigation()
         async let pageTask: ResolvedPage? = try? apiClient.resolvePage(path: "/")
-        async let feedTask: KeysetPage<Activity>? = try? apiClient.fetchPublicFeed(limit: 20)
         async let approvalsTask: KeysetPage<AgentApprovalInfo>? = try? apiClient.fetchPendingApprovals()
+
+        let feedPage: KeysetPage<Activity>?
+        if currentUser != nil {
+            if let home = try? await apiClient.fetchHomeFeed(limit: 20), !home.items.isEmpty {
+                feedPage = home
+            } else {
+                feedPage = try? await apiClient.fetchPublicFeed(limit: 20)
+            }
+        } else {
+            feedPage = try? await apiClient.fetchPublicFeed(limit: 20)
+        }
 
         self.navigation = await navTask
         self.homePage = await pageTask
-        if let feedPage = await feedTask {
+        if let feedPage {
             self.feed = feedPage.items
             if let data = try? JSONEncoder.una.encode(feedPage.items),
                let json = String(data: data, encoding: .utf8)
@@ -151,7 +186,41 @@ public final class AppSessionModel {
     }
 
     public func submitForm(spec: FormSpec, values: [String: JSONValue]) async throws {
-        _ = try await apiClient.submitForm(method: spec.method, action: spec.action, values: values)
+        let response = try await apiClient.submitForm(method: spec.method, action: spec.action, values: values)
+
+        // When submitting a login or registration form, persist the returned native
+        // Bearer token and reload the viewer session + authenticated pages/feed.
+        if spec.action.hasSuffix("/auth/login") || spec.action.hasSuffix("/auth/register") {
+            let result = try JSONDecoder.una.decode(LoginResult.self, from: response.body)
+            switch result.status {
+            case .known(.signedIn):
+                guard let token = result.session?.token, !token.isEmpty else {
+                    throw UnaAPIError.decodingFailed("Server did not return a native session token.")
+                }
+                try await tokenStore.saveAccessToken(token)
+                await forceHotModeRefresh()
+            case .known(.twoFactorRequired):
+                throw UnaAPIError.problem(
+                    ProblemDocument(
+                        status: 200,
+                        code: "two_factor_required",
+                        detail: "Two-factor verification is required for this account."
+                    )
+                )
+            case .unknown(let other):
+                throw UnaAPIError.problem(
+                    ProblemDocument(status: 200, code: other, detail: "Sign-in returned status: \(other).")
+                )
+            }
+        }
+    }
+
+    public func signOut() async {
+        try? await apiClient.logout()
+        try? await tokenStore.saveAccessToken(nil)
+        self.currentUser = nil
+        self.pendingApprovals = []
+        await forceHotModeRefresh()
     }
 
     public func decideApproval(_ approval: AgentApprovalInfo, approve: Bool) async {

@@ -92,6 +92,51 @@ final class UnaCoreTests: XCTestCase {
         XCTAssertEqual(cfg.realtime.limits.maxFrameBytes, 524_288)
     }
 
+    func testLiveServerPublicFeedPayloadDecodesCardAndAuthorDisplayName() throws {
+        let liveFeed = """
+        {
+          "items": [
+            {
+              "id": "1780693098884505600",
+              "verb": "posted",
+              "actor": {
+                "id": "1737206226193715201",
+                "handle": "maya_chen_1",
+                "display_name": "Maya Chen",
+                "avatar": "/api/v1/images/123"
+              },
+              "object": {
+                "id": "1780693098857242624",
+                "kind": "discussion",
+                "card": {
+                  "title": "Open Q&A and recommendations",
+                  "text": "Ask anything or share favorite links.",
+                  "body_html": null
+                },
+                "stats": { "comments": 4, "reactions": 9, "reposts": 2, "views": 30 }
+              },
+              "pinned": false,
+              "sticky": false,
+              "promoted": false,
+              "created_at": "2026-11-27T13:17:16.903150Z",
+              "version": "708ff55f6147905a"
+            }
+          ],
+          "next_cursor": "abc"
+        }
+        """
+        let page = try JSONDecoder.una.decode(KeysetPage<Activity>.self, from: Data(liveFeed.utf8))
+        XCTAssertEqual(page.items.count, 1)
+        let item = page.items[0]
+        XCTAssertEqual(item.actor?.displayName, "Maya Chen")
+        XCTAssertEqual(item.actor?.resolvedAvatarPath, "/api/v1/images/123")
+        XCTAssertEqual(item.cardTitle, "Open Q&A and recommendations")
+        XCTAssertEqual(item.cardBody, "Ask anything or share favorite links.")
+        XCTAssertEqual(item.statsSummary?.reactions, 9)
+        XCTAssertEqual(item.statsSummary?.comments, 4)
+        XCTAssertEqual(item.statsSummary?.reposts, 2)
+    }
+
     func testAppConfigStoreFourTierHotModeLifecycle() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("una-ios-test-\(UUID().uuidString)", isDirectory: true)
@@ -253,5 +298,37 @@ final class UnaCoreTests: XCTestCase {
         try await sync.settleWrite(seq: write.seq, status: 201)
         let pendingAfter = try await sync.pendingWrites()
         XCTAssertEqual(pendingAfter.count, 0)
+    }
+
+    func testNativeLoginPersistsTokenAndLoadsViewerMe() async throws {
+        let fixture = FixturePlatform()
+        let tokenStore = InMemoryTokenStore()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture, tokenStore: tokenStore)
+
+        // Unauthenticated /me fails with 401
+        do {
+            _ = try await client.fetchMe()
+            XCTFail("Expected unauthenticated error")
+        } catch UnaAPIError.problem(let doc) {
+            XCTAssertEqual(doc.code, "unauthenticated")
+        }
+
+        // Submit native login form
+        let response = try await client.submitForm(
+            method: "POST",
+            action: "/api/v1/auth/login",
+            values: ["email": .string("ada@example.com"), "password": .string("secret"), "client": .string("native")]
+        )
+        let login = try JSONDecoder.una.decode(LoginResult.self, from: response.body)
+        XCTAssertEqual(login.status, .known(.signedIn))
+        let token = try XCTUnwrap(login.session?.token)
+        try await tokenStore.saveAccessToken(token)
+
+        let me = try await client.fetchMe()
+        XCTAssertEqual(me.displayName, "Ada Lovelace")
+        XCTAssertEqual(me.activeProfile?.handle, "ada")
+        XCTAssertEqual(me.studioRoles, ["owner"])
+
+        try await client.logout()
     }
 }

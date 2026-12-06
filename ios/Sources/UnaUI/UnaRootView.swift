@@ -4,6 +4,7 @@ import UnaCore
 
 public struct UnaRootView: View {
     @Bindable public var session: AppSessionModel
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(session: AppSessionModel) {
         self.session = session
@@ -57,11 +58,49 @@ public struct UnaRootView: View {
         .task {
             await session.bootstrap()
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task { await session.retryIfNeededOnForeground() }
+            }
+        }
     }
 
     @ViewBuilder
     private var homeTabContent: some View {
-        if let page = session.homePage {
+        if let user = session.currentUser {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: UnaMetrics.space4) {
+                    SignedInBannerCard(user: user)
+
+                    if let page = session.homePage {
+                        let nonLoginBlocks = page.cells.flatMap(\.blocks).filter { block in
+                            block.endpoint != "/api/v1/forms/identity.login"
+                        }
+                        if !nonLoginBlocks.isEmpty {
+                            ForEach(nonLoginBlocks) { block in
+                                BlockContentView(block: block) { spec, values in
+                                    try await session.submitForm(spec: spec, values: values)
+                                }
+                            }
+                        }
+                    }
+
+                    if !session.feed.isEmpty {
+                        Text("Recent activity")
+                            .font(.headline)
+                            .padding(.top, UnaMetrics.space1)
+                        ForEach(session.feed.prefix(10)) { item in
+                            FeedActivityCard(activity: item)
+                        }
+                    }
+                }
+                .padding(UnaMetrics.space4)
+            }
+            .background(Color.unaCanvas)
+            .refreshable {
+                await session.forceHotModeRefresh()
+            }
+        } else if let page = session.homePage {
             UNAPageView(page: page) { spec, values in
                 try await session.submitForm(spec: spec, values: values)
             }
@@ -119,11 +158,63 @@ public struct UnaRootView: View {
     }
 }
 
+private struct SignedInBannerCard: View {
+    let user: ViewerMe
+
+    var body: some View {
+        HStack(spacing: UnaMetrics.space3) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.16))
+                Text(String(user.displayName.prefix(2)).uppercased())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
+            .frame(width: UnaMetrics.avatarLG, height: UnaMetrics.avatarLG)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Welcome, \(user.displayName)")
+                    .font(.headline)
+                if let handle = user.activeProfile?.handle, !handle.isEmpty {
+                    Text("@\(handle) · \(user.account.email)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(user.account.email)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .unaCard()
+    }
+}
+
 private struct SettingsOverviewView: View {
     let session: AppSessionModel
 
     var body: some View {
         List {
+            if let user = session.currentUser {
+                Section("Account") {
+                    LabeledContent("Profile", value: user.displayName)
+                    if let handle = user.activeProfile?.handle, !handle.isEmpty {
+                        LabeledContent("Handle", value: "@\(handle)")
+                    }
+                    LabeledContent("Email", value: user.account.email)
+                    if !user.studioRoles.isEmpty {
+                        LabeledContent("Studio Roles", value: user.studioRoles.joined(separator: ", "))
+                    }
+                    Button("Sign out", role: .destructive) {
+                        Task { await session.signOut() }
+                    }
+                    .frame(minHeight: UnaMetrics.controlSmall)
+                }
+            }
+
             Section("Server") {
                 LabeledContent("Endpoint", value: session.useFixtureMode ? "Fixture Platform" : session.serverURLString)
                 LabeledContent("Version", value: session.config.server)

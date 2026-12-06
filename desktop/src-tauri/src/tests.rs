@@ -29,6 +29,7 @@ fn app() -> App {
             crate::sync::sync_stores,
             crate::sync::sync_has,
             crate::sync::sync_remove,
+            crate::open_in_browser,
             crate::server,
         ])
         .build(crate::context())
@@ -172,4 +173,27 @@ fn no_other_page_may_use_the_store() {
         );
         assert!(answer.is_err(), "{cmd}: {answer:?}");
     }
+    // System-browser auth rejects non-auth or cross-origin paths, and never works from other origins.
+    assert_eq!(
+        call(
+            &app,
+            PAGE,
+            "open_in_browser",
+            json!({"path": "https://evil.example/auth/login"})
+        ),
+        Err(json!("invalid_auth_path"))
+    );
+    assert_eq!(
+        call(&app, PAGE, "open_in_browser", json!({"path": "/messages"})),
+        Err(json!("invalid_auth_path"))
+    );
+    assert!(
+        call(
+            &app,
+            "http://evil.example/",
+            "open_in_browser",
+            json!({"path": "/auth/external/apple/start"})
+        )
+        .is_err()
+    );
 }

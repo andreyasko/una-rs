@@ -60,6 +60,27 @@ impl Words {
         }
     }
 
+    pub fn reload(&self) -> &'static str {
+        match self.0 {
+            Lang::En => "Reload",
+            Lang::Ru => "Обновить",
+        }
+    }
+
+    pub fn edit(&self) -> &'static str {
+        match self.0 {
+            Lang::En => "Edit",
+            Lang::Ru => "Правка",
+        }
+    }
+
+    pub fn window(&self) -> &'static str {
+        match self.0 {
+            Lang::En => "Window",
+            Lang::Ru => "Окно",
+        }
+    }
+
     /// The tray's tooltip with nothing unread, and with `n`.
     pub fn unread(&self, n: u64) -> String {
         match (self.0, n) {

@@ -9,6 +9,7 @@ fn main() {
         "sync_stores",
         "sync_has",
         "sync_remove",
+        "open_in_browser",
         "server",
         "set_server",
         "drive_report",

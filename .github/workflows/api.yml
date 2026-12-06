@@ -15,6 +15,7 @@ on:
     paths:
       - openapi.json
       - api/**
+      - ios/**
       - docs/api-changelog.md
       - Cargo.toml
       - .github/workflows/api.yml
@@ -22,6 +23,7 @@ on:
     paths:
       - openapi.json
       - api/**
+      - ios/**
       - docs/api-changelog.md
       - Cargo.toml
       - .github/workflows/api.yml
@@ -113,3 +115,21 @@ jobs:
           key: api-swift-${{ hashFiles('api/swift/Package.resolved') }}
       - name: Generate the Swift client and compile it
         run: ./swift.sh
+
+  ios:
+    runs-on: ubuntu-latest
+    container: swift:6.4.2
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run ios:lint self-test and static guardrails
+        run: |
+          node ios/scripts/lint.mjs --self-test
+          node ios/scripts/lint.mjs
+      - name: Build and test UnaCore Swift package
+        run: cd ios && swift test

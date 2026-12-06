@@ -65,6 +65,24 @@ impl Module for TypesModule {
             registry.reload(&state).await?;
             Ok(registry)
         });
+        r.extension(|_state: AppState| async move {
+            Ok(una_kernel::ClientTypesInfo::new(|s: &AppState| {
+                s.ext::<TypeRegistry>()
+                    .list_enabled()
+                    .into_iter()
+                    .map(|t| una_kernel::ClientTypeInfo {
+                        type_key: t.type_key,
+                        version: t.version,
+                        label_en: t.label_en,
+                        label_ru: t.label_ru,
+                        plural_en: t.plural_en,
+                        plural_ru: t.plural_ru,
+                        icon: t.icon,
+                        field_count: t.fields.len() as u32,
+                    })
+                    .collect()
+            }))
+        });
         r.on_change(schema::CHANGE_TOPIC, |state: AppState| async move {
             state.ext::<TypeRegistry>().reload(&state).await
         });

@@ -420,6 +420,18 @@ jobs:
           cargo clippy --locked --target wasm32-unknown-unknown -p una-sync-wasm --no-default-features -- -D warnings
       - name: Build and test sync core in wasm
         run: scripts/build-sync-core.sh --pkg "$RUNNER_TEMP/sync-core-pkg" --check
+      - name: Test una-sync-ffi and generate Swift & Kotlin UniFFI bindings
+        run: |
+          cargo test --locked -p una-sync-ffi
+          cargo build --locked -p una-sync-ffi
+          target/debug/uniffi-bindgen generate --no-format \
+            --library target/debug/libuna_sync_ffi.so \
+            --language swift --out-dir "$RUNNER_TEMP/sync-ffi-bindings/swift"
+          target/debug/uniffi-bindgen generate --no-format \
+            --library target/debug/libuna_sync_ffi.so \
+            --language kotlin --out-dir "$RUNNER_TEMP/sync-ffi-bindings/kotlin"
+          test -s "$RUNNER_TEMP/sync-ffi-bindings/swift/una_sync_ffi.swift"
+          test -s "$RUNNER_TEMP/sync-ffi-bindings/kotlin/uniffi/una_sync_ffi/una_sync_ffi.kt"
       - uses: actions/upload-artifact@v4
         with:
           name: sync-core-pkg

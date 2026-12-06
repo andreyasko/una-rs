@@ -321,3 +321,56 @@ async fn permission_boundaries_are_enforced_in_revisions(pool: PgPool) {
     let draft = &reply.body;
     assert_eq!(reply.status, StatusCode::CREATED, "{draft}");
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn client_configuration_tracks_revisions_and_feature_switches(pool: PgPool) {
+    let app = boot(&pool).await;
+    let boss = app.member("owner").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+
+    // Guest reads baseline revision 0 with default feature switches.
+    let before = app
+        .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+        .await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+    assert_eq!(before.body["revision"], 0);
+    assert_eq!(before.body["features"]["comments_enabled"], true);
+    assert_eq!(before.body["site"]["name"], "UNA");
+
+    // Stage & publish a revision disabling comments.
+    let draft = app
+        .post(
+            "/api/v1/admin/revisions",
+            &boss.auth,
+            json!({
+                "title": "Pause comments",
+                "operations": [{
+                    "kind": "set_setting",
+                    "group": "feature_switches",
+                    "value_json": "{\"comments_enabled\":false}"
+                }]
+            }),
+        )
+        .await;
+    assert_eq!(draft.status, StatusCode::CREATED, "{}", draft.body);
+    let published = app
+        .post(
+            &format!(
+                "/api/v1/admin/revisions/{}/publish",
+                draft.body["id"].as_str().unwrap()
+            ),
+            &boss.auth,
+            json!({ "digest": draft.body["digest"] }),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+
+    // Client configuration immediately reflects revision 1 and updated switches.
+    let after = app
+        .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+        .await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_eq!(after.body["revision"], 1);
+    assert_eq!(after.body["features"]["comments_enabled"], false);
+}

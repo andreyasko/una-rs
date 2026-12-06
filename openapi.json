@@ -15227,6 +15227,60 @@
         ]
       }
     },
+    "/configuration/client": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Returns the versioned Hot Mode client configuration snapshot (zero database queries).",
+        "operationId": "getClientConfiguration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfiguration"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
     "/content/audience-roles": {
       "get": {
         "tags": [
@@ -37649,6 +37703,116 @@
           }
         }
       },
+      "ClientConfiguration": {
+        "type": "object",
+        "description": "Unified client configuration snapshot for web, desktop, iOS and Android\n`AppConfigStore`s. Clients cache this payload locally and refresh it live\nwhenever a `config.changed` realtime event arrives.",
+        "required": [
+          "revision",
+          "server",
+          "site",
+          "modules",
+          "features",
+          "types",
+          "push",
+          "sign_in",
+          "min_client",
+          "realtime"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Monotonic published site configuration revision (0 before first revision)."
+          },
+          "server": {
+            "type": "string",
+            "description": "Server software version, semver."
+          },
+          "site": {
+            "$ref": "#/components/schemas/ClientSite",
+            "description": "Site name and default served locale."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryModule"
+            },
+            "description": "Enabled modules."
+          },
+          "features": {
+            "$ref": "#/components/schemas/ClientFeatures",
+            "description": "Bounded site-wide feature switches."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientTypeInfo"
+            },
+            "description": "Active published zero-DDL runtime content types."
+          },
+          "realtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryRealtime",
+                "description": "The WebSocket realtime endpoint and limits; `null` when disabled."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "push": {
+            "$ref": "#/components/schemas/DiscoveryPush",
+            "description": "Push notification services supported by this server."
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignIn",
+            "description": "How people sign in: password and external providers."
+          },
+          "min_client": {
+            "type": "object",
+            "description": "Per client family (`unars-ios`, `unars-android`, ...), oldest supported version.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ClientFeatures": {
+        "type": "object",
+        "description": "Site-wide bounded feature switches exposed to web, desktop and native clients\nvia `GET /configuration/client` and refreshed live on `config.changed`.",
+        "required": [
+          "comments_enabled",
+          "reactions_enabled",
+          "uploads_enabled",
+          "reports_enabled",
+          "member_agents_enabled",
+          "invite_only_signup"
+        ],
+        "properties": {
+          "comments_enabled": {
+            "type": "boolean"
+          },
+          "reactions_enabled": {
+            "type": "boolean"
+          },
+          "uploads_enabled": {
+            "type": "boolean"
+          },
+          "reports_enabled": {
+            "type": "boolean"
+          },
+          "member_agents_enabled": {
+            "type": "boolean"
+          },
+          "invite_only_signup": {
+            "type": "boolean"
+          }
+        }
+      },
       "ClientKind": {
         "type": "string",
         "description": "Which kind of session to create.",
@@ -37656,6 +37820,65 @@
           "web",
           "native"
         ]
+      },
+      "ClientSite": {
+        "type": "object",
+        "description": "Site identity shown in client chrome and boot configuration.",
+        "required": [
+          "name",
+          "default_locale"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "default_locale": {
+            "type": "string"
+          }
+        }
+      },
+      "ClientTypeInfo": {
+        "type": "object",
+        "description": "Lightweight summary of an active published zero-DDL runtime content type,\nincluded in `GET /configuration/client` so native & web clients discover\ncustom types immediately on Hot Mode `config.changed` updates.",
+        "required": [
+          "type_key",
+          "version",
+          "label_en",
+          "label_ru",
+          "plural_en",
+          "plural_ru",
+          "icon",
+          "field_count"
+        ],
+        "properties": {
+          "type_key": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "label_en": {
+            "type": "string"
+          },
+          "label_ru": {
+            "type": "string"
+          },
+          "plural_en": {
+            "type": "string"
+          },
+          "plural_ru": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "field_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "Comment": {
         "type": "object",

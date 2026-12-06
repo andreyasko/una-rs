@@ -2634,6 +2634,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/configuration/client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the versioned Hot Mode client configuration snapshot (zero database queries). */
+        get: operations["getClientConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/content/audience-roles": {
         parameters: {
             query?: never;
@@ -7537,10 +7554,75 @@ export interface components {
             url: string;
         };
         /**
+         * @description Unified client configuration snapshot for web, desktop, iOS and Android
+         *     `AppConfigStore`s. Clients cache this payload locally and refresh it live
+         *     whenever a `config.changed` realtime event arrives.
+         */
+        ClientConfiguration: {
+            /**
+             * Format: int32
+             * @description Monotonic published site configuration revision (0 before first revision).
+             */
+            revision: number;
+            /** @description Server software version, semver. */
+            server: string;
+            /** @description Site name and default served locale. */
+            site: components["schemas"]["ClientSite"];
+            /** @description Enabled modules. */
+            modules: components["schemas"]["DiscoveryModule"][];
+            /** @description Bounded site-wide feature switches. */
+            features: components["schemas"]["ClientFeatures"];
+            /** @description Active published zero-DDL runtime content types. */
+            types: components["schemas"]["ClientTypeInfo"][];
+            realtime: components["schemas"]["DiscoveryRealtime"] | null;
+            /** @description Push notification services supported by this server. */
+            push: components["schemas"]["DiscoveryPush"];
+            /** @description How people sign in: password and external providers. */
+            sign_in: components["schemas"]["SignIn"];
+            /** @description Per client family (`unars-ios`, `unars-android`, ...), oldest supported version. */
+            min_client: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * @description Site-wide bounded feature switches exposed to web, desktop and native clients
+         *     via `GET /configuration/client` and refreshed live on `config.changed`.
+         */
+        ClientFeatures: {
+            comments_enabled: boolean;
+            reactions_enabled: boolean;
+            uploads_enabled: boolean;
+            reports_enabled: boolean;
+            member_agents_enabled: boolean;
+            invite_only_signup: boolean;
+        };
+        /**
          * @description Which kind of session to create.
          * @enum {string}
          */
         ClientKind: "web" | "native";
+        /** @description Site identity shown in client chrome and boot configuration. */
+        ClientSite: {
+            name: string;
+            default_locale: string;
+        };
+        /**
+         * @description Lightweight summary of an active published zero-DDL runtime content type,
+         *     included in `GET /configuration/client` so native & web clients discover
+         *     custom types immediately on Hot Mode `config.changed` updates.
+         */
+        ClientTypeInfo: {
+            type_key: string;
+            /** Format: int32 */
+            version: number;
+            label_en: string;
+            label_ru: string;
+            plural_en: string;
+            plural_ru: string;
+            icon: string;
+            /** Format: int32 */
+            field_count: number;
+        };
         Comment: {
             id: components["schemas"]["Id"];
             target_id: components["schemas"]["Id"];
@@ -23132,6 +23214,40 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getClientConfiguration: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientConfiguration"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];

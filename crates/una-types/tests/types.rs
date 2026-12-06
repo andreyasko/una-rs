@@ -417,6 +417,17 @@ async fn app_packs_install_and_budgeted_signals_enforce_ceiling(pool: PgPool) {
             .iter()
             .any(|t| t["type_key"] == "job_listing")
     );
+    // Unified Hot Mode client configuration also lists `job_listing`
+    let client_cfg = app
+        .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+        .await;
+    assert_eq!(client_cfg.status, StatusCode::OK, "{}", client_cfg.body);
+    let cfg_types = client_cfg.body["types"].as_array().unwrap();
+    assert!(
+        cfg_types
+            .iter()
+            .any(|t| t["type_key"] == "job_listing" && t["field_count"] == 2)
+    );
 
     // 3. Register a tight budgeted signal (daily_budget = 2) on `job_listing`
     let sig = app

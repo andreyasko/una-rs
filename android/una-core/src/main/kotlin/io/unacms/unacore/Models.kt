@@ -1,0 +1,570 @@
+package io.unacms.unacore
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+// MARK: - Open Enums (Wire-Tolerant)
+
+enum class KnownBlockKind(override val wireValue: String) : OpenStringRaw {
+    LayoutForm("layout.form"),
+    LayoutText("layout.text"),
+    TimelineFeed("timeline.feed"),
+    TypesList("types.list"),
+    ProfilesDirectory("profiles.directory"),
+    GroupsDirectory("groups.directory"),
+    PostsList("posts.list"),
+    EventsList("events.list"),
+    DiscussionsList("discussions.list"),
+}
+
+object BlockKindSerializer : OpenEnumSerializer<KnownBlockKind>("BlockKind", KnownBlockKind.entries)
+typealias BlockKind = @Serializable(with = BlockKindSerializer::class) OpenEnum<KnownBlockKind>
+
+enum class KnownFormWidget(override val wireValue: String) : OpenStringRaw {
+    Text("text"),
+    Email("email"),
+    Password("password"),
+    Textarea("textarea"),
+    RichText("rich_text"),
+    Number("number"),
+    Checkbox("checkbox"),
+    Select("select"),
+    Multiselect("multiselect"),
+    Date("date"),
+    Datetime("datetime"),
+    Url("url"),
+    File("file"),
+    Hidden("hidden"),
+    Audience("audience"),
+}
+
+object FormWidgetSerializer : OpenEnumSerializer<KnownFormWidget>("FormWidget", KnownFormWidget.entries)
+typealias FormWidget = @Serializable(with = FormWidgetSerializer::class) OpenEnum<KnownFormWidget>
+
+enum class KnownTypeFieldKind(override val wireValue: String) : OpenStringRaw {
+    Text("text"),
+    Number("number"),
+    Boolean("boolean"),
+    Date("date"),
+    Choice("select"),
+    Url("url"),
+}
+
+object TypeFieldKindSerializer : OpenEnumSerializer<KnownTypeFieldKind>("TypeFieldKind", KnownTypeFieldKind.entries)
+typealias TypeFieldKind = @Serializable(with = TypeFieldKindSerializer::class) OpenEnum<KnownTypeFieldKind>
+
+enum class KnownActivityVerb(override val wireValue: String) : OpenStringRaw {
+    Posted("posted"),
+    Created("created"),
+    Shared("shared"),
+    Reposted("reposted"),
+    Commented("commented"),
+    Joined("joined"),
+    Updated("updated"),
+}
+
+object ActivityVerbSerializer : OpenEnumSerializer<KnownActivityVerb>("ActivityVerb", KnownActivityVerb.entries)
+typealias ActivityVerb = @Serializable(with = ActivityVerbSerializer::class) OpenEnum<KnownActivityVerb>
+
+enum class KnownMenuTargetType(override val wireValue: String) : OpenStringRaw {
+    Route("route"),
+    Url("url"),
+    Action("action"),
+}
+
+object MenuTargetTypeSerializer : OpenEnumSerializer<KnownMenuTargetType>("MenuTargetType", KnownMenuTargetType.entries)
+typealias MenuTargetType = @Serializable(with = MenuTargetTypeSerializer::class) OpenEnum<KnownMenuTargetType>
+
+enum class KnownRealtimeFrameType(override val wireValue: String) : OpenStringRaw {
+    Hello("hello"),
+    ConfigChanged("config.changed"),
+    SyncHint("sync.hint"),
+    SyncChanges("sync.changes"),
+    Ping("ping"),
+    Pong("pong"),
+}
+
+object RealtimeFrameTypeSerializer :
+    OpenEnumSerializer<KnownRealtimeFrameType>("RealtimeFrameType", KnownRealtimeFrameType.entries)
+typealias RealtimeFrameType = @Serializable(with = RealtimeFrameTypeSerializer::class) OpenEnum<KnownRealtimeFrameType>
+
+enum class KnownApprovalStatus(override val wireValue: String) : OpenStringRaw {
+    Pending("pending"),
+    Approved("approved"),
+    Rejected("rejected"),
+    Expired("expired"),
+    Executed("executed"),
+}
+
+object ApprovalStatusSerializer : OpenEnumSerializer<KnownApprovalStatus>("ApprovalStatus", KnownApprovalStatus.entries)
+typealias ApprovalStatus = @Serializable(with = ApprovalStatusSerializer::class) OpenEnum<KnownApprovalStatus>
+
+enum class KnownNavigationLayout(override val wireValue: String) : OpenStringRaw {
+    Rail("rail"),
+    Bar("bar"),
+    Minimal("minimal"),
+}
+
+object NavigationLayoutSerializer :
+    OpenEnumSerializer<KnownNavigationLayout>("NavigationLayout", KnownNavigationLayout.entries)
+typealias NavigationLayout = @Serializable(with = NavigationLayoutSerializer::class) OpenEnum<KnownNavigationLayout>
+
+enum class KnownLoginStatus(override val wireValue: String) : OpenStringRaw {
+    SignedIn("signed_in"),
+    TwoFactorRequired("two_factor_required"),
+}
+
+object LoginStatusSerializer : OpenEnumSerializer<KnownLoginStatus>("LoginStatus", KnownLoginStatus.entries)
+typealias LoginStatus = @Serializable(with = LoginStatusSerializer::class) OpenEnum<KnownLoginStatus>
+
+// MARK: - Client Configuration (GET /api/v1/configuration/client)
+
+@Serializable
+data class ModuleInfo(
+    val name: String,
+    val version: String,
+)
+
+@Serializable
+data class SiteSummary(
+    val name: String,
+    @SerialName("default_locale") val defaultLocale: String = "en",
+)
+
+@Serializable
+data class ClientFeatures(
+    @SerialName("comments_enabled") val commentsEnabled: Boolean = true,
+    @SerialName("reactions_enabled") val reactionsEnabled: Boolean = true,
+    @SerialName("uploads_enabled") val uploadsEnabled: Boolean = true,
+    @SerialName("reports_enabled") val reportsEnabled: Boolean = true,
+    @SerialName("member_agents_enabled") val memberAgentsEnabled: Boolean = false,
+    @SerialName("invite_only_signup") val inviteOnlySignup: Boolean = false,
+)
+
+@Serializable
+data class ClientTypeInfo(
+    @SerialName("type_key") val typeKey: String,
+    val version: Int,
+    @SerialName("label_en") val labelEn: String,
+    @SerialName("label_ru") val labelRu: String,
+    @SerialName("plural_en") val pluralEn: String,
+    @SerialName("plural_ru") val pluralRu: String,
+    val icon: String? = null,
+    @SerialName("field_count") val fieldCount: Int = 0,
+) {
+    fun localizedLabel(locale: String = "en"): String =
+        if (locale.startsWith("ru")) labelRu else labelEn
+
+    fun localizedPlural(locale: String = "en"): String =
+        if (locale.startsWith("ru")) pluralRu else pluralEn
+}
+
+@Serializable
+data class RealtimeLimits(
+    @SerialName("max_frame_bytes") val maxFrameBytes: Int = 524_288,
+    @SerialName("max_holds") val maxHolds: Int = 2_000,
+    @SerialName("max_topics") val maxTopics: Int = 16,
+    @SerialName("list_limit") val listLimit: Int = 200,
+    @SerialName("max_cursor_bytes") val maxCursorBytes: Int = 4_096,
+    @SerialName("ping_seconds") val pingSeconds: Int = 30,
+    @SerialName("max_connections_per_profile") val maxConnectionsPerProfile: Int = 8,
+)
+
+@Serializable
+data class RealtimeConfig(
+    val path: String = "/api/v1/realtime",
+    val protocols: List<Int> = listOf(1),
+    val limits: RealtimeLimits = RealtimeLimits(),
+)
+
+@Serializable
+data class PushConfig(
+    val providers: List<String> = emptyList(),
+    @SerialName("vapid_public_key") val vapidPublicKey: String? = null,
+)
+
+@Serializable
+data class OAuthProviderInfo(
+    val slug: String,
+    val name: String,
+)
+
+@Serializable
+data class SignInConfig(
+    val password: Boolean = true,
+    val registration: Boolean = true,
+    val providers: List<OAuthProviderInfo> = emptyList(),
+)
+
+@Serializable
+data class ClientConfiguration(
+    val revision: Int,
+    val server: String,
+    val site: SiteSummary,
+    val modules: List<ModuleInfo> = emptyList(),
+    val features: ClientFeatures = ClientFeatures(),
+    val types: List<ClientTypeInfo> = emptyList(),
+    val realtime: RealtimeConfig = RealtimeConfig(),
+    val push: PushConfig = PushConfig(),
+    @SerialName("sign_in") val signIn: SignInConfig = SignInConfig(),
+    @SerialName("min_client") val minClient: Map<String, String> = emptyMap(),
+) {
+    companion object {
+        val BundledDefault = ClientConfiguration(
+            revision = 0,
+            server = "0.6.0",
+            site = SiteSummary(name = "UNA", defaultLocale = "en"),
+            modules = listOf(
+                ModuleInfo("timeline", "0.6.0"),
+                ModuleInfo("posts", "0.6.0"),
+                ModuleInfo("profiles", "0.6.0"),
+                ModuleInfo("groups", "0.6.0"),
+                ModuleInfo("types", "0.6.0"),
+            ),
+            features = ClientFeatures(),
+            types = emptyList(),
+            realtime = RealtimeConfig(),
+            push = PushConfig(),
+            signIn = SignInConfig(),
+            minClient = emptyMap(),
+        )
+    }
+}
+
+// MARK: - Navigation & Layout
+
+@Serializable
+data class MenuTarget(
+    val type: MenuTargetType,
+    val path: String? = null,
+    val url: String? = null,
+)
+
+@Serializable
+data class MenuItem(
+    val id: String,
+    val label: String,
+    @SerialName("label_key") val labelKey: String? = null,
+    val icon: String? = null,
+    val target: MenuTarget? = null,
+    @SerialName("hidden_on") val hiddenOn: List<String>? = null,
+    val count: Int? = null,
+    val children: List<MenuItem>? = null,
+)
+
+@Serializable
+data class Menu(
+    val name: String? = null,
+    val items: List<MenuItem> = emptyList(),
+)
+
+@Serializable
+data class Navigation(
+    val layout: NavigationLayout,
+    @SerialName("bar_items") val barItems: Int? = null,
+    val bar: Menu? = null,
+    val rail: Menu? = null,
+    val account: Menu? = null,
+)
+
+@Serializable
+data class ResolvedBlock(
+    val id: String,
+    val kind: BlockKind,
+    val title: String = "",
+    @SerialName("title_key") val titleKey: String? = null,
+    val description: String? = null,
+    @SerialName("description_key") val descriptionKey: String? = null,
+    val icon: String? = null,
+    val endpoint: String? = null,
+    val paged: Boolean? = null,
+    val data: JsonElement? = null,
+    val error: String? = null,
+) {
+    val displayTitle: String
+        get() {
+            if (title.isNotEmpty()) return title
+            val key = titleKey
+            if (!key.isNullOrEmpty()) {
+                return key.substringAfterLast('.')
+                    .replace('_', ' ')
+                    .replaceFirstChar { it.uppercase() }
+            }
+            return kind.rawValue
+        }
+}
+
+@Serializable
+data class PageCell(
+    val name: String,
+    val blocks: List<ResolvedBlock> = emptyList(),
+)
+
+@Serializable
+data class ResolvedPage(
+    val id: String,
+    val uri: String,
+    val title: String = "",
+    @SerialName("title_key") val titleKey: String? = null,
+    val layout: String = "sidebar_right",
+    val version: String? = null,
+    val cells: List<PageCell> = emptyList(),
+)
+
+// MARK: - Forms
+
+@Serializable
+data class FormOption(
+    val value: String,
+    val label: String? = null,
+    @SerialName("label_key") val labelKey: String? = null,
+) {
+    val displayLabel: String
+        get() = label ?: value.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+@Serializable
+data class FormField(
+    val field: String,
+    val widget: FormWidget,
+    val options: List<FormOption>? = null,
+    val accept: String? = null,
+    @SerialName("label_key") val labelKey: String? = null,
+) {
+    val displayLabel: String
+        get() = this.field.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+@Serializable
+data class FormSpec(
+    val name: String,
+    val description: String? = null,
+    val method: String = "POST",
+    val action: String,
+    val fields: List<FormField> = emptyList(),
+    val allowed: Boolean = true,
+    val values: Map<String, JsonElement>? = null,
+)
+
+// MARK: - Runtime Content Types
+
+@Serializable
+data class TypeFieldSpec(
+    val name: String,
+    @SerialName("label_en") val labelEn: String,
+    @SerialName("label_ru") val labelRu: String,
+    val kind: TypeFieldKind,
+    val required: Boolean = false,
+    val slot: String? = null,
+    val choices: List<String> = emptyList(),
+)
+
+@Serializable
+data class PublicTypeInfo(
+    @SerialName("type_key") val typeKey: String,
+    val version: Int,
+    @SerialName("label_en") val labelEn: String,
+    @SerialName("label_ru") val labelRu: String,
+    @SerialName("plural_en") val pluralEn: String,
+    @SerialName("plural_ru") val pluralRu: String,
+    @SerialName("description_en") val descriptionEn: String? = null,
+    @SerialName("description_ru") val descriptionRu: String? = null,
+    val icon: String? = null,
+    val fields: List<TypeFieldSpec> = emptyList(),
+)
+
+@Serializable
+data class TypeItemView(
+    val id: String,
+    @SerialName("type_key") val typeKey: String,
+    val title: String,
+    val body: String? = null,
+    val fields: Map<String, JsonElement> = emptyMap(),
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("author_id") val authorId: String? = null,
+)
+
+@Serializable
+data class CreateTypeItemRequest(
+    val title: String,
+    val body: String? = null,
+    val fields: Map<String, JsonElement> = emptyMap(),
+)
+
+// MARK: - Feeds & Keyset Pagination
+
+@Serializable
+data class KeysetPage<T>(
+    val items: List<T> = emptyList(),
+    @SerialName("next_cursor") val nextCursor: String? = null,
+)
+
+@Serializable
+data class ActivityActor(
+    val id: String,
+    val name: String? = null,
+    @SerialName("display_name") val displayNameRaw: String? = null,
+    val handle: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val avatar: String? = null,
+) {
+    val displayName: String
+        get() = when {
+            !displayNameRaw.isNullOrEmpty() -> displayNameRaw
+            !name.isNullOrEmpty() -> name
+            !handle.isNullOrEmpty() -> "@$handle"
+            else -> "Member"
+        }
+
+    val resolvedAvatarPath: String?
+        get() = avatar ?: avatarUrl
+}
+
+data class ActivityStats(
+    val reactions: Long,
+    val comments: Long,
+    val reposts: Long,
+)
+
+@Serializable
+data class Activity(
+    val id: String,
+    val verb: ActivityVerb,
+    @SerialName("created_at") val createdAt: String,
+    val actor: ActivityActor? = null,
+    @SerialName("object") val obj: JsonElement? = null,
+    val pinned: Boolean = false,
+    val promoted: Boolean = false,
+    val sticky: Boolean = false,
+    val version: String? = null,
+) {
+    val cardTitle: String?
+        get() {
+            val map = obj as? JsonObject ?: return null
+            val card = map["card"] as? JsonObject
+            val nested = (card?.get("title") as? JsonPrimitive)?.contentOrNull
+            if (!nested.isNullOrEmpty()) return nested
+            val top = (map["title"] as? JsonPrimitive)?.contentOrNull
+            return if (!top.isNullOrEmpty()) top else null
+        }
+
+    val cardBody: String?
+        get() {
+            val map = obj as? JsonObject ?: return null
+            val card = map["card"] as? JsonObject
+            val nested = (card?.get("text") as? JsonPrimitive)?.contentOrNull
+            if (!nested.isNullOrEmpty()) return nested
+            for (key in listOf("text", "body", "excerpt")) {
+                val value = (map[key] as? JsonPrimitive)?.contentOrNull
+                if (!value.isNullOrEmpty()) return value
+            }
+            return null
+        }
+
+    val statsSummary: ActivityStats?
+        get() {
+            val map = obj as? JsonObject ?: return null
+            val stats = map["stats"] as? JsonObject ?: return null
+            return ActivityStats(
+                reactions = stats["reactions"]?.jsonPrimitive?.longOrNull ?: 0L,
+                comments = stats["comments"]?.jsonPrimitive?.longOrNull ?: 0L,
+                reposts = stats["reposts"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }
+
+    val summaryText: String
+        get() = cardTitle ?: cardBody ?: "${actor?.displayName ?: "Member"} ${verb.rawValue}"
+}
+
+// MARK: - Realtime & Operator Console
+
+@Serializable
+data class RealtimeFrame(
+    val type: RealtimeFrameType,
+    val revision: Int? = null,
+    val reason: String? = null,
+)
+
+@Serializable
+data class AgentApprovalInfo(
+    val id: String,
+    @SerialName("tool_name") val toolName: String,
+    val summary: String,
+    val digest: String,
+    val status: ApprovalStatus,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class AgentApprovalDecisionRequest(
+    val approve: Boolean,
+    val digest: String,
+    val note: String? = null,
+)
+
+// MARK: - Auth & Viewer Session
+
+@Serializable
+data class SessionInfo(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("csrf_token") val csrfToken: String? = null,
+    val token: String? = null,
+)
+
+@Serializable
+data class LoginResult(
+    val status: LoginStatus,
+    val session: SessionInfo? = null,
+    val challenge: String? = null,
+)
+
+@Serializable
+data class ViewerAccount(
+    val id: String,
+    val email: String,
+    @SerialName("email_verified") val emailVerified: Boolean = true,
+    val locale: String = "en",
+)
+
+@Serializable
+data class ViewerProfile(
+    val id: String,
+    @SerialName("display_name") val displayName: String,
+    val handle: String? = null,
+    val avatar: String? = null,
+)
+
+@Serializable
+data class ViewerMe(
+    val account: ViewerAccount,
+    @SerialName("active_profile_id") val activeProfileId: String? = null,
+    val profiles: List<ViewerProfile> = emptyList(),
+    @SerialName("studio_roles") val studioRoles: List<String> = emptyList(),
+    val permissions: List<String> = emptyList(),
+) {
+    val activeProfile: ViewerProfile?
+        get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
+            ?: profiles.firstOrNull()
+
+    val displayName: String
+        get() = activeProfile?.displayName ?: account.email
+}
+
+// MARK: - RFC 9457 Problem Document
+
+@Serializable
+data class ProblemDocument(
+    val type: String? = null,
+    val title: String? = null,
+    val status: Int? = null,
+    val code: String,
+    val detail: String? = null,
+)

@@ -13,6 +13,14 @@ data/
 /ios/.build
 /ios/UnaRS.xcodeproj
 /ios/Frameworks
+/android/.gradle
+/android/local.properties
+/android/build
+/android/una-core/build
+/android/app/build
+/android/jni-out
+/android/app/src/main/jniLibs
+/android/app/src/main/java/uniffi
 
 # Maintainers' private notes: a link to a folder outside the repository
 # (scripts/link-private-docs.sh).

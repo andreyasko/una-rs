@@ -224,6 +224,37 @@ public struct UnaAPIClient: Sendable {
         return try decodeResponse(response)
     }
 
+    public func fetchHomeFeed(cursor: String? = nil, limit: Int = 20) async throws -> KeysetPage<Activity> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/feeds/home", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchMe() async throws -> ViewerMe {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/me", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func logout() async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/auth/logout",
+                headers: ["Accept": "application/json"]
+            )
+        )
+        if !(200...299).contains(response.statusCode) && response.statusCode != 401 {
+            throw parseError(response)
+        }
+    }
+
     public func submitForm(
         method: String,
         action: String,

@@ -38,7 +38,7 @@ public struct FeedScreen: View {
                     .padding(.top, UnaMetrics.space8)
                 } else {
                     ForEach(session.feed) { item in
-                        ActivityRowCard(activity: item)
+                        FeedActivityCard(activity: item)
                     }
                 }
             }
@@ -51,10 +51,14 @@ public struct FeedScreen: View {
     }
 }
 
-private struct ActivityRowCard: View {
-    let activity: Activity
+public struct FeedActivityCard: View {
+    public let activity: Activity
 
-    var body: some View {
+    public init(activity: Activity) {
+        self.activity = activity
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: UnaMetrics.space2) {
             HStack(spacing: UnaMetrics.space3) {
                 ZStack {

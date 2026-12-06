@@ -247,6 +247,37 @@ public actor FixturePlatform: HTTPTransport {
             }
             return try problemResponse(status: 404, code: "not_found", detail: "Type not found")
 
+        case ("POST", "/api/v1/auth/login"):
+            let result = LoginResult(
+                status: .known(.signedIn),
+                session: SessionInfo(
+                    sessionId: "sess-fixture-1",
+                    expiresAt: "2027-01-01T00:00:00Z",
+                    csrfToken: nil,
+                    token: "fixture-bearer-token"
+                )
+            )
+            return try jsonResponse(result)
+
+        case ("POST", "/api/v1/auth/logout"):
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", "/api/v1/me"):
+            if request.headers["Authorization"]?.hasPrefix("Bearer ") == true {
+                let me = ViewerMe(
+                    account: ViewerAccount(id: "7", email: "ada@example.com", emailVerified: true, locale: "en"),
+                    activeProfileId: "7",
+                    profiles: [ViewerProfile(id: "7", displayName: "Ada Lovelace", handle: "ada")],
+                    studioRoles: ["owner"],
+                    permissions: ["studio.structure", "studio.apps", "studio.configuration"]
+                )
+                return try jsonResponse(me)
+            }
+            return try problemResponse(status: 401, code: "unauthenticated", detail: "Sign in required")
+
+        case ("GET", "/api/v1/feeds/home"):
+            return try jsonResponse(KeysetPage(items: feed, nextCursor: nil))
+
         case ("GET", "/api/v1/feeds/public"):
             return try jsonResponse(KeysetPage(items: feed, nextCursor: nil))
 

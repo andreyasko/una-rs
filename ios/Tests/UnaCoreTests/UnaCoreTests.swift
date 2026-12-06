@@ -299,4 +299,36 @@ final class UnaCoreTests: XCTestCase {
         let pendingAfter = try await sync.pendingWrites()
         XCTAssertEqual(pendingAfter.count, 0)
     }
+
+    func testNativeLoginPersistsTokenAndLoadsViewerMe() async throws {
+        let fixture = FixturePlatform()
+        let tokenStore = InMemoryTokenStore()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture, tokenStore: tokenStore)
+
+        // Unauthenticated /me fails with 401
+        do {
+            _ = try await client.fetchMe()
+            XCTFail("Expected unauthenticated error")
+        } catch UnaAPIError.problem(let doc) {
+            XCTAssertEqual(doc.code, "unauthenticated")
+        }
+
+        // Submit native login form
+        let response = try await client.submitForm(
+            method: "POST",
+            action: "/api/v1/auth/login",
+            values: ["email": .string("ada@example.com"), "password": .string("secret"), "client": .string("native")]
+        )
+        let login = try JSONDecoder.una.decode(LoginResult.self, from: response.body)
+        XCTAssertEqual(login.status, .known(.signedIn))
+        let token = try XCTUnwrap(login.session?.token)
+        try await tokenStore.saveAccessToken(token)
+
+        let me = try await client.fetchMe()
+        XCTAssertEqual(me.displayName, "Ada Lovelace")
+        XCTAssertEqual(me.activeProfile?.handle, "ada")
+        XCTAssertEqual(me.studioRoles, ["owner"])
+
+        try await client.logout()
+    }
 }

@@ -1004,6 +1004,133 @@ public struct AgentApprovalDecisionRequest: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Authentication & Viewer Session (/auth/login, /me, /auth/logout)
+
+public enum KnownLoginStatus: String, OpenStringRaw {
+    case signedIn = "signed_in"
+    case twoFactorRequired = "two_factor_required"
+}
+public typealias LoginStatus = OpenEnum<KnownLoginStatus>
+
+public struct LoginResult: Codable, Equatable, Sendable {
+    public var status: LoginStatus
+    public var session: SessionInfo?
+    public var challenge: String?
+
+    public init(status: LoginStatus, session: SessionInfo? = nil, challenge: String? = nil) {
+        self.status = status
+        self.session = session
+        self.challenge = challenge
+    }
+}
+
+public struct SessionInfo: Codable, Equatable, Sendable {
+    public var sessionId: String
+    public var expiresAt: String
+    public var csrfToken: String?
+    public var token: String?
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case sessionId = "session_id"
+        case expiresAt = "expires_at"
+        case csrfToken = "csrf_token"
+    }
+
+    public init(sessionId: String, expiresAt: String, csrfToken: String? = nil, token: String? = nil) {
+        self.sessionId = sessionId
+        self.expiresAt = expiresAt
+        self.csrfToken = csrfToken
+        self.token = token
+    }
+}
+
+public struct ViewerMe: Codable, Equatable, Sendable {
+    public var account: ViewerAccount
+    public var activeProfileId: String?
+    public var profiles: [ViewerProfile]
+    public var studioRoles: [String]
+    public var permissions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case account, profiles, permissions
+        case activeProfileId = "active_profile_id"
+        case studioRoles = "studio_roles"
+    }
+
+    public init(
+        account: ViewerAccount,
+        activeProfileId: String? = nil,
+        profiles: [ViewerProfile] = [],
+        studioRoles: [String] = [],
+        permissions: [String] = []
+    ) {
+        self.account = account
+        self.activeProfileId = activeProfileId
+        self.profiles = profiles
+        self.studioRoles = studioRoles
+        self.permissions = permissions
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.account = try container.decode(ViewerAccount.self, forKey: .account)
+        self.activeProfileId = try container.decodeIfPresent(String.self, forKey: .activeProfileId)
+        self.profiles = try container.decodeIfPresent([ViewerProfile].self, forKey: .profiles) ?? []
+        self.studioRoles = try container.decodeIfPresent([String].self, forKey: .studioRoles) ?? []
+        self.permissions = try container.decodeIfPresent([String].self, forKey: .permissions) ?? []
+    }
+
+    public var activeProfile: ViewerProfile? {
+        if let id = activeProfileId, let match = profiles.first(where: { $0.id == id }) {
+            return match
+        }
+        return profiles.first
+    }
+
+    public var displayName: String {
+        activeProfile?.displayName ?? account.email
+    }
+}
+
+public struct ViewerAccount: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var email: String
+    public var emailVerified: Bool
+    public var locale: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, email, locale
+        case emailVerified = "email_verified"
+    }
+
+    public init(id: String, email: String, emailVerified: Bool = true, locale: String = "en") {
+        self.id = id
+        self.email = email
+        self.emailVerified = emailVerified
+        self.locale = locale
+    }
+}
+
+public struct ViewerProfile: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var displayName: String
+    public var handle: String?
+    public var avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, handle, avatar
+        case displayName = "display_name"
+    }
+
+    public init(id: String, displayName: String, handle: String? = nil, avatar: String? = nil) {
+        self.id = id
+        self.displayName = displayName
+        self.handle = handle
+        self.avatar = avatar
+    }
+}
+
 // MARK: - RFC 9457 Problem Document
 
 public struct ProblemDocument: Codable, Equatable, Error, Sendable {

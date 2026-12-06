@@ -1,0 +1,278 @@
+package io.unacms.unacore
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class UnaCoreTest {
+    private val baseUrl = "http://fixture.una.local"
+
+    @Test
+    fun openEnumDecodesKnownAndUnknownLosslessly() {
+        val json = """
+        {
+          "id": "b1",
+          "kind": "future.ai_canvas",
+          "title": "Future Block",
+          "icon": "unknown-icon",
+          "data": {"score": 99}
+        }
+        """.trimIndent()
+        val block = UnaJson.decodeFromString(ResolvedBlock.serializer(), json)
+        assertEquals(OpenEnum.Unknown("future.ai_canvas"), block.kind)
+        assertTrue(block.kind.isUnknown)
+        assertEquals("future.ai_canvas", block.kind.rawValue)
+
+        val reencoded = UnaJson.encodeToString(block)
+        val roundTripped = UnaJson.decodeFromString(ResolvedBlock.serializer(), reencoded)
+        assertEquals(block, roundTripped)
+        assertEquals("widgets", UnaIcons.materialKey(block.icon))
+        assertEquals("work", UnaIcons.materialKey("briefcase"))
+        assertEquals("1 field", block.data?.displayString())
+    }
+
+    @Test
+    fun liveServerClientConfigurationPayloadDecodesCleanly() {
+        val livePayload = """
+        {
+          "revision": 3,
+          "server": "0.6.0",
+          "site": { "name": "UNA", "default_locale": "en" },
+          "modules": [
+            { "name": "timeline", "version": "0.6.0" },
+            { "name": "posts", "version": "0.6.0" },
+            { "name": "types", "version": "0.6.0" }
+          ],
+          "features": {
+            "comments_enabled": true,
+            "reactions_enabled": true,
+            "uploads_enabled": true,
+            "reports_enabled": true,
+            "member_agents_enabled": false,
+            "invite_only_signup": false
+          },
+          "types": [
+            {
+              "type_key": "job_listing",
+              "version": 1,
+              "label_en": "Job listing",
+              "label_ru": "Вакансия",
+              "plural_en": "Job listings",
+              "plural_ru": "Вакансии",
+              "icon": "briefcase",
+              "field_count": 2
+            }
+          ],
+          "realtime": {
+            "path": "/api/v1/realtime",
+            "protocols": [1],
+            "limits": {
+              "max_frame_bytes": 524288,
+              "max_holds": 2000,
+              "max_topics": 16,
+              "list_limit": 200,
+              "max_cursor_bytes": 4096,
+              "ping_seconds": 30,
+              "max_connections_per_profile": 8
+            }
+          },
+          "push": { "providers": [], "vapid_public_key": null },
+          "sign_in": { "password": true, "registration": true, "providers": [] },
+          "min_client": {}
+        }
+        """.trimIndent()
+        val cfg = UnaJson.decodeFromString(ClientConfiguration.serializer(), livePayload)
+        assertEquals(3, cfg.revision)
+        assertEquals(3, cfg.modules.size)
+        assertEquals("timeline", cfg.modules[0].name)
+        assertEquals(1, cfg.types.size)
+        assertEquals("job_listing", cfg.types[0].typeKey)
+        assertEquals("Вакансия", cfg.types[0].localizedLabel("ru"))
+        assertEquals(524_288, cfg.realtime.limits.maxFrameBytes)
+    }
+
+    @Test
+    fun liveServerPublicFeedPayloadDecodesCardAndAuthorDisplayName() {
+        val liveFeed = """
+        {
+          "items": [
+            {
+              "id": "1780693098884505600",
+              "verb": "posted",
+              "actor": {
+                "id": "1737206226193715201",
+                "handle": "maya_chen_1",
+                "display_name": "Maya Chen",
+                "avatar": "/api/v1/images/123"
+              },
+              "object": {
+                "id": "1780693098857242624",
+                "kind": "discussion",
+                "card": {
+                  "title": "Open Q&A and recommendations",
+                  "text": "Ask anything or share favorite links.",
+                  "body_html": null
+                },
+                "stats": { "comments": 4, "reactions": 9, "reposts": 2, "views": 30 }
+              },
+              "pinned": false,
+              "sticky": false,
+              "promoted": false,
+              "created_at": "2026-11-27T13:17:16.903150Z",
+              "version": "708ff55f6147905a"
+            }
+          ],
+          "next_cursor": "abc"
+        }
+        """.trimIndent()
+        val page = UnaJson.decodeFromString(KeysetPage.serializer(Activity.serializer()), liveFeed)
+        assertEquals(1, page.items.size)
+        val item = page.items[0]
+        assertEquals("Maya Chen", item.actor?.displayName)
+        assertEquals("/api/v1/images/123", item.actor?.resolvedAvatarPath)
+        assertEquals("Open Q&A and recommendations", item.cardTitle)
+        assertEquals("Ask anything or share favorite links.", item.cardBody)
+        assertEquals(ActivityStats(reactions = 9, comments = 4, reposts = 2), item.statsSummary)
+    }
+
+    @Test
+    fun appConfigStoreFourTierHotModeLifecycle() = runTest {
+        val tempDir = Files.createTempDirectory("una-android-test").toFile()
+        try {
+            val cacheFile = File(tempDir, "client-config.json")
+            val fixture = FixturePlatform()
+            val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+            // 1. Bundled defaults on fresh start
+            val store1 = AppConfigStore(client = client, cacheFile = cacheFile)
+            assertEquals(ConfigSource.Bundled, store1.source())
+            assertEquals(0, store1.configuration().revision)
+
+            // 2. Live refresh persists to disk and caches ETag
+            assertTrue(store1.refresh())
+            assertEquals(ConfigSource.Live, store1.source())
+            assertEquals(1, store1.configuration().revision)
+            assertEquals("""W/"fixture-rev-1"""", store1.etag())
+
+            // 3. Cold restart reads disk cache immediately
+            val store2 = AppConfigStore(client = client, cacheFile = cacheFile)
+            assertEquals(ConfigSource.DiskCache, store2.source())
+            assertEquals(1, store2.configuration().revision)
+
+            // 4. Conditional GET hits 304 Not Modified
+            assertFalse(store2.refresh())
+
+            // 5. Server publishes revision 2 + Hot Mode realtime frame arrives
+            fixture.publishHotModeRevision(
+                ClientTypeInfo("kb_article", 1, "Article", "Статья", "Articles", "Статьи", "book-open", 1),
+                PublicTypeInfo("kb_article", 1, "Article", "Статья", "Articles", "Статьи", fields = emptyList()),
+            )
+            assertFalse(store2.handleRealtimeFrame(RealtimeFrame(OpenEnum.Known(KnownRealtimeFrameType.ConfigChanged), revision = 1)))
+            assertTrue(store2.handleRealtimeFrame(RealtimeFrame(OpenEnum.Known(KnownRealtimeFrameType.ConfigChanged), revision = 2)))
+            assertEquals(2, store2.configuration().revision)
+            assertTrue(store2.configuration().types.any { it.typeKey == "kb_article" })
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun operatorApprovalFlowTriggersHotModeUpdate() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+        val configStore = AppConfigStore(client = client)
+        configStore.refresh()
+
+        val pending = client.fetchPendingApprovals().items
+        assertEquals(1, pending.size)
+        val approval = pending[0]
+        assertEquals("type_publish", approval.toolName)
+
+        val err = assertFailsWith<UnaApiException.Problem> {
+            client.decideApproval(approval.id, AgentApprovalDecisionRequest(approve = true, digest = "sha256:wrong"))
+        }
+        assertEquals("digest_mismatch", err.document.code)
+
+        val decided = client.decideApproval(approval.id, AgentApprovalDecisionRequest(approve = true, digest = approval.digest))
+        assertEquals(OpenEnum.Known(KnownApprovalStatus.Approved), decided.status)
+
+        assertTrue(configStore.handleRealtimeFrame(RealtimeFrame(OpenEnum.Known(KnownRealtimeFrameType.ConfigChanged), revision = 2)))
+        assertTrue(configStore.configuration().types.any { it.typeKey == "kb_article" })
+    }
+
+    @Test
+    fun fixtureNavigationPagesTypesAndSyncBridge() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+        val nav = client.fetchNavigation()
+        assertEquals(OpenEnum.Known(KnownNavigationLayout.Rail), nav.layout)
+        assertEquals(3, nav.bar?.items?.size)
+
+        val page = client.resolvePage("/")
+        assertEquals(2, page.cells.first().blocks.size)
+        assertEquals(OpenEnum.Unknown("custom.telemetry_sparkline"), page.cells.first().blocks[1].kind)
+
+        val created = client.createTypeItem(
+            key = "job_listing",
+            request = CreateTypeItemRequest(
+                title = "Android Staff Engineer",
+                body = "Jetpack Compose + UniFFI",
+                fields = mapOf("location" to JsonPrimitive("Remote"), "salary_k" to JsonPrimitive(190)),
+            ),
+        )
+        assertEquals("Android Staff Engineer", created.title)
+        assertEquals(2, client.fetchTypeItems("job_listing").items.size)
+
+        val sync = InMemorySyncStore()
+        sync.putDoc("me", """{"id":"7"}""")
+        assertEquals("""{"id":"7"}""", sync.doc("me"))
+        assertEquals(2, sync.keep("home", """[{"id":"1"},{"id":"2"}]""", fresh = true))
+        sync.applyWith("""{"cursor":"c42"}""", "{}", writeCursor = true)
+        assertEquals("c42", sync.cursor())
+        assertNull(sync.applyFrame("""{"type":"sync.hint"}"""))
+        val write = sync.enqueueWrite("POST", "/api/v1/types/job_listing/items", "{}", "k1")
+        assertEquals(1, sync.pendingWrites().size)
+        sync.settleWrite(write.seq, 201)
+        assertEquals(0, sync.pendingWrites().size)
+    }
+
+    @Test
+    fun nativeLoginPersistsTokenAndLoadsViewerMe() = runTest {
+        val fixture = FixturePlatform()
+        val tokenStore = InMemoryTokenStore()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture, tokenStore = tokenStore)
+
+        val err = assertFailsWith<UnaApiException.Problem> { client.fetchMe() }
+        assertEquals("unauthenticated", err.document.code)
+
+        val response = client.submitForm(
+            method = "POST",
+            action = "/api/v1/auth/login",
+            values = mapOf(
+                "email" to JsonPrimitive("ada@example.com"),
+                "password" to JsonPrimitive("secret"),
+                "client" to JsonPrimitive("native"),
+            ),
+        )
+        val login = UnaJson.decodeFromString(LoginResult.serializer(), response.bodyText())
+        assertEquals(OpenEnum.Known(KnownLoginStatus.SignedIn), login.status)
+        val token = assertNotNull(login.session?.token)
+        tokenStore.saveAccessToken(token)
+
+        val me = client.fetchMe()
+        assertEquals("Ada Lovelace", me.displayName)
+        assertEquals("ada", me.activeProfile?.handle)
+        assertEquals(listOf("owner"), me.studioRoles)
+        client.logout()
+    }
+}

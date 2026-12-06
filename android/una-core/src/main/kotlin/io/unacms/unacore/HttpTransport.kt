@@ -1,0 +1,353 @@
+package io.unacms.unacore
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonElement
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+
+data class HttpRequest(
+    val method: String = "GET",
+    val path: String,
+    val query: List<Pair<String, String>> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val body: ByteArray? = null,
+)
+
+data class HttpResponse(
+    val statusCode: Int,
+    val headers: Map<String, String> = emptyMap(),
+    val body: ByteArray = ByteArray(0),
+) {
+    fun header(name: String): String? =
+        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+    fun bodyText(): String = body.toString(StandardCharsets.UTF_8)
+}
+
+interface HttpTransport {
+    suspend fun send(request: HttpRequest, baseUrl: String): HttpResponse
+}
+
+sealed class UnaApiException(message: String) : Exception(message) {
+    data class Problem(val document: ProblemDocument) :
+        UnaApiException(document.detail ?: document.title ?: document.code)
+
+    data class UnexpectedStatus(val statusCode: Int, val body: String) :
+        UnaApiException("Server returned HTTP $statusCode")
+
+    data class DecodingFailed(val reason: String) :
+        UnaApiException("Response decoding failed: $reason")
+
+    data class TransportFailed(val reason: String) :
+        UnaApiException(reason)
+}
+
+class UrlConnectionTransport(
+    private val connectTimeoutMs: Int = 10_000,
+    private val readTimeoutMs: Int = 15_000,
+) : HttpTransport {
+    override suspend fun send(request: HttpRequest, baseUrl: String): HttpResponse =
+        withContext(Dispatchers.IO) {
+            val trimmedBase = baseUrl.trimEnd('/')
+            val normalizedPath = if (request.path.startsWith("/")) request.path else "/${request.path}"
+            val querySuffix = if (request.query.isEmpty()) {
+                ""
+            } else {
+                request.query.joinToString("&", prefix = "?") { (k, v) ->
+                    "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+                }
+            }
+
+            val url = try {
+                URI("$trimmedBase$normalizedPath$querySuffix").toURL()
+            } catch (e: Exception) {
+                throw UnaApiException.TransportFailed("Invalid URL: ${e.message}")
+            }
+
+            val conn = (url.openConnection() as? HttpURLConnection)
+                ?: throw UnaApiException.TransportFailed("Non-HTTP connection")
+
+            try {
+                conn.requestMethod = request.method
+                conn.connectTimeout = connectTimeoutMs
+                conn.readTimeout = readTimeoutMs
+                conn.useCaches = false
+                for ((k, v) in request.headers) {
+                    conn.setRequestProperty(k, v)
+                }
+                if (request.body != null) {
+                    conn.doOutput = true
+                    conn.outputStream.use { it.write(request.body) }
+                }
+
+                val status = conn.responseCode
+                val stream = if (status in 200..399) conn.inputStream else conn.errorStream
+                val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+                val headers = buildMap {
+                    for ((k, values) in conn.headerFields) {
+                        if (k != null && values.isNotEmpty()) {
+                            put(k, values.joinToString(", "))
+                        }
+                    }
+                }
+                HttpResponse(statusCode = status, headers = headers, body = bytes)
+            } catch (e: IOException) {
+                throw UnaApiException.TransportFailed(e.message ?: "Network error")
+            } finally {
+                conn.disconnect()
+            }
+        }
+}
+
+sealed class ConditionalResult<out T> {
+    data class Modified<T>(val value: T, val etag: String?) : ConditionalResult<T>()
+    data object NotModified : ConditionalResult<Nothing>()
+}
+
+class UnaApiClient(
+    val baseUrl: String,
+    private val transport: HttpTransport = UrlConnectionTransport(),
+    private val tokenStore: TokenStore = InMemoryTokenStore(),
+) {
+    suspend fun fetchClientConfiguration(ifNoneMatch: String? = null): ConditionalResult<ClientConfiguration> {
+        val headers = buildMap {
+            put("Accept", "application/json")
+            if (!ifNoneMatch.isNullOrEmpty()) {
+                put("If-None-Match", ifNoneMatch)
+            }
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/configuration/client", headers = headers)
+        )
+        if (response.statusCode == 304) {
+            return ConditionalResult.NotModified
+        }
+        val decoded = decodeResponse(response, ClientConfiguration.serializer())
+        return ConditionalResult.Modified(decoded, response.header("ETag"))
+    }
+
+    suspend fun fetchNavigation(): Navigation {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/layout/navigation", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, Navigation.serializer())
+    }
+
+    suspend fun resolvePage(path: String): ResolvedPage {
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/layout/resolve",
+                query = listOf("path" to path),
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, ResolvedPage.serializer())
+    }
+
+    suspend fun fetchPublicTypes(): List<PublicTypeInfo> {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/types", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeJson(response)
+    }
+
+    suspend fun fetchPublicType(key: String): PublicTypeInfo {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/types/$key", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, PublicTypeInfo.serializer())
+    }
+
+    suspend fun fetchTypeItems(key: String, cursor: String? = null, limit: Int = 20): KeysetPage<TypeItemView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/types/$key/items",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(TypeItemView.serializer()))
+    }
+
+    suspend fun createTypeItem(
+        key: String,
+        request: CreateTypeItemRequest,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): TypeItemView {
+        val body = UnaJson.encodeToString(request).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/types/$key/items",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = body,
+            )
+        )
+        return decodeResponse(response, TypeItemView.serializer())
+    }
+
+    suspend fun fetchPublicFeed(cursor: String? = null, limit: Int = 20): KeysetPage<Activity> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/feeds/public",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(Activity.serializer()))
+    }
+
+    suspend fun fetchHomeFeed(cursor: String? = null, limit: Int = 20): KeysetPage<Activity> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/feeds/home",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(Activity.serializer()))
+    }
+
+    suspend fun fetchMe(): ViewerMe {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/me", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, ViewerMe.serializer())
+    }
+
+    suspend fun logout() {
+        val response = rawRequest(
+            HttpRequest(method = "POST", path = "/api/v1/auth/logout", headers = mapOf("Accept" to "application/json"))
+        )
+        if (response.statusCode !in 200..299 && response.statusCode != 401) {
+            throw parseError(response)
+        }
+    }
+
+    suspend fun submitForm(
+        method: String,
+        action: String,
+        values: Map<String, JsonElement>,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): HttpResponse {
+        val body = UnaJson.encodeToString(values).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = method,
+                path = action,
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = body,
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseError(response)
+        }
+        return response
+    }
+
+    suspend fun fetchPendingApprovals(): KeysetPage<AgentApprovalInfo> {
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/admin/agents/approvals",
+                query = listOf("status" to "pending"),
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(AgentApprovalInfo.serializer()))
+    }
+
+    suspend fun decideApproval(
+        id: String,
+        decision: AgentApprovalDecisionRequest,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): AgentApprovalInfo {
+        val body = UnaJson.encodeToString(decision).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/admin/agents/approvals/$id/decide",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = body,
+            )
+        )
+        return decodeResponse(response, AgentApprovalInfo.serializer())
+    }
+
+    private suspend fun rawRequest(request: HttpRequest): HttpResponse {
+        val token = tokenStore.accessToken()
+        val enriched = if (!token.isNullOrEmpty()) {
+            request.copy(headers = request.headers + ("Authorization" to "Bearer $token"))
+        } else {
+            request
+        }
+        return transport.send(enriched, baseUrl)
+    }
+
+    private fun <T> decodeResponse(response: HttpResponse, serializer: DeserializationStrategy<T>): T {
+        if (response.statusCode !in 200..299) {
+            throw parseError(response)
+        }
+        return try {
+            UnaJson.decodeFromString(serializer, response.bodyText())
+        } catch (e: Exception) {
+            throw UnaApiException.DecodingFailed(e.message ?: "decode error")
+        }
+    }
+
+    private inline fun <reified T> decodeJson(response: HttpResponse): T {
+        if (response.statusCode !in 200..299) {
+            throw parseError(response)
+        }
+        return try {
+            UnaJson.decodeFromString(response.bodyText())
+        } catch (e: Exception) {
+            throw UnaApiException.DecodingFailed(e.message ?: "decode error")
+        }
+    }
+
+    private fun parseError(response: HttpResponse): UnaApiException {
+        val text = response.bodyText()
+        val problem = runCatching { UnaJson.decodeFromString(ProblemDocument.serializer(), text) }.getOrNull()
+        return if (problem != null) {
+            UnaApiException.Problem(problem)
+        } else {
+            UnaApiException.UnexpectedStatus(response.statusCode, text)
+        }
+    }
+}

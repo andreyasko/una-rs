@@ -1,0 +1,376 @@
+package io.unacms.unacore
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import java.nio.charset.StandardCharsets
+
+/**
+ * Deterministic in-process fixture server mimicking `una-rs` routes for fast,
+ * zero-network JVM tests, Compose previews, and Hot Mode / Operator Console verification.
+ */
+class FixturePlatform : HttpTransport {
+    private val mutex = Mutex()
+
+    private var configuration = ClientConfiguration(
+        revision = 1,
+        server = "0.6.0",
+        site = SiteSummary(name = "UNA Demo", defaultLocale = "en"),
+        modules = listOf(
+            ModuleInfo("timeline", "0.6.0"),
+            ModuleInfo("posts", "0.6.0"),
+            ModuleInfo("profiles", "0.6.0"),
+            ModuleInfo("groups", "0.6.0"),
+            ModuleInfo("types", "0.6.0"),
+            ModuleInfo("agents", "0.6.0"),
+        ),
+        features = ClientFeatures(
+            commentsEnabled = true,
+            reactionsEnabled = true,
+            uploadsEnabled = true,
+            reportsEnabled = true,
+            memberAgentsEnabled = true,
+            inviteOnlySignup = false,
+        ),
+        types = listOf(
+            ClientTypeInfo(
+                typeKey = "job_listing",
+                version = 1,
+                labelEn = "Job listing",
+                labelRu = "Вакансия",
+                pluralEn = "Job listings",
+                pluralRu = "Вакансии",
+                icon = "briefcase",
+                fieldCount = 2,
+            )
+        ),
+        realtime = RealtimeConfig(),
+        push = PushConfig(providers = listOf("fcm"), vapidPublicKey = null),
+        signIn = SignInConfig(password = true, registration = true, providers = emptyList()),
+        minClient = mapOf("ios" to "0.6.0", "android" to "0.6.0", "desktop" to "0.6.0"),
+    )
+
+    private var etag = """W/"fixture-rev-1""""
+
+    private val navigation = Navigation(
+        layout = OpenEnum.Known(KnownNavigationLayout.Rail),
+        barItems = 4,
+        bar = Menu(
+            name = "bar",
+            items = listOf(
+                MenuItem(id = "1", label = "Home", labelKey = "menu.home", icon = "home", target = MenuTarget(OpenEnum.Known(KnownMenuTargetType.Route), path = "/")),
+                MenuItem(id = "2", label = "Feed", labelKey = "menu.feed", icon = "flame", target = MenuTarget(OpenEnum.Known(KnownMenuTargetType.Route), path = "/feed")),
+                MenuItem(id = "3", label = "Types", labelKey = "menu.types", icon = "briefcase", target = MenuTarget(OpenEnum.Known(KnownMenuTargetType.Route), path = "/types")),
+            ),
+        ),
+    )
+
+    private val loginForm = FormSpec(
+        name = "identity.login",
+        description = "Sign in to UNA Demo.",
+        method = "POST",
+        action = "/api/v1/auth/login",
+        fields = listOf(
+            FormField(field = "email", widget = OpenEnum.Known(KnownFormWidget.Email)),
+            FormField(field = "password", widget = OpenEnum.Known(KnownFormWidget.Password)),
+            FormField(field = "client", widget = OpenEnum.Known(KnownFormWidget.Hidden)),
+        ),
+        allowed = true,
+    )
+
+    private val pages = mapOf(
+        "/" to ResolvedPage(
+            id = "page-home",
+            uri = "/",
+            title = "Welcome",
+            titleKey = "page.home",
+            layout = "sidebar_right",
+            version = "1",
+            cells = listOf(
+                PageCell(
+                    name = "main",
+                    blocks = listOf(
+                        ResolvedBlock(
+                            id = "blk-login",
+                            kind = OpenEnum.Known(KnownBlockKind.LayoutForm),
+                            title = "Sign in",
+                            titleKey = "block.sign_in",
+                            description = "Sign in with your community account.",
+                            icon = "user-round-key",
+                            endpoint = "/api/v1/forms/identity.login",
+                            paged = false,
+                            data = UnaJson.encodeToJsonElement(loginForm),
+                        ),
+                        ResolvedBlock(
+                            id = "blk-future",
+                            kind = OpenEnum.Unknown("custom.telemetry_sparkline"),
+                            title = "Community Pulse",
+                            icon = "sparkles",
+                            data = JsonObject(mapOf("active_members" to JsonPrimitive(42))),
+                        ),
+                    ),
+                )
+            ),
+        )
+    )
+
+    private val publicTypes = mutableListOf(
+        PublicTypeInfo(
+            typeKey = "job_listing",
+            version = 1,
+            labelEn = "Job listing",
+            labelRu = "Вакансия",
+            pluralEn = "Job listings",
+            pluralRu = "Вакансии",
+            descriptionEn = "Open roles posted by community members.",
+            descriptionRu = "Открытые позиции от участников сообщества.",
+            icon = "briefcase",
+            fields = listOf(
+                TypeFieldSpec(name = "location", labelEn = "Location", labelRu = "Локация", kind = OpenEnum.Known(KnownTypeFieldKind.Text), required = true, slot = "text_slot_1"),
+                TypeFieldSpec(name = "salary_k", labelEn = "Salary (k)", labelRu = "Зарплата (тыс.)", kind = OpenEnum.Known(KnownTypeFieldKind.Number), required = false, slot = "num_slot_1"),
+            ),
+        )
+    )
+
+    private val typeItems = mutableMapOf(
+        "job_listing" to mutableListOf(
+            TypeItemView(
+                id = "1001",
+                typeKey = "job_listing",
+                title = "Staff Rust Engineer",
+                body = "Build high-throughput distributed community services.",
+                fields = mapOf("location" to JsonPrimitive("Remote"), "salary_k" to JsonPrimitive(195)),
+                createdAt = "2026-12-06T09:00:00Z",
+                authorId = "7",
+            )
+        )
+    )
+
+    private val feed = listOf(
+        Activity(
+            id = "9001",
+            verb = OpenEnum.Known(KnownActivityVerb.Posted),
+            createdAt = "2026-12-06T10:00:00Z",
+            actor = ActivityActor(id = "7", displayNameRaw = "Ada Lovelace", handle = "ada"),
+            obj = JsonObject(
+                mapOf(
+                    "card" to JsonObject(
+                        mapOf(
+                            "title" to JsonPrimitive("Shipping una-rs native Hot Mode"),
+                            "text" to JsonPrimitive("Both iOS and Android now share zero-DB configuration revisions."),
+                        )
+                    ),
+                    "stats" to JsonObject(
+                        mapOf(
+                            "reactions" to JsonPrimitive(12),
+                            "comments" to JsonPrimitive(3),
+                            "reposts" to JsonPrimitive(2),
+                        )
+                    ),
+                )
+            ),
+            pinned = true,
+        ),
+        Activity(
+            id = "9002",
+            verb = OpenEnum.Unknown("celebrated"),
+            createdAt = "2026-12-06T09:30:00Z",
+            actor = ActivityActor(id = "8", displayNameRaw = "Grace Hopper", handle = "grace"),
+            obj = JsonObject(mapOf("text" to JsonPrimitive("Zero-DDL runtime types are live on Android."))),
+        ),
+    )
+
+    private val approvals = mutableListOf(
+        AgentApprovalInfo(
+            id = "appr-1",
+            toolName = "type_publish",
+            summary = "Publish runtime type `kb_article` v1 (2 indexed fields)",
+            digest = "sha256:fixture-kb-article-v1",
+            status = OpenEnum.Known(KnownApprovalStatus.Pending),
+            createdAt = "2026-12-06T10:15:00Z",
+        )
+    )
+
+    private var nextItemId = 2000
+
+    suspend fun publishHotModeRevision(typeInfo: ClientTypeInfo, fullType: PublicTypeInfo) {
+        mutex.withLock {
+            publishLocked(typeInfo, fullType)
+        }
+    }
+
+    private fun publishLocked(typeInfo: ClientTypeInfo, fullType: PublicTypeInfo) {
+        val nextRev = configuration.revision + 1
+        val updatedTypes = if (configuration.types.any { it.typeKey == typeInfo.typeKey }) {
+            configuration.types
+        } else {
+            configuration.types + typeInfo
+        }
+        configuration = configuration.copy(revision = nextRev, types = updatedTypes)
+        if (publicTypes.none { it.typeKey == fullType.typeKey }) {
+            publicTypes.add(fullType)
+        }
+        etag = """W/"fixture-rev-$nextRev""""
+    }
+
+    override suspend fun send(request: HttpRequest, baseUrl: String): HttpResponse = mutex.withLock {
+        val path = request.path
+        when {
+            request.method == "GET" && path == "/api/v1/configuration/client" -> {
+                if (request.headers["If-None-Match"] == etag) {
+                    HttpResponse(statusCode = 304, headers = mapOf("ETag" to etag))
+                } else {
+                    jsonResponse(configuration, headers = mapOf("ETag" to etag))
+                }
+            }
+
+            request.method == "GET" && path == "/api/v1/layout/navigation" -> jsonResponse(navigation)
+
+            request.method == "GET" && path == "/api/v1/layout/resolve" -> {
+                val target = request.query.firstOrNull { it.first == "path" }?.second ?: "/"
+                val page = pages[target]
+                if (page != null) jsonResponse(page) else problemResponse(404, "not_found", "Page not found")
+            }
+
+            request.method == "GET" && path == "/api/v1/types" -> jsonResponse(publicTypes.toList())
+
+            request.method == "GET" && path.startsWith("/api/v1/types/") && path.endsWith("/items") -> {
+                val key = path.removePrefix("/api/v1/types/").removeSuffix("/items")
+                jsonResponse(KeysetPage(items = typeItems[key]?.toList() ?: emptyList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/types/") && path.endsWith("/items") -> {
+                val key = path.removePrefix("/api/v1/types/").removeSuffix("/items")
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(CreateTypeItemRequest.serializer(), body)
+                val created = TypeItemView(
+                    id = (nextItemId++).toString(),
+                    typeKey = key,
+                    title = req.title,
+                    body = req.body,
+                    fields = req.fields,
+                    createdAt = "2026-12-06T12:00:00Z",
+                    authorId = "7",
+                )
+                typeItems.getOrPut(key) { mutableListOf() }.add(0, created)
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/types/") -> {
+                val key = path.removePrefix("/api/v1/types/")
+                val info = publicTypes.firstOrNull { it.typeKey == key }
+                if (info != null) jsonResponse(info) else problemResponse(404, "not_found", "Type not found")
+            }
+
+            request.method == "POST" && path == "/api/v1/auth/login" -> {
+                jsonResponse(
+                    LoginResult(
+                        status = OpenEnum.Known(KnownLoginStatus.SignedIn),
+                        session = SessionInfo(
+                            sessionId = "sess-fixture-1",
+                            expiresAt = "2027-01-01T00:00:00Z",
+                            csrfToken = null,
+                            token = "fixture-bearer-token",
+                        ),
+                    )
+                )
+            }
+
+            request.method == "POST" && path == "/api/v1/auth/logout" -> HttpResponse(statusCode = 204)
+
+            request.method == "GET" && path == "/api/v1/me" -> {
+                val auth = request.headers["Authorization"]
+                if (auth != null && auth.startsWith("Bearer ")) {
+                    jsonResponse(
+                        ViewerMe(
+                            account = ViewerAccount(id = "7", email = "ada@example.com"),
+                            activeProfileId = "7",
+                            profiles = listOf(ViewerProfile(id = "7", displayName = "Ada Lovelace", handle = "ada")),
+                            studioRoles = listOf("owner"),
+                            permissions = listOf("studio.structure", "studio.apps", "studio.configuration"),
+                        )
+                    )
+                } else {
+                    problemResponse(401, "unauthenticated", "Sign in required")
+                }
+            }
+
+            request.method == "GET" && (path == "/api/v1/feeds/public" || path == "/api/v1/feeds/home") -> {
+                jsonResponse(KeysetPage(items = feed, nextCursor = null))
+            }
+
+            request.method == "GET" && path == "/api/v1/admin/agents/approvals" -> {
+                val pending = approvals.filter { it.status == OpenEnum.Known(KnownApprovalStatus.Pending) }
+                jsonResponse(KeysetPage(items = pending, nextCursor = null))
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/admin/agents/approvals/") && path.endsWith("/decide") -> {
+                val id = path.removePrefix("/api/v1/admin/agents/approvals/").removeSuffix("/decide")
+                val idx = approvals.indexOfFirst { it.id == id }
+                if (idx < 0) return@withLock problemResponse(404, "not_found", "Approval not found")
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val decision = UnaJson.decodeFromString(AgentApprovalDecisionRequest.serializer(), body)
+                if (decision.digest != approvals[idx].digest) {
+                    return@withLock problemResponse(409, "digest_mismatch", "Digest mismatch")
+                }
+                val updated = approvals[idx].copy(
+                    status = OpenEnum.Known(if (decision.approve) KnownApprovalStatus.Approved else KnownApprovalStatus.Rejected)
+                )
+                approvals[idx] = updated
+                if (decision.approve && updated.toolName == "type_publish") {
+                    publishLocked(
+                        ClientTypeInfo(
+                            typeKey = "kb_article",
+                            version = 1,
+                            labelEn = "Knowledge article",
+                            labelRu = "Статья базы знаний",
+                            pluralEn = "Knowledge articles",
+                            pluralRu = "База знаний",
+                            icon = "book-open",
+                            fieldCount = 1,
+                        ),
+                        PublicTypeInfo(
+                            typeKey = "kb_article",
+                            version = 1,
+                            labelEn = "Knowledge article",
+                            labelRu = "Статья базы знаний",
+                            pluralEn = "Knowledge articles",
+                            pluralRu = "База знаний",
+                            descriptionEn = "Structured documentation articles.",
+                            descriptionRu = "Структурированные статьи базы знаний.",
+                            icon = "book-open",
+                            fields = listOf(
+                                TypeFieldSpec("category", "Category", "Категория", OpenEnum.Known(KnownTypeFieldKind.Text), required = true, slot = "text_slot_1")
+                            ),
+                        ),
+                    )
+                }
+                jsonResponse(updated)
+            }
+
+            else -> problemResponse(404, "not_found", "Unmatched fixture route ${request.method} $path")
+        }
+    }
+
+    private inline fun <reified T> jsonResponse(
+        value: T,
+        status: Int = 200,
+        headers: Map<String, String> = emptyMap(),
+    ): HttpResponse = HttpResponse(
+        statusCode = status,
+        headers = headers + ("Content-Type" to "application/json"),
+        body = UnaJson.encodeToString(value).toByteArray(StandardCharsets.UTF_8),
+    )
+
+    private fun problemResponse(status: Int, code: String, detail: String): HttpResponse = HttpResponse(
+        statusCode = status,
+        headers = mapOf("Content-Type" to "application/problem+json"),
+        body = UnaJson.encodeToString(ProblemDocument(status = status, code = code, detail = detail))
+            .toByteArray(StandardCharsets.UTF_8),
+    )
+}

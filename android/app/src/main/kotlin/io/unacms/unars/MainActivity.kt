@@ -44,4 +44,9 @@ class MainActivity : ComponentActivity() {
             session.retryIfNeededOnResume()
         }
     }
+
+    override fun onDestroy() {
+        session.shutdown()
+        super.onDestroy()
+    }
 }

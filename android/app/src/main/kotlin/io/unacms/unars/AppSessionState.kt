@@ -10,6 +10,7 @@ import io.unacms.unacore.AgentApprovalDecisionRequest
 import io.unacms.unacore.AgentApprovalInfo
 import io.unacms.unacore.AppConfigStore
 import io.unacms.unacore.ClientConfiguration
+import io.unacms.unacore.CommentView
 import io.unacms.unacore.ConfigSource
 import io.unacms.unacore.CreateTypeItemRequest
 import io.unacms.unacore.FixturePlatform
@@ -20,10 +21,17 @@ import io.unacms.unacore.KnownLoginStatus
 import io.unacms.unacore.KnownRealtimeFrameType
 import io.unacms.unacore.LoginResult
 import io.unacms.unacore.Navigation
+import io.unacms.unacore.NewCommentRequest
+import io.unacms.unacore.NewFeedPostRequest
+import io.unacms.unacore.NotificationView
 import io.unacms.unacore.OfflineSyncStore
 import io.unacms.unacore.OpenEnum
+import io.unacms.unacore.OutboxDrainResult
+import io.unacms.unacore.OutboxPumper
 import io.unacms.unacore.ProblemDocument
 import io.unacms.unacore.PublicTypeInfo
+import io.unacms.unacore.RealtimeClient
+import io.unacms.unacore.RealtimeConnectionState
 import io.unacms.unacore.RealtimeFrame
 import io.unacms.unacore.ResolvedPage
 import io.unacms.unacore.TokenStore
@@ -33,8 +41,12 @@ import io.unacms.unacore.UnaApiException
 import io.unacms.unacore.UnaJson
 import io.unacms.unacore.UrlConnectionTransport
 import io.unacms.unacore.ViewerMe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import java.io.File
@@ -89,9 +101,19 @@ class AppSessionState(
         private set
     var feed by mutableStateOf<List<Activity>>(emptyList())
         private set
+    var notifications by mutableStateOf<List<NotificationView>>(emptyList())
+        private set
+    var unreadNotificationsCount by mutableIntStateOf(0)
+        private set
+    var likedContentIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var reactionDeltaByContentId by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
     var pendingApprovals by mutableStateOf<List<AgentApprovalInfo>>(emptyList())
         private set
     var pendingWritesCount by mutableIntStateOf(0)
+        private set
+    var realtimeState by mutableStateOf<RealtimeConnectionState>(RealtimeConnectionState.Disconnected)
         private set
     var isLoading by mutableStateOf(false)
         private set
@@ -99,8 +121,11 @@ class AppSessionState(
         private set
     var showOperatorConsole by mutableStateOf(false)
 
+    private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val realtimeClient = RealtimeClient()
     private var apiClient: UnaApiClient = buildClient(serverUrl, useFixtureMode)
     private var configStore: AppConfigStore = buildConfigStore(apiClient, useFixtureMode)
+    private var outboxPumper: OutboxPumper = OutboxPumper(apiClient, syncStore)
 
     init {
         if (initialServerUrl != null) {
@@ -126,9 +151,17 @@ class AppSessionState(
             .putString("server_url", serverUrl)
             .putBoolean("use_fixture", fixture)
             .apply()
+        realtimeClient.stop()
+        realtimeState = RealtimeConnectionState.Disconnected
         apiClient = buildClient(serverUrl, fixture)
         configStore = buildConfigStore(apiClient, fixture)
+        outboxPumper = OutboxPumper(apiClient, syncStore)
         bootstrap()
+    }
+
+    fun shutdown() {
+        realtimeClient.stop()
+        realtimeState = RealtimeConnectionState.Disconnected
     }
 
     suspend fun bootstrap() {
@@ -165,8 +198,11 @@ class AppSessionState(
     }
 
     suspend fun retryIfNeededOnResume() {
+        drainOutbox()
         if (configSource == ConfigSource.Bundled || lastError != null || feed.isEmpty()) {
             bootstrap()
+        } else if (currentUser != null && realtimeState == RealtimeConnectionState.Disconnected && !useFixtureMode) {
+            startRealtimeIfSignedIn()
         }
     }
 
@@ -195,6 +231,10 @@ class AppSessionState(
         homePage = pageDeferred.await()
         feedDeferred.await()?.let { page ->
             feed = page.items
+            val seededLikes = page.items.filter { it.viewerReactionKind != null }.map { it.contentId }
+            if (seededLikes.isNotEmpty()) {
+                likedContentIds = likedContentIds + seededLikes
+            }
             runCatching {
                 syncStore.keep("public_feed", UnaJson.encodeToString(page.items), fresh = true)
             }
@@ -202,7 +242,165 @@ class AppSessionState(
         approvalsDeferred.await()?.let { page ->
             pendingApprovals = page.items
         }
-        pendingWritesCount = runCatching { syncStore.pendingWrites().size }.getOrDefault(0)
+        if (currentUser != null) {
+            loadNotifications()
+            startRealtimeIfSignedIn()
+        } else {
+            notifications = emptyList()
+            unreadNotificationsCount = 0
+            realtimeClient.stop()
+            realtimeState = RealtimeConnectionState.Disconnected
+        }
+        drainOutbox()
+    }
+
+    private fun startRealtimeIfSignedIn() {
+        if (currentUser == null || useFixtureMode) return
+        realtimeClient.start(
+            scope = realtimeScope,
+            baseUrl = apiClient.baseUrl,
+            path = config.realtime.path,
+            tokenStore = tokenStore,
+            cursorProvider = { runCatching { syncStore.cursor() }.getOrNull() },
+            onState = { state ->
+                withContext(Dispatchers.Main) { realtimeState = state }
+            },
+            onFrame = { frame ->
+                withContext(Dispatchers.Main) { handleIncomingRealtimeFrame(frame) }
+            },
+            onSessionEnded = {
+                withContext(Dispatchers.Main) {
+                    tokenStore.saveAccessToken(null)
+                    currentUser = null
+                    notifications = emptyList()
+                    unreadNotificationsCount = 0
+                    realtimeState = RealtimeConnectionState.Disconnected
+                }
+            },
+        )
+    }
+
+    private suspend fun handleIncomingRealtimeFrame(frame: RealtimeFrame) {
+        when (frame.type) {
+            OpenEnum.Known(KnownRealtimeFrameType.ConfigChanged) -> {
+                if (runCatching { configStore.handleRealtimeFrame(frame) }.getOrDefault(false)) {
+                    syncFromStore()
+                    refreshContent()
+                }
+            }
+            OpenEnum.Known(KnownRealtimeFrameType.Sync) -> {
+                frame.syncCursor?.let { runCatching { syncStore.setCursor(it) } }
+                frame.notificationBadgeCount?.let { unreadNotificationsCount = it }
+            }
+            OpenEnum.Known(KnownRealtimeFrameType.SyncHint) -> {
+                refreshContent()
+            }
+            OpenEnum.Known(KnownRealtimeFrameType.Me) -> {
+                runCatching { apiClient.fetchMe() }.getOrNull()?.let { currentUser = it }
+            }
+            else -> {}
+        }
+    }
+
+    suspend fun drainOutbox(): OutboxDrainResult {
+        val result = outboxPumper.drain()
+        pendingWritesCount = result.remaining
+        return result
+    }
+
+    suspend fun publishFeedPost(text: String, audience: String = "public") {
+        val keyId = UUID.randomUUID().toString()
+        try {
+            val created = apiClient.createFeedPost(text = text, audience = audience, idempotencyKey = keyId)
+            feed = listOf(created) + feed
+        } catch (e: Exception) {
+            runCatching {
+                syncStore.enqueueWrite(
+                    method = "POST",
+                    path = "/api/v1/feed-posts",
+                    body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, audience)),
+                    key = keyId,
+                )
+                pendingWritesCount = syncStore.pendingWrites().size
+            }
+            throw e
+        }
+    }
+
+    fun isLiked(activity: Activity): Boolean = likedContentIds.contains(activity.contentId)
+
+    fun displayedReactionCount(activity: Activity): Long {
+        val base = activity.statsSummary?.reactions ?: 0L
+        val delta = reactionDeltaByContentId[activity.contentId] ?: 0L
+        return (base + delta).coerceAtLeast(0L)
+    }
+
+    suspend fun toggleReaction(activity: Activity) {
+        if (currentUser == null) return
+        val cid = activity.contentId
+        val wasLiked = likedContentIds.contains(cid)
+        likedContentIds = if (wasLiked) likedContentIds - cid else likedContentIds + cid
+        val curDelta = reactionDeltaByContentId[cid] ?: 0L
+        reactionDeltaByContentId = reactionDeltaByContentId + (cid to (curDelta + if (wasLiked) -1L else 1L))
+
+        val keyId = UUID.randomUUID().toString()
+        try {
+            if (wasLiked) {
+                apiClient.removeReaction(contentId = cid, idempotencyKey = keyId)
+            } else {
+                apiClient.setReaction(contentId = cid, kind = "like", idempotencyKey = keyId)
+            }
+        } catch (_: Exception) {
+            runCatching {
+                syncStore.enqueueWrite(
+                    method = if (wasLiked) "DELETE" else "PUT",
+                    path = "/api/v1/content/$cid/reaction",
+                    body = if (wasLiked) null else """{"kind":"like"}""",
+                    key = keyId,
+                )
+                pendingWritesCount = syncStore.pendingWrites().size
+            }
+        }
+    }
+
+    suspend fun fetchComments(contentId: String): List<CommentView> =
+        apiClient.fetchComments(contentId).items
+
+    suspend fun postComment(contentId: String, body: String): CommentView {
+        val keyId = UUID.randomUUID().toString()
+        return try {
+            apiClient.createComment(contentId = contentId, body = body, idempotencyKey = keyId)
+        } catch (e: Exception) {
+            runCatching {
+                syncStore.enqueueWrite(
+                    method = "POST",
+                    path = "/api/v1/content/$contentId/comments",
+                    body = UnaJson.encodeToString(NewCommentRequest(body)),
+                    key = keyId,
+                )
+                pendingWritesCount = syncStore.pendingWrites().size
+            }
+            throw e
+        }
+    }
+
+    suspend fun loadNotifications() = coroutineScope {
+        if (currentUser == null) return@coroutineScope
+        val listDeferred = async { runCatching { apiClient.fetchNotifications(limit = 30) }.getOrNull() }
+        val countDeferred = async { runCatching { apiClient.fetchUnreadNotificationCount() }.getOrNull() }
+        listDeferred.await()?.let { notifications = it.items }
+        countDeferred.await()?.let { unreadNotificationsCount = it }
+    }
+
+    suspend fun markAllNotificationsRead() {
+        if (currentUser == null) return
+        try {
+            apiClient.markNotificationsRead(null)
+            notifications = notifications.map { it.copy(read = true) }
+            unreadNotificationsCount = 0
+        } catch (e: Exception) {
+            lastError = e.message ?: "Unable to mark notifications read."
+        }
     }
 
     suspend fun fetchPublicType(key: String): PublicTypeInfo = apiClient.fetchPublicType(key)
@@ -261,9 +459,15 @@ class AppSessionState(
     }
 
     suspend fun signOut() {
+        realtimeClient.stop()
+        realtimeState = RealtimeConnectionState.Disconnected
         runCatching { apiClient.logout() }
         tokenStore.saveAccessToken(null)
         currentUser = null
+        notifications = emptyList()
+        unreadNotificationsCount = 0
+        likedContentIds = emptySet()
+        reactionDeltaByContentId = emptyMap()
         pendingApprovals = emptyList()
         forceHotModeRefresh()
     }

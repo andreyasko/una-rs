@@ -275,4 +275,61 @@ class UnaCoreTest {
         assertEquals(listOf("owner"), me.studioRoles)
         client.logout()
     }
+
+    @Test
+    fun realtimeClientHelpersAndEnvelopedConfigChangedFrame() = runTest {
+        assertEquals("wss://una.example/api/v1/realtime", RealtimeClient.webSocketUrl("https://una.example"))
+        assertEquals("ws://10.0.2.2:8090/api/v1/realtime", RealtimeClient.webSocketUrl("http://10.0.2.2:8090"))
+        assertEquals(RealtimeCloseAction.StopSessionEnded, RealtimeClient.closeAction(4401))
+        assertEquals(RealtimeCloseAction.ReconnectImmediately, RealtimeClient.closeAction(4403))
+        assertEquals(RealtimeCloseAction.StopUnsupportedProtocol, RealtimeClient.closeAction(4400))
+        assertEquals(RealtimeCloseAction.Reconnect, RealtimeClient.closeAction(1012))
+        assertTrue(RealtimeClient.helloPayload("c9").contains("\"protocol\":1"))
+        assertEquals(1_000L, RealtimeClient.backoffMillis(1))
+        assertEquals(16_000L, RealtimeClient.backoffMillis(10))
+
+        val rawFrame = """{"type":"config.changed","data":{"revision":2,"reason":"publish"}}"""
+        val decoded = UnaJson.decodeFromString(RealtimeFrame.serializer(), rawFrame)
+        assertEquals(2, decoded.effectiveRevision)
+
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+        val store = AppConfigStore(client = client)
+        store.refresh()
+        fixture.publishHotModeRevision(
+            ClientTypeInfo("kb_article", 1, "Article", "Статья", "Articles", "Статьи", "book-open", 1),
+            PublicTypeInfo("kb_article", 1, "Article", "Статья", "Articles", "Статьи", fields = emptyList()),
+        )
+        assertTrue(store.handleRealtimeFrame(decoded))
+        assertEquals(2, store.configuration().revision)
+    }
+
+    @Test
+    fun socialComposerReactionsCommentsNotificationsAndOutboxPumper() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+        val post = client.createFeedPost("Hello <world> & friends")
+        assertEquals("Hello &lt;world&gt; &amp; friends", post.cardBody)
+
+        client.setReaction(post.contentId, "like")
+        client.removeReaction(post.contentId)
+
+        val comment = client.createComment("c-9001", "Great update!")
+        assertEquals("Great update!", comment.body)
+        assertEquals(2, client.fetchComments("c-9001").items.size)
+
+        assertEquals(1, client.fetchUnreadNotificationCount())
+        val notes = client.fetchNotifications().items
+        assertEquals(2, notes.size)
+        assertTrue(notes[0].actionSummary.contains("commented"))
+        client.markNotificationsRead()
+        assertEquals(0, client.fetchUnreadNotificationCount())
+
+        val sync = InMemorySyncStore()
+        sync.enqueueWrite("POST", "/api/v1/content/c-9001/comments", """{"body":"Sent after reconnect"}""", "idem-outbox-1")
+        val pumper = OutboxPumper(client = client, store = sync)
+        assertEquals(OutboxDrainResult(sent = 1, failed = 0, remaining = 0), pumper.drain())
+        assertEquals(3, client.fetchComments("c-9001").items.size)
+    }
 }

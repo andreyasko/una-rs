@@ -255,6 +255,178 @@ public struct UnaAPIClient: Sendable {
         }
     }
 
+    public func createFeedPost(
+        text: String,
+        audience: String? = "public",
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> Activity {
+        let body = try JSONEncoder.una.encode(NewFeedPostRequest.fromPlainText(text, audience: audience))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/feed-posts",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func setReaction(
+        contentId: String,
+        kind: String = "like",
+        idempotencyKey: String = UUID().uuidString
+    ) async throws {
+        let body = try JSONEncoder.una.encode(ReactRequest(kind: kind))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "PUT",
+                path: "/api/v1/content/\(contentId)/reaction",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+    }
+
+    public func removeReaction(
+        contentId: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/content/\(contentId)/reaction",
+                headers: [
+                    "Accept": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ]
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+    }
+
+    public func fetchComments(contentId: String, cursor: String? = nil, limit: Int = 30) async throws -> KeysetPage<CommentView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/content/\(contentId)/comments",
+                query: query,
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func createComment(
+        contentId: String,
+        body: String,
+        parentId: String? = nil,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> CommentView {
+        let payload = try JSONEncoder.una.encode(NewCommentRequest(body: body, parentId: parentId))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/content/\(contentId)/comments",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchNotifications(cursor: String? = nil, limit: Int = 30) async throws -> KeysetPage<NotificationView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(("cursor", cursor))
+        }
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/notifications",
+                query: query,
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchUnreadNotificationCount() async throws -> Int {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/notifications/unread-count",
+                headers: ["Accept": "application/json"]
+            )
+        )
+        let decoded: UnreadCountResponse = try decodeResponse(response)
+        return Int(decoded.unread)
+    }
+
+    public func markNotificationsRead(
+        ids: [String]? = nil,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws {
+        let payload = try JSONEncoder.una.encode(MarkNotificationsReadRequest(ids: ids))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/notifications/read",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+    }
+
+    /// Replays a queued `OfflineSyncStore` write verbatim with its original `Idempotency-Key`.
+    public func replayQueuedWrite(_ write: PendingSyncWrite) async throws -> Int {
+        var headers: [String: String] = [
+            "Accept": "application/json",
+            "Idempotency-Key": write.key,
+        ]
+        let bodyData = write.body.map { Data($0.utf8) }
+        if bodyData != nil {
+            headers["Content-Type"] = "application/json"
+        }
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: write.method,
+                path: write.path,
+                headers: headers,
+                body: bodyData
+            )
+        )
+        return response.statusCode
+    }
+
     public func submitForm(
         method: String,
         action: String,

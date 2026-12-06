@@ -64,13 +64,33 @@ public typealias MenuTargetType = OpenEnum<KnownMenuTargetType>
 
 public enum KnownRealtimeFrameType: String, OpenStringRaw {
     case hello
+    case sync
+    case me
     case configChanged = "config.changed"
     case syncHint = "sync.hint"
     case syncChanges = "sync.changes"
+    case error
     case ping
     case pong
 }
 public typealias RealtimeFrameType = OpenEnum<KnownRealtimeFrameType>
+
+public enum KnownNotificationKind: String, OpenStringRaw {
+    case socialComment = "social.comment"
+    case socialReply = "social.reply"
+    case socialReacted = "social.reacted"
+    case socialMentioned = "social.mentioned"
+    case timelineReposted = "timeline.reposted"
+    case graphFollowed = "graph.followed"
+    case graphBefriended = "graph.befriended"
+    case graphFriendRequested = "graph.friend_requested"
+    case groupsInvited = "groups.invited"
+    case groupsApproved = "groups.approved"
+    case groupsJoinRequested = "groups.join_requested"
+    case discussionsReply = "discussions.reply"
+    case invitesJoined = "invites.joined"
+}
+public typealias NotificationKind = OpenEnum<KnownNotificationKind>
 
 public enum KnownApprovalStatus: String, OpenStringRaw {
     case pending
@@ -884,8 +904,16 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
+    public var contentId: String {
+        object?.objectValue?["id"]?.stringValue ?? id
+    }
+
     public var objectKind: String? {
         object?.objectValue?["kind"]?.stringValue
+    }
+
+    public var viewerReactionKind: String? {
+        object?.objectValue?["viewer"]?.objectValue?["reaction"]?.stringValue
     }
 
     public var statsSummary: (reactions: Int64, comments: Int64, reposts: Int64)? {
@@ -951,11 +979,224 @@ public struct RealtimeFrame: Codable, Equatable, Sendable {
     public var type: RealtimeFrameType
     public var revision: Int32?
     public var reason: String?
+    public var data: JSONValue?
 
-    public init(type: RealtimeFrameType, revision: Int32? = nil, reason: String? = nil) {
+    public init(
+        type: RealtimeFrameType,
+        revision: Int32? = nil,
+        reason: String? = nil,
+        data: JSONValue? = nil
+    ) {
         self.type = type
         self.revision = revision
         self.reason = reason
+        self.data = data
+    }
+
+    /// Reads revision from either top-level `revision` or enveloped `data.revision`.
+    public var effectiveRevision: Int32? {
+        if let revision { return revision }
+        if let nested = data?.objectValue?["revision"]?.intValue {
+            return Int32(nested)
+        }
+        return nil
+    }
+
+    /// Extracts sync cursor from a `sync` frame's `data.cursor`.
+    public var syncCursor: String? {
+        data?.objectValue?["cursor"]?.stringValue
+    }
+
+    /// Extracts unread notification badge count from a `sync` frame's `data.badges.notifications`.
+    public var notificationBadgeCount: Int? {
+        guard let count = data?.objectValue?["badges"]?.objectValue?["notifications"]?.intValue else {
+            return nil
+        }
+        return Int(count)
+    }
+}
+
+// MARK: - Feed Composer, Reactions, Comments & Notifications
+
+public struct NewFeedPostRequest: Codable, Equatable, Sendable {
+    public var bodyHtml: String
+    public var audience: String?
+
+    enum CodingKeys: String, CodingKey {
+        case audience
+        case bodyHtml = "body_html"
+    }
+
+    public init(bodyHtml: String, audience: String? = "public") {
+        self.bodyHtml = bodyHtml
+        self.audience = audience
+    }
+
+    public static func fromPlainText(_ text: String, audience: String? = "public") -> NewFeedPostRequest {
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\n", with: "<br>")
+        return NewFeedPostRequest(bodyHtml: "<p>\(escaped)</p>", audience: audience)
+    }
+}
+
+public struct ReactRequest: Codable, Equatable, Sendable {
+    public var kind: String
+
+    public init(kind: String = "like") {
+        self.kind = kind
+    }
+}
+
+public struct NewCommentRequest: Codable, Equatable, Sendable {
+    public var body: String
+    public var parentId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case body
+        case parentId = "parent_id"
+    }
+
+    public init(body: String, parentId: String? = nil) {
+        self.body = body
+        self.parentId = parentId
+    }
+}
+
+public struct CommentView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var targetId: String
+    public var parentId: String?
+    public var depth: Int
+    public var author: ActivityActor?
+    public var body: String
+    public var replies: Int
+    public var pinned: Bool
+    public var createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, depth, author, body, replies, pinned
+        case targetId = "target_id"
+        case parentId = "parent_id"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        targetId: String,
+        parentId: String? = nil,
+        depth: Int = 0,
+        author: ActivityActor? = nil,
+        body: String,
+        replies: Int = 0,
+        pinned: Bool = false,
+        createdAt: String
+    ) {
+        self.id = id
+        self.targetId = targetId
+        self.parentId = parentId
+        self.depth = depth
+        self.author = author
+        self.body = body
+        self.replies = replies
+        self.pinned = pinned
+        self.createdAt = createdAt
+    }
+}
+
+public struct NotificationItemRef: Codable, Equatable, Sendable {
+    public var id: String
+    public var kind: String
+    public var path: String?
+    public var title: String?
+
+    public init(id: String, kind: String, path: String? = nil, title: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.path = path
+        self.title = title
+    }
+}
+
+public struct NotificationView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: NotificationKind
+    public var actor: ActivityActor?
+    public var actors: Int
+    public var objectId: String?
+    public var item: NotificationItemRef?
+    public var read: Bool
+    public var createdAt: String
+    public var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, actor, actors, item, read
+        case objectId = "object_id"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+
+    public init(
+        id: String,
+        kind: NotificationKind,
+        actor: ActivityActor? = nil,
+        actors: Int = 1,
+        objectId: String? = nil,
+        item: NotificationItemRef? = nil,
+        read: Bool = false,
+        createdAt: String,
+        updatedAt: String
+    ) {
+        self.id = id
+        self.kind = kind
+        self.actor = actor
+        self.actors = actors
+        self.objectId = objectId
+        self.item = item
+        self.read = read
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public var actionSummary: String {
+        let who = actor?.displayName ?? "Someone"
+        let extra = actors > 1 ? " and \(actors - 1) other\(actors == 2 ? "" : "s")" : ""
+        let verb: String
+        switch kind {
+        case .known(.socialComment): verb = "commented on your post"
+        case .known(.socialReply): verb = "replied to your comment"
+        case .known(.socialReacted): verb = "reacted to your post"
+        case .known(.socialMentioned): verb = "mentioned you"
+        case .known(.timelineReposted): verb = "reposted your post"
+        case .known(.graphFollowed): verb = "followed you"
+        case .known(.graphBefriended): verb = "became friends with you"
+        case .known(.graphFriendRequested): verb = "sent you a friend request"
+        case .known(.groupsInvited): verb = "invited you to a group"
+        case .known(.groupsApproved): verb = "approved your group request"
+        case .known(.groupsJoinRequested): verb = "requested to join your group"
+        case .known(.discussionsReply): verb = "replied to your discussion"
+        case .known(.invitesJoined): verb = "joined via your invite"
+        case .unknown(let raw): verb = raw.replacingOccurrences(of: ".", with: " ")
+        }
+        return "\(who)\(extra) \(verb)"
+    }
+}
+
+public struct UnreadCountResponse: Codable, Equatable, Sendable {
+    public var unread: Int64
+
+    public init(unread: Int64) {
+        self.unread = unread
+    }
+}
+
+public struct MarkNotificationsReadRequest: Codable, Equatable, Sendable {
+    public var ids: [String]?
+
+    public init(ids: [String]? = nil) {
+        self.ids = ids
     }
 }
 

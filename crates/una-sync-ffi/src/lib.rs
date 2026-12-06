@@ -17,13 +17,13 @@ uniffi::setup_scaffolding!();
 
 #[derive(Debug, uniffi::Error)]
 pub enum SyncError {
-    Failed { message: String },
+    Failed { reason: String },
 }
 
 impl std::fmt::Display for SyncError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Failed { message } => f.write_str(message),
+            Self::Failed { reason } => f.write_str(reason),
         }
     }
 }
@@ -32,7 +32,7 @@ impl std::error::Error for SyncError {}
 
 fn failed(e: impl std::fmt::Display) -> SyncError {
     SyncError::Failed {
-        message: e.to_string(),
+        reason: e.to_string(),
     }
 }
 

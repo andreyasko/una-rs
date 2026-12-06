@@ -16,14 +16,21 @@ public final class AppSessionModel {
     public private(set) var navigation: Navigation?
     public private(set) var homePage: ResolvedPage?
     public private(set) var feed: [Activity] = []
+    public private(set) var notifications: [NotificationView] = []
+    public private(set) var unreadNotificationsCount: Int = 0
+    public private(set) var likedContentIds: Set<String> = []
+    public private(set) var reactionDeltaByContentId: [String: Int64] = [:]
     public private(set) var pendingApprovals: [AgentApprovalInfo] = []
     public private(set) var pendingWritesCount: Int = 0
+    public private(set) var realtimeState: RealtimeConnectionState = .disconnected
     public private(set) var isLoading: Bool = false
     public private(set) var lastError: String?
     public var showOperatorConsole: Bool = false
 
     private var apiClient: UnaAPIClient
     private var configStore: AppConfigStore
+    private var outboxPumper: OutboxPumper
+    private let realtimeClient = RealtimeClient()
     private let syncStore: any OfflineSyncStore
     private let tokenStore: any TokenStore
     private let fixturePlatform: FixturePlatform
@@ -48,6 +55,7 @@ public final class AppSessionModel {
         let client = UnaAPIClient(baseURL: url, transport: transport, tokenStore: tokenStore)
         self.apiClient = client
         self.configStore = AppConfigStore(client: client, cacheURL: cacheURL)
+        self.outboxPumper = OutboxPumper(client: client, store: syncStore)
     }
 
     public static func defaultCacheURL() -> URL? {
@@ -71,14 +79,20 @@ public final class AppSessionModel {
         let transport: any HTTPTransport = useFixtureMode ? fixturePlatform : URLSessionTransport()
         self.apiClient = UnaAPIClient(baseURL: url, transport: transport, tokenStore: tokenStore)
         self.configStore = AppConfigStore(client: apiClient, cacheURL: useFixtureMode ? nil : cacheURL)
+        self.outboxPumper = OutboxPumper(client: apiClient, store: syncStore)
+        await realtimeClient.stop()
+        self.realtimeState = .disconnected
         await bootstrap()
     }
 
     /// Retries loading when returning to foreground (for example, right after
     /// dismissing the iOS Local Network permission dialog on first launch).
     public func retryIfNeededOnForeground() async {
+        _ = await drainOutbox()
         if configSource == .bundled || lastError != nil || feed.isEmpty {
             await bootstrap()
+        } else if currentUser != nil && realtimeState == .disconnected && !useFixtureMode {
+            await startRealtimeIfSignedIn()
         }
     }
 
@@ -148,6 +162,9 @@ public final class AppSessionModel {
         self.homePage = await pageTask
         if let feedPage {
             self.feed = feedPage.items
+            for item in feedPage.items where item.viewerReactionKind != nil {
+                self.likedContentIds.insert(item.contentId)
+            }
             if let data = try? JSONEncoder.una.encode(feedPage.items),
                let json = String(data: data, encoding: .utf8)
             {
@@ -157,7 +174,190 @@ public final class AppSessionModel {
         if let approvalsPage = await approvalsTask {
             self.pendingApprovals = approvalsPage.items
         }
-        self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+        if currentUser != nil {
+            await loadNotifications()
+            await startRealtimeIfSignedIn()
+        } else {
+            self.notifications = []
+            self.unreadNotificationsCount = 0
+            await realtimeClient.stop()
+            self.realtimeState = .disconnected
+        }
+        _ = await drainOutbox()
+    }
+
+    public func startRealtimeIfSignedIn() async {
+        guard currentUser != nil, !useFixtureMode else { return }
+        let baseURL = apiClient.baseURL
+        let wsPath = config.realtime.path
+        let store = syncStore
+        let tokens = tokenStore
+        await realtimeClient.start(
+            baseURL: baseURL,
+            path: wsPath,
+            tokenStore: tokens,
+            cursorProvider: { (try? await store.cursor()) ?? nil },
+            onState: { [weak self] state in
+                await MainActor.run { self?.realtimeState = state }
+            },
+            onFrame: { [weak self] frame in
+                await self?.handleIncomingRealtimeFrame(frame)
+            },
+            onSessionEnded: { [weak self] in
+                await self?.handleSessionEnded()
+            }
+        )
+    }
+
+    private func handleIncomingRealtimeFrame(_ frame: RealtimeFrame) async {
+        switch frame.type {
+        case .known(.configChanged):
+            if (try? await configStore.handleRealtimeFrame(frame)) == true {
+                self.config = await configStore.configuration
+                self.configSource = await configStore.source
+                self.configETag = await configStore.etag
+                await refreshContent()
+            }
+        case .known(.sync):
+            if let cursor = frame.syncCursor {
+                try? await syncStore.setCursor(cursor)
+            }
+            if let badge = frame.notificationBadgeCount {
+                self.unreadNotificationsCount = badge
+            }
+        case .known(.syncHint):
+            await refreshContent()
+        case .known(.me):
+            if let me = try? await apiClient.fetchMe() {
+                self.currentUser = me
+            }
+        default:
+            break
+        }
+    }
+
+    private func handleSessionEnded() async {
+        try? await tokenStore.saveAccessToken(nil)
+        self.currentUser = nil
+        self.notifications = []
+        self.unreadNotificationsCount = 0
+        self.realtimeState = .disconnected
+    }
+
+    @discardableResult
+    public func drainOutbox() async -> OutboxDrainResult {
+        let result = await outboxPumper.drain()
+        self.pendingWritesCount = result.remaining
+        return result
+    }
+
+    public func publishFeedPost(text: String, audience: String = "public") async throws {
+        let keyId = UUID().uuidString
+        do {
+            let created = try await apiClient.createFeedPost(text: text, audience: audience, idempotencyKey: keyId)
+            self.feed.insert(created, at: 0)
+        } catch {
+            let payload = NewFeedPostRequest.fromPlainText(text, audience: audience)
+            let bodyJSON = try? String(data: JSONEncoder.una.encode(payload), encoding: .utf8)
+            _ = try? await syncStore.enqueueWrite(
+                method: "POST",
+                path: "/api/v1/feed-posts",
+                body: bodyJSON,
+                key: keyId
+            )
+            self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+            throw error
+        }
+    }
+
+    public func isLiked(_ activity: Activity) -> Bool {
+        likedContentIds.contains(activity.contentId)
+    }
+
+    public func displayedReactionCount(for activity: Activity) -> Int64 {
+        let base = activity.statsSummary?.reactions ?? 0
+        let delta = reactionDeltaByContentId[activity.contentId] ?? 0
+        return max(0, base + delta)
+    }
+
+    public func toggleReaction(for activity: Activity) async {
+        guard currentUser != nil else { return }
+        let cid = activity.contentId
+        let wasLiked = likedContentIds.contains(cid)
+        if wasLiked {
+            likedContentIds.remove(cid)
+            reactionDeltaByContentId[cid, default: 0] -= 1
+        } else {
+            likedContentIds.insert(cid)
+            reactionDeltaByContentId[cid, default: 0] += 1
+        }
+
+        let keyId = UUID().uuidString
+        do {
+            if wasLiked {
+                try await apiClient.removeReaction(contentId: cid, idempotencyKey: keyId)
+            } else {
+                try await apiClient.setReaction(contentId: cid, kind: "like", idempotencyKey: keyId)
+            }
+        } catch {
+            let bodyJSON = wasLiked ? nil : #"{"kind":"like"}"#
+            _ = try? await syncStore.enqueueWrite(
+                method: wasLiked ? "DELETE" : "PUT",
+                path: "/api/v1/content/\(cid)/reaction",
+                body: bodyJSON,
+                key: keyId
+            )
+            self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+        }
+    }
+
+    public func fetchComments(contentId: String) async throws -> [CommentView] {
+        try await apiClient.fetchComments(contentId: contentId).items
+    }
+
+    public func postComment(contentId: String, body: String) async throws -> CommentView {
+        let keyId = UUID().uuidString
+        do {
+            return try await apiClient.createComment(contentId: contentId, body: body, idempotencyKey: keyId)
+        } catch {
+            let payload = NewCommentRequest(body: body)
+            let bodyJSON = try? String(data: JSONEncoder.una.encode(payload), encoding: .utf8)
+            _ = try? await syncStore.enqueueWrite(
+                method: "POST",
+                path: "/api/v1/content/\(contentId)/comments",
+                body: bodyJSON,
+                key: keyId
+            )
+            self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+            throw error
+        }
+    }
+
+    public func loadNotifications() async {
+        guard currentUser != nil else { return }
+        async let listTask: KeysetPage<NotificationView>? = try? apiClient.fetchNotifications(limit: 30)
+        async let countTask: Int? = try? apiClient.fetchUnreadNotificationCount()
+        if let list = await listTask {
+            self.notifications = list.items
+        }
+        if let unread = await countTask {
+            self.unreadNotificationsCount = unread
+        }
+    }
+
+    public func markAllNotificationsRead() async {
+        guard currentUser != nil else { return }
+        do {
+            try await apiClient.markNotificationsRead(ids: nil)
+            self.notifications = notifications.map { item in
+                var copy = item
+                copy.read = true
+                return copy
+            }
+            self.unreadNotificationsCount = 0
+        } catch {
+            self.lastError = describe(error)
+        }
     }
 
     public func fetchPublicType(key: String) async throws -> PublicTypeInfo {
@@ -216,9 +416,15 @@ public final class AppSessionModel {
     }
 
     public func signOut() async {
+        await realtimeClient.stop()
+        self.realtimeState = .disconnected
         try? await apiClient.logout()
         try? await tokenStore.saveAccessToken(nil)
         self.currentUser = nil
+        self.notifications = []
+        self.unreadNotificationsCount = 0
+        self.likedContentIds = []
+        self.reactionDeltaByContentId = [:]
         self.pendingApprovals = []
         await forceHotModeRefresh()
     }

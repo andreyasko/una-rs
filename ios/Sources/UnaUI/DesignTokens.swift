@@ -52,6 +52,14 @@ public extension Color {
         Color(nsColor: .windowBackgroundColor)
         #endif
     }
+
+    static var unaBorder: Color {
+        #if os(iOS)
+        Color(uiColor: .separator).opacity(0.45)
+        #else
+        Color(nsColor: .separatorColor).opacity(0.45)
+        #endif
+    }
 }
 
 public struct UnaCardModifier: ViewModifier {

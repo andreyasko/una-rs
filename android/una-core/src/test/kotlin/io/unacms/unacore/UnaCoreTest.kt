@@ -332,4 +332,68 @@ class UnaCoreTest {
         assertEquals(OutboxDrainResult(sent = 1, failed = 0, remaining = 0), pumper.drain())
         assertEquals(3, client.fetchComments("c-9001").items.size)
     }
+
+    @Test
+    fun conversationsProfilesGraphAndSearch() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+        assertEquals(1, client.fetchUnreadMessagesCount())
+        val convos = client.fetchConversations().items
+        assertEquals(1, convos.size)
+        assertEquals("Grace Hopper", convos[0].displayTitle(viewerProfileId = "7"))
+
+        val sent = client.sendMessage("conv-1", "On it — pushing Wave 5B now!")
+        assertEquals("On it — pushing Wave 5B now!", sent.text)
+        assertEquals(2, client.fetchMessages("conv-1").items.size)
+
+        client.markConversationRead("conv-1", sent.id)
+        assertEquals(0, client.fetchUnreadMessagesCount())
+
+        val direct = client.startDirectConversation("9")
+        assertEquals(OpenEnum.Known(KnownConversationKind.Direct), direct.kind)
+        assertEquals("Maya Chen", direct.displayTitle(viewerProfileId = "7"))
+
+        // Profiles & social graph
+        assertEquals(3, client.fetchPeople().items.size)
+        val maya = client.fetchProfile("9")
+        assertEquals("maya", maya.handle)
+
+        val connBefore = client.fetchProfileConnections("9")
+        assertEquals(false, connBefore.viewer?.following)
+
+        client.followProfile("9")
+        val connFollowed = client.fetchProfileConnections("9")
+        assertEquals(true, connFollowed.viewer?.following)
+        assertEquals(connBefore.followers + 1, connFollowed.followers)
+
+        client.unfollowProfile("9")
+        assertEquals(false, client.fetchProfileConnections("9").viewer?.following)
+
+        val friendRes = client.befriendProfile("9")
+        assertEquals(OpenEnum.Known(KnownFriendStatus.Requested), friendRes.status)
+        client.unfriendProfile("9")
+        assertEquals(false, client.fetchProfileConnections("9").viewer?.requestSent)
+
+        // Global search
+        val peopleHits = client.searchPeople("maya").items
+        assertEquals(listOf("9"), peopleHits.map { it.id })
+        val contentHits = client.searchContent("Hot Mode").items
+        assertEquals(1, contentHits.size)
+
+        // Realtime message badge & conversation_id parsing
+        val syncFrame = UnaJson.decodeFromString(
+            RealtimeFrame.serializer(),
+            """{"type":"sync","data":{"cursor":"c12","badges":{"notifications":2,"messages":4}}}""",
+        )
+        assertEquals(2, syncFrame.notificationBadgeCount)
+        assertEquals(4, syncFrame.messagesBadgeCount)
+
+        val msgFrame = UnaJson.decodeFromString(
+            RealtimeFrame.serializer(),
+            """{"type":"messages.new","data":{"conversation_id":"conv-1"}}""",
+        )
+        assertEquals(OpenEnum.Known(KnownRealtimeFrameType.MessagesNew), msgFrame.type)
+        assertEquals("conv-1", msgFrame.conversationId)
+    }
 }

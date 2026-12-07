@@ -406,6 +406,196 @@ public struct UnaAPIClient: Sendable {
         }
     }
 
+    // MARK: - Messenger / Conversations
+
+    public func fetchConversations(cursor: String? = nil, limit: Int = 30) async throws -> KeysetPage<ConversationView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/conversations", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchUnreadMessagesCount() async throws -> Int {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/me/messages/unread-count", headers: ["Accept": "application/json"])
+        )
+        let decoded: UnreadCountResponse = try decodeResponse(response)
+        return Int(decoded.unread)
+    }
+
+    public func startDirectConversation(
+        profileId: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> ConversationView {
+        let payload = try JSONEncoder.una.encode(StartConversationRequest(memberIds: [profileId]))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/conversations",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchMessages(conversationId: String, cursor: String? = nil, limit: Int = 40) async throws -> KeysetPage<ChatMessageView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/conversations/\(conversationId)/messages",
+                query: query,
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func sendMessage(
+        conversationId: String,
+        text: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> ChatMessageView {
+        let payload = try JSONEncoder.una.encode(SendMessageRequest(text: text))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/conversations/\(conversationId)/messages",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func markConversationRead(
+        conversationId: String,
+        messageId: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws {
+        let payload = try JSONEncoder.una.encode(ConversationReadRequest(messageId: messageId))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/conversations/\(conversationId)/read",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+    }
+
+    // MARK: - Profiles, Graph & Global Search
+
+    public func fetchPeople(cursor: String? = nil, limit: Int = 25) async throws -> KeysetPage<ProfileSummary> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/people", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchProfile(id: String) async throws -> ProfileSummary {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/profiles/\(id)", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchProfileConnections(id: String) async throws -> ProfileConnections {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/profiles/\(id)/connections", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func followProfile(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/profiles/\(id)/follow",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
+    public func unfollowProfile(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/profiles/\(id)/follow",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
+    public func befriendProfile(id: String, idempotencyKey: String = UUID().uuidString) async throws -> FriendResult {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/profiles/\(id)/friend",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func unfriendProfile(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/profiles/\(id)/friend",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
+    public func searchPeople(query: String, limit: Int = 20) async throws -> KeysetPage<ProfileSummary> {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/search/people",
+                query: [("q", query), ("limit", String(limit))],
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func searchContent(query: String, limit: Int = 20) async throws -> KeysetPage<SearchContentHit> {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "GET",
+                path: "/api/v1/search/content",
+                query: [("q", query), ("limit", String(limit))],
+                headers: ["Accept": "application/json"]
+            )
+        )
+        return try decodeResponse(response)
+    }
+
     /// Replays a queued `OfflineSyncStore` write verbatim with its original `Idempotency-Key`.
     public func replayQueuedWrite(_ write: PendingSyncWrite) async throws -> Int {
         var headers: [String: String] = [

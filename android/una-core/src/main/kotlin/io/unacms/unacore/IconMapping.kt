@@ -13,6 +13,7 @@ object UnaIcons {
         "file-text" to "description",
         "briefcase" to "work",
         "book-open" to "menu_book",
+        "message" to "chat",
         "message-circle" to "chat",
         "bell" to "notifications",
         "search" to "search",

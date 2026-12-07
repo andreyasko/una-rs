@@ -9,14 +9,19 @@ import io.unacms.unacore.Activity
 import io.unacms.unacore.AgentApprovalDecisionRequest
 import io.unacms.unacore.AgentApprovalInfo
 import io.unacms.unacore.AppConfigStore
+import io.unacms.unacore.ChatMessageView
 import io.unacms.unacore.ClientConfiguration
 import io.unacms.unacore.CommentView
 import io.unacms.unacore.ConfigSource
+import io.unacms.unacore.ConversationLastMessage
+import io.unacms.unacore.ConversationView
 import io.unacms.unacore.CreateTypeItemRequest
 import io.unacms.unacore.FixturePlatform
 import io.unacms.unacore.FormSpec
+import io.unacms.unacore.FriendStatus
 import io.unacms.unacore.HttpTransport
 import io.unacms.unacore.InMemorySyncStore
+import io.unacms.unacore.KnownFriendStatus
 import io.unacms.unacore.KnownLoginStatus
 import io.unacms.unacore.KnownRealtimeFrameType
 import io.unacms.unacore.LoginResult
@@ -29,11 +34,15 @@ import io.unacms.unacore.OpenEnum
 import io.unacms.unacore.OutboxDrainResult
 import io.unacms.unacore.OutboxPumper
 import io.unacms.unacore.ProblemDocument
+import io.unacms.unacore.ProfileConnections
+import io.unacms.unacore.ProfileSummary
 import io.unacms.unacore.PublicTypeInfo
 import io.unacms.unacore.RealtimeClient
 import io.unacms.unacore.RealtimeConnectionState
 import io.unacms.unacore.RealtimeFrame
 import io.unacms.unacore.ResolvedPage
+import io.unacms.unacore.SearchContentHit
+import io.unacms.unacore.SendMessageRequest
 import io.unacms.unacore.TokenStore
 import io.unacms.unacore.TypeItemView
 import io.unacms.unacore.UnaApiClient
@@ -105,6 +114,16 @@ class AppSessionState(
         private set
     var unreadNotificationsCount by mutableIntStateOf(0)
         private set
+    var conversations by mutableStateOf<List<ConversationView>>(emptyList())
+        private set
+    var unreadMessagesCount by mutableIntStateOf(0)
+        private set
+    var people by mutableStateOf<List<ProfileSummary>>(emptyList())
+        private set
+    var lastMessageEventConversationId by mutableStateOf<String?>(null)
+        private set
+    var messageEventTick by mutableIntStateOf(0)
+        private set
     var likedContentIds by mutableStateOf<Set<String>>(emptySet())
         private set
     var reactionDeltaByContentId by mutableStateOf<Map<String, Long>>(emptyMap())
@@ -120,6 +139,9 @@ class AppSessionState(
     var lastError by mutableStateOf<String?>(null)
         private set
     var showOperatorConsole by mutableStateOf(false)
+    var showNotificationsSheet by mutableStateOf(false)
+    var selectedProfileId by mutableStateOf<String?>(null)
+    var activeChatConversation by mutableStateOf<ConversationView?>(null)
 
     private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val realtimeClient = RealtimeClient()
@@ -217,6 +239,7 @@ class AppSessionState(
         val navDeferred = async { runCatching { apiClient.fetchNavigation() }.getOrNull() }
         val pageDeferred = async { runCatching { apiClient.resolvePage("/") }.getOrNull() }
         val approvalsDeferred = async { runCatching { apiClient.fetchPendingApprovals() }.getOrNull() }
+        val peopleDeferred = async { runCatching { apiClient.fetchPeople(limit = 25) }.getOrNull() }
         val feedDeferred = async {
             if (currentUser != null) {
                 val home = runCatching { apiClient.fetchHomeFeed(limit = 20) }.getOrNull()
@@ -242,12 +265,18 @@ class AppSessionState(
         approvalsDeferred.await()?.let { page ->
             pendingApprovals = page.items
         }
+        peopleDeferred.await()?.let { page ->
+            people = page.items
+        }
         if (currentUser != null) {
             loadNotifications()
+            loadConversations()
             startRealtimeIfSignedIn()
         } else {
             notifications = emptyList()
             unreadNotificationsCount = 0
+            conversations = emptyList()
+            unreadMessagesCount = 0
             realtimeClient.stop()
             realtimeState = RealtimeConnectionState.Disconnected
         }
@@ -274,6 +303,9 @@ class AppSessionState(
                     currentUser = null
                     notifications = emptyList()
                     unreadNotificationsCount = 0
+                    conversations = emptyList()
+                    unreadMessagesCount = 0
+                    activeChatConversation = null
                     realtimeState = RealtimeConnectionState.Disconnected
                 }
             },
@@ -291,6 +323,14 @@ class AppSessionState(
             OpenEnum.Known(KnownRealtimeFrameType.Sync) -> {
                 frame.syncCursor?.let { runCatching { syncStore.setCursor(it) } }
                 frame.notificationBadgeCount?.let { unreadNotificationsCount = it }
+                frame.messagesBadgeCount?.let { unreadMessagesCount = it }
+            }
+            OpenEnum.Known(KnownRealtimeFrameType.MessagesNew),
+            OpenEnum.Known(KnownRealtimeFrameType.MessagesRead),
+            -> {
+                lastMessageEventConversationId = frame.conversationId
+                messageEventTick += 1
+                loadConversations()
             }
             OpenEnum.Known(KnownRealtimeFrameType.SyncHint) -> {
                 refreshContent()
@@ -403,6 +443,96 @@ class AppSessionState(
         }
     }
 
+    // MARK: - Messenger / Direct Chat
+
+    suspend fun loadConversations() = coroutineScope {
+        if (currentUser == null) return@coroutineScope
+        val listDeferred = async { runCatching { apiClient.fetchConversations(limit = 30) }.getOrNull() }
+        val countDeferred = async { runCatching { apiClient.fetchUnreadMessagesCount() }.getOrNull() }
+        listDeferred.await()?.let { conversations = it.items }
+        countDeferred.await()?.let { unreadMessagesCount = it }
+    }
+
+    suspend fun startDirectChat(profileId: String): ConversationView {
+        val conversation = apiClient.startDirectConversation(profileId)
+        val idx = conversations.indexOfFirst { it.id == conversation.id }
+        conversations = if (idx >= 0) {
+            conversations.toMutableList().also { it[idx] = conversation }
+        } else {
+            listOf(conversation) + conversations
+        }
+        return conversation
+    }
+
+    suspend fun fetchMessages(conversationId: String): List<ChatMessageView> =
+        apiClient.fetchMessages(conversationId).items
+
+    suspend fun sendMessage(conversationId: String, text: String): ChatMessageView {
+        val keyId = UUID.randomUUID().toString()
+        return try {
+            val created = apiClient.sendMessage(conversationId = conversationId, text = text, idempotencyKey = keyId)
+            val idx = conversations.indexOfFirst { it.id == conversationId }
+            if (idx >= 0) {
+                conversations = conversations.toMutableList().also { list ->
+                    list[idx] = list[idx].copy(
+                        lastMessage = ConversationLastMessage(created.id, created.author?.id, created.text, created.createdAt),
+                        updatedAt = created.createdAt,
+                    )
+                }
+            }
+            created
+        } catch (e: Exception) {
+            runCatching {
+                syncStore.enqueueWrite(
+                    method = "POST",
+                    path = "/api/v1/conversations/$conversationId/messages",
+                    body = UnaJson.encodeToString(SendMessageRequest(text)),
+                    key = keyId,
+                )
+                pendingWritesCount = syncStore.pendingWrites().size
+            }
+            throw e
+        }
+    }
+
+    suspend fun markConversationRead(conversationId: String, messageId: String) {
+        if (currentUser == null) return
+        runCatching {
+            apiClient.markConversationRead(conversationId, messageId)
+            val idx = conversations.indexOfFirst { it.id == conversationId }
+            if (idx >= 0) {
+                val cleared = conversations[idx].unread.toInt()
+                conversations = conversations.toMutableList().also { list ->
+                    list[idx] = list[idx].copy(unread = 0)
+                }
+                unreadMessagesCount = (unreadMessagesCount - cleared).coerceAtLeast(0)
+            }
+        }
+    }
+
+    // MARK: - Profiles, Graph & Global Search
+
+    suspend fun fetchProfile(id: String): ProfileSummary = apiClient.fetchProfile(id)
+
+    suspend fun fetchProfileConnections(id: String): ProfileConnections = apiClient.fetchProfileConnections(id)
+
+    suspend fun toggleFollow(profileId: String, currentlyFollowing: Boolean) {
+        if (currentlyFollowing) apiClient.unfollowProfile(profileId)
+        else apiClient.followProfile(profileId)
+    }
+
+    suspend fun toggleFriend(profileId: String, currentlyActive: Boolean): FriendStatus =
+        if (currentlyActive) {
+            apiClient.unfriendProfile(profileId)
+            OpenEnum.Known(KnownFriendStatus.None)
+        } else {
+            apiClient.befriendProfile(profileId).status
+        }
+
+    suspend fun searchPeople(query: String): List<ProfileSummary> = apiClient.searchPeople(query).items
+
+    suspend fun searchContent(query: String): List<SearchContentHit> = apiClient.searchContent(query).items
+
     suspend fun fetchPublicType(key: String): PublicTypeInfo = apiClient.fetchPublicType(key)
 
     suspend fun fetchTypeItems(key: String): List<TypeItemView> = apiClient.fetchTypeItems(key).items
@@ -466,6 +596,9 @@ class AppSessionState(
         currentUser = null
         notifications = emptyList()
         unreadNotificationsCount = 0
+        conversations = emptyList()
+        unreadMessagesCount = 0
+        activeChatConversation = null
         likedContentIds = emptySet()
         reactionDeltaByContentId = emptyMap()
         pendingApprovals = emptyList()

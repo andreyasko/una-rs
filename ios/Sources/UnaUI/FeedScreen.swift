@@ -53,7 +53,8 @@ public struct FeedScreen: View {
                             canInteract: session.currentUser != nil && session.config.features.reactionsEnabled,
                             canComment: session.config.features.commentsEnabled,
                             onLike: { Task { await session.toggleReaction(for: item) } },
-                            onOpenComments: { selectedActivity = item }
+                            onOpenComments: { selectedActivity = item },
+                            onOpenProfile: { profileId in session.selectedProfileId = profileId }
                         )
                     }
                 }
@@ -93,6 +94,7 @@ public struct FeedActivityCard: View {
     public let canComment: Bool
     public let onLike: (() -> Void)?
     public let onOpenComments: (() -> Void)?
+    public let onOpenProfile: ((String) -> Void)?
 
     public init(
         activity: Activity,
@@ -101,7 +103,8 @@ public struct FeedActivityCard: View {
         canInteract: Bool = false,
         canComment: Bool = true,
         onLike: (() -> Void)? = nil,
-        onOpenComments: (() -> Void)? = nil
+        onOpenComments: (() -> Void)? = nil,
+        onOpenProfile: ((String) -> Void)? = nil
     ) {
         self.activity = activity
         self.isLiked = isLiked
@@ -110,43 +113,20 @@ public struct FeedActivityCard: View {
         self.canComment = canComment
         self.onLike = onLike
         self.onOpenComments = onOpenComments
+        self.onOpenProfile = onOpenProfile
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: UnaMetrics.space2) {
-            HStack(spacing: UnaMetrics.space3) {
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.16))
-                    Text(initials)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
+            if let actorId = activity.actor?.id, let onOpenProfile {
+                Button {
+                    onOpenProfile(actorId)
+                } label: {
+                    actorHeaderRow
                 }
-                .frame(width: UnaMetrics.avatarMD, height: UnaMetrics.avatarMD)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: UnaMetrics.space2) {
-                        Text(activity.actor?.displayName ?? "Community Member")
-                            .font(.subheadline.weight(.semibold))
-                        if activity.pinned {
-                            Label("Pinned", systemImage: "pin.fill")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.tint)
-                        }
-                    }
-                    HStack(spacing: UnaMetrics.space1) {
-                        if let handle = activity.actor?.handle, !handle.isEmpty {
-                            Text("@\(handle)")
-                        }
-                        Text("·")
-                        Text(activity.verb.rawValue)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+            } else {
+                actorHeaderRow
             }
 
             if let title = activity.cardTitle {
@@ -207,6 +187,44 @@ public struct FeedActivityCard: View {
             .font(.caption)
         }
         .unaCard()
+    }
+
+    private var actorHeaderRow: some View {
+        HStack(spacing: UnaMetrics.space3) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.16))
+                Text(initials)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
+            .frame(width: UnaMetrics.avatarMD, height: UnaMetrics.avatarMD)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: UnaMetrics.space2) {
+                    Text(activity.actor?.displayName ?? "Community Member")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if activity.pinned {
+                        Label("Pinned", systemImage: "pin.fill")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.tint)
+                    }
+                }
+                HStack(spacing: UnaMetrics.space1) {
+                    if let handle = activity.actor?.handle, !handle.isEmpty {
+                        Text("@\(handle)")
+                    }
+                    Text("·")
+                    Text(activity.verb.rawValue)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
     }
 
     private var initials: String {

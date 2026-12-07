@@ -406,4 +406,74 @@ final class UnaCoreTests: XCTestCase {
         let commentsAfterDrain = try await client.fetchComments(contentId: "c-9001").items
         XCTAssertEqual(commentsAfterDrain.count, 3)
     }
+
+    func testConversationsProfilesGraphAndSearch() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        // Conversations & messages
+        let unreadBefore = try await client.fetchUnreadMessagesCount()
+        XCTAssertEqual(unreadBefore, 1)
+
+        let conversations = try await client.fetchConversations().items
+        XCTAssertEqual(conversations.count, 1)
+        XCTAssertEqual(conversations[0].displayTitle(viewerProfileId: "7"), "Grace Hopper")
+
+        let sent = try await client.sendMessage(conversationId: "conv-1", text: "On it — pushing Wave 5B now!")
+        XCTAssertEqual(sent.text, "On it — pushing Wave 5B now!")
+
+        let thread = try await client.fetchMessages(conversationId: "conv-1").items
+        XCTAssertEqual(thread.count, 2)
+
+        try await client.markConversationRead(conversationId: "conv-1", messageId: sent.id)
+        let unreadAfter = try await client.fetchUnreadMessagesCount()
+        XCTAssertEqual(unreadAfter, 0)
+
+        let direct = try await client.startDirectConversation(profileId: "9")
+        XCTAssertEqual(direct.kind, .known(.direct))
+        XCTAssertEqual(direct.displayTitle(viewerProfileId: "7"), "Maya Chen")
+
+        // Profiles & social graph
+        let people = try await client.fetchPeople().items
+        XCTAssertEqual(people.count, 3)
+
+        let maya = try await client.fetchProfile(id: "9")
+        XCTAssertEqual(maya.handle, "maya")
+
+        let connBefore = try await client.fetchProfileConnections(id: "9")
+        XCTAssertEqual(connBefore.viewer?.following, false)
+
+        try await client.followProfile(id: "9")
+        let connFollowed = try await client.fetchProfileConnections(id: "9")
+        XCTAssertEqual(connFollowed.viewer?.following, true)
+        XCTAssertEqual(connFollowed.followers, connBefore.followers + 1)
+
+        try await client.unfollowProfile(id: "9")
+        let connUnfollowed = try await client.fetchProfileConnections(id: "9")
+        XCTAssertEqual(connUnfollowed.viewer?.following, false)
+
+        let friendRes = try await client.befriendProfile(id: "9")
+        XCTAssertEqual(friendRes.status, .known(.requested))
+        try await client.unfriendProfile(id: "9")
+        let connUnfriended = try await client.fetchProfileConnections(id: "9")
+        XCTAssertEqual(connUnfriended.viewer?.requestSent, false)
+
+        // Global search (people + content)
+        let matchedPeople = try await client.searchPeople(query: "maya").items
+        XCTAssertEqual(matchedPeople.map(\.id), ["9"])
+
+        let matchedContent = try await client.searchContent(query: "Hot Mode").items
+        XCTAssertEqual(matchedContent.count, 1)
+
+        // Realtime frame message badge & conversation extraction
+        let msgFrameJSON = #"{"type":"sync","data":{"cursor":"c12","badges":{"notifications":2,"messages":4}}}"#
+        let msgFrame = try JSONDecoder.una.decode(RealtimeFrame.self, from: Data(msgFrameJSON.utf8))
+        XCTAssertEqual(msgFrame.notificationBadgeCount, 2)
+        XCTAssertEqual(msgFrame.messagesBadgeCount, 4)
+
+        let newMsgFrameJSON = #"{"type":"messages.new","data":{"conversation_id":"conv-1"}}"#
+        let newMsgFrame = try JSONDecoder.una.decode(RealtimeFrame.self, from: Data(newMsgFrameJSON.utf8))
+        XCTAssertEqual(newMsgFrame.type, .known(.messagesNew))
+        XCTAssertEqual(newMsgFrame.conversationId, "conv-1")
+    }
 }

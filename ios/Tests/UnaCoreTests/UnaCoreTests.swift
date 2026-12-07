@@ -548,4 +548,46 @@ final class UnaCoreTests: XCTestCase {
         XCTAssertEqual(UnaDeepLink.parse(URL(string: "https://community.example/notifications")!), .alerts)
         XCTAssertEqual(UnaDeepLink.parse(URL(string: "una-rs://settings")!), .settings)
     }
+
+    func testFileBackedSyncStoreSurvivesColdRestart() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("una-ios-sync-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let fileURL = tempDir.appendingPathComponent("sync-store.json")
+
+        let store1 = FileBackedSyncStore(fileURL: fileURL)
+        XCTAssertEqual(store1.storageEngineName, "Persistent Disk")
+        try await store1.setCursor("cur-99")
+        try await store1.putDoc(name: "me", json: #"{"id":"7","name":"Ada"}"#)
+        let kept = try await store1.keep(list: "public_feed", entitiesJSON: #"[{"id":"a1"},{"id":"a2"}]"#, fresh: true)
+        XCTAssertEqual(kept, 2)
+        let write = try await store1.enqueueWrite(method: "POST", path: "/api/v1/feed-posts", body: #"{"body_html":"<p>Hi</p>"}"#, key: "k-cold-1")
+        XCTAssertEqual(write.seq, 1)
+
+        // Simulate cold restart by opening a brand-new instance at the same path
+        let store2 = FileBackedSyncStore(fileURL: fileURL)
+        let restoredCursor = try await store2.cursor()
+        let restoredDoc = try await store2.doc(name: "me")
+        let restoredList = try await store2.list(name: "public_feed", limit: 10)
+        let restoredWrites = try await store2.pendingWrites()
+        XCTAssertEqual(restoredCursor, "cur-99")
+        XCTAssertEqual(restoredDoc, #"{"id":"7","name":"Ada"}"#)
+        XCTAssertTrue(restoredList.contains("a1"))
+        XCTAssertEqual(restoredWrites.count, 1)
+        XCTAssertEqual(restoredWrites.first?.key, "k-cold-1")
+
+        // Settle write and delete user doc, verify persistence
+        try await store2.settleWrite(seq: write.seq, status: 201)
+        try await store2.deleteDoc(name: "me")
+
+        let store3 = FileBackedSyncStore(fileURL: fileURL)
+        let pendingAfter = try await store3.pendingWrites()
+        let docAfter = try await store3.doc(name: "me")
+        XCTAssertTrue(pendingAfter.isEmpty)
+        XCTAssertNil(docAfter)
+
+        try await store3.clearAll()
+        let cursorCleared = try await store3.cursor()
+        XCTAssertNil(cursorCleared)
+    }
 }

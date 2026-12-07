@@ -28,21 +28,25 @@ data class PendingSyncWrite(
  * test/preview implementation.
  */
 interface OfflineSyncStore {
+    val storageEngineName: String
     suspend fun cursor(): String?
     suspend fun setCursor(cursor: String?)
     suspend fun keep(list: String, entitiesJson: String, fresh: Boolean): Int
     suspend fun list(name: String, limit: Int): String
     suspend fun putDoc(name: String, json: String)
     suspend fun doc(name: String): String?
+    suspend fun deleteDoc(name: String)
     suspend fun applyWith(answerJson: String, toldJson: String, writeCursor: Boolean): String
     suspend fun applyFrame(frameJson: String): String?
     suspend fun enqueueWrite(method: String, path: String, body: String?, key: String): PendingSyncWrite
     suspend fun pendingWrites(): List<PendingSyncWrite>
     suspend fun settleWrite(seq: Long, status: Int)
     suspend fun prune(): Long
+    suspend fun clearAll()
 }
 
 class InMemorySyncStore : OfflineSyncStore {
+    override val storageEngineName: String = "In-Memory"
     private val mutex = Mutex()
     private var currentCursor: String? = null
     private val lists = mutableMapOf<String, MutableList<JsonElement>>()
@@ -76,6 +80,10 @@ class InMemorySyncStore : OfflineSyncStore {
     }
 
     override suspend fun doc(name: String): String? = mutex.withLock { docs[name] }
+
+    override suspend fun deleteDoc(name: String) {
+        mutex.withLock { docs.remove(name) }
+    }
 
     override suspend fun applyWith(answerJson: String, toldJson: String, writeCursor: Boolean): String {
         val parsed = runCatching { UnaJson.parseToJsonElement(answerJson) as? JsonObject }.getOrNull()
@@ -126,5 +134,14 @@ class InMemorySyncStore : OfflineSyncStore {
         val before = outbox.size
         outbox.removeAll { it.state == "failed" }
         (before - outbox.size).toLong()
+    }
+
+    override suspend fun clearAll() {
+        mutex.withLock {
+            currentCursor = null
+            lists.clear()
+            docs.clear()
+            outbox.clear()
+        }
     }
 }

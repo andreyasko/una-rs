@@ -32,10 +32,14 @@ struct UnaRSApp: App {
         }
 
         let tokenStore: any TokenStore = useFixture ? InMemoryTokenStore() : KeychainTokenStore()
+        let syncStore: any OfflineSyncStore = useFixture
+            ? InMemorySyncStore()
+            : PersistentSyncStoreFactory.openDefault()
         _session = State(
             initialValue: AppSessionModel(
                 serverURLString: serverURL,
                 useFixtureMode: useFixture,
+                syncStore: syncStore,
                 tokenStore: tokenStore
             )
         )

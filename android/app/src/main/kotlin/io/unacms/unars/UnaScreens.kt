@@ -1664,6 +1664,24 @@ fun OperatorConsoleSheet(
             }
 
             item {
+                UnaCard {
+                    Text("Offline Sync & Cache", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(UnaMetrics.space2))
+                    KeyValueRow("Storage Engine", session.storageEngineName)
+                    KeyValueRow("Sync Cursor", session.syncCursor ?: "None")
+                    KeyValueRow("Cached Feed Items", "${session.cachedFeedCount}")
+                    KeyValueRow("Pending Outbox", "${session.pendingWritesCount}")
+                    Spacer(Modifier.height(UnaMetrics.space2))
+                    OutlinedButton(
+                        onClick = { scope.launch { session.clearLocalCache() } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                    ) {
+                        Text("Clear Local Cache", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+
+            item {
                 Text(
                     "Pending Agent Approvals (${session.pendingApprovals.size})",
                     style = MaterialTheme.typography.titleMedium,

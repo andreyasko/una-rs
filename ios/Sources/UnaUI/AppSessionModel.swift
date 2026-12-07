@@ -27,6 +27,9 @@ public final class AppSessionModel {
     public private(set) var reactionDeltaByContentId: [String: Int64] = [:]
     public private(set) var pendingApprovals: [AgentApprovalInfo] = []
     public private(set) var pendingWritesCount: Int = 0
+    public private(set) var syncCursor: String?
+    public private(set) var cachedFeedCount: Int = 0
+    public private(set) var storageEngineName: String
     public private(set) var realtimeState: RealtimeConnectionState = .disconnected
     public private(set) var isLoading: Bool = false
     public private(set) var lastError: String?
@@ -59,6 +62,7 @@ public final class AppSessionModel {
         self.serverURLString = serverURLString
         self.useFixtureMode = useFixtureMode
         self.syncStore = syncStore
+        self.storageEngineName = syncStore.storageEngineName
         self.tokenStore = tokenStore
         self.fixturePlatform = FixturePlatform()
         self.cacheURL = cacheURL
@@ -182,10 +186,12 @@ public final class AppSessionModel {
         lastError = nil
         defer { isLoading = false }
 
-        // Read cached/bundled config immediately for instant UI shell
+        // Read cached/bundled config + persisted offline feed/outbox immediately
+        // so cold restarts render instantly even while offline.
         self.config = await configStore.configuration
         self.configSource = await configStore.source
         self.configETag = await configStore.etag
+        await hydrateFromOfflineStore()
 
         do {
             _ = try await configStore.refresh()
@@ -197,6 +203,42 @@ public final class AppSessionModel {
         }
 
         await refreshContent()
+    }
+
+    public func hydrateFromOfflineStore() async {
+        self.syncCursor = try? await syncStore.cursor()
+        self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+
+        if feed.isEmpty,
+           let feedJSON = try? await syncStore.list(name: "public_feed", limit: 40),
+           let cached = try? JSONDecoder.una.decode([Activity].self, from: Data(feedJSON.utf8)),
+           !cached.isEmpty
+        {
+            self.feed = cached
+            self.cachedFeedCount = cached.count
+        }
+        if conversations.isEmpty,
+           let convosJSON = try? await syncStore.list(name: "conversations", limit: 30),
+           let cached = try? JSONDecoder.una.decode([ConversationView].self, from: Data(convosJSON.utf8)),
+           !cached.isEmpty
+        {
+            self.conversations = cached
+        }
+        if currentUser == nil,
+           let token = await tokenStore.accessToken(), !token.isEmpty,
+           let meJSON = try? await syncStore.doc(name: "me"),
+           meJSON != "null",
+           let cachedMe = try? JSONDecoder.una.decode(ViewerMe.self, from: Data(meJSON.utf8))
+        {
+            self.currentUser = cachedMe
+        }
+    }
+
+    public func clearLocalCache() async {
+        try? await syncStore.clearAll()
+        self.syncCursor = nil
+        self.pendingWritesCount = 0
+        self.cachedFeedCount = 0
     }
 
     public func forceHotModeRefresh() async {
@@ -219,15 +261,23 @@ public final class AppSessionModel {
         // stale Authorization header and fail with 401.
         if let token = await tokenStore.accessToken(), !token.isEmpty {
             do {
-                self.currentUser = try await apiClient.fetchMe()
+                let me = try await apiClient.fetchMe()
+                self.currentUser = me
+                if let data = try? JSONEncoder.una.encode(me),
+                   let json = String(data: data, encoding: .utf8)
+                {
+                    try? await syncStore.putDoc(name: "me", json: json)
+                }
             } catch {
-                self.currentUser = nil
                 if isUnauthorized(error) {
+                    self.currentUser = nil
                     try? await tokenStore.saveAccessToken(nil)
+                    try? await syncStore.deleteDoc(name: "me")
                 }
             }
         } else {
             self.currentUser = nil
+            try? await syncStore.deleteDoc(name: "me")
         }
 
         async let navTask: Navigation? = try? apiClient.fetchNavigation()
@@ -256,7 +306,8 @@ public final class AppSessionModel {
             if let data = try? JSONEncoder.una.encode(feedPage.items),
                let json = String(data: data, encoding: .utf8)
             {
-                _ = try? await syncStore.keep(list: "public_feed", entitiesJSON: json, fresh: true)
+                let kept = (try? await syncStore.keep(list: "public_feed", entitiesJSON: json, fresh: true)) ?? feedPage.items.count
+                self.cachedFeedCount = kept
             }
         }
         if let approvalsPage = await approvalsTask {
@@ -315,6 +366,7 @@ public final class AppSessionModel {
         case .known(.sync):
             if let cursor = frame.syncCursor {
                 try? await syncStore.setCursor(cursor)
+                self.syncCursor = cursor
             }
             if let badge = frame.notificationBadgeCount {
                 self.unreadNotificationsCount = badge
@@ -481,6 +533,11 @@ public final class AppSessionModel {
         async let countTask: Int? = try? apiClient.fetchUnreadMessagesCount()
         if let list = await listTask {
             self.conversations = list.items
+            if let data = try? JSONEncoder.una.encode(list.items),
+               let json = String(data: data, encoding: .utf8)
+            {
+                _ = try? await syncStore.keep(list: "conversations", entitiesJSON: json, fresh: true)
+            }
         }
         if let unread = await countTask {
             self.unreadMessagesCount = unread
@@ -687,6 +744,8 @@ public final class AppSessionModel {
         self.realtimeState = .disconnected
         try? await apiClient.logout()
         try? await tokenStore.saveAccessToken(nil)
+        try? await syncStore.deleteDoc(name: "me")
+        _ = try? await syncStore.keep(list: "conversations", entitiesJSON: "[]", fresh: true)
         self.currentUser = nil
         self.notifications = []
         self.unreadNotificationsCount = 0

@@ -11,6 +11,7 @@ import io.unacms.unacore.AgentApprovalInfo
 import io.unacms.unacore.AppConfigStore
 import io.unacms.unacore.ChatMessageView
 import io.unacms.unacore.ClientConfiguration
+import io.unacms.unacore.ClientTypeInfo
 import io.unacms.unacore.CommentView
 import io.unacms.unacore.ConfigSource
 import io.unacms.unacore.ConversationLastMessage
@@ -23,8 +24,10 @@ import io.unacms.unacore.HttpTransport
 import io.unacms.unacore.InMemorySyncStore
 import io.unacms.unacore.KnownFriendStatus
 import io.unacms.unacore.KnownLoginStatus
+import io.unacms.unacore.KnownPushService
 import io.unacms.unacore.KnownRealtimeFrameType
 import io.unacms.unacore.LoginResult
+import io.unacms.unacore.MediaView
 import io.unacms.unacore.Navigation
 import io.unacms.unacore.NewCommentRequest
 import io.unacms.unacore.NewFeedPostRequest
@@ -37,9 +40,12 @@ import io.unacms.unacore.ProblemDocument
 import io.unacms.unacore.ProfileConnections
 import io.unacms.unacore.ProfileSummary
 import io.unacms.unacore.PublicTypeInfo
+import io.unacms.unacore.PushDeviceView
+import io.unacms.unacore.PushService
 import io.unacms.unacore.RealtimeClient
 import io.unacms.unacore.RealtimeConnectionState
 import io.unacms.unacore.RealtimeFrame
+import io.unacms.unacore.RegisterPushDeviceRequest
 import io.unacms.unacore.ResolvedPage
 import io.unacms.unacore.SearchContentHit
 import io.unacms.unacore.SendMessageRequest
@@ -47,6 +53,7 @@ import io.unacms.unacore.TokenStore
 import io.unacms.unacore.TypeItemView
 import io.unacms.unacore.UnaApiClient
 import io.unacms.unacore.UnaApiException
+import io.unacms.unacore.UnaDeepLink
 import io.unacms.unacore.UnaJson
 import io.unacms.unacore.UrlConnectionTransport
 import io.unacms.unacore.ViewerMe
@@ -138,11 +145,16 @@ class AppSessionState(
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
+    var selectedTab by mutableIntStateOf(0)
     var showOperatorConsole by mutableStateOf(false)
     var showNotificationsSheet by mutableStateOf(false)
     var selectedProfileId by mutableStateOf<String?>(null)
     var activeChatConversation by mutableStateOf<ConversationView?>(null)
     var pendingTwoFactorChallenge by mutableStateOf<String?>(null)
+    var deepLinkedType by mutableStateOf<ClientTypeInfo?>(null)
+    var deepLinkedSearchQuery by mutableStateOf<String?>(null)
+    var registeredPushDevice by mutableStateOf<PushDeviceView?>(null)
+        private set
 
     private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val realtimeClient = RealtimeClient()
@@ -350,23 +362,86 @@ class AppSessionState(
         }
     }
 
+    fun resolveUrl(path: String?): String? = apiClient.resolveUrl(path)
+
+    suspend fun uploadMedia(data: ByteArray, filename: String, mimeType: String): MediaView =
+        apiClient.uploadMedia(data = data, filename = filename, mimeType = mimeType)
+
+    suspend fun registerPushDevice(
+        token: String,
+        provider: PushService = OpenEnum.Known(KnownPushService.Fcm),
+        appId: String = "io.unacms.unars",
+        locale: String = java.util.Locale.getDefault().toLanguageTag(),
+    ): PushDeviceView {
+        val device = apiClient.registerPushDevice(
+            RegisterPushDeviceRequest(provider = provider, token = token, app = appId, locale = locale)
+        )
+        registeredPushDevice = device
+        prefs.edit().putString("push_device_id", device.id).apply()
+        return device
+    }
+
+    suspend fun unregisterPushDevice() {
+        val deviceId = registeredPushDevice?.id ?: prefs.getString("push_device_id", null)
+        if (!deviceId.isNullOrEmpty()) {
+            runCatching { apiClient.unregisterPushDevice(deviceId) }
+        }
+        registeredPushDevice = null
+        prefs.edit().remove("push_device_id").apply()
+    }
+
+    suspend fun handleDeepLink(rawUrl: String) {
+        when (val target = UnaDeepLink.parse(rawUrl)) {
+            UnaDeepLink.Home -> selectedTab = 0
+            UnaDeepLink.Feed -> selectedTab = 1
+            UnaDeepLink.ChatInbox -> selectedTab = 2
+            is UnaDeepLink.ChatThread -> {
+                selectedTab = 2
+                val existing = conversations.firstOrNull { it.id == target.conversationId }
+                if (existing != null) {
+                    activeChatConversation = existing
+                } else {
+                    loadConversations()
+                    conversations.firstOrNull { it.id == target.conversationId }?.let {
+                        activeChatConversation = it
+                    }
+                }
+            }
+            is UnaDeepLink.Profile -> selectedProfileId = target.profileId
+            is UnaDeepLink.CustomType -> {
+                selectedTab = 3
+                config.types.firstOrNull { it.typeKey == target.typeKey }?.let {
+                    deepLinkedType = it
+                }
+            }
+            is UnaDeepLink.Explore -> {
+                selectedTab = 3
+                deepLinkedSearchQuery = target.query
+            }
+            UnaDeepLink.Alerts -> showNotificationsSheet = true
+            UnaDeepLink.Settings -> selectedTab = 4
+            null -> {}
+        }
+    }
+
     suspend fun drainOutbox(): OutboxDrainResult {
         val result = outboxPumper.drain()
         pendingWritesCount = result.remaining
         return result
     }
 
-    suspend fun publishFeedPost(text: String, audience: String = "public") {
+    suspend fun publishFeedPost(text: String, mediaIds: List<String> = emptyList(), audience: String = "public") {
         val keyId = UUID.randomUUID().toString()
+        val ids = mediaIds.takeIf { it.isNotEmpty() }
         try {
-            val created = apiClient.createFeedPost(text = text, audience = audience, idempotencyKey = keyId)
+            val created = apiClient.createFeedPost(text = text, mediaIds = ids, audience = audience, idempotencyKey = keyId)
             feed = listOf(created) + feed
         } catch (e: Exception) {
             runCatching {
                 syncStore.enqueueWrite(
                     method = "POST",
                     path = "/api/v1/feed-posts",
-                    body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, audience)),
+                    body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, ids, audience)),
                     key = keyId,
                 )
                 pendingWritesCount = syncStore.pendingWrites().size
@@ -475,15 +550,27 @@ class AppSessionState(
     suspend fun fetchMessages(conversationId: String): List<ChatMessageView> =
         apiClient.fetchMessages(conversationId).items
 
-    suspend fun sendMessage(conversationId: String, text: String): ChatMessageView {
+    suspend fun sendMessage(conversationId: String, text: String, mediaIds: List<String> = emptyList()): ChatMessageView {
         val keyId = UUID.randomUUID().toString()
+        val trimmed = text.trim().takeIf { it.isNotEmpty() }
+        val ids = mediaIds.takeIf { it.isNotEmpty() }
         return try {
-            val created = apiClient.sendMessage(conversationId = conversationId, text = text, idempotencyKey = keyId)
+            val created = apiClient.sendMessage(
+                conversationId = conversationId,
+                text = trimmed,
+                mediaIds = ids,
+                idempotencyKey = keyId,
+            )
             val idx = conversations.indexOfFirst { it.id == conversationId }
             if (idx >= 0) {
                 conversations = conversations.toMutableList().also { list ->
                     list[idx] = list[idx].copy(
-                        lastMessage = ConversationLastMessage(created.id, created.author?.id, created.text, created.createdAt),
+                        lastMessage = ConversationLastMessage(
+                            created.id,
+                            created.author?.id,
+                            created.text.ifEmpty { "Sent an attachment" },
+                            created.createdAt,
+                        ),
                         updatedAt = created.createdAt,
                     )
                 }
@@ -494,7 +581,7 @@ class AppSessionState(
                 syncStore.enqueueWrite(
                     method = "POST",
                     path = "/api/v1/conversations/$conversationId/messages",
-                    body = UnaJson.encodeToString(SendMessageRequest(text)),
+                    body = UnaJson.encodeToString(SendMessageRequest(text = trimmed, mediaIds = ids)),
                     key = keyId,
                 )
                 pendingWritesCount = syncStore.pendingWrites().size
@@ -635,6 +722,7 @@ class AppSessionState(
     }
 
     suspend fun signOut() {
+        unregisterPushDevice()
         realtimeClient.stop()
         realtimeState = RealtimeConnectionState.Disconnected
         runCatching { apiClient.logout() }

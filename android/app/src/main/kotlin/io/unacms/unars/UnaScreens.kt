@@ -1,5 +1,8 @@
 package io.unacms.unars
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Terminal
@@ -69,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,7 +88,9 @@ import io.unacms.unacore.FormField
 import io.unacms.unacore.FormSpec
 import io.unacms.unacore.KnownBlockKind
 import io.unacms.unacore.KnownFormWidget
+import io.unacms.unacore.KnownPushService
 import io.unacms.unacore.KnownTypeFieldKind
+import io.unacms.unacore.MediaView
 import io.unacms.unacore.NotificationView
 import io.unacms.unacore.OpenEnum
 import io.unacms.unacore.PublicTypeInfo
@@ -109,7 +116,6 @@ private enum class RootTab(val label: String, val iconName: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnaRootScreen(session: AppSessionState) {
-    var selectedTab by remember { mutableIntStateOf(0) }
     var selectedType by remember { mutableStateOf<ClientTypeInfo?>(null) }
     var showPostComposer by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -118,6 +124,13 @@ fun UnaRootScreen(session: AppSessionState) {
 
     LaunchedEffect(Unit) {
         session.bootstrap()
+    }
+
+    LaunchedEffect(session.deepLinkedType) {
+        session.deepLinkedType?.let { linked ->
+            selectedType = linked
+            session.deepLinkedType = null
+        }
     }
 
     val activeChat = session.activeChatConversation
@@ -140,7 +153,7 @@ fun UnaRootScreen(session: AppSessionState) {
         return
     }
 
-    val currentTab = RootTab.entries[selectedTab]
+    val currentTab = RootTab.entries[session.selectedTab.coerceIn(0, RootTab.entries.lastIndex)]
     val title = if (currentTab == RootTab.Home) session.config.site.name else currentTab.label
 
     Scaffold(
@@ -180,8 +193,8 @@ fun UnaRootScreen(session: AppSessionState) {
             NavigationBar {
                 RootTab.entries.forEachIndexed { index, tab ->
                     NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        selected = session.selectedTab == index,
+                        onClick = { session.selectedTab = index },
                         icon = {
                             val badgeCount = when (tab) {
                                 RootTab.Chat -> session.unreadMessagesCount
@@ -220,7 +233,7 @@ fun UnaRootScreen(session: AppSessionState) {
                 RootTab.Chat -> ChatInboxScreen(
                     session = session,
                     onOpenConversation = { session.activeChatConversation = it },
-                    onGoHome = { selectedTab = 0 },
+                    onGoHome = { session.selectedTab = 0 },
                     onStartNewChat = { showNewChatDialog = true },
                 )
                 RootTab.Explore -> ExploreScreen(
@@ -386,7 +399,7 @@ private fun HomeTabContent(
             contentPadding = PaddingValues(UnaMetrics.space4),
             verticalArrangement = Arrangement.spacedBy(UnaMetrics.space4),
         ) {
-            item { SignedInBannerCard(user = user) }
+            item { SignedInBannerCard(user = user, avatarUrl = session.resolveUrl(user.activeProfile?.avatar)) }
             if (page != null) {
                 val nonLoginBlocks = page.cells.flatMap { it.blocks }
                     .filter { it.endpoint != "/api/v1/forms/identity.login" }
@@ -405,6 +418,7 @@ private fun HomeTabContent(
                 items(session.feed.take(10), key = { it.id }) { item ->
                     FeedActivityCard(
                         activity = item,
+                        resolveUrl = { session.resolveUrl(it) },
                         isLiked = session.isLiked(item),
                         reactionCount = session.displayedReactionCount(item),
                         canInteract = session.config.features.reactionsEnabled,
@@ -746,6 +760,7 @@ fun FeedScreen(
             items(session.feed, key = { it.id }) { item ->
                 FeedActivityCard(
                     activity = item,
+                    resolveUrl = { session.resolveUrl(it) },
                     isLiked = session.isLiked(item),
                     reactionCount = session.displayedReactionCount(item),
                     canInteract = session.currentUser != null && session.config.features.reactionsEnabled,
@@ -762,6 +777,7 @@ fun FeedScreen(
 @Composable
 fun FeedActivityCard(
     activity: Activity,
+    resolveUrl: (String?) -> String? = { null },
     isLiked: Boolean = false,
     reactionCount: Long = activity.statsSummary?.reactions ?: 0L,
     canInteract: Boolean = false,
@@ -772,7 +788,6 @@ fun FeedActivityCard(
 ) {
     val actorName = activity.actor?.displayName ?: "Community Member"
     val actorId = activity.actor?.id
-    val initials = actorName.replace("@", "").take(2).uppercase()
     val shortDate = activity.createdAt.take(10)
 
     UnaCard {
@@ -789,15 +804,11 @@ fun FeedActivityCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(UnaMetrics.avatarMD)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(initials, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+            UnaAvatarView(
+                url = resolveUrl(activity.actor?.resolvedAvatarPath),
+                fallbackName = actorName,
+                size = UnaMetrics.avatarMD,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(actorName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 val subtitle = buildString {
@@ -828,6 +839,12 @@ fun FeedActivityCard(
             )
         } else if (title == null) {
             Text(activity.summaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        val media = activity.mediaAttachments
+        if (media.isNotEmpty()) {
+            Spacer(Modifier.height(UnaMetrics.space2))
+            UnaMediaGalleryView(items = media, resolveUrl = resolveUrl)
         }
 
         Spacer(Modifier.height(UnaMetrics.space2))
@@ -881,10 +898,33 @@ private fun PostComposerDialog(
     session: AppSessionState,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var text by remember { mutableStateOf("") }
+    var uploadedMedia by remember { mutableStateOf<List<MediaView>>(emptyList()) }
+    var isUploading by remember { mutableStateOf(false) }
     var isPublishing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isUploading = true
+            errorMessage = null
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Unable to read selected media.")
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                val ext = if (mime.contains("png")) "png" else if (mime.contains("video")) "mp4" else "jpg"
+                val uploaded = session.uploadMedia(bytes, "upload.$ext", mime)
+                uploadedMedia = uploadedMedia + uploaded
+            } catch (e: Exception) {
+                errorMessage = "Upload failed: ${e.message ?: "error"}"
+            } finally {
+                isUploading = false
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -895,10 +935,41 @@ private fun PostComposerDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text("What's new?") },
-                    minLines = 4,
-                    maxLines = 8,
+                    minLines = 3,
+                    maxLines = 7,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (session.config.features.uploadsEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            enabled = !isUploading,
+                            onClick = {
+                                mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            modifier = Modifier.heightIn(min = UnaMetrics.minTouchTarget),
+                        ) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(UnaMetrics.space1))
+                            Text(if (isUploading) "Uploading…" else "Add Photo")
+                        }
+                        if (uploadedMedia.isNotEmpty()) {
+                            TextButton(onClick = { uploadedMedia = emptyList() }) {
+                                Text("Clear (${uploadedMedia.size})")
+                            }
+                        }
+                    }
+                    if (uploadedMedia.isNotEmpty()) {
+                        UnaMediaGalleryView(
+                            items = uploadedMedia,
+                            resolveUrl = { session.resolveUrl(it) },
+                            compact = true,
+                        )
+                    }
+                }
                 errorMessage?.let { err ->
                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -906,13 +977,16 @@ private fun PostComposerDialog(
         },
         confirmButton = {
             Button(
-                enabled = text.trim().isNotEmpty() && !isPublishing,
+                enabled = (text.trim().isNotEmpty() || uploadedMedia.isNotEmpty()) && !isPublishing && !isUploading,
                 onClick = {
                     scope.launch {
                         isPublishing = true
                         errorMessage = null
                         try {
-                            session.publishFeedPost(text.trim())
+                            session.publishFeedPost(
+                                text = text.trim(),
+                                mediaIds = uploadedMedia.map { it.id },
+                            )
                             onDismiss()
                         } catch (e: Exception) {
                             errorMessage = "Queued offline or failed: ${e.message ?: "error"}"
@@ -1486,6 +1560,43 @@ private fun SettingsOverviewScreen(session: AppSessionState) {
         }
 
         item {
+            UnaCard {
+                Text("Push Notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(UnaMetrics.space2))
+                val providers = session.config.push.providers
+                KeyValueRow("Server Providers", if (providers.isEmpty()) "None configured" else providers.joinToString(", "))
+                KeyValueRow("Device Status", if (session.registeredPushDevice != null) "Registered" else "Not registered")
+                if (session.currentUser != null && providers.contains("fcm")) {
+                    Spacer(Modifier.height(UnaMetrics.space2))
+                    if (session.registeredPushDevice != null) {
+                        OutlinedButton(
+                            onClick = { scope.launch { session.unregisterPushDevice() } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                        ) {
+                            Text("Unregister This Device", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        session.registerPushDevice(
+                                            token = "fcm-${java.util.UUID.randomUUID().toString().replace("-", "")}",
+                                            provider = OpenEnum.Known(KnownPushService.Fcm),
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                        ) {
+                            Text("Register FCM Device")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
             Button(
                 onClick = { session.showOperatorConsole = true },
                 modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
@@ -1636,21 +1747,13 @@ fun OperatorConsoleSheet(
 }
 
 @Composable
-private fun SignedInBannerCard(user: ViewerMe) {
+private fun SignedInBannerCard(user: ViewerMe, avatarUrl: String? = null) {
     UnaCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(UnaMetrics.avatarLG)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(user.displayName.take(2).uppercase(), style = MaterialTheme.typography.titleSmall)
-            }
+            UnaAvatarView(url = avatarUrl, fallbackName = user.displayName, size = UnaMetrics.avatarLG)
             Column {
                 Text("Welcome, ${user.displayName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 val subtitle = user.activeProfile?.handle?.takeIf { it.isNotEmpty() }?.let { "@$it · ${user.account.email}" }

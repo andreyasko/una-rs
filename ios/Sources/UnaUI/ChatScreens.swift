@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(iOS) && canImport(PhotosUI)
+import PhotosUI
+#endif
 import UnaCore
 
 public struct ChatInboxScreen: View {
@@ -47,7 +50,8 @@ public struct ChatInboxScreen: View {
                         } label: {
                             ConversationRowCard(
                                 conversation: conversation,
-                                viewerProfileId: session.currentUser?.activeProfile?.id
+                                viewerProfileId: session.currentUser?.activeProfile?.id,
+                                resolveURL: { session.resolveURL($0) }
                             )
                         }
                         .buttonStyle(.plain)
@@ -83,19 +87,14 @@ public struct ChatInboxScreen: View {
 private struct ConversationRowCard: View {
     let conversation: ConversationView
     let viewerProfileId: String?
+    let resolveURL: (String?) -> URL?
 
     var body: some View {
         let title = conversation.displayTitle(viewerProfileId: viewerProfileId)
+        let peerAvatar = conversation.members.first(where: { $0.id != viewerProfileId })?.avatar
+            ?? conversation.members.first?.avatar
         HStack(spacing: UnaMetrics.space3) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.16))
-                Text(String(title.replacingOccurrences(of: "@", with: "").prefix(2)).uppercased())
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-            .frame(width: UnaMetrics.avatarLG, height: UnaMetrics.avatarLG)
-            .accessibilityHidden(true)
+            UnaAvatarView(url: resolveURL(peerAvatar), fallbackName: title, size: UnaMetrics.avatarLG)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
@@ -147,9 +146,14 @@ public struct ChatThreadView: View {
 
     @State private var messages: [ChatMessageView] = []
     @State private var draft = ""
+    @State private var pendingMedia: [MediaView] = []
+    @State private var isUploadingMedia = false
     @State private var isLoading = true
     @State private var isSending = false
     @State private var errorMessage: String?
+    #if os(iOS) && canImport(PhotosUI)
+    @State private var pickedPhoto: PhotosPickerItem?
+    #endif
 
     public init(conversation: ConversationView, session: AppSessionModel) {
         self.conversation = conversation
@@ -196,7 +200,8 @@ public struct ChatThreadView: View {
                             ForEach(orderedMessages) { msg in
                                 MessageBubbleRow(
                                     message: msg,
-                                    isMine: msg.author?.id == viewerProfileId
+                                    isMine: msg.author?.id == viewerProfileId,
+                                    resolveURL: { session.resolveURL($0) }
                                 )
                                 .id(msg.id)
                             }
@@ -215,7 +220,43 @@ public struct ChatThreadView: View {
             }
 
             Divider()
+            if !pendingMedia.isEmpty {
+                HStack(spacing: UnaMetrics.space2) {
+                    Image(systemName: "photo.fill")
+                        .foregroundStyle(.tint)
+                    Text("\(pendingMedia.count) attachment(s) ready")
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    Button("Clear", role: .destructive) {
+                        pendingMedia.removeAll()
+                    }
+                    .font(.caption)
+                }
+                .padding(.horizontal, UnaMetrics.space4)
+                .padding(.top, UnaMetrics.space2)
+                .background(Color.unaSurface)
+            }
             HStack(spacing: UnaMetrics.space2) {
+                #if os(iOS) && canImport(PhotosUI)
+                if session.config.features.uploadsEnabled {
+                    PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                        if isUploadingMedia {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "photo.badge.plus")
+                                .font(.title3)
+                        }
+                    }
+                    .frame(minWidth: UnaMetrics.minTouchTarget, minHeight: UnaMetrics.minTouchTarget)
+                    .disabled(isUploadingMedia)
+                    .accessibilityLabel("Attach photo")
+                    .onChange(of: pickedPhoto) { _, item in
+                        guard let item else { return }
+                        Task { await uploadAttachment(item) }
+                    }
+                }
+                #endif
+
                 TextField("Message…", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
@@ -232,7 +273,7 @@ public struct ChatThreadView: View {
                     }
                 }
                 .frame(minWidth: UnaMetrics.minTouchTarget, minHeight: UnaMetrics.minTouchTarget)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                .disabled((draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingMedia.isEmpty) || isSending || isUploadingMedia)
                 .accessibilityLabel("Send message")
             }
             .padding(.horizontal, UnaMetrics.space4)
@@ -267,16 +308,42 @@ public struct ChatThreadView: View {
         }
     }
 
+    #if os(iOS) && canImport(PhotosUI)
+    private func uploadAttachment(_ item: PhotosPickerItem) async {
+        isUploadingMedia = true
+        errorMessage = nil
+        defer {
+            isUploadingMedia = false
+            pickedPhoto = nil
+        }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                errorMessage = "Could not read selected image."
+                return
+            }
+            let uploaded = try await session.uploadMedia(data: data, filename: "chat-photo.jpg", mimeType: "image/jpeg")
+            pendingMedia.append(uploaded)
+        } catch {
+            errorMessage = "Upload failed: \(error.localizedDescription)"
+        }
+    }
+    #endif
+
     private func send() async {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || !pendingMedia.isEmpty else { return }
         isSending = true
         errorMessage = nil
         defer { isSending = false }
         do {
-            let sent = try await session.sendMessage(conversationId: conversation.id, text: trimmed)
+            let sent = try await session.sendMessage(
+                conversationId: conversation.id,
+                text: trimmed,
+                mediaIds: pendingMedia.map(\.id)
+            )
             messages.append(sent)
             draft = ""
+            pendingMedia.removeAll()
         } catch {
             errorMessage = "Queued offline or failed: \(error.localizedDescription)"
         }
@@ -286,6 +353,7 @@ public struct ChatThreadView: View {
 private struct MessageBubbleRow: View {
     let message: ChatMessageView
     let isMine: Bool
+    let resolveURL: (String?) -> URL?
 
     var body: some View {
         HStack {
@@ -299,20 +367,27 @@ private struct MessageBubbleRow: View {
                         .padding(.horizontal, 4)
                 }
 
-                Text(message.deleted ? "Message deleted" : message.text)
-                    .font(.body)
-                    .italic(message.deleted)
-                    .foregroundStyle(isMine ? .white : .primary)
-                    .padding(.horizontal, UnaMetrics.space3)
-                    .padding(.vertical, UnaMetrics.space2)
-                    .background(
-                        RoundedRectangle(cornerRadius: UnaMetrics.radiusCard, style: .continuous)
-                            .fill(isMine ? Color.accentColor : Color.unaSurface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: UnaMetrics.radiusCard, style: .continuous)
-                            .stroke(isMine ? Color.clear : Color.unaBorder, lineWidth: 1)
-                    )
+                if !message.deleted && !message.media.isEmpty {
+                    UnaMediaGalleryView(items: message.media, resolveURL: resolveURL, compact: true)
+                        .frame(maxWidth: 240)
+                }
+
+                if message.deleted || !message.text.isEmpty {
+                    Text(message.deleted ? "Message deleted" : message.text)
+                        .font(.body)
+                        .italic(message.deleted)
+                        .foregroundStyle(isMine ? .white : .primary)
+                        .padding(.horizontal, UnaMetrics.space3)
+                        .padding(.vertical, UnaMetrics.space2)
+                        .background(
+                            RoundedRectangle(cornerRadius: UnaMetrics.radiusCard, style: .continuous)
+                                .fill(isMine ? Color.accentColor : Color.unaSurface)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: UnaMetrics.radiusCard, style: .continuous)
+                                .stroke(isMine ? Color.clear : Color.unaBorder, lineWidth: 1)
+                        )
+                }
 
                 Text(shortTime)
                     .font(.caption2)

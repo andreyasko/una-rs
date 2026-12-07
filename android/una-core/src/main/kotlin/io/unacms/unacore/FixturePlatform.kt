@@ -283,6 +283,24 @@ class FixturePlatform : HttpTransport {
         )
     )
 
+    private val mediaItems = mutableMapOf(
+        "m-1" to MediaView(
+            id = "m-1",
+            kind = OpenEnum.Known(KnownMediaKind.Image),
+            mime = "image/jpeg",
+            size = 48_200L,
+            width = 1200,
+            height = 800,
+            state = OpenEnum.Known(KnownMediaState.Ready),
+            originalName = "hot-mode-preview.jpg",
+            url = "/api/v1/images/m-1",
+            downloadUrl = "/api/v1/files/m/m-1/hot-mode-preview.jpg",
+            variants = mapOf("medium" to MediaVariant("/api/v1/images/m-1?v=medium", 800, 533)),
+        )
+    )
+
+    private val pushDevices = mutableMapOf<String, PushDeviceView>()
+
     private val approvals = mutableListOf(
         AgentApprovalInfo(
             id = "appr-1",
@@ -441,8 +459,13 @@ class FixturePlatform : HttpTransport {
                 val body = request.body?.toString(StandardCharsets.UTF_8)
                     ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
                 val req = UnaJson.decodeFromString(NewFeedPostRequest.serializer(), body)
-                val stripped = req.bodyHtml.replace(Regex("<[^>]+>"), "")
+                val stripped = (req.bodyHtml ?: "").replace(Regex("<[^>]+>"), "")
                 val cid = "c-${nextItemId++}"
+                val attachedMedia = (req.mediaIds ?: emptyList()).mapNotNull { mediaItems[it] }
+                val encodedMedia = UnaJson.encodeToJsonElement(
+                    kotlinx.serialization.builtins.ListSerializer(MediaView.serializer()),
+                    attachedMedia,
+                )
                 val created = Activity(
                     id = "act-${nextItemId++}",
                     verb = OpenEnum.Known(KnownActivityVerb.Posted),
@@ -453,6 +476,7 @@ class FixturePlatform : HttpTransport {
                             "id" to JsonPrimitive(cid),
                             "kind" to JsonPrimitive("feed_post"),
                             "card" to JsonObject(mapOf("text" to JsonPrimitive(stripped))),
+                            "media" to encodedMedia,
                             "stats" to JsonObject(
                                 mapOf(
                                     "reactions" to JsonPrimitive(0),
@@ -465,6 +489,71 @@ class FixturePlatform : HttpTransport {
                 )
                 feed.add(0, created)
                 jsonResponse(created, status = 201)
+            }
+
+            request.method == "POST" && path == "/api/v1/uploads" -> {
+                val body = request.body
+                if (body == null || body.isEmpty()) {
+                    return@withLock problemResponse(422, "invalid_input", "Missing upload file")
+                }
+                val mediaId = "m-${nextItemId++}"
+                val headerSnippet = body.copyOfRange(0, body.size.coerceAtMost(512)).toString(StandardCharsets.UTF_8)
+                val isVideo = headerSnippet.contains("video/")
+                val created = MediaView(
+                    id = mediaId,
+                    kind = OpenEnum.Known(if (isVideo) KnownMediaKind.Video else KnownMediaKind.Image),
+                    mime = if (isVideo) "video/mp4" else "image/jpeg",
+                    size = body.size.toLong(),
+                    width = 1080,
+                    height = 720,
+                    state = OpenEnum.Known(KnownMediaState.Ready),
+                    originalName = if (isVideo) "clip.mp4" else "photo.jpg",
+                    durationMs = if (isVideo) 5400 else null,
+                    url = "/api/v1/images/$mediaId",
+                    downloadUrl = "/api/v1/files/m/$mediaId/upload",
+                    variants = if (isVideo) {
+                        mapOf("poster" to MediaVariant("/api/v1/images/$mediaId?v=poster", 1080, 720))
+                    } else {
+                        mapOf("medium" to MediaVariant("/api/v1/images/$mediaId?v=medium", 800, 533))
+                    },
+                )
+                mediaItems[mediaId] = created
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/media/") -> {
+                val id = path.removePrefix("/api/v1/media/")
+                val item = mediaItems[id]
+                if (item != null) jsonResponse(item) else problemResponse(404, "not_found", "Media not found")
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/media/") -> {
+                val id = path.removePrefix("/api/v1/media/")
+                mediaItems.remove(id)
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "POST" && path == "/api/v1/me/push-devices" -> {
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing push device payload")
+                val req = UnaJson.decodeFromString(RegisterPushDeviceRequest.serializer(), body)
+                val id = "pd-${nextItemId++}"
+                val device = PushDeviceView(
+                    id = id,
+                    provider = req.provider,
+                    app = req.app,
+                    locale = req.locale,
+                    createdAt = "2026-12-07T12:00:00Z",
+                    lastUsedAt = "2026-12-07T12:00:00Z",
+                )
+                pushDevices[id] = device
+                jsonResponse(device, status = 201)
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/me/push-devices/") -> {
+                val id = path.removePrefix("/api/v1/me/push-devices/")
+                pushDevices.remove(id)
+                HttpResponse(statusCode = 204)
             }
 
             request.method == "PUT" && path.startsWith("/api/v1/content/") && path.endsWith("/reaction") -> {
@@ -561,19 +650,27 @@ class FixturePlatform : HttpTransport {
                 val body = request.body?.toString(StandardCharsets.UTF_8)
                     ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
                 val req = UnaJson.decodeFromString(SendMessageRequest.serializer(), body)
+                val attachedMedia = (req.mediaIds ?: emptyList()).mapNotNull { mediaItems[it] }
+                val textVal = req.text ?: ""
                 val created = ChatMessageView(
                     id = "msg-${nextItemId++}",
                     conversationId = id,
                     author = people.first(),
-                    bodyHtml = "<p>${req.text}</p>",
-                    text = req.text,
+                    bodyHtml = if (textVal.isEmpty()) "" else "<p>$textVal</p>",
+                    text = textVal,
+                    media = attachedMedia,
                     createdAt = "2026-12-07T10:05:00Z",
                 )
                 messagesByConversationId.getOrPut(id) { mutableListOf() }.add(created)
                 val idx = conversations.indexOfFirst { it.id == id }
                 if (idx >= 0) {
                     conversations[idx] = conversations[idx].copy(
-                        lastMessage = ConversationLastMessage(created.id, "7", created.text, created.createdAt),
+                        lastMessage = ConversationLastMessage(
+                            created.id,
+                            "7",
+                            textVal.ifEmpty { "Sent an attachment" },
+                            created.createdAt,
+                        ),
                         updatedAt = created.createdAt,
                     )
                 }

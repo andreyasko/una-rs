@@ -1,5 +1,8 @@
 package io.unacms.unars
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -56,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import io.unacms.unacore.ChatMessageView
 import io.unacms.unacore.ClientTypeInfo
 import io.unacms.unacore.ConversationView
+import io.unacms.unacore.MediaView
 import io.unacms.unacore.ProfileConnections
 import io.unacms.unacore.ProfileSummary
 import io.unacms.unacore.SearchContentHit
@@ -126,6 +132,7 @@ fun ChatInboxScreen(
                 ConversationRowCard(
                     conversation = convo,
                     viewerProfileId = viewerProfileId,
+                    resolveUrl = { session.resolveUrl(it) },
                     onClick = { onOpenConversation(convo) },
                 )
             }
@@ -137,10 +144,12 @@ fun ChatInboxScreen(
 private fun ConversationRowCard(
     conversation: ConversationView,
     viewerProfileId: String?,
+    resolveUrl: (String?) -> String?,
     onClick: () -> Unit,
 ) {
     val title = conversation.displayTitle(viewerProfileId)
-    val initials = title.replace("@", "").take(2).uppercase()
+    val peerAvatar = conversation.members.firstOrNull { it.id != viewerProfileId }?.avatar
+        ?: conversation.members.firstOrNull()?.avatar
     val preview = when {
         conversation.lastMessage == null -> "No messages yet"
         conversation.lastMessage?.deleted == true -> "Message deleted"
@@ -154,15 +163,7 @@ private fun ConversationRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(UnaMetrics.avatarLG)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(initials, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+            UnaAvatarView(url = resolveUrl(peerAvatar), fallbackName = title, size = UnaMetrics.avatarLG)
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -216,14 +217,37 @@ fun ChatThreadScreen(
     session: AppSessionState,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val viewerProfileId = session.currentUser?.activeProfile?.id
     var messages by remember(conversation.id) { mutableStateOf<List<ChatMessageView>>(emptyList()) }
     var draft by remember(conversation.id) { mutableStateOf("") }
+    var pendingMedia by remember(conversation.id) { mutableStateOf<List<MediaView>>(emptyList()) }
+    var isUploading by remember(conversation.id) { mutableStateOf(false) }
     var isLoading by remember(conversation.id) { mutableStateOf(true) }
     var isSending by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isUploading = true
+            errorMessage = null
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Unable to read selected image.")
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                val ext = if (mime.contains("png")) "png" else "jpg"
+                val uploaded = session.uploadMedia(bytes, "chat-photo.$ext", mime)
+                pendingMedia = pendingMedia + uploaded
+            } catch (e: Exception) {
+                errorMessage = "Upload failed: ${e.message ?: "error"}"
+            } finally {
+                isUploading = false
+            }
+        }
+    }
 
     val orderedMessages = remember(messages) {
         messages.sortedWith(compareBy<ChatMessageView> { it.createdAt }.thenBy { it.id })
@@ -286,6 +310,24 @@ fun ChatThreadScreen(
             Surface(tonalElevation = 2.dp) {
                 Column {
                     HorizontalDivider()
+                    if (pendingMedia.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = UnaMetrics.space4, vertical = UnaMetrics.space1),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${pendingMedia.size} attachment(s) ready",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            TextButton(onClick = { pendingMedia = emptyList() }) {
+                                Text("Clear")
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -293,6 +335,17 @@ fun ChatThreadScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space2),
                     ) {
+                        if (session.config.features.uploadsEnabled) {
+                            IconButton(
+                                enabled = !isUploading,
+                                onClick = {
+                                    mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                modifier = Modifier.size(UnaMetrics.minTouchTarget),
+                            ) {
+                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Attach photo")
+                            }
+                        }
                         OutlinedTextField(
                             value = draft,
                             onValueChange = { draft = it },
@@ -301,16 +354,18 @@ fun ChatThreadScreen(
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
-                            enabled = draft.trim().isNotEmpty() && !isSending,
+                            enabled = (draft.trim().isNotEmpty() || pendingMedia.isNotEmpty()) && !isSending && !isUploading,
                             onClick = {
                                 val text = draft.trim()
+                                val mediaIds = pendingMedia.map { it.id }
                                 scope.launch {
                                     isSending = true
                                     errorMessage = null
                                     try {
-                                        val sent = session.sendMessage(conversation.id, text)
+                                        val sent = session.sendMessage(conversation.id, text, mediaIds)
                                         messages = messages + sent
                                         draft = ""
+                                        pendingMedia = emptyList()
                                     } catch (e: Exception) {
                                         errorMessage = "Queued offline or failed: ${e.message ?: "error"}"
                                     } finally {
@@ -363,7 +418,11 @@ fun ChatThreadScreen(
             } else {
                 items(orderedMessages, key = { it.id }) { msg ->
                     val isMine = msg.author?.id == viewerProfileId
-                    MessageBubbleRow(message = msg, isMine = isMine)
+                    MessageBubbleRow(
+                        message = msg,
+                        isMine = isMine,
+                        resolveUrl = { session.resolveUrl(it) },
+                    )
                 }
             }
         }
@@ -371,7 +430,11 @@ fun ChatThreadScreen(
 }
 
 @Composable
-private fun MessageBubbleRow(message: ChatMessageView, isMine: Boolean) {
+private fun MessageBubbleRow(
+    message: ChatMessageView,
+    isMine: Boolean,
+    resolveUrl: (String?) -> String?,
+) {
     val shortTime = if (message.createdAt.length >= 16) {
         message.createdAt.substring(11, 16)
     } else {
@@ -395,17 +458,23 @@ private fun MessageBubbleRow(message: ChatMessageView, isMine: Boolean) {
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(UnaMetrics.radiusCard),
-                color = if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Text(
-                    text = if (message.deleted) "Message deleted" else message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
-                    color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = UnaMetrics.space3, vertical = UnaMetrics.space2),
-                )
+            if (!message.deleted && message.media.isNotEmpty()) {
+                UnaMediaGalleryView(items = message.media, resolveUrl = resolveUrl, compact = true)
+                Spacer(Modifier.height(4.dp))
+            }
+            if (message.deleted || message.text.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(UnaMetrics.radiusCard),
+                    color = if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Text(
+                        text = if (message.deleted) "Message deleted" else message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
+                        color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = UnaMetrics.space3, vertical = UnaMetrics.space2),
+                    )
+                }
             }
             Text(
                 text = shortTime,
@@ -534,6 +603,14 @@ fun ExploreScreen(
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(session.deepLinkedSearchQuery) {
+        val incoming = session.deepLinkedSearchQuery
+        if (!incoming.isNullOrEmpty()) {
+            query = incoming
+            session.deepLinkedSearchQuery = null
+        }
+    }
+
     val trimmedQuery = query.trim()
 
     LaunchedEffect(trimmedQuery) {
@@ -607,7 +684,11 @@ fun ExploreScreen(
                         Text("People (${peopleResults.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
                     items(peopleResults, key = { "sp-${it.id}" }) { person ->
-                        ProfileDirectoryCard(person = person, onClick = { onOpenProfile(person.id) })
+                        ProfileDirectoryCard(
+                            person = person,
+                            avatarUrl = session.resolveUrl(person.avatar),
+                            onClick = { onOpenProfile(person.id) },
+                        )
                     }
                 }
                 if (contentResults.isNotEmpty()) {
@@ -698,7 +779,11 @@ fun ExploreScreen(
                 }
             } else {
                 items(session.people, key = { "p-${it.id}" }) { person ->
-                    ProfileDirectoryCard(person = person, onClick = { onOpenProfile(person.id) })
+                    ProfileDirectoryCard(
+                        person = person,
+                        avatarUrl = session.resolveUrl(person.avatar),
+                        onClick = { onOpenProfile(person.id) },
+                    )
                 }
             }
         }
@@ -706,26 +791,14 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun ProfileDirectoryCard(person: ProfileSummary, onClick: () -> Unit) {
+private fun ProfileDirectoryCard(person: ProfileSummary, avatarUrl: String? = null, onClick: () -> Unit) {
     UnaCard(modifier = Modifier.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(UnaMetrics.avatarMD)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    person.displayName.replace("@", "").take(2).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
+            UnaAvatarView(url = avatarUrl, fallbackName = person.displayName, size = UnaMetrics.avatarMD)
             Column(modifier = Modifier.weight(1f)) {
                 Text(person.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 person.handle?.takeIf { it.isNotEmpty() }?.let { handle ->
@@ -841,20 +914,11 @@ fun ProfileDetailSheet(
                 Box(modifier = Modifier.padding(UnaMetrics.space6)) { CircularProgressIndicator() }
             } else {
                 val p = profile ?: return@ModalBottomSheet
-                Box(
-                    modifier = Modifier
-                        .size(UnaMetrics.avatarXL)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        p.displayName.replace("@", "").take(2).uppercase(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                UnaAvatarView(
+                    url = session.resolveUrl(p.avatar),
+                    fallbackName = p.displayName,
+                    size = UnaMetrics.avatarXL,
+                )
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(p.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

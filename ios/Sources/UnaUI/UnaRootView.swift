@@ -102,6 +102,19 @@ public struct UnaRootView: View {
         )) { _ in
             TwoFactorChallengeSheet(session: session)
         }
+        .sheet(item: $session.deepLinkedType) { typeInfo in
+            NavigationStack {
+                CustomTypeDetailView(typeSummary: typeInfo, session: session)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { session.deepLinkedType = nil }
+                        }
+                    }
+            }
+        }
+        .onOpenURL { url in
+            Task { await session.handleDeepLink(url) }
+        }
         .task {
             await session.bootstrap()
         }
@@ -117,7 +130,7 @@ public struct UnaRootView: View {
         if let user = session.currentUser {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: UnaMetrics.space4) {
-                    SignedInBannerCard(user: user)
+                    SignedInBannerCard(user: user, avatarURL: session.resolveURL(user.activeProfile?.avatar))
 
                     if let page = session.homePage {
                         let nonLoginBlocks = page.cells.flatMap(\.blocks).filter { block in
@@ -139,6 +152,7 @@ public struct UnaRootView: View {
                         ForEach(session.feed.prefix(10)) { item in
                             FeedActivityCard(
                                 activity: item,
+                                resolveURL: { session.resolveURL($0) },
                                 isLiked: session.isLiked(item),
                                 reactionCount: session.displayedReactionCount(for: item),
                                 canInteract: session.config.features.reactionsEnabled,
@@ -309,18 +323,11 @@ private struct TwoFactorChallengeSheet: View {
 
 private struct SignedInBannerCard: View {
     let user: ViewerMe
+    let avatarURL: URL?
 
     var body: some View {
         HStack(spacing: UnaMetrics.space3) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.16))
-                Text(String(user.displayName.prefix(2)).uppercased())
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-            .frame(width: UnaMetrics.avatarLG, height: UnaMetrics.avatarLG)
-            .accessibilityHidden(true)
+            UnaAvatarView(url: avatarURL, fallbackName: user.displayName, size: UnaMetrics.avatarLG)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Welcome, \(user.displayName)")
@@ -378,6 +385,28 @@ private struct SettingsOverviewView: View {
                 featureRow("Reports", enabled: session.config.features.reportsEnabled)
                 featureRow("Member Agents", enabled: session.config.features.memberAgentsEnabled)
                 featureRow("Invite-Only Signup", enabled: session.config.features.inviteOnlySignup)
+            }
+
+            Section("Push Notifications") {
+                let providers = session.config.push.providers
+                LabeledContent("Server Providers", value: providers.isEmpty ? "None configured" : providers.joined(separator: ", "))
+                LabeledContent("Device Status", value: session.registeredPushDevice != nil ? "Registered" : "Not registered")
+                if session.currentUser != nil && providers.contains("apns") {
+                    if session.registeredPushDevice != nil {
+                        Button("Unregister This Device", role: .destructive) {
+                            Task { await session.unregisterPushDevice() }
+                        }
+                    } else {
+                        Button("Register APNs Device") {
+                            Task {
+                                _ = try? await session.registerPushDevice(
+                                    token: "apns-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())",
+                                    provider: .known(.apns)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Section("Operator Tools") {

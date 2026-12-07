@@ -273,12 +273,21 @@ class UnaApiClient(
         return decodeResponse(response, LoginResult.serializer())
     }
 
+    fun resolveUrl(path: String?): String? {
+        val raw = path?.trim()
+        if (raw.isNullOrEmpty()) return null
+        if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+        val base = baseUrl.trimEnd('/')
+        return if (raw.startsWith("/")) "$base$raw" else "$base/$raw"
+    }
+
     suspend fun createFeedPost(
-        text: String,
+        text: String?,
+        mediaIds: List<String>? = null,
         audience: String? = "public",
         idempotencyKey: String = UUID.randomUUID().toString(),
     ): Activity {
-        val body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, audience))
+        val body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, mediaIds, audience))
             .toByteArray(StandardCharsets.UTF_8)
         val response = rawRequest(
             HttpRequest(
@@ -293,6 +302,93 @@ class UnaApiClient(
             )
         )
         return decodeResponse(response, Activity.serializer())
+    }
+
+    // MARK: - Media Uploads (/uploads, /media/*)
+
+    suspend fun uploadMedia(
+        data: ByteArray,
+        filename: String,
+        mimeType: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): MediaView {
+        val boundary = "UnaBoundary-${UUID.randomUUID()}"
+        val safeName = filename.replace("\"", "").replace("\r", "").replace("\n", "")
+        val prefix = "--$boundary\r\n" +
+            "Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n" +
+            "Content-Type: $mimeType\r\n\r\n"
+        val suffix = "\r\n--$boundary--\r\n"
+        val prefixBytes = prefix.toByteArray(StandardCharsets.UTF_8)
+        val suffixBytes = suffix.toByteArray(StandardCharsets.UTF_8)
+        val payload = ByteArray(prefixBytes.size + data.size + suffixBytes.size)
+        prefixBytes.copyInto(payload, 0)
+        data.copyInto(payload, prefixBytes.size)
+        suffixBytes.copyInto(payload, prefixBytes.size + data.size)
+
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/uploads",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "multipart/form-data; boundary=$boundary",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, MediaView.serializer())
+    }
+
+    suspend fun fetchMedia(id: String): MediaView {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/media/$id", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, MediaView.serializer())
+    }
+
+    suspend fun deleteMedia(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/media/$id",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    // MARK: - Push Device Registration (/me/push-devices)
+
+    suspend fun registerPushDevice(
+        request: RegisterPushDeviceRequest,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): PushDeviceView {
+        val payload = UnaJson.encodeToString(request).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/me/push-devices",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, PushDeviceView.serializer())
+    }
+
+    suspend fun unregisterPushDevice(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/me/push-devices/$id",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299 && response.statusCode != 404) throw parseError(response)
     }
 
     suspend fun setReaction(
@@ -477,10 +573,14 @@ class UnaApiClient(
 
     suspend fun sendMessage(
         conversationId: String,
-        text: String,
+        text: String? = null,
+        mediaIds: List<String>? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
     ): ChatMessageView {
-        val payload = UnaJson.encodeToString(SendMessageRequest(text)).toByteArray(StandardCharsets.UTF_8)
+        val trimmed = text?.trim()?.takeIf { it.isNotEmpty() }
+        val ids = mediaIds?.takeIf { it.isNotEmpty() }
+        val payload = UnaJson.encodeToString(SendMessageRequest(text = trimmed, mediaIds = ids))
+            .toByteArray(StandardCharsets.UTF_8)
         val response = rawRequest(
             HttpRequest(
                 method = "POST",

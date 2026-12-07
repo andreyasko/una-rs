@@ -500,4 +500,52 @@ final class UnaCoreTests: XCTestCase {
         XCTAssertEqual(newMsgFrame.type, .known(.messagesNew))
         XCTAssertEqual(newMsgFrame.conversationId, "conv-1")
     }
+
+    func testMediaUploadAttachmentsPushDevicesAndDeepLinks() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        // URL resolution
+        XCTAssertEqual(client.resolveURL("/api/v1/images/m-1")?.absoluteString, "http://fixture.una.local/api/v1/images/m-1")
+        XCTAssertEqual(client.resolveURL("https://cdn.example/a.jpg")?.absoluteString, "https://cdn.example/a.jpg")
+        XCTAssertNil(client.resolveURL("  "))
+
+        // Multipart image upload -> attach to feed post & chat message
+        let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        let uploaded = try await client.uploadMedia(data: jpegBytes, filename: "sunset.jpg", mimeType: "image/jpeg")
+        XCTAssertEqual(uploaded.kind, .known(.image))
+        XCTAssertEqual(uploaded.state, .known(.ready))
+        XCTAssertTrue(uploaded.isImage)
+        XCTAssertTrue(uploaded.previewPath.contains(uploaded.id))
+
+        let fetched = try await client.fetchMedia(id: uploaded.id)
+        XCTAssertEqual(fetched.id, uploaded.id)
+
+        let post = try await client.createFeedPost(text: "Photo update", mediaIds: [uploaded.id])
+        XCTAssertEqual(post.mediaAttachments.count, 1)
+        XCTAssertEqual(post.mediaAttachments.first?.id, uploaded.id)
+
+        let chatMsg = try await client.sendMessage(conversationId: "conv-1", text: nil, mediaIds: [uploaded.id])
+        XCTAssertEqual(chatMsg.media.count, 1)
+        XCTAssertEqual(chatMsg.media.first?.id, uploaded.id)
+
+        try await client.deleteMedia(id: uploaded.id)
+
+        // Push device registration & unregistration
+        let device = try await client.registerPushDevice(
+            RegisterPushDeviceRequest(provider: .known(.apns), token: "deadbeef01234567", app: "com.neo.unars", locale: "en")
+        )
+        XCTAssertEqual(device.provider, .known(.apns))
+        XCTAssertEqual(device.app, "com.neo.unars")
+        try await client.unregisterPushDevice(id: device.id)
+
+        // Deep links (custom scheme + universal https)
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "una-rs://feed")!), .feed)
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "una-rs://chat/conv-42")!), .chatThread(conversationId: "conv-42"))
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "https://community.example/profiles/99")!), .profile(profileId: "99"))
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "https://community.example/types/job_listing")!), .customType(typeKey: "job_listing"))
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "una-rs://explore?q=rust")!), .explore(query: "rust"))
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "https://community.example/notifications")!), .alerts)
+        XCTAssertEqual(UnaDeepLink.parse(URL(string: "una-rs://settings")!), .settings)
+    }
 }

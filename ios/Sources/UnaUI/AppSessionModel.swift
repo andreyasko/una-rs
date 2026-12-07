@@ -36,6 +36,9 @@ public final class AppSessionModel {
     public var selectedProfileId: String?
     public var activeChatConversation: ConversationView?
     public var pendingTwoFactorChallenge: String?
+    public var deepLinkedType: ClientTypeInfo?
+    public var deepLinkedSearchQuery: String?
+    public private(set) var registeredPushDevice: PushDeviceView?
 
     private var apiClient: UnaAPIClient
     private var configStore: AppConfigStore
@@ -76,6 +79,74 @@ public final class AppSessionModel {
 
     public static let savedServerURLKey = "una.ios.serverURL"
     public static let savedFixtureModeKey = "una.ios.useFixtureMode"
+    public static let savedPushDeviceIdKey = "una.ios.pushDeviceId"
+
+    public func resolveURL(_ path: String?) -> URL? {
+        apiClient.resolveURL(path)
+    }
+
+    public func uploadMedia(data: Data, filename: String, mimeType: String) async throws -> MediaView {
+        try await apiClient.uploadMedia(data: data, filename: filename, mimeType: mimeType)
+    }
+
+    public func registerPushDevice(
+        token: String,
+        provider: PushService = .known(.apns),
+        appId: String? = Bundle.main.bundleIdentifier,
+        locale: String? = Locale.current.identifier
+    ) async throws -> PushDeviceView {
+        let device = try await apiClient.registerPushDevice(
+            RegisterPushDeviceRequest(provider: provider, token: token, app: appId, locale: locale)
+        )
+        self.registeredPushDevice = device
+        UserDefaults.standard.set(device.id, forKey: Self.savedPushDeviceIdKey)
+        return device
+    }
+
+    public func unregisterPushDevice() async {
+        let deviceId = registeredPushDevice?.id ?? UserDefaults.standard.string(forKey: Self.savedPushDeviceIdKey)
+        if let deviceId, !deviceId.isEmpty {
+            try? await apiClient.unregisterPushDevice(id: deviceId)
+        }
+        self.registeredPushDevice = nil
+        UserDefaults.standard.removeObject(forKey: Self.savedPushDeviceIdKey)
+    }
+
+    public func handleDeepLink(_ url: URL) async {
+        guard let target = UnaDeepLink.parse(url) else { return }
+        switch target {
+        case .home:
+            selectedTab = 0
+        case .feed:
+            selectedTab = 1
+        case .chatInbox:
+            selectedTab = 2
+        case .chatThread(let conversationId):
+            selectedTab = 2
+            if let existing = conversations.first(where: { $0.id == conversationId }) {
+                activeChatConversation = existing
+            } else {
+                await loadConversations()
+                if let loaded = conversations.first(where: { $0.id == conversationId }) {
+                    activeChatConversation = loaded
+                }
+            }
+        case .profile(let profileId):
+            selectedProfileId = profileId
+        case .customType(let typeKey):
+            selectedTab = 3
+            if let match = config.types.first(where: { $0.typeKey == typeKey }) {
+                deepLinkedType = match
+            }
+        case .explore(let query):
+            selectedTab = 3
+            deepLinkedSearchQuery = query
+        case .alerts:
+            showNotificationsSheet = true
+        case .settings:
+            selectedTab = 4
+        }
+    }
 
     public func reconfigure(serverURLString: String, useFixtureMode: Bool) async {
         self.serverURLString = serverURLString
@@ -284,13 +355,22 @@ public final class AppSessionModel {
         return result
     }
 
-    public func publishFeedPost(text: String, audience: String = "public") async throws {
+    public func publishFeedPost(text: String, mediaIds: [String] = [], audience: String = "public") async throws {
         let keyId = UUID().uuidString
         do {
-            let created = try await apiClient.createFeedPost(text: text, audience: audience, idempotencyKey: keyId)
+            let created = try await apiClient.createFeedPost(
+                text: text,
+                mediaIds: mediaIds.isEmpty ? nil : mediaIds,
+                audience: audience,
+                idempotencyKey: keyId
+            )
             self.feed.insert(created, at: 0)
         } catch {
-            let payload = NewFeedPostRequest.fromPlainText(text, audience: audience)
+            let payload = NewFeedPostRequest.fromPlainText(
+                text,
+                mediaIds: mediaIds.isEmpty ? nil : mediaIds,
+                audience: audience
+            )
             let bodyJSON = try? String(data: JSONEncoder.una.encode(payload), encoding: .utf8)
             _ = try? await syncStore.enqueueWrite(
                 method: "POST",
@@ -421,26 +501,31 @@ public final class AppSessionModel {
         try await apiClient.fetchMessages(conversationId: conversationId).items
     }
 
-    public func sendMessage(conversationId: String, text: String) async throws -> ChatMessageView {
+    public func sendMessage(conversationId: String, text: String, mediaIds: [String] = []) async throws -> ChatMessageView {
         let keyId = UUID().uuidString
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let created = try await apiClient.sendMessage(
                 conversationId: conversationId,
-                text: text,
+                text: trimmed.isEmpty ? nil : trimmed,
+                mediaIds: mediaIds.isEmpty ? nil : mediaIds,
                 idempotencyKey: keyId
             )
             if let idx = conversations.firstIndex(where: { $0.id == conversationId }) {
                 conversations[idx].lastMessage = ConversationLastMessage(
                     id: created.id,
                     authorId: created.author?.id,
-                    text: created.text,
+                    text: created.text.isEmpty ? "Sent an attachment" : created.text,
                     createdAt: created.createdAt
                 )
                 conversations[idx].updatedAt = created.createdAt
             }
             return created
         } catch {
-            let payload = SendMessageRequest(text: text)
+            let payload = SendMessageRequest(
+                text: trimmed.isEmpty ? nil : trimmed,
+                mediaIds: mediaIds.isEmpty ? nil : mediaIds
+            )
             let bodyJSON = try? String(data: JSONEncoder.una.encode(payload), encoding: .utf8)
             _ = try? await syncStore.enqueueWrite(
                 method: "POST",
@@ -597,6 +682,7 @@ public final class AppSessionModel {
     }
 
     public func signOut() async {
+        await unregisterPushDevice()
         await realtimeClient.stop()
         self.realtimeState = .disconnected
         try? await apiClient.logout()

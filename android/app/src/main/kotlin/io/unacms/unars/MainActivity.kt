@@ -1,5 +1,6 @@
 package io.unacms.unars
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,11 +31,23 @@ class MainActivity : ComponentActivity() {
             initialFixtureMode = initialFixture,
         )
 
+        intent?.dataString?.let { deepLink ->
+            lifecycleScope.launch { session.handleDeepLink(deepLink) }
+        }
+
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = colors) {
                 UnaRootScreen(session = session)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { deepLink ->
+            lifecycleScope.launch { session.handleDeepLink(deepLink) }
         }
     }
 

@@ -84,9 +84,12 @@ typealias MenuTargetType = @Serializable(with = MenuTargetTypeSerializer::class)
 
 enum class KnownRealtimeFrameType(override val wireValue: String) : OpenStringRaw {
     Hello("hello"),
+    Sync("sync"),
+    Me("me"),
     ConfigChanged("config.changed"),
     SyncHint("sync.hint"),
     SyncChanges("sync.changes"),
+    Error("error"),
     Ping("ping"),
     Pong("pong"),
 }
@@ -94,6 +97,26 @@ enum class KnownRealtimeFrameType(override val wireValue: String) : OpenStringRa
 object RealtimeFrameTypeSerializer :
     OpenEnumSerializer<KnownRealtimeFrameType>("RealtimeFrameType", KnownRealtimeFrameType.entries)
 typealias RealtimeFrameType = @Serializable(with = RealtimeFrameTypeSerializer::class) OpenEnum<KnownRealtimeFrameType>
+
+enum class KnownNotificationKind(override val wireValue: String) : OpenStringRaw {
+    SocialComment("social.comment"),
+    SocialReply("social.reply"),
+    SocialReacted("social.reacted"),
+    SocialMentioned("social.mentioned"),
+    TimelineReposted("timeline.reposted"),
+    GraphFollowed("graph.followed"),
+    GraphBefriended("graph.befriended"),
+    GraphFriendRequested("graph.friend_requested"),
+    GroupsInvited("groups.invited"),
+    GroupsApproved("groups.approved"),
+    GroupsJoinRequested("groups.join_requested"),
+    DiscussionsReply("discussions.reply"),
+    InvitesJoined("invites.joined"),
+}
+
+object NotificationKindSerializer :
+    OpenEnumSerializer<KnownNotificationKind>("NotificationKind", KnownNotificationKind.entries)
+typealias NotificationKind = @Serializable(with = NotificationKindSerializer::class) OpenEnum<KnownNotificationKind>
 
 enum class KnownApprovalStatus(override val wireValue: String) : OpenStringRaw {
     Pending("pending"),
@@ -445,6 +468,19 @@ data class Activity(
     val sticky: Boolean = false,
     val version: String? = null,
 ) {
+    val contentId: String
+        get() {
+            val map = obj as? JsonObject ?: return id
+            return (map["id"] as? JsonPrimitive)?.contentOrNull ?: id
+        }
+
+    val viewerReactionKind: String?
+        get() {
+            val map = obj as? JsonObject ?: return null
+            val viewer = map["viewer"] as? JsonObject ?: return null
+            return (viewer["reaction"] as? JsonPrimitive)?.contentOrNull
+        }
+
     val cardTitle: String?
         get() {
             val map = obj as? JsonObject ?: return null
@@ -490,6 +526,126 @@ data class RealtimeFrame(
     val type: RealtimeFrameType,
     val revision: Int? = null,
     val reason: String? = null,
+    val data: JsonElement? = null,
+) {
+    val effectiveRevision: Int?
+        get() {
+            if (revision != null) return revision
+            val nested = (data as? JsonObject)?.get("revision") as? JsonPrimitive
+            return nested?.longOrNull?.toInt()
+        }
+
+    val syncCursor: String?
+        get() = ((data as? JsonObject)?.get("cursor") as? JsonPrimitive)?.contentOrNull
+
+    val notificationBadgeCount: Int?
+        get() {
+            val badges = (data as? JsonObject)?.get("badges") as? JsonObject ?: return null
+            return (badges["notifications"] as? JsonPrimitive)?.longOrNull?.toInt()
+        }
+}
+
+// MARK: - Feed Composer, Reactions, Comments & Notifications
+
+@Serializable
+data class NewFeedPostRequest(
+    @SerialName("body_html") val bodyHtml: String,
+    val audience: String? = "public",
+) {
+    companion object {
+        fun fromPlainText(text: String, audience: String? = "public"): NewFeedPostRequest {
+            val escaped = text
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br>")
+            return NewFeedPostRequest(bodyHtml = "<p>$escaped</p>", audience = audience)
+        }
+    }
+}
+
+@Serializable
+data class ReactRequest(
+    val kind: String = "like",
+)
+
+@Serializable
+data class NewCommentRequest(
+    val body: String,
+    @SerialName("parent_id") val parentId: String? = null,
+)
+
+@Serializable
+data class CommentView(
+    val id: String,
+    @SerialName("target_id") val targetId: String,
+    @SerialName("parent_id") val parentId: String? = null,
+    val depth: Int = 0,
+    val author: ActivityActor? = null,
+    val body: String,
+    val replies: Int = 0,
+    val pinned: Boolean = false,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class NotificationItemRef(
+    val id: String,
+    val kind: String,
+    val path: String? = null,
+    val title: String? = null,
+)
+
+@Serializable
+data class NotificationView(
+    val id: String,
+    val kind: NotificationKind,
+    val actor: ActivityActor? = null,
+    val actors: Int = 1,
+    @SerialName("object_id") val objectId: String? = null,
+    val item: NotificationItemRef? = null,
+    val read: Boolean = false,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+) {
+    val actionSummary: String
+        get() {
+            val who = actor?.displayName ?: "Someone"
+            val extra = if (actors > 1) {
+                " and ${actors - 1} other${if (actors == 2) "" else "s"}"
+            } else {
+                ""
+            }
+            val verb = when (val k = kind) {
+                is OpenEnum.Known -> when (k.value) {
+                    KnownNotificationKind.SocialComment -> "commented on your post"
+                    KnownNotificationKind.SocialReply -> "replied to your comment"
+                    KnownNotificationKind.SocialReacted -> "reacted to your post"
+                    KnownNotificationKind.SocialMentioned -> "mentioned you"
+                    KnownNotificationKind.TimelineReposted -> "reposted your post"
+                    KnownNotificationKind.GraphFollowed -> "followed you"
+                    KnownNotificationKind.GraphBefriended -> "became friends with you"
+                    KnownNotificationKind.GraphFriendRequested -> "sent you a friend request"
+                    KnownNotificationKind.GroupsInvited -> "invited you to a group"
+                    KnownNotificationKind.GroupsApproved -> "approved your group request"
+                    KnownNotificationKind.GroupsJoinRequested -> "requested to join your group"
+                    KnownNotificationKind.DiscussionsReply -> "replied to your discussion"
+                    KnownNotificationKind.InvitesJoined -> "joined via your invite"
+                }
+                is OpenEnum.Unknown -> k.raw.replace('.', ' ')
+            }
+            return "$who$extra $verb"
+        }
+}
+
+@Serializable
+data class UnreadCountResponse(
+    val unread: Long,
+)
+
+@Serializable
+data class MarkNotificationsReadRequest(
+    val ids: List<String>? = null,
 )
 
 @Serializable

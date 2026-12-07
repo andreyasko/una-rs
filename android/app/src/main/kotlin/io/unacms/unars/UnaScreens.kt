@@ -23,9 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
@@ -73,12 +76,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.unacms.unacore.Activity
 import io.unacms.unacore.ClientTypeInfo
+import io.unacms.unacore.CommentView
 import io.unacms.unacore.CreateTypeItemRequest
 import io.unacms.unacore.FormField
 import io.unacms.unacore.FormSpec
 import io.unacms.unacore.KnownBlockKind
 import io.unacms.unacore.KnownFormWidget
 import io.unacms.unacore.KnownTypeFieldKind
+import io.unacms.unacore.NotificationView
 import io.unacms.unacore.OpenEnum
 import io.unacms.unacore.PublicTypeInfo
 import io.unacms.unacore.ResolvedBlock
@@ -96,6 +101,7 @@ private enum class RootTab(val label: String, val iconName: String) {
     Home("Home", "home"),
     Feed("Feed", "flame"),
     Types("Types", "briefcase"),
+    Alerts("Alerts", "bell"),
     Settings("Settings", "settings"),
 }
 
@@ -104,6 +110,8 @@ private enum class RootTab(val label: String, val iconName: String) {
 fun UnaRootScreen(session: AppSessionState) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedType by remember { mutableStateOf<ClientTypeInfo?>(null) }
+    var showPostComposer by remember { mutableStateOf(false) }
+    var selectedActivity by remember { mutableStateOf<Activity?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -128,6 +136,16 @@ fun UnaRootScreen(session: AppSessionState) {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    if (currentTab == RootTab.Feed && session.currentUser != null) {
+                        IconButton(onClick = { showPostComposer = true }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "New Post")
+                        }
+                    }
+                    if (currentTab == RootTab.Alerts && session.currentUser != null && session.unreadNotificationsCount > 0) {
+                        TextButton(onClick = { scope.launch { session.markAllNotificationsRead() } }) {
+                            Text("Mark read")
+                        }
+                    }
                     IconButton(onClick = { scope.launch { session.forceHotModeRefresh() } }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
                     }
@@ -144,8 +162,13 @@ fun UnaRootScreen(session: AppSessionState) {
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
                         icon = {
-                            if (tab == RootTab.Types && session.config.types.isNotEmpty()) {
-                                BadgedBox(badge = { Badge { Text("${session.config.types.size}") } }) {
+                            val badgeCount = when (tab) {
+                                RootTab.Types -> session.config.types.size
+                                RootTab.Alerts -> session.unreadNotificationsCount
+                                else -> 0
+                            }
+                            if (badgeCount > 0) {
+                                BadgedBox(badge = { Badge { Text("$badgeCount") } }) {
                                     Icon(unaMaterialIcon(tab.iconName), contentDescription = tab.label)
                                 }
                             } else {
@@ -164,12 +187,29 @@ fun UnaRootScreen(session: AppSessionState) {
                 .padding(padding),
         ) {
             when (currentTab) {
-                RootTab.Home -> HomeTabContent(session = session)
-                RootTab.Feed -> FeedScreen(session = session)
+                RootTab.Home -> HomeTabContent(session = session, onOpenComments = { selectedActivity = it })
+                RootTab.Feed -> FeedScreen(session = session, onOpenComments = { selectedActivity = it })
                 RootTab.Types -> CustomTypesScreen(session = session, onOpenType = { selectedType = it })
+                RootTab.Alerts -> NotificationsScreen(session = session)
                 RootTab.Settings -> SettingsOverviewScreen(session = session)
             }
         }
+    }
+
+    if (showPostComposer) {
+        PostComposerDialog(
+            session = session,
+            onDismiss = { showPostComposer = false },
+        )
+    }
+
+    val activeActivity = selectedActivity
+    if (activeActivity != null) {
+        PostDetailSheet(
+            activity = activeActivity,
+            session = session,
+            onDismiss = { selectedActivity = null },
+        )
     }
 
     if (session.showOperatorConsole) {
@@ -181,7 +221,10 @@ fun UnaRootScreen(session: AppSessionState) {
 }
 
 @Composable
-private fun HomeTabContent(session: AppSessionState) {
+private fun HomeTabContent(
+    session: AppSessionState,
+    onOpenComments: (Activity) -> Unit,
+) {
     val user = session.currentUser
     val page = session.homePage
     val scope = rememberCoroutineScope()
@@ -209,7 +252,15 @@ private fun HomeTabContent(session: AppSessionState) {
                     )
                 }
                 items(session.feed.take(10), key = { it.id }) { item ->
-                    FeedActivityCard(activity = item)
+                    FeedActivityCard(
+                        activity = item,
+                        isLiked = session.isLiked(item),
+                        reactionCount = session.displayedReactionCount(item),
+                        canInteract = session.config.features.reactionsEnabled,
+                        canComment = session.config.features.commentsEnabled,
+                        onLike = { scope.launch { session.toggleReaction(item) } },
+                        onOpenComments = { onOpenComments(item) },
+                    )
                 }
             }
         }
@@ -499,7 +550,10 @@ private fun FormFieldControl(
 }
 
 @Composable
-fun FeedScreen(session: AppSessionState) {
+fun FeedScreen(
+    session: AppSessionState,
+    onOpenComments: (Activity) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -509,11 +563,20 @@ fun FeedScreen(session: AppSessionState) {
         if (session.pendingWritesCount > 0) {
             item {
                 UnaCard {
-                    Text(
-                        "${session.pendingWritesCount} offline write(s) queued",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "${session.pendingWritesCount} offline write(s) queued",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                        OutlinedButton(onClick = { scope.launch { session.drainOutbox() } }) {
+                            Text("Retry")
+                        }
+                    }
                 }
             }
         }
@@ -528,14 +591,30 @@ fun FeedScreen(session: AppSessionState) {
             }
         } else {
             items(session.feed, key = { it.id }) { item ->
-                FeedActivityCard(activity = item)
+                FeedActivityCard(
+                    activity = item,
+                    isLiked = session.isLiked(item),
+                    reactionCount = session.displayedReactionCount(item),
+                    canInteract = session.currentUser != null && session.config.features.reactionsEnabled,
+                    canComment = session.config.features.commentsEnabled,
+                    onLike = { scope.launch { session.toggleReaction(item) } },
+                    onOpenComments = { onOpenComments(item) },
+                )
             }
         }
     }
 }
 
 @Composable
-fun FeedActivityCard(activity: Activity) {
+fun FeedActivityCard(
+    activity: Activity,
+    isLiked: Boolean = false,
+    reactionCount: Long = activity.statsSummary?.reactions ?: 0L,
+    canInteract: Boolean = false,
+    canComment: Boolean = true,
+    onLike: (() -> Unit)? = null,
+    onOpenComments: (() -> Unit)? = null,
+) {
     val actorName = activity.actor?.displayName ?: "Community Member"
     val initials = actorName.replace("@", "").take(2).uppercase()
     val shortDate = activity.createdAt.take(10)
@@ -590,15 +669,309 @@ fun FeedActivityCard(activity: Activity) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space4),
+            horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
+            val heartIcon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+            val heartTint = if (isLiked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            if (onLike != null && canInteract) {
+                TextButton(
+                    onClick = onLike,
+                    contentPadding = PaddingValues(horizontal = UnaMetrics.space2),
+                    modifier = Modifier.heightIn(min = UnaMetrics.controlSmall),
+                ) {
+                    Icon(heartIcon, contentDescription = if (isLiked) "Unlike post" else "Like post", modifier = Modifier.size(16.dp), tint = heartTint)
+                    Spacer(Modifier.width(UnaMetrics.space1))
+                    Text("$reactionCount", style = MaterialTheme.typography.labelMedium, color = heartTint)
+                }
+            } else {
+                StatBadge(icon = heartIcon, count = reactionCount)
+            }
+
+            val commentsCount = activity.statsSummary?.comments ?: 0L
+            if (onOpenComments != null && canComment) {
+                TextButton(
+                    onClick = onOpenComments,
+                    contentPadding = PaddingValues(horizontal = UnaMetrics.space2),
+                    modifier = Modifier.heightIn(min = UnaMetrics.controlSmall),
+                ) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Comments", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(UnaMetrics.space1))
+                    Text("$commentsCount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                StatBadge(icon = Icons.Outlined.ChatBubbleOutline, count = commentsCount)
+            }
+
             activity.statsSummary?.let { stats ->
-                StatBadge(icon = Icons.Outlined.FavoriteBorder, count = stats.reactions)
-                StatBadge(icon = Icons.Outlined.ChatBubbleOutline, count = stats.comments)
                 StatBadge(icon = Icons.Outlined.Repeat, count = stats.reposts)
             }
             Spacer(Modifier.weight(1f))
             Text(shortDate, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PostComposerDialog(
+    session: AppSessionState,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    var isPublishing by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Post") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(UnaMetrics.space2)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("What's new?") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                errorMessage?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = text.trim().isNotEmpty() && !isPublishing,
+                onClick = {
+                    scope.launch {
+                        isPublishing = true
+                        errorMessage = null
+                        try {
+                            session.publishFeedPost(text.trim())
+                            onDismiss()
+                        } catch (e: Exception) {
+                            errorMessage = "Queued offline or failed: ${e.message ?: "error"}"
+                        } finally {
+                            isPublishing = false
+                        }
+                    }
+                },
+            ) {
+                Text("Post")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PostDetailSheet(
+    activity: Activity,
+    session: AppSessionState,
+    onDismiss: () -> Unit,
+) {
+    var comments by remember { mutableStateOf<List<CommentView>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(true) }
+    var isSending by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(activity.contentId) {
+        isLoading = true
+        errorMessage = null
+        try {
+            comments = session.fetchComments(activity.contentId)
+        } catch (e: Exception) {
+            errorMessage = e.message ?: "Failed to load comments."
+        } finally {
+            isLoading = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = UnaMetrics.space4),
+        ) {
+            Text("Discussion", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(UnaMetrics.space3))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
+            ) {
+                item {
+                    FeedActivityCard(
+                        activity = activity,
+                        isLiked = session.isLiked(activity),
+                        reactionCount = session.displayedReactionCount(activity),
+                        canInteract = session.currentUser != null && session.config.features.reactionsEnabled,
+                        canComment = false,
+                        onLike = { scope.launch { session.toggleReaction(activity) } },
+                    )
+                }
+                item {
+                    Text(
+                        "Comments (${comments.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                errorMessage?.let { err ->
+                    item { Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+                if (isLoading && comments.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(UnaMetrics.space4), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else if (comments.isEmpty()) {
+                    item {
+                        Text(
+                            "No comments yet. Start the conversation.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    items(comments, key = { it.id }) { comment ->
+                        UnaCard {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(comment.author?.displayName ?: "Member", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(comment.createdAt.take(10), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(UnaMetrics.space1))
+                            Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            if (session.currentUser != null && session.config.features.commentsEnabled) {
+                Spacer(Modifier.height(UnaMetrics.space2))
+                HorizontalDivider()
+                Spacer(Modifier.height(UnaMetrics.space2))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space2),
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Write a comment…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = draft.trim().isNotEmpty() && !isSending,
+                        onClick = {
+                            val trimmed = draft.trim()
+                            if (trimmed.isEmpty()) return@IconButton
+                            scope.launch {
+                                isSending = true
+                                errorMessage = null
+                                try {
+                                    val created = session.postComment(activity.contentId, trimmed)
+                                    comments = comments + created
+                                    draft = ""
+                                } catch (e: Exception) {
+                                    errorMessage = e.message ?: "Failed to post comment."
+                                } finally {
+                                    isSending = false
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send comment")
+                    }
+                }
+            }
+            Spacer(Modifier.height(UnaMetrics.space6))
+        }
+    }
+}
+
+@Composable
+fun NotificationsScreen(session: AppSessionState) {
+    val scope = rememberCoroutineScope()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(UnaMetrics.space4),
+        verticalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
+    ) {
+        if (session.currentUser == null) {
+            item {
+                EmptyStateCard(
+                    title = "Sign in for notifications",
+                    description = "Sign in on the Home tab to receive real-time comments, reactions, and mentions.",
+                    actionLabel = "Refresh",
+                    onAction = { scope.launch { session.forceHotModeRefresh() } },
+                )
+            }
+        } else if (session.notifications.isEmpty() && !session.isLoading) {
+            item {
+                EmptyStateCard(
+                    title = "All caught up",
+                    description = "New replies, likes, and mentions will appear here live.",
+                    actionLabel = "Refresh",
+                    onAction = { scope.launch { session.loadNotifications() } },
+                )
+            }
+        } else {
+            items(session.notifications, key = { it.id }) { note ->
+                NotificationRowCard(note = note)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationRowCard(note: NotificationView) {
+    val initials = (note.actor?.displayName ?: "U").replace("@", "").take(2).uppercase()
+    UnaCard {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(UnaMetrics.avatarMD)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(initials, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = note.actionSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (note.read) FontWeight.Normal else FontWeight.SemiBold,
+                )
+                note.item?.title?.takeIf { it.isNotEmpty() }?.let { title ->
+                    Spacer(Modifier.height(UnaMetrics.space1))
+                    Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                }
+                Spacer(Modifier.height(UnaMetrics.space1))
+                Text(note.updatedAt.take(10), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!note.read) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
     }
 }
@@ -990,6 +1363,8 @@ fun OperatorConsoleSheet(
                     KeyValueRow("Site", session.config.site.name)
                     KeyValueRow("Revision", "v${session.config.revision}")
                     KeyValueRow("Source", session.configSource.label)
+                    KeyValueRow("Realtime WS", session.realtimeState.label)
+                    KeyValueRow("Pending Outbox", "${session.pendingWritesCount}")
                     KeyValueRow("Modules", "${session.config.modules.size}")
                     KeyValueRow("Runtime Types", "${session.config.types.size}")
                     session.configETag?.let { KeyValueRow("ETag", it) }
@@ -999,6 +1374,15 @@ fun OperatorConsoleSheet(
                         modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
                     ) {
                         Text("Force Hot Mode Refresh")
+                    }
+                    if (session.pendingWritesCount > 0) {
+                        Spacer(Modifier.height(UnaMetrics.space2))
+                        OutlinedButton(
+                            onClick = { scope.launch { session.drainOutbox() } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                        ) {
+                            Text("Drain Offline Outbox")
+                        }
                     }
                 }
             }

@@ -59,6 +59,8 @@ public struct OperatorConsoleView: View {
                     LabeledContent("Site", value: session.config.site.name)
                     LabeledContent("Revision", value: "v\(session.config.revision)")
                     LabeledContent("Source", value: session.configSource.rawValue)
+                    LabeledContent("Realtime WS", value: session.realtimeState.label)
+                    LabeledContent("Pending Outbox", value: "\(session.pendingWritesCount)")
                     LabeledContent("Server", value: session.config.server)
                     LabeledContent("Modules", value: "\(session.config.modules.count)")
                     LabeledContent("Runtime Types", value: "\(session.config.types.count)")
@@ -71,6 +73,15 @@ public struct OperatorConsoleView: View {
                     } label: {
                         Label("Force Hot Mode Refresh", systemImage: "bolt.horizontal.circle")
                             .frame(minHeight: UnaMetrics.controlSmall)
+                    }
+
+                    if session.pendingWritesCount > 0 {
+                        Button {
+                            Task { _ = await session.drainOutbox() }
+                        } label: {
+                            Label("Drain Offline Outbox", systemImage: "arrow.triangle.2.circlepath")
+                                .frame(minHeight: UnaMetrics.controlSmall)
+                        }
                     }
                 }
 

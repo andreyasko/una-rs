@@ -77,7 +77,7 @@ class AppConfigStore(
             return false
         }
         val currentRev = mutex.withLock { currentConfig.revision }
-        val incoming = frame.revision
+        val incoming = frame.effectiveRevision
         if (incoming != null && incoming <= currentRev) {
             return false
         }

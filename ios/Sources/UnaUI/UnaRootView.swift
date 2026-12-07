@@ -41,6 +41,16 @@ public struct UnaRootView: View {
             .badge(session.config.types.count)
 
             NavigationStack {
+                NotificationsScreen(session: session)
+                    .navigationTitle("Alerts")
+                    .toolbar { operatorToolbar }
+            }
+            .tabItem {
+                Label("Alerts", systemImage: UnaIcons.sfSymbol(for: "bell"))
+            }
+            .badge(session.unreadNotificationsCount)
+
+            NavigationStack {
                 SettingsOverviewView(session: session)
                     .navigationTitle("Settings")
                     .toolbar { operatorToolbar }

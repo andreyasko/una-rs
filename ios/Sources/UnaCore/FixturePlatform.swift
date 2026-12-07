@@ -12,6 +12,9 @@ public actor FixturePlatform: HTTPTransport {
     public var publicTypes: [PublicTypeInfo]
     public var typeItems: [String: [TypeItemView]]
     public var feed: [Activity]
+    public var comments: [String: [CommentView]]
+    public var reactions: [String: String]
+    public var notifications: [NotificationView]
     public var approvals: [AgentApprovalInfo]
     public private(set) var requestLog: [HTTPRequest] = []
 
@@ -151,16 +154,75 @@ public actor FixturePlatform: HTTPTransport {
                 id: "9001",
                 verb: .known(.posted),
                 createdAt: "2026-12-06T10:00:00Z",
-                actor: ActivityActor(id: "7", name: "Ada Lovelace", handle: "ada"),
-                object: .object(["title": .string("Shipping una-rs native Hot Mode")]),
+                actor: ActivityActor(id: "7", displayNameRaw: "Ada Lovelace", handle: "ada"),
+                object: .object([
+                    "id": .string("c-9001"),
+                    "kind": .string("feed_post"),
+                    "card": .object([
+                        "title": .string("Shipping una-rs native Hot Mode"),
+                        "text": .string("Real-time config updates, offline outbox, and native composer are live."),
+                    ]),
+                    "stats": .object([
+                        "reactions": .integer(3),
+                        "comments": .integer(1),
+                        "reposts": .integer(1),
+                    ]),
+                ]),
                 pinned: true
             ),
             Activity(
                 id: "9002",
                 verb: .unknown("celebrated"),
                 createdAt: "2026-12-06T09:30:00Z",
-                actor: ActivityActor(id: "8", name: "Grace Hopper", handle: "grace"),
-                object: .object(["text": .string("Zero-DDL runtime types are live on iOS.")])
+                actor: ActivityActor(id: "8", displayNameRaw: "Grace Hopper", handle: "grace"),
+                object: .object([
+                    "id": .string("c-9002"),
+                    "kind": .string("feed_post"),
+                    "card": .object([
+                        "text": .string("Zero-DDL runtime types are live on iOS."),
+                    ]),
+                    "stats": .object([
+                        "reactions": .integer(1),
+                        "comments": .integer(0),
+                        "reposts": .integer(0),
+                    ]),
+                ])
+            ),
+        ]
+        self.comments = [
+            "c-9001": [
+                CommentView(
+                    id: "cm-1",
+                    targetId: "c-9001",
+                    author: ActivityActor(id: "8", displayNameRaw: "Grace Hopper", handle: "grace"),
+                    body: "Looks super responsive over Hot Mode!",
+                    createdAt: "2026-12-06T10:05:00Z"
+                )
+            ]
+        ]
+        self.reactions = [:]
+        self.notifications = [
+            NotificationView(
+                id: "n-1",
+                kind: .known(.socialComment),
+                actor: ActivityActor(id: "8", displayNameRaw: "Grace Hopper", handle: "grace"),
+                actors: 1,
+                objectId: "c-9001",
+                item: NotificationItemRef(id: "c-9001", kind: "feed_post", path: "/feed/c-9001", title: "Shipping una-rs native Hot Mode"),
+                read: false,
+                createdAt: "2026-12-06T10:05:00Z",
+                updatedAt: "2026-12-06T10:05:00Z"
+            ),
+            NotificationView(
+                id: "n-2",
+                kind: .known(.socialReacted),
+                actor: ActivityActor(id: "7", displayNameRaw: "Ada Lovelace", handle: "ada"),
+                actors: 2,
+                objectId: "c-9002",
+                item: NotificationItemRef(id: "c-9002", kind: "feed_post", path: "/feed/c-9002", title: "Zero-DDL runtime types"),
+                read: true,
+                createdAt: "2026-12-06T09:40:00Z",
+                updatedAt: "2026-12-06T09:40:00Z"
             ),
         ]
         self.approvals = [
@@ -280,6 +342,73 @@ public actor FixturePlatform: HTTPTransport {
 
         case ("GET", "/api/v1/feeds/public"):
             return try jsonResponse(KeysetPage(items: feed, nextCursor: nil))
+
+        case ("POST", "/api/v1/feed-posts"):
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
+            }
+            let req = try JSONDecoder.una.decode(NewFeedPostRequest.self, from: body)
+            let stripped = req.bodyHtml
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            let cid = "c-\(Int.random(in: 3000...9999))"
+            let created = Activity(
+                id: "act-\(Int.random(in: 3000...9999))",
+                verb: .known(.posted),
+                createdAt: "2026-12-07T00:00:00Z",
+                actor: ActivityActor(id: "7", displayNameRaw: "Ada Lovelace", handle: "ada"),
+                object: .object([
+                    "id": .string(cid),
+                    "kind": .string("feed_post"),
+                    "card": .object(["text": .string(stripped)]),
+                    "stats": .object(["reactions": .integer(0), "comments": .integer(0), "reposts": .integer(0)]),
+                ])
+            )
+            feed.insert(created, at: 0)
+            return try jsonResponse(created, status: 201)
+
+        case ("PUT", let path) where path.hasPrefix("/api/v1/content/") && path.hasSuffix("/reaction"):
+            let id = String(path.dropFirst("/api/v1/content/".count).dropLast("/reaction".count))
+            reactions[id] = "like"
+            return HTTPResponse(statusCode: 204)
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/content/") && path.hasSuffix("/reaction"):
+            let id = String(path.dropFirst("/api/v1/content/".count).dropLast("/reaction".count))
+            reactions.removeValue(forKey: id)
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", let path) where path.hasPrefix("/api/v1/content/") && path.hasSuffix("/comments"):
+            let id = String(path.dropFirst("/api/v1/content/".count).dropLast("/comments".count))
+            return try jsonResponse(KeysetPage(items: comments[id] ?? [], nextCursor: nil))
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/content/") && path.hasSuffix("/comments"):
+            let id = String(path.dropFirst("/api/v1/content/".count).dropLast("/comments".count))
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
+            }
+            let req = try JSONDecoder.una.decode(NewCommentRequest.self, from: body)
+            let created = CommentView(
+                id: "cm-\(Int.random(in: 100...9999))",
+                targetId: id,
+                parentId: req.parentId,
+                author: ActivityActor(id: "7", displayNameRaw: "Ada Lovelace", handle: "ada"),
+                body: req.body,
+                createdAt: "2026-12-07T00:05:00Z"
+            )
+            comments[id, default: []].append(created)
+            return try jsonResponse(created, status: 201)
+
+        case ("GET", "/api/v1/notifications"):
+            return try jsonResponse(KeysetPage(items: notifications, nextCursor: nil))
+
+        case ("GET", "/api/v1/notifications/unread-count"):
+            let count = Int64(notifications.filter { !$0.read }.count)
+            return try jsonResponse(UnreadCountResponse(unread: count))
+
+        case ("POST", "/api/v1/notifications/read"):
+            for i in notifications.indices {
+                notifications[i].read = true
+            }
+            return HTTPResponse(statusCode: 204)
 
         case ("GET", "/api/v1/admin/agents/approvals"):
             let pending = approvals.filter { $0.status == .known(.pending) }

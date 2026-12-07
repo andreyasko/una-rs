@@ -251,6 +251,169 @@ class UnaApiClient(
         }
     }
 
+    suspend fun createFeedPost(
+        text: String,
+        audience: String? = "public",
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): Activity {
+        val body = UnaJson.encodeToString(NewFeedPostRequest.fromPlainText(text, audience))
+            .toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/feed-posts",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = body,
+            )
+        )
+        return decodeResponse(response, Activity.serializer())
+    }
+
+    suspend fun setReaction(
+        contentId: String,
+        kind: String = "like",
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) {
+        val body = UnaJson.encodeToString(ReactRequest(kind)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "PUT",
+                path = "/api/v1/content/$contentId/reaction",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = body,
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun removeReaction(
+        contentId: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/content/$contentId/reaction",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun fetchComments(contentId: String, cursor: String? = null, limit: Int = 30): KeysetPage<CommentView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/content/$contentId/comments",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(CommentView.serializer()))
+    }
+
+    suspend fun createComment(
+        contentId: String,
+        body: String,
+        parentId: String? = null,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): CommentView {
+        val payload = UnaJson.encodeToString(NewCommentRequest(body, parentId)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/content/$contentId/comments",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, CommentView.serializer())
+    }
+
+    suspend fun fetchNotifications(cursor: String? = null, limit: Int = 30): KeysetPage<NotificationView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/notifications",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(NotificationView.serializer()))
+    }
+
+    suspend fun fetchUnreadNotificationCount(): Int {
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/notifications/unread-count",
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, UnreadCountResponse.serializer()).unread.toInt()
+    }
+
+    suspend fun markNotificationsRead(
+        ids: List<String>? = null,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) {
+        val payload = UnaJson.encodeToString(MarkNotificationsReadRequest(ids)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/notifications/read",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun replayQueuedWrite(write: PendingSyncWrite): Int {
+        val bodyBytes = write.body?.toByteArray(StandardCharsets.UTF_8)
+        val headers = buildMap {
+            put("Accept", "application/json")
+            put("Idempotency-Key", write.key)
+            if (bodyBytes != null) put("Content-Type", "application/json")
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = write.method,
+                path = write.path,
+                headers = headers,
+                body = bodyBytes,
+            )
+        )
+        return response.statusCode
+    }
+
     suspend fun submitForm(
         method: String,
         action: String,

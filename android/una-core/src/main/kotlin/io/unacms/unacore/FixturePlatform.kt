@@ -149,7 +149,7 @@ class FixturePlatform : HttpTransport {
         )
     )
 
-    private val feed = listOf(
+    private val feed = mutableListOf(
         Activity(
             id = "9001",
             verb = OpenEnum.Known(KnownActivityVerb.Posted),
@@ -157,6 +157,8 @@ class FixturePlatform : HttpTransport {
             actor = ActivityActor(id = "7", displayNameRaw = "Ada Lovelace", handle = "ada"),
             obj = JsonObject(
                 mapOf(
+                    "id" to JsonPrimitive("c-9001"),
+                    "kind" to JsonPrimitive("feed_post"),
                     "card" to JsonObject(
                         mapOf(
                             "title" to JsonPrimitive("Shipping una-rs native Hot Mode"),
@@ -166,7 +168,7 @@ class FixturePlatform : HttpTransport {
                     "stats" to JsonObject(
                         mapOf(
                             "reactions" to JsonPrimitive(12),
-                            "comments" to JsonPrimitive(3),
+                            "comments" to JsonPrimitive(1),
                             "reposts" to JsonPrimitive(2),
                         )
                     ),
@@ -179,7 +181,61 @@ class FixturePlatform : HttpTransport {
             verb = OpenEnum.Unknown("celebrated"),
             createdAt = "2026-12-06T09:30:00Z",
             actor = ActivityActor(id = "8", displayNameRaw = "Grace Hopper", handle = "grace"),
-            obj = JsonObject(mapOf("text" to JsonPrimitive("Zero-DDL runtime types are live on Android."))),
+            obj = JsonObject(
+                mapOf(
+                    "id" to JsonPrimitive("c-9002"),
+                    "kind" to JsonPrimitive("feed_post"),
+                    "card" to JsonObject(
+                        mapOf("text" to JsonPrimitive("Zero-DDL runtime types are live on Android."))
+                    ),
+                    "stats" to JsonObject(
+                        mapOf(
+                            "reactions" to JsonPrimitive(1),
+                            "comments" to JsonPrimitive(0),
+                            "reposts" to JsonPrimitive(0),
+                        )
+                    ),
+                )
+            ),
+        ),
+    )
+
+    private val comments = mutableMapOf(
+        "c-9001" to mutableListOf(
+            CommentView(
+                id = "cm-1",
+                targetId = "c-9001",
+                author = ActivityActor(id = "8", displayNameRaw = "Grace Hopper", handle = "grace"),
+                body = "Looks super responsive over Hot Mode!",
+                createdAt = "2026-12-06T10:05:00Z",
+            )
+        )
+    )
+
+    private val reactions = mutableMapOf<String, String>()
+
+    private val notifications = mutableListOf(
+        NotificationView(
+            id = "n-1",
+            kind = OpenEnum.Known(KnownNotificationKind.SocialComment),
+            actor = ActivityActor(id = "8", displayNameRaw = "Grace Hopper", handle = "grace"),
+            actors = 1,
+            objectId = "c-9001",
+            item = NotificationItemRef("c-9001", "feed_post", "/feed/c-9001", "Shipping una-rs native Hot Mode"),
+            read = false,
+            createdAt = "2026-12-06T10:05:00Z",
+            updatedAt = "2026-12-06T10:05:00Z",
+        ),
+        NotificationView(
+            id = "n-2",
+            kind = OpenEnum.Known(KnownNotificationKind.SocialReacted),
+            actor = ActivityActor(id = "7", displayNameRaw = "Ada Lovelace", handle = "ada"),
+            actors = 2,
+            objectId = "c-9002",
+            item = NotificationItemRef("c-9002", "feed_post", "/feed/c-9002", "Zero-DDL runtime types"),
+            read = true,
+            createdAt = "2026-12-06T09:40:00Z",
+            updatedAt = "2026-12-06T09:40:00Z",
         ),
     )
 
@@ -300,7 +356,86 @@ class FixturePlatform : HttpTransport {
             }
 
             request.method == "GET" && (path == "/api/v1/feeds/public" || path == "/api/v1/feeds/home") -> {
-                jsonResponse(KeysetPage(items = feed, nextCursor = null))
+                jsonResponse(KeysetPage(items = feed.toList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path == "/api/v1/feed-posts" -> {
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(NewFeedPostRequest.serializer(), body)
+                val stripped = req.bodyHtml.replace(Regex("<[^>]+>"), "")
+                val cid = "c-${nextItemId++}"
+                val created = Activity(
+                    id = "act-${nextItemId++}",
+                    verb = OpenEnum.Known(KnownActivityVerb.Posted),
+                    createdAt = "2026-12-07T00:00:00Z",
+                    actor = ActivityActor(id = "7", displayNameRaw = "Ada Lovelace", handle = "ada"),
+                    obj = JsonObject(
+                        mapOf(
+                            "id" to JsonPrimitive(cid),
+                            "kind" to JsonPrimitive("feed_post"),
+                            "card" to JsonObject(mapOf("text" to JsonPrimitive(stripped))),
+                            "stats" to JsonObject(
+                                mapOf(
+                                    "reactions" to JsonPrimitive(0),
+                                    "comments" to JsonPrimitive(0),
+                                    "reposts" to JsonPrimitive(0),
+                                )
+                            ),
+                        )
+                    ),
+                )
+                feed.add(0, created)
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "PUT" && path.startsWith("/api/v1/content/") && path.endsWith("/reaction") -> {
+                val id = path.removePrefix("/api/v1/content/").removeSuffix("/reaction")
+                reactions[id] = "like"
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/content/") && path.endsWith("/reaction") -> {
+                val id = path.removePrefix("/api/v1/content/").removeSuffix("/reaction")
+                reactions.remove(id)
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/content/") && path.endsWith("/comments") -> {
+                val id = path.removePrefix("/api/v1/content/").removeSuffix("/comments")
+                jsonResponse(KeysetPage(items = comments[id]?.toList() ?: emptyList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/content/") && path.endsWith("/comments") -> {
+                val id = path.removePrefix("/api/v1/content/").removeSuffix("/comments")
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(NewCommentRequest.serializer(), body)
+                val created = CommentView(
+                    id = "cm-${nextItemId++}",
+                    targetId = id,
+                    parentId = req.parentId,
+                    author = ActivityActor(id = "7", displayNameRaw = "Ada Lovelace", handle = "ada"),
+                    body = req.body,
+                    createdAt = "2026-12-07T00:05:00Z",
+                )
+                comments.getOrPut(id) { mutableListOf() }.add(created)
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "GET" && path == "/api/v1/notifications" -> {
+                jsonResponse(KeysetPage(items = notifications.toList(), nextCursor = null))
+            }
+
+            request.method == "GET" && path == "/api/v1/notifications/unread-count" -> {
+                jsonResponse(UnreadCountResponse(unread = notifications.count { !it.read }.toLong()))
+            }
+
+            request.method == "POST" && path == "/api/v1/notifications/read" -> {
+                for (i in notifications.indices) {
+                    notifications[i] = notifications[i].copy(read = true)
+                }
+                HttpResponse(statusCode = 204)
             }
 
             request.method == "GET" && path == "/api/v1/admin/agents/approvals" -> {

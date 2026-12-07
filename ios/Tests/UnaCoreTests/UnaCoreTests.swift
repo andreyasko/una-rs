@@ -331,4 +331,79 @@ final class UnaCoreTests: XCTestCase {
 
         try await client.logout()
     }
+
+    func testRealtimeClientHelpersAndEnvelopedConfigChangedFrame() async throws {
+        XCTAssertEqual(
+            RealtimeClient.webSocketURL(baseURL: URL(string: "https://una.example")!)?.absoluteString,
+            "wss://una.example/api/v1/realtime"
+        )
+        XCTAssertEqual(
+            RealtimeClient.webSocketURL(baseURL: URL(string: "http://192.168.4.23:8090")!)?.absoluteString,
+            "ws://192.168.4.23:8090/api/v1/realtime"
+        )
+        XCTAssertEqual(RealtimeClient.closeAction(for: 4401), .stopSessionEnded)
+        XCTAssertEqual(RealtimeClient.closeAction(for: 4403), .reconnectImmediately)
+        XCTAssertEqual(RealtimeClient.closeAction(for: 4400), .stopUnsupportedProtocol)
+        XCTAssertEqual(RealtimeClient.closeAction(for: 1012), .reconnect)
+        XCTAssertTrue(RealtimeClient.helloPayload(cursor: "c9").contains("\"protocol\":1"))
+        XCTAssertEqual(RealtimeClient.backoffNanoseconds(attempt: 1), 1_000_000_000)
+        XCTAssertEqual(RealtimeClient.backoffNanoseconds(attempt: 10), 16_000_000_000)
+
+        // Enveloped config.changed frame from una-realtime::broadcast
+        let rawFrame = #"{"type":"config.changed","data":{"revision":2,"reason":"publish"}}"#
+        let decoded = try JSONDecoder.una.decode(RealtimeFrame.self, from: Data(rawFrame.utf8))
+        XCTAssertEqual(decoded.effectiveRevision, 2)
+
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+        let store = AppConfigStore(client: client)
+        _ = try await store.refresh()
+        await fixture.publishHotModeRevision(
+            adding: ClientTypeInfo(typeKey: "kb_article", version: 1, labelEn: "Article", labelRu: "Статья", pluralEn: "Articles", pluralRu: "Статьи", icon: "book-open", fieldCount: 1),
+            fullType: PublicTypeInfo(typeKey: "kb_article", version: 1, labelEn: "Article", labelRu: "Статья", pluralEn: "Articles", pluralRu: "Статьи", fields: [])
+        )
+        let refreshed = try await store.handleRealtimeFrame(decoded)
+        XCTAssertTrue(refreshed)
+        let rev = await store.configuration.revision
+        XCTAssertEqual(rev, 2)
+    }
+
+    func testSocialComposerReactionsCommentsNotificationsAndOutboxPumper() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        let post = try await client.createFeedPost(text: "Hello <world> & friends")
+        XCTAssertEqual(post.cardBody, "Hello &lt;world&gt; &amp; friends")
+
+        try await client.setReaction(contentId: post.contentId, kind: "like")
+        try await client.removeReaction(contentId: post.contentId)
+
+        let comment = try await client.createComment(contentId: "c-9001", body: "Great update!")
+        XCTAssertEqual(comment.body, "Great update!")
+        let allComments = try await client.fetchComments(contentId: "c-9001").items
+        XCTAssertEqual(allComments.count, 2)
+
+        let unreadBefore = try await client.fetchUnreadNotificationCount()
+        XCTAssertEqual(unreadBefore, 1)
+        let notes = try await client.fetchNotifications().items
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertTrue(notes[0].actionSummary.contains("commented"))
+        try await client.markNotificationsRead(ids: nil)
+        let unreadAfter = try await client.fetchUnreadNotificationCount()
+        XCTAssertEqual(unreadAfter, 0)
+
+        // Queue offline write and verify OutboxPumper drains it cleanly
+        let sync = InMemorySyncStore()
+        _ = try await sync.enqueueWrite(
+            method: "POST",
+            path: "/api/v1/content/c-9001/comments",
+            body: #"{"body":"Sent after reconnect"}"#,
+            key: "idem-outbox-1"
+        )
+        let pumper = OutboxPumper(client: client, store: sync)
+        let result = await pumper.drain()
+        XCTAssertEqual(result, OutboxDrainResult(sent: 1, failed: 0, remaining: 0))
+        let commentsAfterDrain = try await client.fetchComments(contentId: "c-9001").items
+        XCTAssertEqual(commentsAfterDrain.count, 3)
+    }
 }

@@ -83,7 +83,7 @@ public actor AppConfigStore {
         guard frame.type == .known(.configChanged) else {
             return false
         }
-        if let incoming = frame.revision, incoming <= currentConfig.revision {
+        if let incoming = frame.effectiveRevision, incoming <= currentConfig.revision {
             return false
         }
         return try await refresh(force: true)

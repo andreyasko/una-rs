@@ -354,6 +354,18 @@ public actor FixturePlatform: HTTPTransport {
             return try problemResponse(status: 404, code: "not_found", detail: "Type not found")
 
         case ("POST", "/api/v1/auth/login"):
+            if let data = request.body,
+               let dict = try? JSONDecoder.una.decode([String: JSONValue].self, from: data),
+               dict["email"]?.stringValue == "mfa@example.com"
+            {
+                return try jsonResponse(
+                    LoginResult(
+                        status: .known(.twoFactorRequired),
+                        session: nil,
+                        challenge: "fixture-mfa-challenge"
+                    )
+                )
+            }
             let result = LoginResult(
                 status: .known(.signedIn),
                 session: SessionInfo(
@@ -365,11 +377,37 @@ public actor FixturePlatform: HTTPTransport {
             )
             return try jsonResponse(result)
 
+        case ("POST", "/api/v1/auth/2fa/verify"):
+            guard let data = request.body,
+                  let req = try? JSONDecoder.una.decode(TwoFactorVerifyRequest.self, from: data)
+            else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing 2FA payload")
+            }
+            guard req.challenge == "fixture-mfa-challenge" else {
+                return try problemResponse(status: 401, code: "invalid_token", detail: "Challenge expired or invalid")
+            }
+            guard req.code.trimmingCharacters(in: .whitespacesAndNewlines) == "123456" else {
+                return try problemResponse(status: 401, code: "invalid_code", detail: "Invalid verification code")
+            }
+            return try jsonResponse(
+                LoginResult(
+                    status: .known(.signedIn),
+                    session: SessionInfo(
+                        sessionId: "sess-fixture-2fa",
+                        expiresAt: "2027-01-01T00:00:00Z",
+                        csrfToken: nil,
+                        token: "fixture-bearer-token-2fa"
+                    )
+                )
+            )
+
         case ("POST", "/api/v1/auth/logout"):
             return HTTPResponse(statusCode: 204)
 
         case ("GET", "/api/v1/me"):
-            if request.headers["Authorization"]?.hasPrefix("Bearer ") == true {
+            if let auth = request.headers["Authorization"],
+               auth == "Bearer fixture-bearer-token" || auth == "Bearer fixture-bearer-token-2fa"
+            {
                 let me = ViewerMe(
                     account: ViewerAccount(id: "7", email: "ada@example.com", emailVerified: true, locale: "en"),
                     activeProfileId: "7",

@@ -330,6 +330,30 @@ final class UnaCoreTests: XCTestCase {
         XCTAssertEqual(me.studioRoles, ["owner"])
 
         try await client.logout()
+
+        // Two-factor sign-in flow: login returns challenge -> verifyTwoFactor exchanges code for native token
+        let mfaLoginResp = try await client.submitForm(
+            method: "POST",
+            action: "/api/v1/auth/login",
+            values: ["email": .string("mfa@example.com"), "password": .string("secret"), "client": .string("native")]
+        )
+        let mfaLogin = try JSONDecoder.una.decode(LoginResult.self, from: mfaLoginResp.body)
+        XCTAssertEqual(mfaLogin.status, .known(.twoFactorRequired))
+        let challenge = try XCTUnwrap(mfaLogin.challenge)
+
+        do {
+            _ = try await client.verifyTwoFactor(challenge: challenge, code: "000000")
+            XCTFail("Expected invalid_code error")
+        } catch UnaAPIError.problem(let doc) {
+            XCTAssertEqual(doc.code, "invalid_code")
+        }
+
+        let verified = try await client.verifyTwoFactor(challenge: challenge, code: "123456")
+        XCTAssertEqual(verified.status, .known(.signedIn))
+        let mfaToken = try XCTUnwrap(verified.session?.token)
+        try await tokenStore.saveAccessToken(mfaToken)
+        let meAfter2FA = try await client.fetchMe()
+        XCTAssertEqual(meAfter2FA.displayName, "Ada Lovelace")
     }
 
     func testRealtimeClientHelpersAndEnvelopedConfigChangedFrame() async throws {

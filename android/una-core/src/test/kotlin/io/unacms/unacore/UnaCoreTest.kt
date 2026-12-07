@@ -274,6 +274,34 @@ class UnaCoreTest {
         assertEquals("ada", me.activeProfile?.handle)
         assertEquals(listOf("owner"), me.studioRoles)
         client.logout()
+
+        // Two-factor sign-in flow: login returns challenge -> verifyTwoFactor exchanges code for native token
+        val mfaResp = client.submitForm(
+            method = "POST",
+            action = "/api/v1/auth/login",
+            values = mapOf(
+                "email" to JsonPrimitive("mfa@example.com"),
+                "password" to JsonPrimitive("secret"),
+                "client" to JsonPrimitive("native"),
+            ),
+        )
+        val mfaLogin = UnaJson.decodeFromString(LoginResult.serializer(), mfaResp.bodyText())
+        assertEquals(OpenEnum.Known(KnownLoginStatus.TwoFactorRequired), mfaLogin.status)
+        val challenge = mfaLogin.challenge ?: error("Expected 2FA challenge")
+
+        var invalidCodeCaught = false
+        try {
+            client.verifyTwoFactor(challenge, "000000")
+        } catch (e: UnaApiException.Problem) {
+            invalidCodeCaught = e.document.code == "invalid_code"
+        }
+        assertTrue(invalidCodeCaught)
+
+        val verified = client.verifyTwoFactor(challenge, "123456")
+        assertEquals(OpenEnum.Known(KnownLoginStatus.SignedIn), verified.status)
+        val mfaToken = verified.session?.token ?: error("Expected native token after 2FA")
+        tokenStore.saveAccessToken(mfaToken)
+        assertEquals("Ada Lovelace", client.fetchMe().displayName)
     }
 
     @Test

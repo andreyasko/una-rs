@@ -35,6 +35,7 @@ public final class AppSessionModel {
     public var showNotificationsSheet: Bool = false
     public var selectedProfileId: String?
     public var activeChatConversation: ConversationView?
+    public var pendingTwoFactorChallenge: String?
 
     private var apiClient: UnaAPIClient
     private var configStore: AppConfigStore
@@ -142,11 +143,17 @@ public final class AppSessionModel {
 
     public func refreshContent() async {
         // Restore signed-in session if a Bearer token is present in TokenStore.
+        // If the server rejects the stored token with 401, clear it immediately so
+        // guest routes (/layout/resolve, /feeds/public, /people) don't inherit a
+        // stale Authorization header and fail with 401.
         if let token = await tokenStore.accessToken(), !token.isEmpty {
-            if let me = try? await apiClient.fetchMe() {
-                self.currentUser = me
-            } else {
+            do {
+                self.currentUser = try await apiClient.fetchMe()
+            } catch {
                 self.currentUser = nil
+                if isUnauthorized(error) {
+                    try? await tokenStore.saveAccessToken(nil)
+                }
             }
         } else {
             self.currentUser = nil
@@ -532,21 +539,60 @@ public final class AppSessionModel {
                 guard let token = result.session?.token, !token.isEmpty else {
                     throw UnaAPIError.decodingFailed("Server did not return a native session token.")
                 }
+                self.pendingTwoFactorChallenge = nil
                 try await tokenStore.saveAccessToken(token)
                 await forceHotModeRefresh()
             case .known(.twoFactorRequired):
-                throw UnaAPIError.problem(
-                    ProblemDocument(
-                        status: 200,
-                        code: "two_factor_required",
-                        detail: "Two-factor verification is required for this account."
-                    )
-                )
+                guard let challenge = result.challenge, !challenge.isEmpty else {
+                    throw UnaAPIError.decodingFailed("Server requested 2FA without a challenge token.")
+                }
+                self.pendingTwoFactorChallenge = challenge
             case .unknown(let other):
                 throw UnaAPIError.problem(
                     ProblemDocument(status: 200, code: other, detail: "Sign-in returned status: \(other).")
                 )
             }
+        }
+    }
+
+    public func verifyTwoFactor(code: String) async throws {
+        guard let challenge = pendingTwoFactorChallenge, !challenge.isEmpty else {
+            throw UnaAPIError.problem(
+                ProblemDocument(status: 401, code: "invalid_token", detail: "No active two-factor challenge.")
+            )
+        }
+        let result = try await apiClient.verifyTwoFactor(
+            challenge: challenge,
+            code: code.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        switch result.status {
+        case .known(.signedIn):
+            guard let token = result.session?.token, !token.isEmpty else {
+                throw UnaAPIError.decodingFailed("Server did not return a native session token.")
+            }
+            self.pendingTwoFactorChallenge = nil
+            try await tokenStore.saveAccessToken(token)
+            await forceHotModeRefresh()
+        default:
+            throw UnaAPIError.problem(
+                ProblemDocument(status: 401, code: "invalid_code", detail: "Verification failed.")
+            )
+        }
+    }
+
+    public func cancelTwoFactor() {
+        self.pendingTwoFactorChallenge = nil
+    }
+
+    private func isUnauthorized(_ error: Error) -> Bool {
+        guard let apiError = error as? UnaAPIError else { return false }
+        switch apiError {
+        case .problem(let doc):
+            return doc.status == 401 || doc.code == "unauthenticated" || doc.code == "invalid_token"
+        case .unexpectedStatus(let code, _):
+            return code == 401
+        default:
+            return false
         }
     }
 

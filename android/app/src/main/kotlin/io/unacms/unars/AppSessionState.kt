@@ -142,6 +142,7 @@ class AppSessionState(
     var showNotificationsSheet by mutableStateOf(false)
     var selectedProfileId by mutableStateOf<String?>(null)
     var activeChatConversation by mutableStateOf<ConversationView?>(null)
+    var pendingTwoFactorChallenge by mutableStateOf<String?>(null)
 
     private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val realtimeClient = RealtimeClient()
@@ -231,7 +232,14 @@ class AppSessionState(
     suspend fun refreshContent() = coroutineScope {
         val token = tokenStore.accessToken()
         currentUser = if (!token.isNullOrEmpty()) {
-            runCatching { apiClient.fetchMe() }.getOrNull()
+            try {
+                apiClient.fetchMe()
+            } catch (e: Exception) {
+                if (isUnauthorized(e)) {
+                    tokenStore.saveAccessToken(null)
+                }
+                null
+            }
         } else {
             null
         }
@@ -566,17 +574,16 @@ class AppSessionState(
                         if (token.isNullOrEmpty()) {
                             throw UnaApiException.DecodingFailed("Server did not return a native session token.")
                         }
+                        pendingTwoFactorChallenge = null
                         tokenStore.saveAccessToken(token)
                         forceHotModeRefresh()
                     }
                     KnownLoginStatus.TwoFactorRequired -> {
-                        throw UnaApiException.Problem(
-                            ProblemDocument(
-                                status = 200,
-                                code = "two_factor_required",
-                                detail = "Two-factor verification is required for this account.",
-                            )
-                        )
+                        val challenge = result.challenge
+                        if (challenge.isNullOrEmpty()) {
+                            throw UnaApiException.DecodingFailed("Server requested 2FA without a challenge token.")
+                        }
+                        pendingTwoFactorChallenge = challenge
                     }
                 }
                 is OpenEnum.Unknown -> {
@@ -586,6 +593,45 @@ class AppSessionState(
                 }
             }
         }
+    }
+
+    suspend fun verifyTwoFactor(code: String) {
+        val challenge = pendingTwoFactorChallenge
+        if (challenge.isNullOrEmpty()) {
+            throw UnaApiException.Problem(
+                ProblemDocument(status = 401, code = "invalid_token", detail = "No active two-factor challenge.")
+            )
+        }
+        val result = apiClient.verifyTwoFactor(challenge = challenge, code = code.trim())
+        when (result.status) {
+            OpenEnum.Known(KnownLoginStatus.SignedIn) -> {
+                val token = result.session?.token
+                if (token.isNullOrEmpty()) {
+                    throw UnaApiException.DecodingFailed("Server did not return a native session token.")
+                }
+                pendingTwoFactorChallenge = null
+                tokenStore.saveAccessToken(token)
+                forceHotModeRefresh()
+            }
+            else -> {
+                throw UnaApiException.Problem(
+                    ProblemDocument(status = 401, code = "invalid_code", detail = "Verification failed.")
+                )
+            }
+        }
+    }
+
+    fun cancelTwoFactor() {
+        pendingTwoFactorChallenge = null
+    }
+
+    private fun isUnauthorized(error: Throwable): Boolean = when (error) {
+        is UnaApiException.Problem ->
+            error.document.status == 401 ||
+                error.document.code == "unauthenticated" ||
+                error.document.code == "invalid_token"
+        is UnaApiException.UnexpectedStatus -> error.statusCode == 401
+        else -> false
     }
 
     suspend fun signOut() {

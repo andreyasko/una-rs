@@ -96,6 +96,12 @@ public struct UnaRootView: View {
                     }
             }
         }
+        .sheet(item: Binding(
+            get: { session.pendingTwoFactorChallenge.map(ProfileSheetID.init) },
+            set: { if $0 == nil { session.cancelTwoFactor() } }
+        )) { _ in
+            TwoFactorChallengeSheet(session: session)
+        }
         .task {
             await session.bootstrap()
         }
@@ -217,6 +223,88 @@ public struct UnaRootView: View {
 
 private struct ProfileSheetID: Identifiable {
     let id: String
+}
+
+private struct TwoFactorChallengeSheet: View {
+    let session: AppSessionModel
+
+    @State private var code = ""
+    @State private var isVerifying = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Enter the 6-digit code from your authenticator app, or a recovery code.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    TextField("123456 or recovery code", text: $code)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .textContentType(.oneTimeCode)
+                        #endif
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced())
+                        .frame(minHeight: UnaMetrics.controlRegular)
+                } header: {
+                    Text("Verification Code")
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+
+                Section {
+                    Button {
+                        Task { await verify() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isVerifying {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text("Verify & Sign In")
+                                .fontWeight(.semibold)
+                            Spacer()
+                        }
+                        .frame(minHeight: UnaMetrics.controlRegular)
+                    }
+                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isVerifying)
+                }
+            }
+            .navigationTitle("Two-Factor Verification")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        session.cancelTwoFactor()
+                    }
+                }
+            }
+        }
+    }
+
+    private func verify() async {
+        isVerifying = true
+        errorMessage = nil
+        defer { isVerifying = false }
+        do {
+            try await session.verifyTwoFactor(code: code)
+        } catch let apiError as UnaAPIError {
+            switch apiError {
+            case .problem(let doc):
+                errorMessage = doc.detail ?? (doc.code == "invalid_code" ? "Invalid verification code. Try again." : doc.code)
+            default:
+                errorMessage = "Verification failed. Please check the code and try again."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }
 
 private struct SignedInBannerCard: View {

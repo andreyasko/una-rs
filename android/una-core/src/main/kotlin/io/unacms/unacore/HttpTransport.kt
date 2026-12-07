@@ -251,6 +251,28 @@ class UnaApiClient(
         }
     }
 
+    suspend fun verifyTwoFactor(
+        challenge: String,
+        code: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): LoginResult {
+        val payload = UnaJson.encodeToString(TwoFactorVerifyRequest(challenge = challenge, code = code))
+            .toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/auth/2fa/verify",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, LoginResult.serializer())
+    }
+
     suspend fun createFeedPost(
         text: String,
         audience: String? = "public",

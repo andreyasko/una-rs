@@ -842,6 +842,12 @@ data class LoginResult(
 )
 
 @Serializable
+data class TwoFactorVerifyRequest(
+    val challenge: String,
+    val code: String,
+)
+
+@Serializable
 data class ViewerAccount(
     val id: String,
     val email: String,

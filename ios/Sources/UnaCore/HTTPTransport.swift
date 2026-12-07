@@ -255,6 +255,27 @@ public struct UnaAPIClient: Sendable {
         }
     }
 
+    public func verifyTwoFactor(
+        challenge: String,
+        code: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> LoginResult {
+        let payload = try JSONEncoder.una.encode(TwoFactorVerifyRequest(challenge: challenge, code: code))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/auth/2fa/verify",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
     public func createFeedPost(
         text: String,
         audience: String? = "public",

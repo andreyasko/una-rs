@@ -367,24 +367,58 @@ class FixturePlatform : HttpTransport {
             }
 
             request.method == "POST" && path == "/api/v1/auth/login" -> {
-                jsonResponse(
-                    LoginResult(
-                        status = OpenEnum.Known(KnownLoginStatus.SignedIn),
-                        session = SessionInfo(
-                            sessionId = "sess-fixture-1",
-                            expiresAt = "2027-01-01T00:00:00Z",
-                            csrfToken = null,
-                            token = "fixture-bearer-token",
-                        ),
+                val bodyText = request.body?.toString(StandardCharsets.UTF_8).orEmpty()
+                if (bodyText.contains("mfa@example.com")) {
+                    jsonResponse(
+                        LoginResult(
+                            status = OpenEnum.Known(KnownLoginStatus.TwoFactorRequired),
+                            session = null,
+                            challenge = "fixture-mfa-challenge",
+                        )
                     )
-                )
+                } else {
+                    jsonResponse(
+                        LoginResult(
+                            status = OpenEnum.Known(KnownLoginStatus.SignedIn),
+                            session = SessionInfo(
+                                sessionId = "sess-fixture-1",
+                                expiresAt = "2027-01-01T00:00:00Z",
+                                csrfToken = null,
+                                token = "fixture-bearer-token",
+                            ),
+                        )
+                    )
+                }
+            }
+
+            request.method == "POST" && path == "/api/v1/auth/2fa/verify" -> {
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing 2FA payload")
+                val req = UnaJson.decodeFromString(TwoFactorVerifyRequest.serializer(), body)
+                if (req.challenge != "fixture-mfa-challenge") {
+                    problemResponse(401, "invalid_token", "Challenge expired or invalid")
+                } else if (req.code.trim() != "123456") {
+                    problemResponse(401, "invalid_code", "Invalid verification code")
+                } else {
+                    jsonResponse(
+                        LoginResult(
+                            status = OpenEnum.Known(KnownLoginStatus.SignedIn),
+                            session = SessionInfo(
+                                sessionId = "sess-fixture-2fa",
+                                expiresAt = "2027-01-01T00:00:00Z",
+                                csrfToken = null,
+                                token = "fixture-bearer-token-2fa",
+                            ),
+                        )
+                    )
+                }
             }
 
             request.method == "POST" && path == "/api/v1/auth/logout" -> HttpResponse(statusCode = 204)
 
             request.method == "GET" && path == "/api/v1/me" -> {
                 val auth = request.headers["Authorization"]
-                if (auth != null && auth.startsWith("Bearer ")) {
+                if (auth == "Bearer fixture-bearer-token" || auth == "Bearer fixture-bearer-token-2fa") {
                     jsonResponse(
                         ViewerMe(
                             account = ViewerAccount(id = "7", email = "ada@example.com"),

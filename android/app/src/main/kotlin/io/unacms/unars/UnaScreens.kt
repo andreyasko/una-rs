@@ -297,6 +297,77 @@ fun UnaRootScreen(session: AppSessionState) {
             onDismiss = { session.showOperatorConsole = false },
         )
     }
+
+    if (session.pendingTwoFactorChallenge != null) {
+        TwoFactorChallengeDialog(session = session)
+    }
+}
+
+@Composable
+private fun TwoFactorChallengeDialog(session: AppSessionState) {
+    var code by remember { mutableStateOf("") }
+    var isVerifying by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!isVerifying) session.cancelTwoFactor() },
+        title = { Text("Two-factor verification") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(UnaMetrics.space3)) {
+                Text(
+                    "Enter the 6-digit code from your authenticator app, or a recovery code.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text("Verification code") },
+                    placeholder = { Text("123456 or recovery code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                errorMessage?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = code.trim().isNotEmpty() && !isVerifying,
+                onClick = {
+                    scope.launch {
+                        isVerifying = true
+                        errorMessage = null
+                        try {
+                            session.verifyTwoFactor(code)
+                        } catch (e: Exception) {
+                            errorMessage = e.message ?: "Invalid verification code. Try again."
+                        } finally {
+                            isVerifying = false
+                        }
+                    }
+                },
+                modifier = Modifier.heightIn(min = UnaMetrics.minTouchTarget),
+            ) {
+                if (isVerifying) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(UnaMetrics.space2))
+                }
+                Text("Verify")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isVerifying,
+                onClick = { session.cancelTwoFactor() },
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

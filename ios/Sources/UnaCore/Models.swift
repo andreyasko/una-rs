@@ -1600,6 +1600,16 @@ public struct LoginResult: Codable, Equatable, Sendable {
     }
 }
 
+public struct TwoFactorVerifyRequest: Codable, Equatable, Sendable {
+    public var challenge: String
+    public var code: String
+
+    public init(challenge: String, code: String) {
+        self.challenge = challenge
+        self.code = code
+    }
+}
+
 public struct SessionInfo: Codable, Equatable, Sendable {
     public var sessionId: String
     public var expiresAt: String

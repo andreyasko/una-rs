@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(iOS) && canImport(PhotosUI)
+import PhotosUI
+#endif
 import UnaCore
 
 public struct FeedScreen: View {
@@ -48,6 +51,7 @@ public struct FeedScreen: View {
                     ForEach(session.feed) { item in
                         FeedActivityCard(
                             activity: item,
+                            resolveURL: { session.resolveURL($0) },
                             isLiked: session.isLiked(item),
                             reactionCount: session.displayedReactionCount(for: item),
                             canInteract: session.currentUser != nil && session.config.features.reactionsEnabled,
@@ -88,6 +92,7 @@ public struct FeedScreen: View {
 
 public struct FeedActivityCard: View {
     public let activity: Activity
+    public let resolveURL: (String?) -> URL?
     public let isLiked: Bool
     public let reactionCount: Int64
     public let canInteract: Bool
@@ -98,6 +103,7 @@ public struct FeedActivityCard: View {
 
     public init(
         activity: Activity,
+        resolveURL: @escaping (String?) -> URL? = { _ in nil },
         isLiked: Bool = false,
         reactionCount: Int64? = nil,
         canInteract: Bool = false,
@@ -107,6 +113,7 @@ public struct FeedActivityCard: View {
         onOpenProfile: ((String) -> Void)? = nil
     ) {
         self.activity = activity
+        self.resolveURL = resolveURL
         self.isLiked = isLiked
         self.reactionCount = reactionCount ?? (activity.statsSummary?.reactions ?? 0)
         self.canInteract = canInteract
@@ -145,6 +152,11 @@ public struct FeedActivityCard: View {
                 Text(activity.summaryText)
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            let media = activity.mediaAttachments
+            if !media.isEmpty {
+                UnaMediaGalleryView(items: media, resolveURL: resolveURL)
             }
 
             HStack(spacing: UnaMetrics.space4) {
@@ -191,15 +203,11 @@ public struct FeedActivityCard: View {
 
     private var actorHeaderRow: some View {
         HStack(spacing: UnaMetrics.space3) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.16))
-                Text(initials)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-            .frame(width: UnaMetrics.avatarMD, height: UnaMetrics.avatarMD)
-            .accessibilityHidden(true)
+            UnaAvatarView(
+                url: resolveURL(activity.actor?.resolvedAvatarPath),
+                fallbackName: activity.actor?.displayName ?? "U",
+                size: UnaMetrics.avatarMD
+            )
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: UnaMetrics.space2) {
@@ -244,15 +252,55 @@ private struct PostComposerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var audience = "public"
+    @State private var uploadedMedia: [MediaView] = []
+    @State private var isUploadingMedia = false
     @State private var isPublishing = false
     @State private var errorMessage: String?
+    #if os(iOS) && canImport(PhotosUI)
+    @State private var pickedPhoto: PhotosPickerItem?
+    #endif
+
+    private var canSubmit: Bool {
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return (hasText || !uploadedMedia.isEmpty) && !isPublishing && !isUploadingMedia
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("What's new?") {
                     TextEditor(text: $text)
-                        .frame(minHeight: 140)
+                        .frame(minHeight: 120)
+                }
+
+                if session.config.features.uploadsEnabled {
+                    Section("Media") {
+                        #if os(iOS) && canImport(PhotosUI)
+                        PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                            Label(
+                                isUploadingMedia ? "Uploading…" : "Add Photo",
+                                systemImage: "photo.badge.plus"
+                            )
+                            .frame(minHeight: UnaMetrics.controlRegular)
+                        }
+                        .disabled(isUploadingMedia)
+                        .onChange(of: pickedPhoto) { _, item in
+                            guard let item else { return }
+                            Task { await uploadPickedPhoto(item) }
+                        }
+                        #endif
+
+                        if !uploadedMedia.isEmpty {
+                            UnaMediaGalleryView(
+                                items: uploadedMedia,
+                                resolveURL: { session.resolveURL($0) },
+                                compact: true
+                            )
+                            Button("Clear attachments", role: .destructive) {
+                                uploadedMedia.removeAll()
+                            }
+                        }
+                    }
                 }
 
                 Section("Audience") {
@@ -281,11 +329,32 @@ private struct PostComposerSheet: View {
                     Button("Post") {
                         Task { await publish() }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPublishing)
+                    .disabled(!canSubmit)
                 }
             }
         }
     }
+
+    #if os(iOS) && canImport(PhotosUI)
+    private func uploadPickedPhoto(_ item: PhotosPickerItem) async {
+        isUploadingMedia = true
+        errorMessage = nil
+        defer {
+            isUploadingMedia = false
+            pickedPhoto = nil
+        }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                errorMessage = "Could not read selected image."
+                return
+            }
+            let uploaded = try await session.uploadMedia(data: data, filename: "photo.jpg", mimeType: "image/jpeg")
+            uploadedMedia.append(uploaded)
+        } catch {
+            errorMessage = "Upload failed: \(error.localizedDescription)"
+        }
+    }
+    #endif
 
     private func publish() async {
         isPublishing = true
@@ -294,6 +363,7 @@ private struct PostComposerSheet: View {
         do {
             try await session.publishFeedPost(
                 text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                mediaIds: uploadedMedia.map(\.id),
                 audience: audience
             )
             dismiss()
@@ -321,6 +391,7 @@ private struct PostDetailSheet: View {
                     LazyVStack(alignment: .leading, spacing: UnaMetrics.space3) {
                         FeedActivityCard(
                             activity: activity,
+                            resolveURL: { session.resolveURL($0) },
                             isLiked: session.isLiked(activity),
                             reactionCount: session.displayedReactionCount(for: activity),
                             canInteract: session.currentUser != nil && session.config.features.reactionsEnabled,

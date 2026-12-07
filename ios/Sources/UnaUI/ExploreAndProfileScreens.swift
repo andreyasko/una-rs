@@ -40,6 +40,18 @@ public struct ExploreScreen: View {
         .task(id: trimmedQuery) {
             await runSearch(for: trimmedQuery)
         }
+        .onChange(of: session.deepLinkedSearchQuery) { _, incoming in
+            if let incoming, !incoming.isEmpty {
+                query = incoming
+                session.deepLinkedSearchQuery = nil
+            }
+        }
+        .onAppear {
+            if let incoming = session.deepLinkedSearchQuery, !incoming.isEmpty {
+                query = incoming
+                session.deepLinkedSearchQuery = nil
+            }
+        }
     }
 
     private var searchField: some View {
@@ -88,7 +100,7 @@ public struct ExploreScreen: View {
                 Text("People (\(peopleResults.count))")
                     .font(.headline)
                 ForEach(peopleResults) { person in
-                    ProfileRowCard(person: person) {
+                    ProfileRowCard(person: person, avatarURL: session.resolveURL(person.avatar)) {
                         session.selectedProfileId = person.id
                     }
                 }
@@ -175,7 +187,7 @@ public struct ExploreScreen: View {
                     .unaCard()
             } else {
                 ForEach(session.people) { person in
-                    ProfileRowCard(person: person) {
+                    ProfileRowCard(person: person, avatarURL: session.resolveURL(person.avatar)) {
                         session.selectedProfileId = person.id
                     }
                 }
@@ -210,20 +222,13 @@ public struct ExploreScreen: View {
 
 private struct ProfileRowCard: View {
     let person: ProfileSummary
+    let avatarURL: URL?
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: UnaMetrics.space3) {
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.16))
-                    Text(String(person.displayName.replacingOccurrences(of: "@", with: "").prefix(2)).uppercased())
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
-                }
-                .frame(width: UnaMetrics.avatarMD, height: UnaMetrics.avatarMD)
-                .accessibilityHidden(true)
+                UnaAvatarView(url: avatarURL, fallbackName: person.displayName, size: UnaMetrics.avatarMD)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(person.displayName)
@@ -338,14 +343,11 @@ public struct ProfileDetailSheet: View {
                             .padding(.top, UnaMetrics.space8)
                     } else if let profile {
                         VStack(spacing: UnaMetrics.space3) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.accentColor.opacity(0.18))
-                                Text(String(profile.displayName.replacingOccurrences(of: "@", with: "").prefix(2)).uppercased())
-                                    .font(.title2.weight(.bold))
-                                    .foregroundStyle(.tint)
-                            }
-                            .frame(width: UnaMetrics.avatarXL, height: UnaMetrics.avatarXL)
+                            UnaAvatarView(
+                                url: session.resolveURL(profile.avatar),
+                                fallbackName: profile.displayName,
+                                size: UnaMetrics.avatarXL
+                            )
 
                             VStack(spacing: 4) {
                                 Text(profile.displayName)

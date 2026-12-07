@@ -124,6 +124,29 @@ public enum KnownNavigationLayout: String, OpenStringRaw {
 }
 public typealias NavigationLayout = OpenEnum<KnownNavigationLayout>
 
+public enum KnownMediaKind: String, OpenStringRaw {
+    case image
+    case video
+    case audio
+    case file
+}
+public typealias MediaKind = OpenEnum<KnownMediaKind>
+
+public enum KnownMediaState: String, OpenStringRaw {
+    case processing
+    case ready
+    case failed
+}
+public typealias MediaState = OpenEnum<KnownMediaState>
+
+public enum KnownPushService: String, OpenStringRaw {
+    case apns
+    case fcm
+    case onesignal
+    case webpush
+}
+public typealias PushService = OpenEnum<KnownPushService>
+
 // MARK: - Client Configuration (GET /api/v1/configuration/client)
 
 public struct ModuleInfo: Codable, Equatable, Identifiable, Sendable {
@@ -945,6 +968,11 @@ public struct Activity: Codable, Equatable, Identifiable, Sendable {
         if let cardBody, !cardBody.isEmpty { return cardBody }
         return "\(actor?.displayName ?? "Member") \(verb.rawValue)"
     }
+
+    public var mediaAttachments: [MediaView] {
+        guard let mediaVal = object?.objectValue?["media"] else { return [] }
+        return (try? mediaVal.decode([MediaView].self)) ?? []
+    }
 }
 
 public struct ActivityActor: Codable, Equatable, Identifiable, Sendable {
@@ -1132,12 +1160,13 @@ public struct ChatMessageView: Codable, Equatable, Identifiable, Sendable {
     public var author: ProfileSummary?
     public var bodyHtml: String
     public var text: String
+    public var media: [MediaView]
     public var createdAt: String
     public var editedAt: String?
     public var deleted: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, author, text, deleted
+        case id, author, text, media, deleted
         case conversationId = "conversation_id"
         case bodyHtml = "body_html"
         case createdAt = "created_at"
@@ -1150,6 +1179,7 @@ public struct ChatMessageView: Codable, Equatable, Identifiable, Sendable {
         author: ProfileSummary? = nil,
         bodyHtml: String = "",
         text: String,
+        media: [MediaView] = [],
         createdAt: String,
         editedAt: String? = nil,
         deleted: Bool = false
@@ -1159,9 +1189,23 @@ public struct ChatMessageView: Codable, Equatable, Identifiable, Sendable {
         self.author = author
         self.bodyHtml = bodyHtml
         self.text = text
+        self.media = media
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.deleted = deleted
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.conversationId = try container.decode(String.self, forKey: .conversationId)
+        self.author = try container.decodeIfPresent(ProfileSummary.self, forKey: .author)
+        self.bodyHtml = try container.decodeIfPresent(String.self, forKey: .bodyHtml) ?? ""
+        self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        self.media = try container.decodeIfPresent([MediaView].self, forKey: .media) ?? []
+        self.createdAt = try container.decode(String.self, forKey: .createdAt)
+        self.editedAt = try container.decodeIfPresent(String.self, forKey: .editedAt)
+        self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
     }
 }
 
@@ -1178,10 +1222,17 @@ public struct StartConversationRequest: Codable, Equatable, Sendable {
 }
 
 public struct SendMessageRequest: Codable, Equatable, Sendable {
-    public var text: String
+    public var text: String?
+    public var mediaIds: [String]?
 
-    public init(text: String) {
+    enum CodingKeys: String, CodingKey {
+        case text
+        case mediaIds = "media_ids"
+    }
+
+    public init(text: String? = nil, mediaIds: [String]? = nil) {
         self.text = text
+        self.mediaIds = mediaIds
     }
 }
 
@@ -1351,29 +1402,170 @@ public struct SearchContentHit: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Media Uploads & Push Device Registration
+
+public struct MediaVariant: Codable, Equatable, Sendable {
+    public var url: String
+    public var width: Int32
+    public var height: Int32
+
+    public init(url: String, width: Int32, height: Int32) {
+        self.url = url
+        self.width = width
+        self.height = height
+    }
+}
+
+public struct MediaView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: MediaKind
+    public var mime: String
+    public var size: Int64
+    public var width: Int32?
+    public var height: Int32?
+    public var state: MediaState
+    public var originalName: String
+    public var durationMs: Int32?
+    public var url: String
+    public var downloadUrl: String
+    public var variants: [String: MediaVariant]
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, mime, size, width, height, state, url, variants
+        case originalName = "original_name"
+        case durationMs = "duration_ms"
+        case downloadUrl = "download_url"
+    }
+
+    public init(
+        id: String,
+        kind: MediaKind = .known(.image),
+        mime: String = "image/jpeg",
+        size: Int64 = 0,
+        width: Int32? = nil,
+        height: Int32? = nil,
+        state: MediaState = .known(.ready),
+        originalName: String = "upload.jpg",
+        durationMs: Int32? = nil,
+        url: String,
+        downloadUrl: String? = nil,
+        variants: [String: MediaVariant] = [:]
+    ) {
+        self.id = id
+        self.kind = kind
+        self.mime = mime
+        self.size = size
+        self.width = width
+        self.height = height
+        self.state = state
+        self.originalName = originalName
+        self.durationMs = durationMs
+        self.url = url
+        self.downloadUrl = downloadUrl ?? url
+        self.variants = variants
+    }
+
+    public var isImage: Bool { kind == .known(.image) }
+    public var isVideo: Bool { kind == .known(.video) }
+
+    public var previewPath: String {
+        if let v = variants["medium"]?.url ?? variants["large"]?.url ?? variants["thumb"]?.url ?? variants["poster"]?.url {
+            return v
+        }
+        return url
+    }
+
+    public var fullPath: String {
+        if isVideo, let mp4 = variants["mp4"]?.url {
+            return mp4
+        }
+        return variants["large"]?.url ?? url
+    }
+}
+
+public struct RegisterPushDeviceRequest: Codable, Equatable, Sendable {
+    public var provider: PushService
+    public var token: String
+    public var app: String?
+    public var locale: String?
+
+    public init(provider: PushService, token: String, app: String? = nil, locale: String? = nil) {
+        self.provider = provider
+        self.token = token
+        self.app = app
+        self.locale = locale
+    }
+}
+
+public struct PushDeviceView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var provider: PushService
+    public var app: String?
+    public var locale: String?
+    public var createdAt: String
+    public var lastUsedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, provider, app, locale
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+    }
+
+    public init(
+        id: String,
+        provider: PushService,
+        app: String? = nil,
+        locale: String? = nil,
+        createdAt: String,
+        lastUsedAt: String
+    ) {
+        self.id = id
+        self.provider = provider
+        self.app = app
+        self.locale = locale
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
 // MARK: - Feed Composer, Reactions, Comments & Notifications
 
 public struct NewFeedPostRequest: Codable, Equatable, Sendable {
-    public var bodyHtml: String
+    public var bodyHtml: String?
+    public var mediaIds: [String]?
     public var audience: String?
 
     enum CodingKeys: String, CodingKey {
         case audience
         case bodyHtml = "body_html"
+        case mediaIds = "media_ids"
     }
 
-    public init(bodyHtml: String, audience: String? = "public") {
+    public init(bodyHtml: String? = nil, mediaIds: [String]? = nil, audience: String? = "public") {
         self.bodyHtml = bodyHtml
+        self.mediaIds = mediaIds
         self.audience = audience
     }
 
-    public static func fromPlainText(_ text: String, audience: String? = "public") -> NewFeedPostRequest {
-        let escaped = text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\n", with: "<br>")
-        return NewFeedPostRequest(bodyHtml: "<p>\(escaped)</p>", audience: audience)
+    public static func fromPlainText(
+        _ text: String?,
+        mediaIds: [String]? = nil,
+        audience: String? = "public"
+    ) -> NewFeedPostRequest {
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let html: String?
+        if trimmed.isEmpty {
+            html = nil
+        } else {
+            let escaped = trimmed
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\n", with: "<br>")
+            html = "<p>\(escaped)</p>"
+        }
+        let ids = (mediaIds?.isEmpty == false) ? mediaIds : nil
+        return NewFeedPostRequest(bodyHtml: html, mediaIds: ids, audience: audience)
     }
 }
 

@@ -424,4 +424,56 @@ class UnaCoreTest {
         assertEquals(OpenEnum.Known(KnownRealtimeFrameType.MessagesNew), msgFrame.type)
         assertEquals("conv-1", msgFrame.conversationId)
     }
+
+    @Test
+    fun mediaUploadAttachmentsPushDevicesAndDeepLinks() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+        // URL resolution
+        assertEquals("http://fixture.una.local/api/v1/images/m-1", client.resolveUrl("/api/v1/images/m-1"))
+        assertEquals("https://cdn.example/a.jpg", client.resolveUrl("https://cdn.example/a.jpg"))
+        assertEquals(null, client.resolveUrl("   "))
+
+        // Multipart upload -> attach to feed post & chat message
+        val jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        val uploaded = client.uploadMedia(jpegBytes, "sunset.jpg", "image/jpeg")
+        assertEquals(OpenEnum.Known(KnownMediaKind.Image), uploaded.kind)
+        assertEquals(OpenEnum.Known(KnownMediaState.Ready), uploaded.state)
+        assertTrue(uploaded.isImage)
+        assertTrue(uploaded.previewPath.contains(uploaded.id))
+        assertEquals(uploaded.id, client.fetchMedia(uploaded.id).id)
+
+        val post = client.createFeedPost(text = "Photo update", mediaIds = listOf(uploaded.id))
+        assertEquals(1, post.mediaAttachments.size)
+        assertEquals(uploaded.id, post.mediaAttachments.first().id)
+
+        val chatMsg = client.sendMessage(conversationId = "conv-1", text = null, mediaIds = listOf(uploaded.id))
+        assertEquals(1, chatMsg.media.size)
+        assertEquals(uploaded.id, chatMsg.media.first().id)
+
+        client.deleteMedia(uploaded.id)
+
+        // Push device registration & unregistration
+        val device = client.registerPushDevice(
+            RegisterPushDeviceRequest(
+                provider = OpenEnum.Known(KnownPushService.Fcm),
+                token = "fcm-token-abc123",
+                app = "io.unacms.unars",
+                locale = "en",
+            )
+        )
+        assertEquals(OpenEnum.Known(KnownPushService.Fcm), device.provider)
+        assertEquals("io.unacms.unars", device.app)
+        client.unregisterPushDevice(device.id)
+
+        // Deep links (custom scheme + universal https)
+        assertEquals(UnaDeepLink.Feed, UnaDeepLink.parse("una-rs://feed"))
+        assertEquals(UnaDeepLink.ChatThread("conv-42"), UnaDeepLink.parse("una-rs://chat/conv-42"))
+        assertEquals(UnaDeepLink.Profile("99"), UnaDeepLink.parse("https://community.example/profiles/99"))
+        assertEquals(UnaDeepLink.CustomType("job_listing"), UnaDeepLink.parse("https://community.example/types/job_listing"))
+        assertEquals(UnaDeepLink.Explore("rust"), UnaDeepLink.parse("una-rs://explore?q=rust"))
+        assertEquals(UnaDeepLink.Alerts, UnaDeepLink.parse("https://community.example/notifications"))
+        assertEquals(UnaDeepLink.Settings, UnaDeepLink.parse("una-rs://settings"))
+    }
 }

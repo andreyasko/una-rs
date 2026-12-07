@@ -162,6 +162,35 @@ object NavigationLayoutSerializer :
     OpenEnumSerializer<KnownNavigationLayout>("NavigationLayout", KnownNavigationLayout.entries)
 typealias NavigationLayout = @Serializable(with = NavigationLayoutSerializer::class) OpenEnum<KnownNavigationLayout>
 
+enum class KnownMediaKind(override val wireValue: String) : OpenStringRaw {
+    Image("image"),
+    Video("video"),
+    Audio("audio"),
+    File("file"),
+}
+
+object MediaKindSerializer : OpenEnumSerializer<KnownMediaKind>("MediaKind", KnownMediaKind.entries)
+typealias MediaKind = @Serializable(with = MediaKindSerializer::class) OpenEnum<KnownMediaKind>
+
+enum class KnownMediaState(override val wireValue: String) : OpenStringRaw {
+    Processing("processing"),
+    Ready("ready"),
+    Failed("failed"),
+}
+
+object MediaStateSerializer : OpenEnumSerializer<KnownMediaState>("MediaState", KnownMediaState.entries)
+typealias MediaState = @Serializable(with = MediaStateSerializer::class) OpenEnum<KnownMediaState>
+
+enum class KnownPushService(override val wireValue: String) : OpenStringRaw {
+    Apns("apns"),
+    Fcm("fcm"),
+    OneSignal("onesignal"),
+    WebPush("webpush"),
+}
+
+object PushServiceSerializer : OpenEnumSerializer<KnownPushService>("PushService", KnownPushService.entries)
+typealias PushService = @Serializable(with = PushServiceSerializer::class) OpenEnum<KnownPushService>
+
 enum class KnownLoginStatus(override val wireValue: String) : OpenStringRaw {
     SignedIn("signed_in"),
     TwoFactorRequired("two_factor_required"),
@@ -540,6 +569,18 @@ data class Activity(
 
     val summaryText: String
         get() = cardTitle ?: cardBody ?: "${actor?.displayName ?: "Member"} ${verb.rawValue}"
+
+    val mediaAttachments: List<MediaView>
+        get() {
+            val map = obj as? JsonObject ?: return emptyList()
+            val arr = map["media"] ?: return emptyList()
+            return runCatching {
+                UnaJson.decodeFromJsonElement(
+                    kotlinx.serialization.builtins.ListSerializer(MediaView.serializer()),
+                    arr,
+                )
+            }.getOrDefault(emptyList())
+        }
 }
 
 // MARK: - Realtime & Operator Console
@@ -617,6 +658,7 @@ data class ChatMessageView(
     val author: ProfileSummary? = null,
     @SerialName("body_html") val bodyHtml: String = "",
     val text: String = "",
+    val media: List<MediaView> = emptyList(),
     @SerialName("created_at") val createdAt: String,
     @SerialName("edited_at") val editedAt: String? = null,
     val deleted: Boolean = false,
@@ -629,7 +671,8 @@ data class StartConversationRequest(
 
 @Serializable
 data class SendMessageRequest(
-    val text: String,
+    val text: String? = null,
+    @SerialName("media_ids") val mediaIds: List<String>? = null,
 )
 
 @Serializable
@@ -704,21 +747,89 @@ data class SearchContentHit(
         }
 }
 
+// MARK: - Media Uploads & Push Device Registration
+
+@Serializable
+data class MediaVariant(
+    val url: String,
+    val width: Int,
+    val height: Int,
+)
+
+@Serializable
+data class MediaView(
+    val id: String,
+    val kind: MediaKind = OpenEnum.Known(KnownMediaKind.Image),
+    val mime: String = "image/jpeg",
+    val size: Long = 0L,
+    val width: Int? = null,
+    val height: Int? = null,
+    val state: MediaState = OpenEnum.Known(KnownMediaState.Ready),
+    @SerialName("original_name") val originalName: String = "upload.jpg",
+    @SerialName("duration_ms") val durationMs: Int? = null,
+    val url: String,
+    @SerialName("download_url") val downloadUrl: String = url,
+    val variants: Map<String, MediaVariant> = emptyMap(),
+) {
+    val isImage: Boolean get() = kind == OpenEnum.Known(KnownMediaKind.Image)
+    val isVideo: Boolean get() = kind == OpenEnum.Known(KnownMediaKind.Video)
+
+    val previewPath: String
+        get() = variants["medium"]?.url
+            ?: variants["large"]?.url
+            ?: variants["thumb"]?.url
+            ?: variants["poster"]?.url
+            ?: url
+
+    val fullPath: String
+        get() = if (isVideo) variants["mp4"]?.url ?: url else variants["large"]?.url ?: url
+}
+
+@Serializable
+data class RegisterPushDeviceRequest(
+    val provider: PushService,
+    val token: String,
+    val app: String? = null,
+    val locale: String? = null,
+)
+
+@Serializable
+data class PushDeviceView(
+    val id: String,
+    val provider: PushService,
+    val app: String? = null,
+    val locale: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("last_used_at") val lastUsedAt: String,
+)
+
 // MARK: - Feed Composer, Reactions, Comments & Notifications
 
 @Serializable
 data class NewFeedPostRequest(
-    @SerialName("body_html") val bodyHtml: String,
+    @SerialName("body_html") val bodyHtml: String? = null,
+    @SerialName("media_ids") val mediaIds: List<String>? = null,
     val audience: String? = "public",
 ) {
     companion object {
-        fun fromPlainText(text: String, audience: String? = "public"): NewFeedPostRequest {
-            val escaped = text
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\n", "<br>")
-            return NewFeedPostRequest(bodyHtml = "<p>$escaped</p>", audience = audience)
+        fun fromPlainText(
+            text: String?,
+            mediaIds: List<String>? = null,
+            audience: String? = "public",
+        ): NewFeedPostRequest {
+            val trimmed = text?.trim().orEmpty()
+            val html = if (trimmed.isEmpty()) {
+                null
+            } else {
+                val escaped = trimmed
+                    .replace("&", "&amp;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                    .replace("\n", "<br>")
+                "<p>$escaped</p>"
+            }
+            val ids = mediaIds?.takeIf { it.isNotEmpty() }
+            return NewFeedPostRequest(bodyHtml = html, mediaIds = ids, audience = audience)
         }
     }
 }

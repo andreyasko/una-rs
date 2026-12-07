@@ -19,6 +19,8 @@ public actor FixturePlatform: HTTPTransport {
     public var connectionsByProfileId: [String: ProfileConnections]
     public var conversations: [ConversationView]
     public var messagesByConversationId: [String: [ChatMessageView]]
+    public var mediaItems: [String: MediaView]
+    public var pushDevices: [String: PushDeviceView]
     public var approvals: [AgentApprovalInfo]
     public private(set) var requestLog: [HTTPRequest] = []
 
@@ -269,6 +271,22 @@ public actor FixturePlatform: HTTPTransport {
                 )
             ]
         ]
+        self.mediaItems = [
+            "m-1": MediaView(
+                id: "m-1",
+                kind: .known(.image),
+                mime: "image/jpeg",
+                size: 48_200,
+                width: 1200,
+                height: 800,
+                state: .known(.ready),
+                originalName: "hot-mode-preview.jpg",
+                url: "/api/v1/images/m-1",
+                downloadUrl: "/api/v1/files/m/m-1/hot-mode-preview.jpg",
+                variants: ["medium": MediaVariant(url: "/api/v1/images/m-1?v=medium", width: 800, height: 533)]
+            )
+        ]
+        self.pushDevices = [:]
         self.approvals = [
             AgentApprovalInfo(
                 id: "appr-1",
@@ -430,9 +448,11 @@ public actor FixturePlatform: HTTPTransport {
                 return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
             }
             let req = try JSONDecoder.una.decode(NewFeedPostRequest.self, from: body)
-            let stripped = req.bodyHtml
+            let stripped = (req.bodyHtml ?? "")
                 .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
             let cid = "c-\(Int.random(in: 3000...9999))"
+            let attachedMedia = (req.mediaIds ?? []).compactMap { mediaItems[$0] }
+            let encodedMedia = (try? JSONDecoder.una.decode(JSONValue.self, from: JSONEncoder.una.encode(attachedMedia))) ?? .array([])
             let created = Activity(
                 id: "act-\(Int.random(in: 3000...9999))",
                 verb: .known(.posted),
@@ -442,11 +462,72 @@ public actor FixturePlatform: HTTPTransport {
                     "id": .string(cid),
                     "kind": .string("feed_post"),
                     "card": .object(["text": .string(stripped)]),
+                    "media": encodedMedia,
                     "stats": .object(["reactions": .integer(0), "comments": .integer(0), "reposts": .integer(0)]),
                 ])
             )
             feed.insert(created, at: 0)
             return try jsonResponse(created, status: 201)
+
+        case ("POST", "/api/v1/uploads"):
+            guard let body = request.body, !body.isEmpty else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing upload file")
+            }
+            let mediaId = "m-\(Int.random(in: 2000...9999))"
+            let rawText = String(decoding: body.prefix(512), as: UTF8.self)
+            let isVideo = rawText.contains("video/")
+            let created = MediaView(
+                id: mediaId,
+                kind: isVideo ? .known(.video) : .known(.image),
+                mime: isVideo ? "video/mp4" : "image/jpeg",
+                size: Int64(body.count),
+                width: 1080,
+                height: 720,
+                state: .known(.ready),
+                originalName: isVideo ? "clip.mp4" : "photo.jpg",
+                durationMs: isVideo ? 5_400 : nil,
+                url: "/api/v1/images/\(mediaId)",
+                downloadUrl: "/api/v1/files/m/\(mediaId)/upload",
+                variants: isVideo
+                    ? ["poster": MediaVariant(url: "/api/v1/images/\(mediaId)?v=poster", width: 1080, height: 720)]
+                    : ["medium": MediaVariant(url: "/api/v1/images/\(mediaId)?v=medium", width: 800, height: 533)]
+            )
+            mediaItems[mediaId] = created
+            return try jsonResponse(created, status: 201)
+
+        case ("GET", let path) where path.hasPrefix("/api/v1/media/"):
+            let id = String(path.dropFirst("/api/v1/media/".count))
+            if let item = mediaItems[id] {
+                return try jsonResponse(item)
+            }
+            return try problemResponse(status: 404, code: "not_found", detail: "Media not found")
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/media/"):
+            let id = String(path.dropFirst("/api/v1/media/".count))
+            mediaItems.removeValue(forKey: id)
+            return HTTPResponse(statusCode: 204)
+
+        case ("POST", "/api/v1/me/push-devices"):
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing push device payload")
+            }
+            let req = try JSONDecoder.una.decode(RegisterPushDeviceRequest.self, from: body)
+            let id = "pd-\(Int.random(in: 2000...9999))"
+            let device = PushDeviceView(
+                id: id,
+                provider: req.provider,
+                app: req.app,
+                locale: req.locale,
+                createdAt: "2026-12-07T12:00:00Z",
+                lastUsedAt: "2026-12-07T12:00:00Z"
+            )
+            pushDevices[id] = device
+            return try jsonResponse(device, status: 201)
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/me/push-devices/"):
+            let id = String(path.dropFirst("/api/v1/me/push-devices/".count))
+            pushDevices.removeValue(forKey: id)
+            return HTTPResponse(statusCode: 204)
 
         case ("PUT", let path) where path.hasPrefix("/api/v1/content/") && path.hasSuffix("/reaction"):
             let id = String(path.dropFirst("/api/v1/content/".count).dropLast("/reaction".count))
@@ -534,11 +615,14 @@ public actor FixturePlatform: HTTPTransport {
                 return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
             }
             let req = try JSONDecoder.una.decode(SendMessageRequest.self, from: body)
+            let attachedMedia = (req.mediaIds ?? []).compactMap { mediaItems[$0] }
+            let textVal = req.text ?? ""
             let created = ChatMessageView(
                 id: "msg-\(Int.random(in: 100...9999))",
                 conversationId: id,
                 author: ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace"),
-                text: req.text,
+                text: textVal,
+                media: attachedMedia,
                 createdAt: "2026-12-07T11:05:00Z"
             )
             messagesByConversationId[id, default: []].append(created)
@@ -546,7 +630,7 @@ public actor FixturePlatform: HTTPTransport {
                 conversations[idx].lastMessage = ConversationLastMessage(
                     id: created.id,
                     authorId: "7",
-                    text: created.text,
+                    text: textVal.isEmpty ? "Sent an attachment" : textVal,
                     createdAt: created.createdAt
                 )
                 conversations[idx].updatedAt = created.createdAt

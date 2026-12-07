@@ -276,12 +276,25 @@ public struct UnaAPIClient: Sendable {
         return try decodeResponse(response)
     }
 
+    public func resolveURL(_ path: String?) -> URL? {
+        guard let raw = path?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return URL(string: raw)
+        }
+        return URL(string: raw, relativeTo: baseURL)?.absoluteURL
+    }
+
     public func createFeedPost(
-        text: String,
+        text: String?,
+        mediaIds: [String]? = nil,
         audience: String? = "public",
         idempotencyKey: String = UUID().uuidString
     ) async throws -> Activity {
-        let body = try JSONEncoder.una.encode(NewFeedPostRequest.fromPlainText(text, audience: audience))
+        let body = try JSONEncoder.una.encode(
+            NewFeedPostRequest.fromPlainText(text, mediaIds: mediaIds, audience: audience)
+        )
         let response = try await rawRequest(
             HTTPRequest(
                 method: "POST",
@@ -295,6 +308,96 @@ public struct UnaAPIClient: Sendable {
             )
         )
         return try decodeResponse(response)
+    }
+
+    // MARK: - Media Uploads (/uploads, /media/*)
+
+    public func uploadMedia(
+        data: Data,
+        filename: String,
+        mimeType: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> MediaView {
+        let boundary = "UnaBoundary-\(UUID().uuidString)"
+        let safeName = filename
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/uploads",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "multipart/form-data; boundary=\(boundary)",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func fetchMedia(id: String) async throws -> MediaView {
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/media/\(id)", headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func deleteMedia(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/media/\(id)",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) {
+            throw parseError(response)
+        }
+    }
+
+    // MARK: - Push Device Registration (/me/push-devices)
+
+    public func registerPushDevice(
+        _ request: RegisterPushDeviceRequest,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> PushDeviceView {
+        let payload = try JSONEncoder.una.encode(request)
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/me/push-devices",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func unregisterPushDevice(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/me/push-devices/\(id)",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) && response.statusCode != 404 {
+            throw parseError(response)
+        }
     }
 
     public func setReaction(
@@ -482,10 +585,15 @@ public struct UnaAPIClient: Sendable {
 
     public func sendMessage(
         conversationId: String,
-        text: String,
+        text: String? = nil,
+        mediaIds: [String]? = nil,
         idempotencyKey: String = UUID().uuidString
     ) async throws -> ChatMessageView {
-        let payload = try JSONEncoder.una.encode(SendMessageRequest(text: text))
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ids = (mediaIds?.isEmpty == false) ? mediaIds : nil
+        let payload = try JSONEncoder.una.encode(
+            SendMessageRequest(text: (trimmed?.isEmpty == false) ? trimmed : nil, mediaIds: ids)
+        )
         let response = try await rawRequest(
             HTTPRequest(
                 method: "POST",

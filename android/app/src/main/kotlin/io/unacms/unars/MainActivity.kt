@@ -25,10 +25,16 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
+        val syncStore = if (initialFixture == true) {
+            io.unacms.unacore.InMemorySyncStore()
+        } else {
+            SqliteSyncStore(applicationContext)
+        }
         session = AppSessionState(
             context = applicationContext,
             initialServerUrl = initialUrl,
             initialFixtureMode = initialFixture,
+            syncStore = syncStore,
         )
 
         intent?.dataString?.let { deepLink ->

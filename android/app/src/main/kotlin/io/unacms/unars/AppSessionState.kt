@@ -139,6 +139,11 @@ class AppSessionState(
         private set
     var pendingWritesCount by mutableIntStateOf(0)
         private set
+    var syncCursor by mutableStateOf<String?>(null)
+        private set
+    var cachedFeedCount by mutableIntStateOf(0)
+        private set
+    val storageEngineName: String = syncStore.storageEngineName
     var realtimeState by mutableStateOf<RealtimeConnectionState>(RealtimeConnectionState.Disconnected)
         private set
     var isLoading by mutableStateOf(false)
@@ -204,6 +209,7 @@ class AppSessionState(
         lastError = null
         try {
             syncFromStore()
+            hydrateFromOfflineStore()
             try {
                 configStore.refresh()
                 syncFromStore()
@@ -214,6 +220,57 @@ class AppSessionState(
         } finally {
             isLoading = false
         }
+    }
+
+    suspend fun hydrateFromOfflineStore() {
+        syncCursor = runCatching { syncStore.cursor() }.getOrNull()
+        pendingWritesCount = runCatching { syncStore.pendingWrites().size }.getOrDefault(0)
+
+        if (feed.isEmpty()) {
+            val cachedFeed = runCatching {
+                val json = syncStore.list("public_feed", 40)
+                UnaJson.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(Activity.serializer()),
+                    json,
+                )
+            }.getOrDefault(emptyList())
+            if (cachedFeed.isNotEmpty()) {
+                feed = cachedFeed
+                cachedFeedCount = cachedFeed.size
+            }
+        }
+
+        if (conversations.isEmpty()) {
+            val cachedConvos = runCatching {
+                val json = syncStore.list("conversations", 30)
+                UnaJson.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(ConversationView.serializer()),
+                    json,
+                )
+            }.getOrDefault(emptyList())
+            if (cachedConvos.isNotEmpty()) {
+                conversations = cachedConvos
+            }
+        }
+
+        if (currentUser == null) {
+            val token = tokenStore.accessToken()
+            if (!token.isNullOrEmpty()) {
+                val meJson = runCatching { syncStore.doc("me") }.getOrNull()
+                if (!meJson.isNullOrEmpty() && meJson != "null") {
+                    runCatching { UnaJson.decodeFromString(ViewerMe.serializer(), meJson) }.getOrNull()?.let {
+                        currentUser = it
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun clearLocalCache() {
+        runCatching { syncStore.clearAll() }
+        syncCursor = null
+        pendingWritesCount = 0
+        cachedFeedCount = 0
     }
 
     suspend fun forceHotModeRefresh() {
@@ -243,17 +300,21 @@ class AppSessionState(
 
     suspend fun refreshContent() = coroutineScope {
         val token = tokenStore.accessToken()
-        currentUser = if (!token.isNullOrEmpty()) {
+        if (!token.isNullOrEmpty()) {
             try {
-                apiClient.fetchMe()
+                val me = apiClient.fetchMe()
+                currentUser = me
+                runCatching { syncStore.putDoc("me", UnaJson.encodeToString(me)) }
             } catch (e: Exception) {
                 if (isUnauthorized(e)) {
+                    currentUser = null
                     tokenStore.saveAccessToken(null)
+                    runCatching { syncStore.deleteDoc("me") }
                 }
-                null
             }
         } else {
-            null
+            currentUser = null
+            runCatching { syncStore.deleteDoc("me") }
         }
 
         val navDeferred = async { runCatching { apiClient.fetchNavigation() }.getOrNull() }
@@ -279,7 +340,7 @@ class AppSessionState(
                 likedContentIds = likedContentIds + seededLikes
             }
             runCatching {
-                syncStore.keep("public_feed", UnaJson.encodeToString(page.items), fresh = true)
+                cachedFeedCount = syncStore.keep("public_feed", UnaJson.encodeToString(page.items), fresh = true)
             }
         }
         approvalsDeferred.await()?.let { page ->
@@ -341,7 +402,10 @@ class AppSessionState(
                 }
             }
             OpenEnum.Known(KnownRealtimeFrameType.Sync) -> {
-                frame.syncCursor?.let { runCatching { syncStore.setCursor(it) } }
+                frame.syncCursor?.let { cur ->
+                    runCatching { syncStore.setCursor(cur) }
+                    syncCursor = cur
+                }
                 frame.notificationBadgeCount?.let { unreadNotificationsCount = it }
                 frame.messagesBadgeCount?.let { unreadMessagesCount = it }
             }
@@ -532,7 +596,10 @@ class AppSessionState(
         if (currentUser == null) return@coroutineScope
         val listDeferred = async { runCatching { apiClient.fetchConversations(limit = 30) }.getOrNull() }
         val countDeferred = async { runCatching { apiClient.fetchUnreadMessagesCount() }.getOrNull() }
-        listDeferred.await()?.let { conversations = it.items }
+        listDeferred.await()?.let { page ->
+            conversations = page.items
+            runCatching { syncStore.keep("conversations", UnaJson.encodeToString(page.items), fresh = true) }
+        }
         countDeferred.await()?.let { unreadMessagesCount = it }
     }
 
@@ -727,6 +794,10 @@ class AppSessionState(
         realtimeState = RealtimeConnectionState.Disconnected
         runCatching { apiClient.logout() }
         tokenStore.saveAccessToken(null)
+        runCatching {
+            syncStore.deleteDoc("me")
+            syncStore.keep("conversations", "[]", fresh = true)
+        }
         currentUser = null
         notifications = emptyList()
         unreadNotificationsCount = 0

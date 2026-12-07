@@ -476,4 +476,40 @@ class UnaCoreTest {
         assertEquals(UnaDeepLink.Alerts, UnaDeepLink.parse("https://community.example/notifications"))
         assertEquals(UnaDeepLink.Settings, UnaDeepLink.parse("una-rs://settings"))
     }
+
+    @Test
+    fun fileBackedSyncStoreSurvivesColdRestart() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("una-android-sync-").toFile()
+        try {
+            val file = java.io.File(tempDir, "sync-store.json")
+            val store1 = FileBackedSyncStore(file)
+            assertEquals("Persistent Disk", store1.storageEngineName)
+            store1.setCursor("cur-99")
+            store1.putDoc("me", """{"id":"7","name":"Ada"}""")
+            assertEquals(2, store1.keep("public_feed", """[{"id":"a1"},{"id":"a2"}]""", fresh = true))
+            val write = store1.enqueueWrite("POST", "/api/v1/feed-posts", """{"body_html":"<p>Hi</p>"}""", "k-cold-1")
+            assertEquals(1L, write.seq)
+
+            // Cold restart with a brand-new instance reading the same file
+            val store2 = FileBackedSyncStore(file)
+            assertEquals("cur-99", store2.cursor())
+            assertEquals("""{"id":"7","name":"Ada"}""", store2.doc("me"))
+            assertTrue(store2.list("public_feed", 10).contains("a1"))
+            val pending = store2.pendingWrites()
+            assertEquals(1, pending.size)
+            assertEquals("k-cold-1", pending.first().key)
+
+            store2.settleWrite(write.seq, 201)
+            store2.deleteDoc("me")
+
+            val store3 = FileBackedSyncStore(file)
+            assertTrue(store3.pendingWrites().isEmpty())
+            assertEquals(null, store3.doc("me"))
+
+            store3.clearAll()
+            assertEquals(null, store3.cursor())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

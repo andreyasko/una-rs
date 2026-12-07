@@ -85,6 +85,17 @@ public struct OperatorConsoleView: View {
                     }
                 }
 
+                Section("Offline Sync & Cache") {
+                    LabeledContent("Storage Engine", value: session.storageEngineName)
+                    LabeledContent("Sync Cursor", value: session.syncCursor ?? "None")
+                    LabeledContent("Cached Feed Items", value: "\(session.cachedFeedCount)")
+                    LabeledContent("Pending Outbox", value: "\(session.pendingWritesCount)")
+                    Button("Clear Local Cache", role: .destructive) {
+                        Task { await session.clearLocalCache() }
+                    }
+                    .frame(minHeight: UnaMetrics.controlSmall)
+                }
+
                 Section("Pending Agent Approvals (\(session.pendingApprovals.count))") {
                     if session.pendingApprovals.isEmpty {
                         Text("No pending high-severity approvals.")

@@ -37,23 +37,27 @@ public struct PendingSyncWrite: Codable, Equatable, Identifiable, Sendable {
 /// sync loops bind cleanly against either the UniFFI Rust SQLite library or the
 /// in-memory test/preview implementation.
 public protocol OfflineSyncStore: Sendable {
+    var storageEngineName: String { get }
     func cursor() async throws -> String?
     func setCursor(_ cursor: String?) async throws
     func keep(list: String, entitiesJSON: String, fresh: Bool) async throws -> Int
     func list(name: String, limit: UInt32) async throws -> String
     func putDoc(name: String, json: String) async throws
     func doc(name: String) async throws -> String?
+    func deleteDoc(name: String) async throws
     func applyWith(answerJSON: String, toldJSON: String, writeCursor: Bool) async throws -> String
     func applyFrame(frameJSON: String) async throws -> String?
     func enqueueWrite(method: String, path: String, body: String?, key: String) async throws -> PendingSyncWrite
     func pendingWrites() async throws -> [PendingSyncWrite]
     func settleWrite(seq: Int64, status: Int) async throws
     func prune() async throws -> UInt64
+    func clearAll() async throws
 }
 
 /// Lightweight in-memory implementation of `OfflineSyncStore` used in SwiftUI
 /// previews, unit tests, and Linux CI where the compiled iOS XCFramework is absent.
 public actor InMemorySyncStore: OfflineSyncStore {
+    public nonisolated let storageEngineName = "In-Memory"
     private var currentCursor: String?
     private var lists: [String: [JSONValue]] = [:]
     private var docs: [String: String] = [:]
@@ -91,6 +95,10 @@ public actor InMemorySyncStore: OfflineSyncStore {
 
     public func doc(name: String) async throws -> String? {
         docs[name]
+    }
+
+    public func deleteDoc(name: String) async throws {
+        docs.removeValue(forKey: name)
     }
 
     public func applyWith(answerJSON: String, toldJSON: String, writeCursor: Bool) async throws -> String {
@@ -139,5 +147,12 @@ public actor InMemorySyncStore: OfflineSyncStore {
         let before = outbox.count
         outbox.removeAll { $0.state == "failed" }
         return UInt64(before - outbox.count)
+    }
+
+    public func clearAll() async throws {
+        currentCursor = nil
+        lists.removeAll()
+        docs.removeAll()
+        outbox.removeAll()
     }
 }

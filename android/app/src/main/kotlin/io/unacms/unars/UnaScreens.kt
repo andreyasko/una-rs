@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Terminal
@@ -100,8 +101,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 private enum class RootTab(val label: String, val iconName: String) {
     Home("Home", "home"),
     Feed("Feed", "flame"),
-    Types("Types", "briefcase"),
-    Alerts("Alerts", "bell"),
+    Chat("Chat", "message-circle"),
+    Explore("Explore", "search"),
     Settings("Settings", "settings"),
 }
 
@@ -111,11 +112,22 @@ fun UnaRootScreen(session: AppSessionState) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedType by remember { mutableStateOf<ClientTypeInfo?>(null) }
     var showPostComposer by remember { mutableStateOf(false) }
+    var showNewChatDialog by remember { mutableStateOf(false) }
     var selectedActivity by remember { mutableStateOf<Activity?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         session.bootstrap()
+    }
+
+    val activeChat = session.activeChatConversation
+    if (activeChat != null) {
+        ChatThreadScreen(
+            conversation = activeChat,
+            session = session,
+            onBack = { session.activeChatConversation = null },
+        )
+        return
     }
 
     val activeType = selectedType
@@ -141,9 +153,18 @@ fun UnaRootScreen(session: AppSessionState) {
                             Icon(Icons.Outlined.Edit, contentDescription = "New Post")
                         }
                     }
-                    if (currentTab == RootTab.Alerts && session.currentUser != null && session.unreadNotificationsCount > 0) {
-                        TextButton(onClick = { scope.launch { session.markAllNotificationsRead() } }) {
-                            Text("Mark read")
+                    if (currentTab == RootTab.Chat && session.currentUser != null) {
+                        IconButton(onClick = { showNewChatDialog = true }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "New Message")
+                        }
+                    }
+                    IconButton(onClick = { session.showNotificationsSheet = true }) {
+                        if (session.unreadNotificationsCount > 0) {
+                            BadgedBox(badge = { Badge { Text("${session.unreadNotificationsCount}") } }) {
+                                Icon(Icons.Outlined.Notifications, contentDescription = "Alerts")
+                            }
+                        } else {
+                            Icon(Icons.Outlined.Notifications, contentDescription = "Alerts")
                         }
                     }
                     IconButton(onClick = { scope.launch { session.forceHotModeRefresh() } }) {
@@ -163,8 +184,7 @@ fun UnaRootScreen(session: AppSessionState) {
                         onClick = { selectedTab = index },
                         icon = {
                             val badgeCount = when (tab) {
-                                RootTab.Types -> session.config.types.size
-                                RootTab.Alerts -> session.unreadNotificationsCount
+                                RootTab.Chat -> session.unreadMessagesCount
                                 else -> 0
                             }
                             if (badgeCount > 0) {
@@ -187,10 +207,27 @@ fun UnaRootScreen(session: AppSessionState) {
                 .padding(padding),
         ) {
             when (currentTab) {
-                RootTab.Home -> HomeTabContent(session = session, onOpenComments = { selectedActivity = it })
-                RootTab.Feed -> FeedScreen(session = session, onOpenComments = { selectedActivity = it })
-                RootTab.Types -> CustomTypesScreen(session = session, onOpenType = { selectedType = it })
-                RootTab.Alerts -> NotificationsScreen(session = session)
+                RootTab.Home -> HomeTabContent(
+                    session = session,
+                    onOpenComments = { selectedActivity = it },
+                    onOpenProfile = { session.selectedProfileId = it },
+                )
+                RootTab.Feed -> FeedScreen(
+                    session = session,
+                    onOpenComments = { selectedActivity = it },
+                    onOpenProfile = { session.selectedProfileId = it },
+                )
+                RootTab.Chat -> ChatInboxScreen(
+                    session = session,
+                    onOpenConversation = { session.activeChatConversation = it },
+                    onGoHome = { selectedTab = 0 },
+                    onStartNewChat = { showNewChatDialog = true },
+                )
+                RootTab.Explore -> ExploreScreen(
+                    session = session,
+                    onOpenType = { selectedType = it },
+                    onOpenProfile = { session.selectedProfileId = it },
+                )
                 RootTab.Settings -> SettingsOverviewScreen(session = session)
             }
         }
@@ -203,12 +240,54 @@ fun UnaRootScreen(session: AppSessionState) {
         )
     }
 
+    if (showNewChatDialog) {
+        NewChatPickerDialog(
+            session = session,
+            onDismiss = { showNewChatDialog = false },
+            onStarted = { session.activeChatConversation = it },
+        )
+    }
+
     val activeActivity = selectedActivity
     if (activeActivity != null) {
         PostDetailSheet(
             activity = activeActivity,
             session = session,
             onDismiss = { selectedActivity = null },
+        )
+    }
+
+    if (session.showNotificationsSheet) {
+        ModalBottomSheet(onDismissRequest = { session.showNotificationsSheet = false }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = UnaMetrics.space4, vertical = UnaMetrics.space2),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Alerts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    if (session.currentUser != null && session.unreadNotificationsCount > 0) {
+                        TextButton(onClick = { scope.launch { session.markAllNotificationsRead() } }) {
+                            Text("Mark read")
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 520.dp)) {
+                    NotificationsScreen(session = session)
+                }
+            }
+        }
+    }
+
+    val activeProfileId = session.selectedProfileId
+    if (activeProfileId != null) {
+        ProfileDetailSheet(
+            profileId = activeProfileId,
+            session = session,
+            onDismiss = { session.selectedProfileId = null },
+            onStartChat = { session.activeChatConversation = it },
         )
     }
 
@@ -224,6 +303,7 @@ fun UnaRootScreen(session: AppSessionState) {
 private fun HomeTabContent(
     session: AppSessionState,
     onOpenComments: (Activity) -> Unit,
+    onOpenProfile: (String) -> Unit,
 ) {
     val user = session.currentUser
     val page = session.homePage
@@ -260,6 +340,7 @@ private fun HomeTabContent(
                         canComment = session.config.features.commentsEnabled,
                         onLike = { scope.launch { session.toggleReaction(item) } },
                         onOpenComments = { onOpenComments(item) },
+                        onOpenProfile = onOpenProfile,
                     )
                 }
             }
@@ -553,6 +634,7 @@ private fun FormFieldControl(
 fun FeedScreen(
     session: AppSessionState,
     onOpenComments: (Activity) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     LazyColumn(
@@ -599,6 +681,7 @@ fun FeedScreen(
                     canComment = session.config.features.commentsEnabled,
                     onLike = { scope.launch { session.toggleReaction(item) } },
                     onOpenComments = { onOpenComments(item) },
+                    onOpenProfile = onOpenProfile,
                 )
             }
         }
@@ -614,13 +697,24 @@ fun FeedActivityCard(
     canComment: Boolean = true,
     onLike: (() -> Unit)? = null,
     onOpenComments: (() -> Unit)? = null,
+    onOpenProfile: ((String) -> Unit)? = null,
 ) {
     val actorName = activity.actor?.displayName ?: "Community Member"
+    val actorId = activity.actor?.id
     val initials = actorName.replace("@", "").take(2).uppercase()
     val shortDate = activity.createdAt.take(10)
 
     UnaCard {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (actorId != null && onOpenProfile != null) {
+                        Modifier.clickable { onOpenProfile(actorId) }
+                    } else {
+                        Modifier
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
         ) {
@@ -1528,7 +1622,7 @@ private fun KeyValueRow(label: String, value: String) {
 }
 
 @Composable
-private fun UnaCard(
+internal fun UnaCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {

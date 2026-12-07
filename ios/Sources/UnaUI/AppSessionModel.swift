@@ -18,6 +18,11 @@ public final class AppSessionModel {
     public private(set) var feed: [Activity] = []
     public private(set) var notifications: [NotificationView] = []
     public private(set) var unreadNotificationsCount: Int = 0
+    public private(set) var conversations: [ConversationView] = []
+    public private(set) var unreadMessagesCount: Int = 0
+    public private(set) var people: [ProfileSummary] = []
+    public private(set) var lastMessageEventConversationId: String?
+    public private(set) var messageEventTick: Int = 0
     public private(set) var likedContentIds: Set<String> = []
     public private(set) var reactionDeltaByContentId: [String: Int64] = [:]
     public private(set) var pendingApprovals: [AgentApprovalInfo] = []
@@ -25,7 +30,11 @@ public final class AppSessionModel {
     public private(set) var realtimeState: RealtimeConnectionState = .disconnected
     public private(set) var isLoading: Bool = false
     public private(set) var lastError: String?
+    public var selectedTab: Int = 0
     public var showOperatorConsole: Bool = false
+    public var showNotificationsSheet: Bool = false
+    public var selectedProfileId: String?
+    public var activeChatConversation: ConversationView?
 
     private var apiClient: UnaAPIClient
     private var configStore: AppConfigStore
@@ -146,6 +155,7 @@ public final class AppSessionModel {
         async let navTask: Navigation? = try? apiClient.fetchNavigation()
         async let pageTask: ResolvedPage? = try? apiClient.resolvePage(path: "/")
         async let approvalsTask: KeysetPage<AgentApprovalInfo>? = try? apiClient.fetchPendingApprovals()
+        async let peopleTask: KeysetPage<ProfileSummary>? = try? apiClient.fetchPeople(limit: 25)
 
         let feedPage: KeysetPage<Activity>?
         if currentUser != nil {
@@ -174,12 +184,18 @@ public final class AppSessionModel {
         if let approvalsPage = await approvalsTask {
             self.pendingApprovals = approvalsPage.items
         }
+        if let peoplePage = await peopleTask {
+            self.people = peoplePage.items
+        }
         if currentUser != nil {
             await loadNotifications()
+            await loadConversations()
             await startRealtimeIfSignedIn()
         } else {
             self.notifications = []
             self.unreadNotificationsCount = 0
+            self.conversations = []
+            self.unreadMessagesCount = 0
             await realtimeClient.stop()
             self.realtimeState = .disconnected
         }
@@ -225,6 +241,13 @@ public final class AppSessionModel {
             if let badge = frame.notificationBadgeCount {
                 self.unreadNotificationsCount = badge
             }
+            if let msgBadge = frame.messagesBadgeCount {
+                self.unreadMessagesCount = msgBadge
+            }
+        case .known(.messagesNew), .known(.messagesRead):
+            self.lastMessageEventConversationId = frame.conversationId
+            self.messageEventTick += 1
+            await loadConversations()
         case .known(.syncHint):
             await refreshContent()
         case .known(.me):
@@ -241,6 +264,9 @@ public final class AppSessionModel {
         self.currentUser = nil
         self.notifications = []
         self.unreadNotificationsCount = 0
+        self.conversations = []
+        self.unreadMessagesCount = 0
+        self.activeChatConversation = nil
         self.realtimeState = .disconnected
     }
 
@@ -360,6 +386,115 @@ public final class AppSessionModel {
         }
     }
 
+    // MARK: - Messenger / Direct Chat
+
+    public func loadConversations() async {
+        guard currentUser != nil else { return }
+        async let listTask: KeysetPage<ConversationView>? = try? apiClient.fetchConversations(limit: 30)
+        async let countTask: Int? = try? apiClient.fetchUnreadMessagesCount()
+        if let list = await listTask {
+            self.conversations = list.items
+        }
+        if let unread = await countTask {
+            self.unreadMessagesCount = unread
+        }
+    }
+
+    public func startDirectChat(profileId: String) async throws -> ConversationView {
+        let conversation = try await apiClient.startDirectConversation(profileId: profileId)
+        if let existingIdx = conversations.firstIndex(where: { $0.id == conversation.id }) {
+            conversations[existingIdx] = conversation
+        } else {
+            conversations.insert(conversation, at: 0)
+        }
+        return conversation
+    }
+
+    public func fetchMessages(conversationId: String) async throws -> [ChatMessageView] {
+        try await apiClient.fetchMessages(conversationId: conversationId).items
+    }
+
+    public func sendMessage(conversationId: String, text: String) async throws -> ChatMessageView {
+        let keyId = UUID().uuidString
+        do {
+            let created = try await apiClient.sendMessage(
+                conversationId: conversationId,
+                text: text,
+                idempotencyKey: keyId
+            )
+            if let idx = conversations.firstIndex(where: { $0.id == conversationId }) {
+                conversations[idx].lastMessage = ConversationLastMessage(
+                    id: created.id,
+                    authorId: created.author?.id,
+                    text: created.text,
+                    createdAt: created.createdAt
+                )
+                conversations[idx].updatedAt = created.createdAt
+            }
+            return created
+        } catch {
+            let payload = SendMessageRequest(text: text)
+            let bodyJSON = try? String(data: JSONEncoder.una.encode(payload), encoding: .utf8)
+            _ = try? await syncStore.enqueueWrite(
+                method: "POST",
+                path: "/api/v1/conversations/\(conversationId)/messages",
+                body: bodyJSON,
+                key: keyId
+            )
+            self.pendingWritesCount = (try? await syncStore.pendingWrites().count) ?? 0
+            throw error
+        }
+    }
+
+    public func markConversationRead(conversationId: String, messageId: String) async {
+        guard currentUser != nil else { return }
+        do {
+            try await apiClient.markConversationRead(conversationId: conversationId, messageId: messageId)
+            if let idx = conversations.firstIndex(where: { $0.id == conversationId }) {
+                let cleared = Int(conversations[idx].unread)
+                conversations[idx].unread = 0
+                unreadMessagesCount = max(0, unreadMessagesCount - cleared)
+            }
+        } catch {
+            // Ignore transient read-receipt errors; next sync reconciles badges.
+        }
+    }
+
+    // MARK: - Profiles, Graph & Global Search
+
+    public func fetchProfile(id: String) async throws -> ProfileSummary {
+        try await apiClient.fetchProfile(id: id)
+    }
+
+    public func fetchProfileConnections(id: String) async throws -> ProfileConnections {
+        try await apiClient.fetchProfileConnections(id: id)
+    }
+
+    public func toggleFollow(profileId: String, currentlyFollowing: Bool) async throws {
+        if currentlyFollowing {
+            try await apiClient.unfollowProfile(id: profileId)
+        } else {
+            try await apiClient.followProfile(id: profileId)
+        }
+    }
+
+    public func toggleFriend(profileId: String, currentlyFriendsOrRequested: Bool) async throws -> FriendStatus {
+        if currentlyFriendsOrRequested {
+            try await apiClient.unfriendProfile(id: profileId)
+            return .known(.none)
+        } else {
+            return try await apiClient.befriendProfile(id: profileId).status
+        }
+    }
+
+    public func searchPeople(query: String) async throws -> [ProfileSummary] {
+        try await apiClient.searchPeople(query: query).items
+    }
+
+    public func searchContent(query: String) async throws -> [SearchContentHit] {
+        try await apiClient.searchContent(query: query).items
+    }
+
     public func fetchPublicType(key: String) async throws -> PublicTypeInfo {
         try await apiClient.fetchPublicType(key: key)
     }
@@ -423,6 +558,9 @@ public final class AppSessionModel {
         self.currentUser = nil
         self.notifications = []
         self.unreadNotificationsCount = 0
+        self.conversations = []
+        self.unreadMessagesCount = 0
+        self.activeChatConversation = nil
         self.likedContentIds = []
         self.reactionDeltaByContentId = [:]
         self.pendingApprovals = []

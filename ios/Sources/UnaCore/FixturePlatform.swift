@@ -15,6 +15,10 @@ public actor FixturePlatform: HTTPTransport {
     public var comments: [String: [CommentView]]
     public var reactions: [String: String]
     public var notifications: [NotificationView]
+    public var people: [ProfileSummary]
+    public var connectionsByProfileId: [String: ProfileConnections]
+    public var conversations: [ConversationView]
+    public var messagesByConversationId: [String: [ChatMessageView]]
     public var approvals: [AgentApprovalInfo]
     public private(set) var requestLog: [HTTPRequest] = []
 
@@ -225,6 +229,46 @@ public actor FixturePlatform: HTTPTransport {
                 updatedAt: "2026-12-06T09:40:00Z"
             ),
         ]
+        self.people = [
+            ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace", about: "Mathematician & early computing pioneer."),
+            ProfileSummary(id: "8", handle: "grace", displayName: "Grace Hopper", about: "Compiler architect & rear admiral."),
+            ProfileSummary(id: "9", handle: "maya", displayName: "Maya Chen", about: "Systems engineer writing Rust and roasting coffee."),
+        ]
+        self.connectionsByProfileId = [
+            "8": ProfileConnections(followers: 12, following: 5, friends: 4, canContact: true, viewer: ProfileRelation(following: true, followedBy: true, friends: false)),
+            "9": ProfileConnections(followers: 8, following: 10, friends: 2, canContact: true, viewer: ProfileRelation(following: false, followedBy: false, friends: false)),
+        ]
+        self.conversations = [
+            ConversationView(
+                id: "conv-1",
+                kind: .known(.direct),
+                members: [
+                    ProfileSummary(id: "8", handle: "grace", displayName: "Grace Hopper"),
+                    ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace"),
+                ],
+                memberCount: 2,
+                lastMessage: ConversationLastMessage(
+                    id: "msg-1",
+                    authorId: "8",
+                    text: "Ready to test Hot Mode live over WebSocket?",
+                    createdAt: "2026-12-07T09:15:00Z"
+                ),
+                unread: 1,
+                createdAt: "2026-12-06T10:00:00Z",
+                updatedAt: "2026-12-07T09:15:00Z"
+            )
+        ]
+        self.messagesByConversationId = [
+            "conv-1": [
+                ChatMessageView(
+                    id: "msg-1",
+                    conversationId: "conv-1",
+                    author: ProfileSummary(id: "8", handle: "grace", displayName: "Grace Hopper"),
+                    text: "Ready to test Hot Mode live over WebSocket?",
+                    createdAt: "2026-12-07T09:15:00Z"
+                )
+            ]
+        ]
         self.approvals = [
             AgentApprovalInfo(
                 id: "appr-1",
@@ -409,6 +453,155 @@ public actor FixturePlatform: HTTPTransport {
                 notifications[i].read = true
             }
             return HTTPResponse(statusCode: 204)
+
+        case ("GET", "/api/v1/conversations"):
+            return try jsonResponse(KeysetPage(items: conversations, nextCursor: nil))
+
+        case ("GET", "/api/v1/me/messages/unread-count"):
+            let count = Int64(conversations.filter { $0.unread > 0 }.count)
+            return try jsonResponse(UnreadCountResponse(unread: count))
+
+        case ("POST", "/api/v1/conversations"):
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
+            }
+            let req = try JSONDecoder.una.decode(StartConversationRequest.self, from: body)
+            guard let targetId = req.memberIds.first else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing member_ids")
+            }
+            if let existing = conversations.first(where: { c in c.members.contains(where: { $0.id == targetId }) }) {
+                return try jsonResponse(existing)
+            }
+            let target = people.first(where: { $0.id == targetId }) ?? ProfileSummary(id: targetId, displayName: "Member")
+            let created = ConversationView(
+                id: "conv-\(Int.random(in: 100...9999))",
+                kind: .known(.direct),
+                members: [target, ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace")],
+                memberCount: 2,
+                unread: 0,
+                createdAt: "2026-12-07T11:00:00Z",
+                updatedAt: "2026-12-07T11:00:00Z"
+            )
+            conversations.insert(created, at: 0)
+            messagesByConversationId[created.id] = []
+            return try jsonResponse(created)
+
+        case ("GET", let path) where path.hasPrefix("/api/v1/conversations/") && path.hasSuffix("/messages"):
+            let id = String(path.dropFirst("/api/v1/conversations/".count).dropLast("/messages".count))
+            return try jsonResponse(KeysetPage(items: messagesByConversationId[id] ?? [], nextCursor: nil))
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/conversations/") && path.hasSuffix("/messages"):
+            let id = String(path.dropFirst("/api/v1/conversations/".count).dropLast("/messages".count))
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
+            }
+            let req = try JSONDecoder.una.decode(SendMessageRequest.self, from: body)
+            let created = ChatMessageView(
+                id: "msg-\(Int.random(in: 100...9999))",
+                conversationId: id,
+                author: ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace"),
+                text: req.text,
+                createdAt: "2026-12-07T11:05:00Z"
+            )
+            messagesByConversationId[id, default: []].append(created)
+            if let idx = conversations.firstIndex(where: { $0.id == id }) {
+                conversations[idx].lastMessage = ConversationLastMessage(
+                    id: created.id,
+                    authorId: "7",
+                    text: created.text,
+                    createdAt: created.createdAt
+                )
+                conversations[idx].updatedAt = created.createdAt
+            }
+            return try jsonResponse(created, status: 201)
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/conversations/") && path.hasSuffix("/read"):
+            let id = String(path.dropFirst("/api/v1/conversations/".count).dropLast("/read".count))
+            if let idx = conversations.firstIndex(where: { $0.id == id }) {
+                conversations[idx].unread = 0
+            }
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", "/api/v1/people"):
+            return try jsonResponse(KeysetPage(items: people, nextCursor: nil))
+
+        case ("GET", "/api/v1/search/people"):
+            let q = (request.query.first(where: { $0.0 == "q" })?.1 ?? "").lowercased()
+            let hits = people.filter {
+                q.isEmpty || $0.displayName.lowercased().contains(q) || ($0.handle?.lowercased().contains(q) == true)
+            }
+            return try jsonResponse(KeysetPage(items: hits, nextCursor: nil))
+
+        case ("GET", "/api/v1/search/content"):
+            let q = (request.query.first(where: { $0.0 == "q" })?.1 ?? "").lowercased()
+            let hits = feed.compactMap { act -> SearchContentHit? in
+                let title = act.cardTitle ?? ""
+                let body = act.cardBody ?? ""
+                guard q.isEmpty || title.lowercased().contains(q) || body.lowercased().contains(q) else { return nil }
+                return SearchContentHit(
+                    id: act.contentId,
+                    kind: act.objectKind ?? "feed_post",
+                    author: act.actor.map { ProfileSummary(id: $0.id, handle: $0.handle, displayName: $0.displayName) },
+                    card: SearchContentCard(title: act.cardTitle, text: act.cardBody),
+                    publishedAt: act.createdAt
+                )
+            }
+            return try jsonResponse(KeysetPage(items: hits, nextCursor: nil))
+
+        case ("GET", let path) where path.hasPrefix("/api/v1/profiles/") && path.hasSuffix("/connections"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count).dropLast("/connections".count))
+            let conn = connectionsByProfileId[id] ?? ProfileConnections(followers: 0, following: 0, friends: 0, canContact: true, viewer: ProfileRelation())
+            return try jsonResponse(conn)
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/profiles/") && path.hasSuffix("/follow"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count).dropLast("/follow".count))
+            var conn = connectionsByProfileId[id] ?? ProfileConnections(canContact: true, viewer: ProfileRelation())
+            if conn.viewer?.following != true {
+                conn.followers += 1
+                var rel = conn.viewer ?? ProfileRelation()
+                rel.following = true
+                conn.viewer = rel
+                connectionsByProfileId[id] = conn
+            }
+            return HTTPResponse(statusCode: 204)
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/profiles/") && path.hasSuffix("/follow"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count).dropLast("/follow".count))
+            var conn = connectionsByProfileId[id] ?? ProfileConnections(canContact: true, viewer: ProfileRelation())
+            if conn.viewer?.following == true {
+                conn.followers = max(0, conn.followers - 1)
+                var rel = conn.viewer ?? ProfileRelation()
+                rel.following = false
+                conn.viewer = rel
+                connectionsByProfileId[id] = conn
+            }
+            return HTTPResponse(statusCode: 204)
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/profiles/") && path.hasSuffix("/friend"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count).dropLast("/friend".count))
+            var conn = connectionsByProfileId[id] ?? ProfileConnections(canContact: true, viewer: ProfileRelation())
+            var rel = conn.viewer ?? ProfileRelation()
+            rel.requestSent = true
+            conn.viewer = rel
+            connectionsByProfileId[id] = conn
+            return try jsonResponse(FriendResult(status: .known(.requested)))
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/profiles/") && path.hasSuffix("/friend"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count).dropLast("/friend".count))
+            var conn = connectionsByProfileId[id] ?? ProfileConnections(canContact: true, viewer: ProfileRelation())
+            var rel = conn.viewer ?? ProfileRelation()
+            rel.friends = false
+            rel.requestSent = false
+            conn.viewer = rel
+            connectionsByProfileId[id] = conn
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", let path) where path.hasPrefix("/api/v1/profiles/"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count))
+            if let p = people.first(where: { $0.id == id }) {
+                return try jsonResponse(p)
+            }
+            return try problemResponse(status: 404, code: "not_found", detail: "Profile not found")
 
         case ("GET", "/api/v1/admin/agents/approvals"):
             let pending = approvals.filter { $0.status == .known(.pending) }

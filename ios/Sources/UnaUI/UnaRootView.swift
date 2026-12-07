@@ -11,7 +11,7 @@ public struct UnaRootView: View {
     }
 
     public var body: some View {
-        TabView {
+        TabView(selection: $session.selectedTab) {
             NavigationStack {
                 homeTabContent
                     .navigationTitle(session.config.site.name)
@@ -20,6 +20,7 @@ public struct UnaRootView: View {
             .tabItem {
                 Label("Home", systemImage: UnaIcons.sfSymbol(for: "home"))
             }
+            .tag(0)
 
             NavigationStack {
                 FeedScreen(session: session)
@@ -29,26 +30,28 @@ public struct UnaRootView: View {
             .tabItem {
                 Label("Feed", systemImage: UnaIcons.sfSymbol(for: "flame"))
             }
+            .tag(1)
 
             NavigationStack {
-                CustomTypesScreen(session: session)
-                    .navigationTitle("Types")
+                ChatInboxScreen(session: session)
+                    .navigationTitle("Chat")
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Types", systemImage: UnaIcons.sfSymbol(for: "briefcase"))
+                Label("Chat", systemImage: "bubble.left.and.bubble.right")
             }
-            .badge(session.config.types.count)
+            .badge(session.unreadMessagesCount)
+            .tag(2)
 
             NavigationStack {
-                NotificationsScreen(session: session)
-                    .navigationTitle("Alerts")
+                ExploreScreen(session: session)
+                    .navigationTitle("Explore")
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Alerts", systemImage: UnaIcons.sfSymbol(for: "bell"))
+                Label("Explore", systemImage: "magnifyingglass")
             }
-            .badge(session.unreadNotificationsCount)
+            .tag(3)
 
             NavigationStack {
                 SettingsOverviewView(session: session)
@@ -58,12 +61,40 @@ public struct UnaRootView: View {
             .tabItem {
                 Label("Settings", systemImage: UnaIcons.sfSymbol(for: "settings"))
             }
+            .tag(4)
         }
         .onDeviceShake {
             session.showOperatorConsole = true
         }
         .sheet(isPresented: $session.showOperatorConsole) {
             OperatorConsoleView(session: session)
+        }
+        .sheet(isPresented: $session.showNotificationsSheet) {
+            NavigationStack {
+                NotificationsScreen(session: session)
+                    .navigationTitle("Alerts")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { session.showNotificationsSheet = false }
+                        }
+                    }
+            }
+        }
+        .sheet(item: Binding(
+            get: { session.selectedProfileId.map(ProfileSheetID.init) },
+            set: { session.selectedProfileId = $0?.id }
+        )) { sheetId in
+            ProfileDetailSheet(profileId: sheetId.id, session: session)
+        }
+        .sheet(item: $session.activeChatConversation) { convo in
+            NavigationStack {
+                ChatThreadView(conversation: convo, session: session)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { session.activeChatConversation = nil }
+                        }
+                    }
+            }
         }
         .task {
             await session.bootstrap()
@@ -100,7 +131,15 @@ public struct UnaRootView: View {
                             .font(.headline)
                             .padding(.top, UnaMetrics.space1)
                         ForEach(session.feed.prefix(10)) { item in
-                            FeedActivityCard(activity: item)
+                            FeedActivityCard(
+                                activity: item,
+                                isLiked: session.isLiked(item),
+                                reactionCount: session.displayedReactionCount(for: item),
+                                canInteract: session.config.features.reactionsEnabled,
+                                canComment: false,
+                                onLike: { Task { await session.toggleReaction(for: item) } },
+                                onOpenProfile: { profileId in session.selectedProfileId = profileId }
+                            )
                         }
                     }
                 }
@@ -157,6 +196,14 @@ public struct UnaRootView: View {
 
     @ToolbarContentBuilder
     private var operatorToolbar: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            Button {
+                session.showNotificationsSheet = true
+            } label: {
+                Image(systemName: session.unreadNotificationsCount > 0 ? "bell.badge.fill" : UnaIcons.sfSymbol(for: "bell"))
+            }
+            .accessibilityLabel(session.unreadNotificationsCount > 0 ? "Alerts (\(session.unreadNotificationsCount) unread)" : "Alerts")
+        }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 session.showOperatorConsole = true
@@ -166,6 +213,10 @@ public struct UnaRootView: View {
             .accessibilityLabel("Operator Console")
         }
     }
+}
+
+private struct ProfileSheetID: Identifiable {
+    let id: String
 }
 
 private struct SignedInBannerCard: View {

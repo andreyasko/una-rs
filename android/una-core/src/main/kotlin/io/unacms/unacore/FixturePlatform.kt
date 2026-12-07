@@ -239,6 +239,50 @@ class FixturePlatform : HttpTransport {
         ),
     )
 
+    private val people = mutableListOf(
+        ProfileSummary(id = "7", handle = "ada", displayNameRaw = "Ada Lovelace", about = "Mathematician & early computing pioneer."),
+        ProfileSummary(id = "8", handle = "grace", displayNameRaw = "Grace Hopper", about = "Compiler architect & rear admiral."),
+        ProfileSummary(id = "9", handle = "maya", displayNameRaw = "Maya Chen", about = "Systems engineer writing Rust and roasting coffee."),
+    )
+
+    private val connectionsByProfileId = mutableMapOf(
+        "8" to ProfileConnections(followers = 12, following = 5, friends = 4, canContact = true, viewer = ProfileRelation(following = true, followedBy = true)),
+        "9" to ProfileConnections(followers = 8, following = 10, friends = 2, canContact = true, viewer = ProfileRelation()),
+    )
+
+    private val conversations = mutableListOf(
+        ConversationView(
+            id = "conv-1",
+            kind = OpenEnum.Known(KnownConversationKind.Direct),
+            members = listOf(
+                ProfileSummary(id = "8", handle = "grace", displayNameRaw = "Grace Hopper"),
+                ProfileSummary(id = "7", handle = "ada", displayNameRaw = "Ada Lovelace"),
+            ),
+            memberCount = 2,
+            lastMessage = ConversationLastMessage(
+                id = "msg-1",
+                authorId = "8",
+                text = "Ready to test Hot Mode live over WebSocket?",
+                createdAt = "2026-12-07T09:15:00Z",
+            ),
+            unread = 1,
+            createdAt = "2026-12-06T10:00:00Z",
+            updatedAt = "2026-12-07T09:15:00Z",
+        )
+    )
+
+    private val messagesByConversationId = mutableMapOf(
+        "conv-1" to mutableListOf(
+            ChatMessageView(
+                id = "msg-1",
+                conversationId = "conv-1",
+                author = ProfileSummary(id = "8", handle = "grace", displayNameRaw = "Grace Hopper"),
+                text = "Ready to test Hot Mode live over WebSocket?",
+                createdAt = "2026-12-07T09:15:00Z",
+            )
+        )
+    )
+
     private val approvals = mutableListOf(
         AgentApprovalInfo(
             id = "appr-1",
@@ -436,6 +480,161 @@ class FixturePlatform : HttpTransport {
                     notifications[i] = notifications[i].copy(read = true)
                 }
                 HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path == "/api/v1/conversations" -> {
+                jsonResponse(KeysetPage(items = conversations.toList(), nextCursor = null))
+            }
+
+            request.method == "GET" && path == "/api/v1/me/messages/unread-count" -> {
+                val total = conversations.sumOf { it.unread }
+                jsonResponse(UnreadCountResponse(unread = total))
+            }
+
+            request.method == "POST" && path == "/api/v1/conversations" -> {
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(StartConversationRequest.serializer(), body)
+                val targetId = req.memberIds.firstOrNull()
+                    ?: return@withLock problemResponse(422, "invalid_input", "member_ids required")
+                val existing = conversations.firstOrNull { convo ->
+                    convo.kind == OpenEnum.Known(KnownConversationKind.Direct) && convo.members.any { it.id == targetId }
+                }
+                if (existing != null) return@withLock jsonResponse(existing)
+                val peer = people.firstOrNull { it.id == targetId }
+                    ?: ProfileSummary(id = targetId, displayNameRaw = "Member")
+                val self = people.first()
+                val created = ConversationView(
+                    id = "conv-${nextItemId++}",
+                    kind = OpenEnum.Known(KnownConversationKind.Direct),
+                    members = listOf(peer, self),
+                    memberCount = 2,
+                    createdAt = "2026-12-07T10:00:00Z",
+                    updatedAt = "2026-12-07T10:00:00Z",
+                )
+                conversations.add(0, created)
+                messagesByConversationId[created.id] = mutableListOf()
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/conversations/") && path.endsWith("/messages") -> {
+                val id = path.removePrefix("/api/v1/conversations/").removeSuffix("/messages")
+                jsonResponse(KeysetPage(items = messagesByConversationId[id]?.toList() ?: emptyList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/conversations/") && path.endsWith("/messages") -> {
+                val id = path.removePrefix("/api/v1/conversations/").removeSuffix("/messages")
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(SendMessageRequest.serializer(), body)
+                val created = ChatMessageView(
+                    id = "msg-${nextItemId++}",
+                    conversationId = id,
+                    author = people.first(),
+                    bodyHtml = "<p>${req.text}</p>",
+                    text = req.text,
+                    createdAt = "2026-12-07T10:05:00Z",
+                )
+                messagesByConversationId.getOrPut(id) { mutableListOf() }.add(created)
+                val idx = conversations.indexOfFirst { it.id == id }
+                if (idx >= 0) {
+                    conversations[idx] = conversations[idx].copy(
+                        lastMessage = ConversationLastMessage(created.id, "7", created.text, created.createdAt),
+                        updatedAt = created.createdAt,
+                    )
+                }
+                jsonResponse(created, status = 201)
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/conversations/") && path.endsWith("/read") -> {
+                val id = path.removePrefix("/api/v1/conversations/").removeSuffix("/read")
+                val idx = conversations.indexOfFirst { it.id == id }
+                if (idx >= 0) conversations[idx] = conversations[idx].copy(unread = 0)
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path == "/api/v1/people" -> {
+                jsonResponse(KeysetPage(items = people.toList(), nextCursor = null))
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/profiles/") && path.endsWith("/connections") -> {
+                val id = path.removePrefix("/api/v1/profiles/").removeSuffix("/connections")
+                val conn = connectionsByProfileId[id] ?: ProfileConnections(canContact = true, viewer = ProfileRelation())
+                jsonResponse(conn)
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/profiles/") && path.endsWith("/follow") -> {
+                val id = path.removePrefix("/api/v1/profiles/").removeSuffix("/follow")
+                val cur = connectionsByProfileId[id] ?: ProfileConnections(canContact = true, viewer = ProfileRelation())
+                val rel = cur.viewer ?: ProfileRelation()
+                if (!rel.following) {
+                    connectionsByProfileId[id] = cur.copy(followers = cur.followers + 1, viewer = rel.copy(following = true))
+                }
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/profiles/") && path.endsWith("/follow") -> {
+                val id = path.removePrefix("/api/v1/profiles/").removeSuffix("/follow")
+                val cur = connectionsByProfileId[id] ?: ProfileConnections(canContact = true, viewer = ProfileRelation())
+                val rel = cur.viewer ?: ProfileRelation()
+                if (rel.following) {
+                    connectionsByProfileId[id] = cur.copy(followers = (cur.followers - 1).coerceAtLeast(0), viewer = rel.copy(following = false))
+                }
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/profiles/") && path.endsWith("/friend") -> {
+                val id = path.removePrefix("/api/v1/profiles/").removeSuffix("/friend")
+                val cur = connectionsByProfileId[id] ?: ProfileConnections(canContact = true, viewer = ProfileRelation())
+                val rel = cur.viewer ?: ProfileRelation()
+                connectionsByProfileId[id] = cur.copy(viewer = rel.copy(requestSent = true))
+                jsonResponse(FriendResult(status = OpenEnum.Known(KnownFriendStatus.Requested)))
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/profiles/") && path.endsWith("/friend") -> {
+                val id = path.removePrefix("/api/v1/profiles/").removeSuffix("/friend")
+                val cur = connectionsByProfileId[id] ?: ProfileConnections(canContact = true, viewer = ProfileRelation())
+                val rel = cur.viewer ?: ProfileRelation()
+                connectionsByProfileId[id] = cur.copy(viewer = rel.copy(friends = false, requestSent = false))
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path.startsWith("/api/v1/profiles/") -> {
+                val id = path.removePrefix("/api/v1/profiles/")
+                val profile = people.firstOrNull { it.id == id }
+                if (profile != null) jsonResponse(profile) else problemResponse(404, "not_found", "Profile not found")
+            }
+
+            request.method == "GET" && path == "/api/v1/search/people" -> {
+                val q = request.query.firstOrNull { it.first == "q" }?.second?.lowercase().orEmpty()
+                val matches = people.filter {
+                    q.isEmpty() ||
+                        it.displayName.lowercase().contains(q) ||
+                        (it.handle?.lowercase()?.contains(q) == true) ||
+                        (it.about?.lowercase()?.contains(q) == true)
+                }
+                jsonResponse(KeysetPage(items = matches, nextCursor = null))
+            }
+
+            request.method == "GET" && path == "/api/v1/search/content" -> {
+                val q = request.query.firstOrNull { it.first == "q" }?.second?.lowercase().orEmpty()
+                val hits = feed.mapNotNull { item ->
+                    val title = item.cardTitle
+                    val text = item.cardBody
+                    val hay = "${title.orEmpty()} ${text.orEmpty()}".lowercase()
+                    if (q.isEmpty() || hay.contains(q)) {
+                        SearchContentHit(
+                            id = item.contentId,
+                            kind = "feed_post",
+                            author = item.actor?.let { ProfileSummary(id = it.id, handle = it.handle, displayNameRaw = it.displayName) },
+                            card = SearchContentCard(title = title, text = text),
+                            publishedAt = item.createdAt,
+                        )
+                    } else {
+                        null
+                    }
+                }
+                jsonResponse(KeysetPage(items = hits, nextCursor = null))
             }
 
             request.method == "GET" && path == "/api/v1/admin/agents/approvals" -> {

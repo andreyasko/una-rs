@@ -69,11 +69,27 @@ public enum KnownRealtimeFrameType: String, OpenStringRaw {
     case configChanged = "config.changed"
     case syncHint = "sync.hint"
     case syncChanges = "sync.changes"
+    case messagesNew = "messages.new"
+    case messagesRead = "messages.read"
+    case messagesTyping = "messages.typing"
     case error
     case ping
     case pong
 }
 public typealias RealtimeFrameType = OpenEnum<KnownRealtimeFrameType>
+
+public enum KnownConversationKind: String, OpenStringRaw {
+    case direct
+    case group
+}
+public typealias ConversationKind = OpenEnum<KnownConversationKind>
+
+public enum KnownFriendStatus: String, OpenStringRaw {
+    case requested
+    case friends
+    case none
+}
+public typealias FriendStatus = OpenEnum<KnownFriendStatus>
 
 public enum KnownNotificationKind: String, OpenStringRaw {
     case socialComment = "social.comment"
@@ -1013,6 +1029,325 @@ public struct RealtimeFrame: Codable, Equatable, Sendable {
             return nil
         }
         return Int(count)
+    }
+
+    /// Extracts unread messages badge count from a `sync` frame's `data.badges.messages`.
+    public var messagesBadgeCount: Int? {
+        guard let count = data?.objectValue?["badges"]?.objectValue?["messages"]?.intValue else {
+            return nil
+        }
+        return Int(count)
+    }
+
+    /// Extracts conversation id from a `messages.*` realtime frame.
+    public var conversationId: String? {
+        data?.objectValue?["conversation_id"]?.stringValue
+    }
+}
+
+// MARK: - Messenger / Direct Chat (/conversations/*)
+
+public struct ConversationLastMessage: Codable, Equatable, Sendable {
+    public var id: String
+    public var authorId: String?
+    public var text: String
+    public var createdAt: String
+    public var deleted: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, text, deleted
+        case authorId = "author_id"
+        case createdAt = "created_at"
+    }
+
+    public init(id: String, authorId: String? = nil, text: String, createdAt: String, deleted: Bool = false) {
+        self.id = id
+        self.authorId = authorId
+        self.text = text
+        self.createdAt = createdAt
+        self.deleted = deleted
+    }
+}
+
+public struct ConversationView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: ConversationKind
+    public var title: String?
+    public var members: [ProfileSummary]
+    public var memberCount: Int64
+    public var lastMessage: ConversationLastMessage?
+    public var unread: Int64
+    public var mentions: Int64
+    public var createdAt: String
+    public var updatedAt: String
+    public var version: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, title, members, unread, mentions, version
+        case memberCount = "member_count"
+        case lastMessage = "last_message"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+
+    public init(
+        id: String,
+        kind: ConversationKind = .known(.direct),
+        title: String? = nil,
+        members: [ProfileSummary] = [],
+        memberCount: Int64 = 2,
+        lastMessage: ConversationLastMessage? = nil,
+        unread: Int64 = 0,
+        mentions: Int64 = 0,
+        createdAt: String,
+        updatedAt: String,
+        version: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.members = members
+        self.memberCount = memberCount
+        self.lastMessage = lastMessage
+        self.unread = unread
+        self.mentions = mentions
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.version = version
+    }
+
+    public func displayTitle(viewerProfileId: String?) -> String {
+        if let title, !title.isEmpty { return title }
+        let others = members.filter { $0.id != viewerProfileId }
+        if !others.isEmpty {
+            return others.map(\.displayName).joined(separator: ", ")
+        }
+        return members.first?.displayName ?? "Conversation"
+    }
+}
+
+public struct ChatMessageView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var conversationId: String
+    public var author: ProfileSummary?
+    public var bodyHtml: String
+    public var text: String
+    public var createdAt: String
+    public var editedAt: String?
+    public var deleted: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, author, text, deleted
+        case conversationId = "conversation_id"
+        case bodyHtml = "body_html"
+        case createdAt = "created_at"
+        case editedAt = "edited_at"
+    }
+
+    public init(
+        id: String,
+        conversationId: String,
+        author: ProfileSummary? = nil,
+        bodyHtml: String = "",
+        text: String,
+        createdAt: String,
+        editedAt: String? = nil,
+        deleted: Bool = false
+    ) {
+        self.id = id
+        self.conversationId = conversationId
+        self.author = author
+        self.bodyHtml = bodyHtml
+        self.text = text
+        self.createdAt = createdAt
+        self.editedAt = editedAt
+        self.deleted = deleted
+    }
+}
+
+public struct StartConversationRequest: Codable, Equatable, Sendable {
+    public var memberIds: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case memberIds = "member_ids"
+    }
+
+    public init(memberIds: [String]) {
+        self.memberIds = memberIds
+    }
+}
+
+public struct SendMessageRequest: Codable, Equatable, Sendable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
+public struct ConversationReadRequest: Codable, Equatable, Sendable {
+    public var messageId: String
+
+    enum CodingKeys: String, CodingKey {
+        case messageId = "message_id"
+    }
+
+    public init(messageId: String) {
+        self.messageId = messageId
+    }
+}
+
+// MARK: - Profiles, Connections & Global Search
+
+public struct ProfileSummary: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: String?
+    public var handle: String?
+    public var displayNameRaw: String
+    public var about: String?
+    public var avatar: String?
+    public var featured: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, handle, about, avatar, featured
+        case displayNameRaw = "display_name"
+    }
+
+    public init(
+        id: String,
+        kind: String? = "person",
+        handle: String? = nil,
+        displayName: String,
+        about: String? = nil,
+        avatar: String? = nil,
+        featured: Bool? = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.handle = handle
+        self.displayNameRaw = displayName
+        self.about = about
+        self.avatar = avatar
+        self.featured = featured
+    }
+
+    public var displayName: String {
+        if !displayNameRaw.isEmpty { return displayNameRaw }
+        if let handle, !handle.isEmpty { return "@\(handle)" }
+        return "Member"
+    }
+}
+
+public struct ProfileRelation: Codable, Equatable, Sendable {
+    public var following: Bool
+    public var followedBy: Bool
+    public var friends: Bool
+    public var requestSent: Bool
+    public var requestReceived: Bool
+    public var blocking: Bool
+    public var muting: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case following, friends, blocking, muting
+        case followedBy = "followed_by"
+        case requestSent = "request_sent"
+        case requestReceived = "request_received"
+    }
+
+    public init(
+        following: Bool = false,
+        followedBy: Bool = false,
+        friends: Bool = false,
+        requestSent: Bool = false,
+        requestReceived: Bool = false,
+        blocking: Bool = false,
+        muting: Bool = false
+    ) {
+        self.following = following
+        self.followedBy = followedBy
+        self.friends = friends
+        self.requestSent = requestSent
+        self.requestReceived = requestReceived
+        self.blocking = blocking
+        self.muting = muting
+    }
+}
+
+public struct ProfileConnections: Codable, Equatable, Sendable {
+    public var followers: Int
+    public var following: Int
+    public var friends: Int
+    public var canContact: Bool
+    public var viewer: ProfileRelation?
+
+    enum CodingKeys: String, CodingKey {
+        case followers, following, friends, viewer
+        case canContact = "can_contact"
+    }
+
+    public init(
+        followers: Int = 0,
+        following: Int = 0,
+        friends: Int = 0,
+        canContact: Bool = false,
+        viewer: ProfileRelation? = nil
+    ) {
+        self.followers = followers
+        self.following = following
+        self.friends = friends
+        self.canContact = canContact
+        self.viewer = viewer
+    }
+}
+
+public struct FriendResult: Codable, Equatable, Sendable {
+    public var status: FriendStatus
+
+    public init(status: FriendStatus) {
+        self.status = status
+    }
+}
+
+public struct SearchContentCard: Codable, Equatable, Sendable {
+    public var title: String?
+    public var text: String?
+
+    public init(title: String? = nil, text: String? = nil) {
+        self.title = title
+        self.text = text
+    }
+}
+
+public struct SearchContentHit: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: String
+    public var author: ProfileSummary?
+    public var card: SearchContentCard?
+    public var publishedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, author, card
+        case publishedAt = "published_at"
+    }
+
+    public init(
+        id: String,
+        kind: String,
+        author: ProfileSummary? = nil,
+        card: SearchContentCard? = nil,
+        publishedAt: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.author = author
+        self.card = card
+        self.publishedAt = publishedAt
+    }
+
+    public var displayTitle: String {
+        if let t = card?.title, !t.isEmpty { return t }
+        if let body = card?.text, !body.isEmpty { return body }
+        return kind.replacingOccurrences(of: "_", with: " ").capitalized
     }
 }
 

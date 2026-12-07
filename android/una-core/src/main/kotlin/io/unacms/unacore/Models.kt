@@ -89,6 +89,9 @@ enum class KnownRealtimeFrameType(override val wireValue: String) : OpenStringRa
     ConfigChanged("config.changed"),
     SyncHint("sync.hint"),
     SyncChanges("sync.changes"),
+    MessagesNew("messages.new"),
+    MessagesRead("messages.read"),
+    MessagesTyping("messages.typing"),
     Error("error"),
     Ping("ping"),
     Pong("pong"),
@@ -97,6 +100,26 @@ enum class KnownRealtimeFrameType(override val wireValue: String) : OpenStringRa
 object RealtimeFrameTypeSerializer :
     OpenEnumSerializer<KnownRealtimeFrameType>("RealtimeFrameType", KnownRealtimeFrameType.entries)
 typealias RealtimeFrameType = @Serializable(with = RealtimeFrameTypeSerializer::class) OpenEnum<KnownRealtimeFrameType>
+
+enum class KnownConversationKind(override val wireValue: String) : OpenStringRaw {
+    Direct("direct"),
+    Group("group"),
+    Channel("channel"),
+}
+
+object ConversationKindSerializer :
+    OpenEnumSerializer<KnownConversationKind>("ConversationKind", KnownConversationKind.entries)
+typealias ConversationKind = @Serializable(with = ConversationKindSerializer::class) OpenEnum<KnownConversationKind>
+
+enum class KnownFriendStatus(override val wireValue: String) : OpenStringRaw {
+    None("none"),
+    Requested("requested"),
+    Friends("friends"),
+}
+
+object FriendStatusSerializer :
+    OpenEnumSerializer<KnownFriendStatus>("FriendStatus", KnownFriendStatus.entries)
+typealias FriendStatus = @Serializable(with = FriendStatusSerializer::class) OpenEnum<KnownFriendStatus>
 
 enum class KnownNotificationKind(override val wireValue: String) : OpenStringRaw {
     SocialComment("social.comment"),
@@ -542,6 +565,142 @@ data class RealtimeFrame(
         get() {
             val badges = (data as? JsonObject)?.get("badges") as? JsonObject ?: return null
             return (badges["notifications"] as? JsonPrimitive)?.longOrNull?.toInt()
+        }
+
+    val messagesBadgeCount: Int?
+        get() {
+            val badges = (data as? JsonObject)?.get("badges") as? JsonObject ?: return null
+            return (badges["messages"] as? JsonPrimitive)?.longOrNull?.toInt()
+        }
+
+    val conversationId: String?
+        get() = ((data as? JsonObject)?.get("conversation_id") as? JsonPrimitive)?.contentOrNull
+}
+
+// MARK: - Messenger / Direct Chat (/conversations/*)
+
+@Serializable
+data class ConversationLastMessage(
+    val id: String,
+    @SerialName("author_id") val authorId: String? = null,
+    val text: String = "",
+    @SerialName("created_at") val createdAt: String,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class ConversationView(
+    val id: String,
+    val kind: ConversationKind = OpenEnum.Known(KnownConversationKind.Direct),
+    val title: String? = null,
+    val members: List<ProfileSummary> = emptyList(),
+    @SerialName("member_count") val memberCount: Long = 2L,
+    @SerialName("last_message") val lastMessage: ConversationLastMessage? = null,
+    val unread: Long = 0L,
+    val mentions: Long = 0L,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    val version: String? = null,
+) {
+    fun displayTitle(viewerProfileId: String?): String {
+        if (!title.isNullOrEmpty()) return title
+        val others = members.filter { it.id != viewerProfileId }
+        if (others.isNotEmpty()) return others.joinToString(", ") { it.displayName }
+        return members.firstOrNull()?.displayName ?: "Conversation"
+    }
+}
+
+@Serializable
+data class ChatMessageView(
+    val id: String,
+    @SerialName("conversation_id") val conversationId: String,
+    val author: ProfileSummary? = null,
+    @SerialName("body_html") val bodyHtml: String = "",
+    val text: String = "",
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("edited_at") val editedAt: String? = null,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class StartConversationRequest(
+    @SerialName("member_ids") val memberIds: List<String>,
+)
+
+@Serializable
+data class SendMessageRequest(
+    val text: String,
+)
+
+@Serializable
+data class ConversationReadRequest(
+    @SerialName("message_id") val messageId: String,
+)
+
+// MARK: - Profiles, Connections & Global Search
+
+@Serializable
+data class ProfileSummary(
+    val id: String,
+    val kind: String? = "person",
+    val handle: String? = null,
+    @SerialName("display_name") val displayNameRaw: String = "",
+    val about: String? = null,
+    val avatar: String? = null,
+    val featured: Boolean? = false,
+) {
+    val displayName: String
+        get() = when {
+            displayNameRaw.isNotEmpty() -> displayNameRaw
+            !handle.isNullOrEmpty() -> "@$handle"
+            else -> "Member"
+        }
+}
+
+@Serializable
+data class ProfileRelation(
+    val following: Boolean = false,
+    @SerialName("followed_by") val followedBy: Boolean = false,
+    val friends: Boolean = false,
+    @SerialName("request_sent") val requestSent: Boolean = false,
+    @SerialName("request_received") val requestReceived: Boolean = false,
+    val blocking: Boolean = false,
+    val muting: Boolean = false,
+)
+
+@Serializable
+data class ProfileConnections(
+    val followers: Int = 0,
+    val following: Int = 0,
+    val friends: Int = 0,
+    @SerialName("can_contact") val canContact: Boolean = false,
+    val viewer: ProfileRelation? = null,
+)
+
+@Serializable
+data class FriendResult(
+    val status: FriendStatus,
+)
+
+@Serializable
+data class SearchContentCard(
+    val title: String? = null,
+    val text: String? = null,
+)
+
+@Serializable
+data class SearchContentHit(
+    val id: String,
+    val kind: String,
+    val author: ProfileSummary? = null,
+    val card: SearchContentCard? = null,
+    @SerialName("published_at") val publishedAt: String? = null,
+) {
+    val displayTitle: String
+        get() = when {
+            !card?.title.isNullOrEmpty() -> card?.title.orEmpty()
+            !card?.text.isNullOrEmpty() -> card?.text.orEmpty()
+            else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
         }
 }
 

@@ -396,6 +396,200 @@ class UnaApiClient(
         if (response.statusCode !in 200..299) throw parseError(response)
     }
 
+    // MARK: - Messenger / Conversations
+
+    suspend fun fetchConversations(cursor: String? = null, limit: Int = 30): KeysetPage<ConversationView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/conversations", query = query, headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, KeysetPage.serializer(ConversationView.serializer()))
+    }
+
+    suspend fun fetchUnreadMessagesCount(): Int {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/me/messages/unread-count", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, UnreadCountResponse.serializer()).unread.toInt()
+    }
+
+    suspend fun startDirectConversation(
+        profileId: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): ConversationView {
+        val payload = UnaJson.encodeToString(StartConversationRequest(listOf(profileId)))
+            .toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/conversations",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, ConversationView.serializer())
+    }
+
+    suspend fun fetchMessages(conversationId: String, cursor: String? = null, limit: Int = 40): KeysetPage<ChatMessageView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/conversations/$conversationId/messages",
+                query = query,
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(ChatMessageView.serializer()))
+    }
+
+    suspend fun sendMessage(
+        conversationId: String,
+        text: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): ChatMessageView {
+        val payload = UnaJson.encodeToString(SendMessageRequest(text)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/conversations/$conversationId/messages",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, ChatMessageView.serializer())
+    }
+
+    suspend fun markConversationRead(
+        conversationId: String,
+        messageId: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) {
+        val payload = UnaJson.encodeToString(ConversationReadRequest(messageId)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/conversations/$conversationId/read",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    // MARK: - Profiles, Graph & Global Search
+
+    suspend fun fetchPeople(cursor: String? = null, limit: Int = 25): KeysetPage<ProfileSummary> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/people", query = query, headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, KeysetPage.serializer(ProfileSummary.serializer()))
+    }
+
+    suspend fun fetchProfile(id: String): ProfileSummary {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/profiles/$id", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, ProfileSummary.serializer())
+    }
+
+    suspend fun fetchProfileConnections(id: String): ProfileConnections {
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/profiles/$id/connections", headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, ProfileConnections.serializer())
+    }
+
+    suspend fun followProfile(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/profiles/$id/follow",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun unfollowProfile(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/profiles/$id/follow",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun befriendProfile(id: String, idempotencyKey: String = UUID.randomUUID().toString()): FriendResult {
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/profiles/$id/friend",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        return decodeResponse(response, FriendResult.serializer())
+    }
+
+    suspend fun unfriendProfile(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/profiles/$id/friend",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun searchPeople(query: String, limit: Int = 20): KeysetPage<ProfileSummary> {
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/search/people",
+                query = listOf("q" to query, "limit" to limit.toString()),
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(ProfileSummary.serializer()))
+    }
+
+    suspend fun searchContent(query: String, limit: Int = 20): KeysetPage<SearchContentHit> {
+        val response = rawRequest(
+            HttpRequest(
+                method = "GET",
+                path = "/api/v1/search/content",
+                query = listOf("q" to query, "limit" to limit.toString()),
+                headers = mapOf("Accept" to "application/json"),
+            )
+        )
+        return decodeResponse(response, KeysetPage.serializer(SearchContentHit.serializer()))
+    }
+
     suspend fun replayQueuedWrite(write: PendingSyncWrite): Int {
         val bodyBytes = write.body?.toByteArray(StandardCharsets.UTF_8)
         val headers = buildMap {

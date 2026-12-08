@@ -17,13 +17,20 @@ import io.unacms.unacore.ConfigSource
 import io.unacms.unacore.ConversationLastMessage
 import io.unacms.unacore.ConversationView
 import io.unacms.unacore.CreateTypeItemRequest
+import io.unacms.unacore.DiscussionView
+import io.unacms.unacore.EventRsvpStatus
+import io.unacms.unacore.EventView
 import io.unacms.unacore.FixturePlatform
 import io.unacms.unacore.FormSpec
 import io.unacms.unacore.FriendStatus
+import io.unacms.unacore.GroupView
+import io.unacms.unacore.GroupViewerMembership
 import io.unacms.unacore.HttpTransport
 import io.unacms.unacore.InMemorySyncStore
+import io.unacms.unacore.KnownEventRsvpStatus
 import io.unacms.unacore.KnownFriendStatus
 import io.unacms.unacore.KnownLoginStatus
+import io.unacms.unacore.KnownMemberStatus
 import io.unacms.unacore.KnownPushService
 import io.unacms.unacore.KnownRealtimeFrameType
 import io.unacms.unacore.LoginResult
@@ -55,6 +62,8 @@ import io.unacms.unacore.UnaApiClient
 import io.unacms.unacore.UnaApiException
 import io.unacms.unacore.UnaDeepLink
 import io.unacms.unacore.UnaJson
+import io.unacms.unacore.UnaStrings
+import io.unacms.unacore.UpdateProfileRequest
 import io.unacms.unacore.UrlConnectionTransport
 import io.unacms.unacore.ViewerMe
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +136,17 @@ class AppSessionState(
         private set
     var people by mutableStateOf<List<ProfileSummary>>(emptyList())
         private set
+    var groups by mutableStateOf<List<GroupView>>(emptyList())
+        private set
+    var events by mutableStateOf<List<EventView>>(emptyList())
+        private set
+    var discussions by mutableStateOf<List<DiscussionView>>(emptyList())
+        private set
+    var locale by mutableStateOf(
+        UnaStrings.normalizedLocale(prefs.getString("locale", null) ?: java.util.Locale.getDefault().language)
+    )
+        private set
+    var showEditProfileDialog by mutableStateOf(false)
     var lastMessageEventConversationId by mutableStateOf<String?>(null)
         private set
     var messageEventTick by mutableIntStateOf(0)
@@ -321,6 +341,9 @@ class AppSessionState(
         val pageDeferred = async { runCatching { apiClient.resolvePage("/") }.getOrNull() }
         val approvalsDeferred = async { runCatching { apiClient.fetchPendingApprovals() }.getOrNull() }
         val peopleDeferred = async { runCatching { apiClient.fetchPeople(limit = 25) }.getOrNull() }
+        val groupsDeferred = async { runCatching { apiClient.fetchGroups(limit = 25) }.getOrNull() }
+        val eventsDeferred = async { runCatching { apiClient.fetchEvents(limit = 25) }.getOrNull() }
+        val discussionsDeferred = async { runCatching { apiClient.fetchDiscussions(limit = 25) }.getOrNull() }
         val feedDeferred = async {
             if (currentUser != null) {
                 val home = runCatching { apiClient.fetchHomeFeed(limit = 20) }.getOrNull()
@@ -348,6 +371,15 @@ class AppSessionState(
         }
         peopleDeferred.await()?.let { page ->
             people = page.items
+        }
+        groupsDeferred.await()?.let { page ->
+            groups = page.items
+        }
+        eventsDeferred.await()?.let { page ->
+            events = page.items
+        }
+        discussionsDeferred.await()?.let { page ->
+            discussions = page.items
         }
         if (currentUser != null) {
             loadNotifications()
@@ -694,6 +726,87 @@ class AppSessionState(
     suspend fun searchPeople(query: String): List<ProfileSummary> = apiClient.searchPeople(query).items
 
     suspend fun searchContent(query: String): List<SearchContentHit> = apiClient.searchContent(query).items
+
+    // MARK: - Groups, Events, Discussions, Profile Edit & Localization
+
+    fun t(key: String): String = UnaStrings.text(key, locale)
+
+    suspend fun setLocale(newLocale: String) {
+        val normalized = UnaStrings.normalizedLocale(newLocale)
+        locale = normalized
+        prefs.edit().putString("locale", normalized).apply()
+        if (currentUser != null) {
+            runCatching { apiClient.updateAccountLocale(normalized) }
+        }
+    }
+
+    suspend fun toggleGroupMembership(group: GroupView) {
+        if (currentUser == null) return
+        if (group.viewer != null) {
+            apiClient.leaveGroup(group.id)
+            groups = groups.map { item ->
+                if (item.id != group.id) item
+                else {
+                    val count = if (item.viewer?.status == OpenEnum.Known(KnownMemberStatus.Active)) {
+                        (item.memberCount - 1).coerceAtLeast(0)
+                    } else {
+                        item.memberCount
+                    }
+                    item.copy(memberCount = count, viewer = null)
+                }
+            }
+        } else {
+            val res = apiClient.joinGroup(group.id)
+            groups = groups.map { item ->
+                if (item.id != group.id) item
+                else {
+                    val count = if (res.status == OpenEnum.Known(KnownMemberStatus.Active)) item.memberCount + 1 else item.memberCount
+                    item.copy(memberCount = count, viewer = GroupViewerMembership(status = res.status))
+                }
+            }
+        }
+    }
+
+    suspend fun setEventRsvp(event: EventView, status: EventRsvpStatus?) {
+        if (currentUser == null) return
+        if (status != null) {
+            val updated = apiClient.rsvpEvent(event.id, status)
+            events = events.map { if (it.id == event.id) updated else it }
+        } else {
+            apiClient.cancelEventRsvp(event.id)
+            events = events.map { item ->
+                if (item.id != event.id) item
+                else {
+                    val count = if (item.viewer?.rsvp == OpenEnum.Known(KnownEventRsvpStatus.Going)) {
+                        (item.goingCount - 1).coerceAtLeast(0)
+                    } else {
+                        item.goingCount
+                    }
+                    item.copy(goingCount = count, viewer = item.viewer?.copy(rsvp = null))
+                }
+            }
+        }
+    }
+
+    suspend fun createDiscussion(title: String, body: String): DiscussionView {
+        val created = apiClient.createDiscussion(title, body)
+        discussions = listOf(created) + discussions
+        return created
+    }
+
+    suspend fun updateActiveProfile(displayName: String, handle: String?, about: String?) {
+        val profileId = currentUser?.activeProfile?.id ?: return
+        val trimmedHandle = handle?.trim()?.takeIf { it.isNotEmpty() }
+        apiClient.updateProfile(
+            id = profileId,
+            request = UpdateProfileRequest(
+                displayName = displayName.trim(),
+                handle = trimmedHandle,
+                about = about?.trim(),
+            ),
+        )
+        refreshContent()
+    }
 
     suspend fun fetchPublicType(key: String): PublicTypeInfo = apiClient.fetchPublicType(key)
 

@@ -147,6 +147,34 @@ public enum KnownPushService: String, OpenStringRaw {
 }
 public typealias PushService = OpenEnum<KnownPushService>
 
+public enum KnownGroupVisibility: String, OpenStringRaw {
+    case `public` = "public"
+    case closed
+    case secret
+}
+public typealias GroupVisibility = OpenEnum<KnownGroupVisibility>
+
+public enum KnownGroupJoinPolicy: String, OpenStringRaw {
+    case open
+    case approval
+    case invite
+}
+public typealias GroupJoinPolicy = OpenEnum<KnownGroupJoinPolicy>
+
+public enum KnownMemberStatus: String, OpenStringRaw {
+    case active
+    case pending
+    case invited
+    case banned
+}
+public typealias MemberStatus = OpenEnum<KnownMemberStatus>
+
+public enum KnownEventRsvpStatus: String, OpenStringRaw {
+    case going
+    case maybe
+}
+public typealias EventRsvpStatus = OpenEnum<KnownEventRsvpStatus>
+
 // MARK: - Client Configuration (GET /api/v1/configuration/client)
 
 public struct ModuleInfo: Codable, Equatable, Identifiable, Sendable {
@@ -1399,6 +1427,284 @@ public struct SearchContentHit: Codable, Equatable, Identifiable, Sendable {
         if let t = card?.title, !t.isEmpty { return t }
         if let body = card?.text, !body.isEmpty { return body }
         return kind.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+// MARK: - Groups, Events, Discussions & Profile Editing
+
+public struct GroupViewerMembership: Codable, Equatable, Sendable {
+    public var status: MemberStatus
+    public var role: String
+    public var canPost: Bool
+    public var canEdit: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case status, role
+        case canPost = "can_post"
+        case canEdit = "can_edit"
+    }
+
+    public init(status: MemberStatus, role: String = "member", canPost: Bool = true, canEdit: Bool = false) {
+        self.status = status
+        self.role = role
+        self.canPost = canPost
+        self.canEdit = canEdit
+    }
+}
+
+public struct GroupView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var handle: String?
+    public var displayName: String
+    public var about: String
+    public var visibility: GroupVisibility
+    public var joinPolicy: GroupJoinPolicy
+    public var memberCount: Int
+    public var featured: Bool
+    public var viewer: GroupViewerMembership?
+    public var createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, handle, about, visibility, featured, viewer
+        case displayName = "display_name"
+        case joinPolicy = "join_policy"
+        case memberCount = "member_count"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        handle: String? = nil,
+        displayName: String,
+        about: String = "",
+        visibility: GroupVisibility = .known(.public),
+        joinPolicy: GroupJoinPolicy = .known(.open),
+        memberCount: Int = 0,
+        featured: Bool = false,
+        viewer: GroupViewerMembership? = nil,
+        createdAt: String = ""
+    ) {
+        self.id = id
+        self.handle = handle
+        self.displayName = displayName
+        self.about = about
+        self.visibility = visibility
+        self.joinPolicy = joinPolicy
+        self.memberCount = memberCount
+        self.featured = featured
+        self.viewer = viewer
+        self.createdAt = createdAt
+    }
+}
+
+public struct JoinGroupRequest: Codable, Equatable, Sendable {
+    public var token: String?
+
+    public init(token: String? = nil) {
+        self.token = token
+    }
+}
+
+public struct JoinGroupResult: Codable, Equatable, Sendable {
+    public var status: MemberStatus
+
+    public init(status: MemberStatus) {
+        self.status = status
+    }
+}
+
+public struct EventViewerState: Codable, Equatable, Sendable {
+    public var rsvp: EventRsvpStatus?
+    public var favorited: Bool
+    public var canComment: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case rsvp, favorited
+        case canComment = "can_comment"
+    }
+
+    public init(rsvp: EventRsvpStatus? = nil, favorited: Bool = false, canComment: Bool = true) {
+        self.rsvp = rsvp
+        self.favorited = favorited
+        self.canComment = canComment
+    }
+}
+
+public struct EventView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var summary: String
+    public var author: ProfileSummary?
+    public var cover: MediaView?
+    public var startsAt: String
+    public var endsAt: String?
+    public var allDay: Bool
+    public var timezone: String
+    public var location: String?
+    public var onlineUrl: String?
+    public var capacity: Int?
+    public var goingCount: Int
+    public var viewer: EventViewerState?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, summary, author, cover, timezone, location, capacity, viewer
+        case startsAt = "starts_at"
+        case endsAt = "ends_at"
+        case allDay = "all_day"
+        case onlineUrl = "online_url"
+        case goingCount = "going_count"
+    }
+
+    public init(
+        id: String,
+        title: String,
+        summary: String = "",
+        author: ProfileSummary? = nil,
+        cover: MediaView? = nil,
+        startsAt: String,
+        endsAt: String? = nil,
+        allDay: Bool = false,
+        timezone: String = "UTC",
+        location: String? = nil,
+        onlineUrl: String? = nil,
+        capacity: Int? = nil,
+        goingCount: Int = 0,
+        viewer: EventViewerState? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.summary = summary
+        self.author = author
+        self.cover = cover
+        self.startsAt = startsAt
+        self.endsAt = endsAt
+        self.allDay = allDay
+        self.timezone = timezone
+        self.location = location
+        self.onlineUrl = onlineUrl
+        self.capacity = capacity
+        self.goingCount = goingCount
+        self.viewer = viewer
+    }
+}
+
+public struct EventRsvpRequest: Codable, Equatable, Sendable {
+    public var status: EventRsvpStatus
+
+    public init(status: EventRsvpStatus) {
+        self.status = status
+    }
+}
+
+public struct DiscussionStats: Codable, Equatable, Sendable {
+    public var replies: Int
+    public var reactions: Int
+    public var views: Int64
+    public var score: Int
+
+    public init(replies: Int = 0, reactions: Int = 0, views: Int64 = 0, score: Int = 0) {
+        self.replies = replies
+        self.reactions = reactions
+        self.views = views
+        self.score = score
+    }
+}
+
+public struct DiscussionView: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var excerpt: String
+    public var bodyHtml: String?
+    public var author: ProfileSummary?
+    public var pinned: Bool
+    public var locked: Bool
+    public var resolved: Bool
+    public var stats: DiscussionStats
+    public var lastActivityAt: String
+    public var createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, excerpt, author, pinned, locked, resolved, stats
+        case bodyHtml = "body_html"
+        case lastActivityAt = "last_activity_at"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        title: String,
+        excerpt: String = "",
+        bodyHtml: String? = nil,
+        author: ProfileSummary? = nil,
+        pinned: Bool = false,
+        locked: Bool = false,
+        resolved: Bool = false,
+        stats: DiscussionStats = DiscussionStats(),
+        lastActivityAt: String = "",
+        createdAt: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.excerpt = excerpt
+        self.bodyHtml = bodyHtml
+        self.author = author
+        self.pinned = pinned
+        self.locked = locked
+        self.resolved = resolved
+        self.stats = stats
+        self.lastActivityAt = lastActivityAt
+        self.createdAt = createdAt
+    }
+}
+
+public struct NewDiscussionRequest: Codable, Equatable, Sendable {
+    public var title: String
+    public var bodyHtml: String
+    public var audience: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title, audience
+        case bodyHtml = "body_html"
+    }
+
+    public init(title: String, bodyHtml: String, audience: String? = "public") {
+        self.title = title
+        self.bodyHtml = bodyHtml
+        self.audience = audience
+    }
+
+    public static func fromPlainText(title: String, body: String, audience: String? = "public") -> NewDiscussionRequest {
+        let escaped = body
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\n", with: "<br>")
+        return NewDiscussionRequest(title: title, bodyHtml: "<p>\(escaped)</p>", audience: audience)
+    }
+}
+
+public struct UpdateProfileRequest: Codable, Equatable, Sendable {
+    public var displayName: String?
+    public var handle: String?
+    public var about: String?
+
+    enum CodingKeys: String, CodingKey {
+        case handle, about
+        case displayName = "display_name"
+    }
+
+    public init(displayName: String? = nil, handle: String? = nil, about: String? = nil) {
+        self.displayName = displayName
+        self.handle = handle
+        self.about = about
+    }
+}
+
+public struct UpdateAccountRequest: Codable, Equatable, Sendable {
+    public var locale: String?
+
+    public init(locale: String? = nil) {
+        self.locale = locale
     }
 }
 

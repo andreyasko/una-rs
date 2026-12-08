@@ -18,48 +18,48 @@ public struct UnaRootView: View {
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Home", systemImage: UnaIcons.sfSymbol(for: "home"))
+                Label(session.t("tab.home"), systemImage: UnaIcons.sfSymbol(for: "home"))
             }
             .tag(0)
 
             NavigationStack {
                 FeedScreen(session: session)
-                    .navigationTitle("Feed")
+                    .navigationTitle(session.t("tab.feed"))
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Feed", systemImage: UnaIcons.sfSymbol(for: "flame"))
+                Label(session.t("tab.feed"), systemImage: UnaIcons.sfSymbol(for: "flame"))
             }
             .tag(1)
 
             NavigationStack {
                 ChatInboxScreen(session: session)
-                    .navigationTitle("Chat")
+                    .navigationTitle(session.t("tab.chat"))
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                Label(session.t("tab.chat"), systemImage: "bubble.left.and.bubble.right")
             }
             .badge(session.unreadMessagesCount)
             .tag(2)
 
             NavigationStack {
                 ExploreScreen(session: session)
-                    .navigationTitle("Explore")
+                    .navigationTitle(session.t("tab.explore"))
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Explore", systemImage: "magnifyingglass")
+                Label(session.t("tab.explore"), systemImage: "magnifyingglass")
             }
             .tag(3)
 
             NavigationStack {
                 SettingsOverviewView(session: session)
-                    .navigationTitle("Settings")
+                    .navigationTitle(session.t("tab.settings"))
                     .toolbar { operatorToolbar }
             }
             .tabItem {
-                Label("Settings", systemImage: UnaIcons.sfSymbol(for: "settings"))
+                Label(session.t("tab.settings"), systemImage: UnaIcons.sfSymbol(for: "settings"))
             }
             .tag(4)
         }
@@ -72,13 +72,16 @@ public struct UnaRootView: View {
         .sheet(isPresented: $session.showNotificationsSheet) {
             NavigationStack {
                 NotificationsScreen(session: session)
-                    .navigationTitle("Alerts")
+                    .navigationTitle(session.t("nav.alerts"))
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { session.showNotificationsSheet = false }
                         }
                     }
             }
+        }
+        .sheet(isPresented: $session.showEditProfileSheet) {
+            EditProfileSheet(session: session)
         }
         .sheet(item: Binding(
             get: { session.selectedProfileId.map(ProfileSheetID.init) },
@@ -355,7 +358,7 @@ private struct SettingsOverviewView: View {
     var body: some View {
         List {
             if let user = session.currentUser {
-                Section("Account") {
+                Section(session.t("settings.account")) {
                     LabeledContent("Profile", value: user.displayName)
                     if let handle = user.activeProfile?.handle, !handle.isEmpty {
                         LabeledContent("Handle", value: "@\(handle)")
@@ -364,11 +367,31 @@ private struct SettingsOverviewView: View {
                     if !user.studioRoles.isEmpty {
                         LabeledContent("Studio Roles", value: user.studioRoles.joined(separator: ", "))
                     }
-                    Button("Sign out", role: .destructive) {
+                    Button {
+                        session.showEditProfileSheet = true
+                    } label: {
+                        Label(session.t("profile.edit"), systemImage: "pencil")
+                    }
+                    .frame(minHeight: UnaMetrics.controlSmall)
+                    Button(session.t("settings.sign_out"), role: .destructive) {
                         Task { await session.signOut() }
                     }
                     .frame(minHeight: UnaMetrics.controlSmall)
                 }
+            }
+
+            Section(session.t("settings.language")) {
+                Picker(
+                    session.t("settings.language"),
+                    selection: Binding(
+                        get: { session.locale },
+                        set: { next in Task { await session.setLocale(next) } }
+                    )
+                ) {
+                    Text("English").tag("en")
+                    Text("Русский").tag("ru")
+                }
+                .pickerStyle(.segmented)
             }
 
             Section("Server") {

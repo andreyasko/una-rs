@@ -725,6 +725,160 @@ public struct UnaAPIClient: Sendable {
         return try decodeResponse(response)
     }
 
+    // MARK: - Groups, Events, Discussions & Profile Editing
+
+    public func fetchGroups(cursor: String? = nil, limit: Int = 25) async throws -> KeysetPage<GroupView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/groups", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func joinGroup(id: String, idempotencyKey: String = UUID().uuidString) async throws -> JoinGroupResult {
+        let body = try JSONEncoder.una.encode(JoinGroupRequest())
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/groups/\(id)/membership",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func leaveGroup(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/groups/\(id)/membership",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
+    public func fetchEvents(cursor: String? = nil, limit: Int = 25) async throws -> KeysetPage<EventView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/events", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func rsvpEvent(
+        id: String,
+        status: EventRsvpStatus,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> EventView {
+        let body = try JSONEncoder.una.encode(EventRsvpRequest(status: status))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "PUT",
+                path: "/api/v1/events/\(id)/rsvp",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: body
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func cancelEventRsvp(id: String, idempotencyKey: String = UUID().uuidString) async throws {
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "DELETE",
+                path: "/api/v1/events/\(id)/rsvp",
+                headers: ["Accept": "application/json", "Idempotency-Key": idempotencyKey]
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
+    public func fetchDiscussions(cursor: String? = nil, limit: Int = 25) async throws -> KeysetPage<DiscussionView> {
+        var query = [("limit", String(limit))]
+        if let cursor, !cursor.isEmpty { query.append(("cursor", cursor)) }
+        let response = try await rawRequest(
+            HTTPRequest(method: "GET", path: "/api/v1/discussions", query: query, headers: ["Accept": "application/json"])
+        )
+        return try decodeResponse(response)
+    }
+
+    public func createDiscussion(
+        title: String,
+        body: String,
+        audience: String? = "public",
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> DiscussionView {
+        let payload = try JSONEncoder.una.encode(
+            NewDiscussionRequest.fromPlainText(title: title, body: body, audience: audience)
+        )
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "POST",
+                path: "/api/v1/discussions",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func updateProfile(
+        id: String,
+        request: UpdateProfileRequest,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> ProfileSummary {
+        let payload = try JSONEncoder.una.encode(request)
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "PATCH",
+                path: "/api/v1/profiles/\(id)",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        return try decodeResponse(response)
+    }
+
+    public func updateAccountLocale(
+        locale: String,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws {
+        let payload = try JSONEncoder.una.encode(UpdateAccountRequest(locale: locale))
+        let response = try await rawRequest(
+            HTTPRequest(
+                method: "PATCH",
+                path: "/api/v1/me",
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": idempotencyKey,
+                ],
+                body: payload
+            )
+        )
+        if !(200...299).contains(response.statusCode) { throw parseError(response) }
+    }
+
     /// Replays a queued `OfflineSyncStore` write verbatim with its original `Idempotency-Key`.
     public func replayQueuedWrite(_ write: PendingSyncWrite) async throws -> Int {
         var headers: [String: String] = [

@@ -512,4 +512,46 @@ class UnaCoreTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun groupsEventsDiscussionsProfileEditAndLocalization() = runTest {
+        val fixture = FixturePlatform()
+        val client = UnaApiClient(baseUrl = baseUrl, transport = fixture)
+
+        // Groups: list, join, leave
+        val groupsBefore = client.fetchGroups().items
+        assertEquals(1, groupsBefore.size)
+        val joined = client.joinGroup("grp-1")
+        assertEquals(OpenEnum.Known(KnownMemberStatus.Active), joined.status)
+        assertEquals(groupsBefore[0].memberCount + 1, client.fetchGroups().items[0].memberCount)
+        client.leaveGroup("grp-1")
+        assertEquals(null, client.fetchGroups().items[0].viewer)
+
+        // Events: list, RSVP going, cancel RSVP
+        val eventsBefore = client.fetchEvents().items
+        assertEquals(1, eventsBefore.size)
+        val going = client.rsvpEvent("evt-1", OpenEnum.Known(KnownEventRsvpStatus.Going))
+        assertEquals(eventsBefore[0].goingCount + 1, going.goingCount)
+        assertEquals(OpenEnum.Known(KnownEventRsvpStatus.Going), going.viewer?.rsvp)
+        client.cancelEventRsvp("evt-1")
+        assertEquals(eventsBefore[0].goingCount, client.fetchEvents().items[0].goingCount)
+
+        // Discussions: list, create
+        assertEquals(1, client.fetchDiscussions().items.size)
+        val created = client.createDiscussion("Native Sync Benchmarks", "SQLite WAL benchmarks look great.")
+        assertEquals("Native Sync Benchmarks", created.title)
+        assertEquals(2, client.fetchDiscussions().items.size)
+
+        // Profile edit & account locale
+        val updated = client.updateProfile("7", UpdateProfileRequest("Ada Byron", "ada_b", "Writing engines."))
+        assertEquals("Ada Byron", updated.displayName)
+        assertEquals("ada_b", updated.handle)
+        client.updateAccountLocale("ru")
+
+        // Bilingual EN/RU localization
+        assertEquals("Feed", UnaStrings.text("tab.feed", "en"))
+        assertEquals("Лента", UnaStrings.text("tab.feed", "ru"))
+        assertEquals("Обсуждения", UnaStrings.text("explore.discussions", "ru-RU"))
+        assertEquals("ru", UnaStrings.normalizedLocale("ru_RU"))
+    }
 }

@@ -2,14 +2,27 @@
 import SwiftUI
 import UnaCore
 
+public enum ExploreFilter: String, CaseIterable, Identifiable {
+    case all
+    case groups
+    case events
+    case discussions
+    case people
+
+    public var id: String { rawValue }
+}
+
 public struct ExploreScreen: View {
     public let session: AppSessionModel
 
     @State private var query = ""
+    @State private var selectedFilter: ExploreFilter = .all
     @State private var peopleResults: [ProfileSummary] = []
     @State private var contentResults: [SearchContentHit] = []
     @State private var isSearching = false
     @State private var searchError: String?
+    @State private var showNewDiscussion = false
+    @State private var selectedDiscussion: DiscussionView?
 
     public init(session: AppSessionModel) {
         self.session = session
@@ -27,8 +40,23 @@ public struct ExploreScreen: View {
                 if !trimmedQuery.isEmpty {
                     searchResultsSection
                 } else {
-                    customTypesSection
-                    peopleDirectorySection
+                    filterPills
+                    switch selectedFilter {
+                    case .all:
+                        customTypesSection
+                        groupsSection(limit: 4)
+                        eventsSection(limit: 4)
+                        discussionsSection(limit: 4)
+                        peopleDirectorySection
+                    case .groups:
+                        groupsSection(limit: nil)
+                    case .events:
+                        eventsSection(limit: nil)
+                    case .discussions:
+                        discussionsSection(limit: nil)
+                    case .people:
+                        peopleDirectorySection
+                    }
                 }
             }
             .padding(UnaMetrics.space4)
@@ -36,6 +64,12 @@ public struct ExploreScreen: View {
         .background(Color.unaCanvas)
         .refreshable {
             await session.forceHotModeRefresh()
+        }
+        .sheet(isPresented: $showNewDiscussion) {
+            NewDiscussionSheet(session: session)
+        }
+        .sheet(item: $selectedDiscussion) { disc in
+            DiscussionRepliesSheet(discussion: disc, session: session)
         }
         .task(id: trimmedQuery) {
             await runSearch(for: trimmedQuery)
@@ -58,7 +92,7 @@ public struct ExploreScreen: View {
         HStack(spacing: UnaMetrics.space2) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField("Search people and posts…", text: $query)
+            TextField(session.t("explore.search_placeholder"), text: $query)
                 .textFieldStyle(.plain)
             if !query.isEmpty {
                 Button {
@@ -119,11 +153,121 @@ public struct ExploreScreen: View {
         }
     }
 
+    private var filterPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: UnaMetrics.space2) {
+                ForEach(ExploreFilter.allCases) { filter in
+                    let isSelected = selectedFilter == filter
+                    Button {
+                        selectedFilter = filter
+                    } label: {
+                        Text(filterLabel(filter))
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? .white : .primary)
+                            .padding(.horizontal, UnaMetrics.space3)
+                            .frame(minHeight: UnaMetrics.controlSmall)
+                            .background(
+                                isSelected ? Color.accentColor : Color.unaSurface,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func filterLabel(_ filter: ExploreFilter) -> String {
+        switch filter {
+        case .all: return session.t("explore.all")
+        case .groups: return session.t("explore.groups")
+        case .events: return session.t("explore.events")
+        case .discussions: return session.t("explore.discussions")
+        case .people: return session.t("explore.people")
+        }
+    }
+
+    @ViewBuilder
+    private func groupsSection(limit: Int?) -> some View {
+        let items = limit.map { Array(session.groups.prefix($0)) } ?? session.groups
+        if !items.isEmpty || limit == nil {
+            VStack(alignment: .leading, spacing: UnaMetrics.space2) {
+                Text(session.t("explore.groups"))
+                    .font(.headline)
+                if items.isEmpty {
+                    Text(session.t("groups.empty"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .unaCard()
+                } else {
+                    ForEach(items) { group in
+                        GroupRowCard(group: group, session: session)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func eventsSection(limit: Int?) -> some View {
+        let items = limit.map { Array(session.events.prefix($0)) } ?? session.events
+        if !items.isEmpty || limit == nil {
+            VStack(alignment: .leading, spacing: UnaMetrics.space2) {
+                Text(session.t("explore.events"))
+                    .font(.headline)
+                if items.isEmpty {
+                    Text(session.t("events.empty"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .unaCard()
+                } else {
+                    ForEach(items) { event in
+                        EventRowCard(event: event, session: session)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func discussionsSection(limit: Int?) -> some View {
+        let items = limit.map { Array(session.discussions.prefix($0)) } ?? session.discussions
+        if !items.isEmpty || limit == nil {
+            VStack(alignment: .leading, spacing: UnaMetrics.space2) {
+                HStack {
+                    Text(session.t("explore.discussions"))
+                        .font(.headline)
+                    Spacer()
+                    if session.currentUser != nil {
+                        Button {
+                            showNewDiscussion = true
+                        } label: {
+                            Label(session.t("discussions.new"), systemImage: "plus")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+                if items.isEmpty {
+                    Text(session.t("discussions.empty"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .unaCard()
+                } else {
+                    ForEach(items) { disc in
+                        DiscussionRowCard(discussion: disc, session: session) {
+                            selectedDiscussion = disc
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private var customTypesSection: some View {
         VStack(alignment: .leading, spacing: UnaMetrics.space2) {
             HStack {
-                Text("Spaces & Types")
+                Text(session.t("explore.spaces_types"))
                     .font(.headline)
                 Spacer()
                 if !session.config.types.isEmpty {
@@ -380,6 +524,15 @@ public struct ProfileDetailSheet: View {
 
                         if session.currentUser != nil && !isSelf {
                             actionButtons
+                        } else if session.currentUser != nil && isSelf {
+                            Button {
+                                dismiss()
+                                session.showEditProfileSheet = true
+                            } label: {
+                                Label(session.t("profile.edit"), systemImage: "pencil")
+                                    .frame(maxWidth: .infinity, minHeight: UnaMetrics.controlRegular)
+                            }
+                            .buttonStyle(.borderedProminent)
                         } else if session.currentUser == nil {
                             Text("Sign in on the Home tab to follow, friend, or message this member.")
                                 .font(.footnote)

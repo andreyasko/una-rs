@@ -712,6 +712,162 @@ class UnaApiClient(
         return decodeResponse(response, KeysetPage.serializer(SearchContentHit.serializer()))
     }
 
+    // MARK: - Groups, Events, Discussions & Profile Editing
+
+    suspend fun fetchGroups(cursor: String? = null, limit: Int = 25): KeysetPage<GroupView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/groups", query = query, headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, KeysetPage.serializer(GroupView.serializer()))
+    }
+
+    suspend fun joinGroup(id: String, idempotencyKey: String = UUID.randomUUID().toString()): JoinGroupResult {
+        val payload = UnaJson.encodeToString(JoinGroupRequest()).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/groups/$id/membership",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, JoinGroupResult.serializer())
+    }
+
+    suspend fun leaveGroup(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/groups/$id/membership",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun fetchEvents(cursor: String? = null, limit: Int = 25): KeysetPage<EventView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/events", query = query, headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, KeysetPage.serializer(EventView.serializer()))
+    }
+
+    suspend fun rsvpEvent(
+        id: String,
+        status: EventRsvpStatus,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): EventView {
+        val payload = UnaJson.encodeToString(EventRsvpRequest(status)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "PUT",
+                path = "/api/v1/events/$id/rsvp",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, EventView.serializer())
+    }
+
+    suspend fun cancelEventRsvp(id: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val response = rawRequest(
+            HttpRequest(
+                method = "DELETE",
+                path = "/api/v1/events/$id/rsvp",
+                headers = mapOf("Accept" to "application/json", "Idempotency-Key" to idempotencyKey),
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
+    suspend fun fetchDiscussions(cursor: String? = null, limit: Int = 25): KeysetPage<DiscussionView> {
+        val query = buildList {
+            add("limit" to limit.toString())
+            if (!cursor.isNullOrEmpty()) add("cursor" to cursor)
+        }
+        val response = rawRequest(
+            HttpRequest(method = "GET", path = "/api/v1/discussions", query = query, headers = mapOf("Accept" to "application/json"))
+        )
+        return decodeResponse(response, KeysetPage.serializer(DiscussionView.serializer()))
+    }
+
+    suspend fun createDiscussion(
+        title: String,
+        body: String,
+        audience: String? = "public",
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): DiscussionView {
+        val payload = UnaJson.encodeToString(NewDiscussionRequest.fromPlainText(title, body, audience))
+            .toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "POST",
+                path = "/api/v1/discussions",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, DiscussionView.serializer())
+    }
+
+    suspend fun updateProfile(
+        id: String,
+        request: UpdateProfileRequest,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): ProfileSummary {
+        val payload = UnaJson.encodeToString(request).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "PATCH",
+                path = "/api/v1/profiles/$id",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        return decodeResponse(response, ProfileSummary.serializer())
+    }
+
+    suspend fun updateAccountLocale(locale: String, idempotencyKey: String = UUID.randomUUID().toString()) {
+        val payload = UnaJson.encodeToString(UpdateAccountRequest(locale = locale)).toByteArray(StandardCharsets.UTF_8)
+        val response = rawRequest(
+            HttpRequest(
+                method = "PATCH",
+                path = "/api/v1/me",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to idempotencyKey,
+                ),
+                body = payload,
+            )
+        )
+        if (response.statusCode !in 200..299) throw parseError(response)
+    }
+
     suspend fun replayQueuedWrite(write: PendingSyncWrite): Int {
         val bodyBytes = write.body?.toByteArray(StandardCharsets.UTF_8)
         val headers = buildMap {

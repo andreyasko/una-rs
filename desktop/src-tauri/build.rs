@@ -9,6 +9,8 @@ fn main() {
         "sync_stores",
         "sync_has",
         "sync_remove",
+        "open_window",
+        "popup_menu",
         "open_in_browser",
         "server",
         "set_server",

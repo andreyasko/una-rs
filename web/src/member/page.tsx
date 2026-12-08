@@ -63,6 +63,11 @@ import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, ke
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
 
+// The desktop layer (desktop/pane.tsx) draws an item with these, asked for from this chunk so that importing them
+// there splits none of the member page's chunks (`npm run budget`).
+export { ItemView, ItemComments, activityOfItem, fromActivity, fromBlock, itemAt, ITEM_BLOCKS };
+export { itemPath } from './model';
+
 // Groups (docs/web-member-groups.md): the header on a group's timeline, the list on /groups, and the group pages the app shows itself.
 const GroupHeader = lazy(patient(() => import('../groups/header').then((m) => ({ default: m.GroupHeader }))));
 const GroupBrowser = lazy(patient(() => import('../groups/list').then((m) => ({ default: m.GroupBrowser }))));

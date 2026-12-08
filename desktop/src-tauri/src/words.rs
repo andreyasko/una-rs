@@ -60,27 +60,6 @@ impl Words {
         }
     }
 
-    pub fn reload(&self) -> &'static str {
-        match self.0 {
-            Lang::En => "Reload",
-            Lang::Ru => "Обновить",
-        }
-    }
-
-    pub fn edit(&self) -> &'static str {
-        match self.0 {
-            Lang::En => "Edit",
-            Lang::Ru => "Правка",
-        }
-    }
-
-    pub fn window(&self) -> &'static str {
-        match self.0 {
-            Lang::En => "Window",
-            Lang::Ru => "Окно",
-        }
-    }
-
     /// The tray's tooltip with nothing unread, and with `n`.
     pub fn unread(&self, n: u64) -> String {
         match (self.0, n) {
@@ -122,6 +101,22 @@ impl Words {
                 "Новые сообщения в {n} {}",
                 ["разговоре", "разговорах", "разговорах"][ru_form(n)]
             ),
+        }
+    }
+
+    /// A menu bar menu's title (menu.rs): `file`, `edit`, `view`, `go`, `window`.
+    pub fn menu(&self, which: &str) -> &'static str {
+        match (self.0, which) {
+            (Lang::En, "file") => "File",
+            (Lang::En, "edit") => "Edit",
+            (Lang::En, "view") => "View",
+            (Lang::En, "go") => "Go",
+            (Lang::En, _) => "Window",
+            (Lang::Ru, "file") => "Файл",
+            (Lang::Ru, "edit") => "Правка",
+            (Lang::Ru, "view") => "Вид",
+            (Lang::Ru, "go") => "Переход",
+            (Lang::Ru, _) => "Окно",
         }
     }
 

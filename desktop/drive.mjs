@@ -11,11 +11,19 @@
 // - quitting, and starting the app again with the server down, opens the member's page from the service worker
 //   and the native store, under the offline line, with the conversation the stream brought;
 // - a write made offline goes into the native store's outbox and, once the server is back, is sent once;
-// - another account signing in removes the first's store; signing out from the menu removes the last one.
+// - another account signing in removes the first's store; signing out from the menu removes the last one;
+// - windows of their own (docs/desktop.md, "Windows"): a double-click on a row opens its conversation in a second
+//   window, whose page joins the main window's leader: one native store open for both, one holder of the leader's
+//   Web Lock as either window sees it, the stream's frames reaching both over BroadcastChannel; reloading the main
+//   window hands the store to the item window and back, and closing the item window closes nothing else;
+// - the item window is refused opening windows, removing stores and choosing a server, and its sign-in page loads
+//   in the main window instead;
+// - a pop-up menu (popup.rs) answers the item chosen, and a row's context menu acts on it; a menu bar command
+//   (menu.rs) reaches the page; ⌘Enter on a row opens its window again, and another account signing in closes it.
 //
 //   cargo build -p una && (cd web && npm run build) && scripts/build-sync-core.sh
 //   (cd desktop/src-tauri && cargo build)
-//   PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8480 ADMIN_PORT=8481 E2E_DB=una_e2e_s55 node desktop/drive.mjs
+//   PSQL="docker exec -i una-rs-postgres-1 psql" PORT=8880 ADMIN_PORT=8881 E2E_DB=una_e2e_d56 node desktop/drive.mjs
 //
 // The app's data for the run is its own (a web view data store and a sync directory made for it), not the app's.
 // Quit a copy of the app you run yourself first: its single instance would take the run's start.
@@ -88,6 +96,8 @@ let appPid = null;
 let readied = null;
 const waiting = new Map();
 let seq = 0;
+/** Who waits for the next `#state`. */
+const stated = [];
 /**
  * The app's standard input: a FIFO of the run's own, not a pipe of the child's, which Node closes when that child
  * exits. The app started again with a server chosen keeps reading it.
@@ -118,6 +128,7 @@ function launch(args) {
         }
         try {
             const m = JSON.parse(text);
+            if (m.state) return stated.shift()?.(m.state);
             waiting.get(m.id)?.(m);
             waiting.delete(m.id);
         } catch {
@@ -153,9 +164,11 @@ async function appDown() {
     for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
 }
 /** Runs `body` (the body of an async function, in the page) and answers what it returns. */
-function run(body, ms = 10_000) {
+const run = (body, ms) => runIn(null, body, ms);
+/** The same in the window labelled `label` (the main window's page when null). */
+function runIn(label, body, ms = 10_000) {
     const id = ++seq;
-    const code = `(async () => { const R = (m) => window.__TAURI_INTERNALS__.invoke('drive_report', { text: JSON.stringify(m) }); try { const v = await (async () => { ${body} })(); await R({ id: ${id}, ok: true, v }); } catch (e) { await R({ id: ${id}, ok: false, e: String(e && e.stack || e) }); } })();`;
+    const code = `(async () => { const R = (m) => window.__TAURI_INTERNALS__.invoke('drive_report', { text: JSON.stringify(m) }); try { const v = await (async () => { ${body} })(); await R({ id: ${id}, ok: true, v }); } catch (e) { await R({ id: ${id}, ok: false, e: String(e && e.stack ? e.name + ': ' + e.message + ' ' + e.stack : e) }); } })();`;
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             waiting.delete(id);
@@ -165,10 +178,37 @@ function run(body, ms = 10_000) {
             clearTimeout(timer);
             m.ok ? resolve(m.v) : reject(new Error(m.e));
         });
-        writeSync(controlFd(), code.replace(/\n\s*/g, ' ') + '\n');
+        writeSync(controlFd(), (label ? `@${label} ` : '') + code.replace(/\n\s*/g, ' ') + '\n');
     });
 }
 const js = (expr, ms) => run(`return (${expr});`, ms);
+const jsIn = (label, expr, ms) => runIn(label, `return (${expr});`, ms);
+/** The app's windows and its open stores (`#state`, drive.rs): `{ windows: [label], open: [[id, tag]] }`. */
+function appState() {
+    const answer = new Promise((r) => stated.push(r));
+    writeSync(controlFd(), '#state\n');
+    return Promise.race([answer, sleep(5000).then(() => null)]);
+}
+async function stateUntil(test, ms = 10_000) {
+    let last = null;
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) if (test((last = await appState()))) return last;
+    return last;
+}
+async function untilIn(label, expr, ms = 10_000) {
+    let last;
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(200)) {
+        try {
+            if ((last = await jsIn(label, expr, 3000))) return last;
+        } catch {
+            // Between loads.
+        }
+    }
+    return last ?? null;
+}
+const itemOf = (st) => st?.windows.find((w) => w.startsWith('item-')) ?? null;
+/** The leader's Web Lock as a window sees it: who holds it and who waits. */
+const LOCKS = `navigator.locks.query().then((q) => ({ held: q.held.filter((l) => l.name === 'una-sync-v1').length, pending: q.pending.filter((l) => l.name === 'una-sync-v1').length }))`;
+const LAYER = `performance.getEntriesByName('una-desktop').length > 0`;
 async function until(expr, ms = 10_000) {
     const t0 = Date.now();
     let last;
@@ -284,6 +324,81 @@ async function main() {
     for (let i = 0; i < 40; i++, await sleep(250)) if ((view = kept(account)?.lists.find((e) => e.list === 'view:messages' && e.id === talk.id))) break;
     check('the conversation’s page is kept as a view in the native store', !!view, kept(account)?.lists.map((e) => e.list));
 
+    // ---------- A window of its own, sharing the main window's store ----------
+    const alone = await stateUntil((st) => st?.open.length === 1);
+    check('before: one window, one store open, the main window’s', alone?.windows.join() === 'main' && alone.open.length === 1 && alone.open[0][1] === 'main', alone);
+    const row = `document.querySelector('[data-ui="conversation-row"][data-id="${talk.id}"]')`;
+    await go('/messages');
+    await until(`${LAYER} && !!${row}`, 10_000);
+    await js(`(${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })), true)`);
+    const two = await stateUntil((st) => !!itemOf(st));
+    const second = itemOf(two);
+    const shows = second && (await untilIn(second, `location.pathname === '/messages/${talk.id}' && document.documentElement.dataset.window === 'item' && document.body.innerText.includes('Hello from the stream')`, 20_000));
+    check('a double-click on a conversation’s row opens it in a window of its own, without the frame’s navigation', !!second && !!shows, { two, shows });
+    const joined = second && (await untilIn(second, `performance.getEntriesByName('una-sync-joined')[0]?.detail ?? null`, 15_000));
+    const both = await stateUntil((st) => st?.windows.length === 2);
+    const locks = [await js(LOCKS).catch((e) => String(e)), second && (await jsIn(second, LOCKS).catch((e) => String(e)))];
+    check(
+        'its page joins the main window’s leader: one native store open for both, the main window’s, and one holder of the leader’s lock as either window sees it',
+        joined?.leader === false && both?.open.length === 1 && both.open[0][1] === 'main' && locks.every((l) => l?.held === 1 && l.pending >= 1),
+        { joined, both, locks },
+    );
+    await jsIn(second, `(window.__frames = [], new BroadcastChannel('una-sync-v1').onmessage = (e) => e.data.t === 'frame' && window.__frames.push(e.data.text), true)`);
+    await api('POST', `/conversations/${talk.id}/messages`, { text: 'To both windows' }, writer);
+    const inMain = await until(`window.__frames.some((f) => f.includes('To both windows'))`, 15_000);
+    const inItem = await untilIn(second, `window.__frames.some((f) => f.includes('To both windows')) && document.body.innerText.includes('To both windows')`, 15_000);
+    check('a message the stream brings reaches both windows’ pages over BroadcastChannel, and the item window draws it', !!inMain && !!inItem, { inMain, inItem });
+
+    // What the item window may not do.
+    const refused = await runIn(
+        second,
+        `const tryIt = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args).then(() => 'allowed', (e) => String(e));
+        return { open: await tryIt('open_window', { path: '/messages/${talk.id}' }), remove: await tryIt('sync_remove', { account: '1' }), server: await tryIt('set_server', { url: 'http://localhost:1' }), popup: await tryIt('popup_menu', { entries: [], x: 0, y: 0 }) };`,
+    );
+    check(
+        'the item window is refused opening a window, removing a store and choosing a server; the pop-up menu command it has checks what it is given',
+        ['open', 'remove', 'server'].every((k) => refused?.[k] && refused[k] !== 'allowed' && /not allowed|denied/i.test(refused[k])) && /1 to 40/.test(refused?.popup ?? ''),
+        refused,
+    );
+    await jsIn(second, `(location.assign('/sign-in'), true)`).catch(() => {});
+    const signInMain = await until(`location.pathname === '/sign-in' || location.pathname === '/'`, 10_000);
+    const stayed = await untilIn(second, `location.pathname === '/messages/${talk.id}'`, 5000);
+    check('a sign-in page loaded in the item window loads in the main window instead, the item window staying where it is', !!signInMain && !!stayed, { main: await js('location.pathname').catch(() => null), stayed });
+
+    // The main window loading a page again (back to the inbox, a full load, as a reload is): the item window's
+    // page takes the lead and the store, then hands nothing back.
+    await js(`(location.assign('/messages'), true)`).catch(() => {});
+    const handed = await stateUntil((st) => st?.open.length === 1 && st.open[0][1] === second, 20_000);
+    const took = await untilIn(second, `performance.getEntriesByName('una-sync-leader').length > 0`, 10_000);
+    await until(`location.pathname === '/messages' && document.readyState === 'complete' && performance.getEntriesByName('una-sync-joined').length > 0`, 20_000);
+    const settled = await stateUntil((st) => st?.open.length === 1, 5000);
+    const mainJoined = await js(`performance.getEntriesByName('una-sync-joined')[0]?.detail ?? null`);
+    check('the main window’s page loaded again: the item window’s page leads and its store is the one open, and the main window joins it', !!handed && !!took && settled?.open.length === 1 && settled.open[0][1] === second && mainJoined?.leader === false, { handed, took, settled, mainJoined });
+
+    // A pop-up menu: the item chosen (`#pick`, as a click), a separator never; a row's context menu acts. On the
+    // inbox, once its page is up (the main window was left on the sign-in page, which sends a member home).
+    await go('/messages');
+    await until(`${LAYER} && !!${row}`, 10_000);
+    writeSync(controlFd(), '#pick 2\n');
+    const picked = await js(`window.__TAURI_INTERNALS__.invoke('popup_menu', { entries: [{ kind: 'item', text: 'One' }, { kind: 'separator' }, { kind: 'item', text: 'Two & three' }], x: 20, y: 20 })`);
+    writeSync(controlFd(), '#pick 1\n');
+    const separator = await js(`window.__TAURI_INTERNALS__.invoke('popup_menu', { entries: [{ kind: 'item', text: 'One' }, { kind: 'separator' }], x: 20, y: 20 })`);
+    const tooMany = await js(`window.__TAURI_INTERNALS__.invoke('popup_menu', { entries: Array.from({ length: 41 }, (_, i) => ({ kind: 'item', text: 'x' + i })), x: 0, y: 0 }).then(() => 'allowed', (e) => String(e))`);
+    writeSync(controlFd(), '#pick 0\n');
+    await js(`(${row}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 })), true)`);
+    const followed = await until(`location.pathname === '/messages/${talk.id}'`, 5000);
+    check('a pop-up menu answers the item chosen and never a separator, refuses 41 entries, and a row’s context menu (Open) acts on its row', picked === 2 && separator === null && /1 to 40/.test(tooMany) && !!followed, { picked, separator, tooMany, followed });
+
+    // A menu bar command reaches the page, which acts on it as the table says.
+    writeSync(controlFd(), '#menu go.notifications\n');
+    const commanded = await until(`location.pathname === '/notifications' && performance.getEntriesByName('una-command').some((m) => m.detail === 'go.notifications')`, 5000);
+    check('a menu bar command (Go → Notifications) reaches the page and is run by the page', !!commanded, await js('location.pathname').catch(() => null));
+
+    // Closing the item window closes its store; the main window's page takes the lead again.
+    writeSync(controlFd(), `#close ${second}\n`);
+    const closed = await stateUntil((st) => st?.windows.join() === 'main' && st.open.length === 1 && st.open[0][1] === 'main', 20_000);
+    check('closing the item window closes its store, and the main window’s page leads again with one store open', !!closed, closed ?? (await appState()));
+
     // ---------- Offline at launch ----------
     await appDown();
     await serverDown();
@@ -294,8 +409,8 @@ async function main() {
     const nativeOffline = await until(ready, 10_000);
     check('… its worker on the native core', nativeOffline?.info?.native === true, nativeOffline);
     await js(`(history.pushState(null, '', '/messages'), dispatchEvent(new PopStateEvent('popstate')), true)`);
-    const drawn = await until(text('While hidden'), 10_000);
-    check('… and the inbox, with the conversation the stream brought', !!drawn);
+    const drawn = await until(text('To both windows'), 10_000);
+    check('… and the inbox, with the conversation the stream brought (its newest message, sent to both windows)', !!drawn);
     await go(`/messages/${talk.id}`);
     const thread = await until(`location.pathname === '/messages/${talk.id}' && ${text('Hello from the stream')} && !${text('Not saved on this device')}`, 10_000);
     check('… and the conversation’s page, from its kept view', !!thread);
@@ -328,6 +443,13 @@ async function main() {
     for (let i = 0; i < 20; i++, await sleep(250)) if ((left = kept(account)?.outbox ?? []).length === 0) break;
     check('… and leaves the outbox', left?.length === 0, left);
 
+    // ---------- ⌘Enter on a row opens its window again; another account closes it ----------
+    await go('/messages');
+    await until(`${LAYER} && !!${row}`, 10_000);
+    await js(`(() => { const a = ${row}.querySelector('a'); a.focus(); a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, bubbles: true, cancelable: true })); return true; })()`);
+    const again2 = await stateUntil((st) => !!itemOf(st));
+    check('⌘Enter on a focused row opens its conversation in a window of its own', !!itemOf(again2), again2);
+
     // ---------- Another account, then signing out ----------
     await run(`await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'seed4@example.test', password: 'password', client: 'web' }) }); location.reload(); return true;`).catch(() => {});
     await sleep(1000);
@@ -336,6 +458,8 @@ async function main() {
     let stores = [];
     for (let i = 0; i < 40; i++, await sleep(250)) if ((stores = accounts()).length === 1) break;
     check('another account signing in: the first’s store is removed, theirs is the only one', stores.length === 1 && stores[0] === other, stores);
+    const switched = await stateUntil((st) => st?.windows.join() === 'main', 10_000);
+    check('… and the first account’s item window is closed', switched?.windows.join() === 'main', switched);
 
     await until(`!!document.querySelector('[data-ui="menu-trigger"]')`, 10_000);
     await js(`(document.querySelector('[data-ui="menu-trigger"]').click(), true)`);

@@ -101,10 +101,13 @@ pub async fn sync_remove<R: Runtime>(
         .stores()?
         .remove(&account)
         .map_err(|e| e.to_string())?;
-    if removed && let Ok(mut unread) = desktop.unread.lock() {
-        // Signed out, or another account's: nothing of theirs stays on the tray or the dock.
-        unread.clear();
-        tray::show_unread(&app, 0, &desktop.words);
+    if removed {
+        // Signed out, or another account's: nothing of theirs stays on the tray or the dock, or in a window of its own.
+        if let Ok(mut unread) = desktop.unread.lock() {
+            unread.clear();
+            tray::show_unread(&app, 0, &desktop.words);
+        }
+        crate::windows::close_all(&app);
     }
     Ok(removed)
 }

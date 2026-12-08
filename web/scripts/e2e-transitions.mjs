@@ -14,6 +14,10 @@
 // - a profile's Timeline → About keeps the header the same element, the header named on both sides;
 // - a person's row on People → their profile morphs the picture and the name into the header, and back;
 // - a picture → the viewer grows it, and Escape puts it back;
+// - in a window wide enough for the detail pane (desktop/pane.tsx), a card or a notification opens its item beside
+//   the list as one transition (`same pane`), the list's address kept and no history entry made; Escape shrinks it
+//   back into its card and focus returns to the link; the address opens it again, a narrow window shows the item's
+//   page instead, and reduced motion runs none;
 // - no transition fails (InvalidStateError, a name twice) and nothing is logged about one;
 // - the frame's standing notice leaves as one transition when the account's standing changes on the page
 //   (`standingLeaves`, which scripts/e2e-sign-up.mjs calls once the new member's address is confirmed elsewhere).
@@ -381,6 +385,73 @@ export async function transitionChecks(ctx) {
             check(S, 'and the server’s card takes its place with no transition', replaced && swapped.length === 0, { replaced, vts: swapped.map((v) => v.vt) });
             const made = (await api('GET', `/profiles/${profile}/timeline?limit=10`, undefined, me.token)).items.find((a) => (a.object.card?.body_html ?? '').includes(text));
             if (made) await api('DELETE', `/feed-posts/${made.object.id}`, undefined, me.token);
+        }
+
+        // ---------- The detail pane beside a list (desktop/pane.tsx), in a wide window ----------
+        {
+            await viewport(1440, 900);
+            const layer = `performance.getEntriesByName('una-desktop').length > 0 && !!document.querySelector('[data-ui="desktop-layer"]')`;
+            const inPane = (id) => `${ui('detail-pane')}?.querySelector('[data-ui="item-view"][data-id="${id}"]')`;
+            const address = () => js(`({ path: location.pathname, pane: new URLSearchParams(location.search).get('pane'), entries: history.length })`);
+            const itemPath = `/posts/${article.id}`;
+            await ready(`/people/${profile}`, cardOf(article.id));
+            const loaded = await until(layer, 10000);
+            const was = await address();
+            await clickOn(`${cardOf(article.id)} .card-title a`);
+            const shown = await until(inPane(article.id), 8000);
+            await sleep(450);
+            const opening = await records();
+            const at = await address();
+            const o = ranOne(opening);
+            check(S, 'in a wide window a card’s title opens its item in the pane beside the list, the list’s address kept, no history entry', loaded && !!shown && at.path === was.path && at.pane === itemPath && at.entries === was.entries && !!(await js(`!!document.querySelector('${cardOf(article.id)}')`)), { loaded, was, at });
+            check(S, 'opening it is one transition (same, pane): the card into the item, the list still, unique names', o?.vt === 'same pane' && has(o.old, 'vt-detail', 'vt-list') && has(o.new, 'vt-detail', 'vt-detail-pane', 'vt-list') && unique(o.old) && unique(o.new), opening.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
+            const into = await js(`document.activeElement?.dataset.ui`);
+            await js(`window.__vts.length = 0`);
+            await key('Escape');
+            const closed = await until(`!${ui('detail-pane')}`, 5000);
+            await sleep(450);
+            const closing = ranOne(await records());
+            const after = await address();
+            const backTo = await js(`document.activeElement?.closest('[data-ui="feed-card"]')?.dataset.item ?? null`);
+            check(S, 'Escape closes it, the item back into its card as one transition, focus back on the link it was opened from', closed && into === 'detail-pane' && after.pane === null && after.entries === was.entries && closing?.vt === 'same pane' && has(closing.old, 'vt-detail') && has(closing.new, 'vt-detail') && unique(closing.old) && unique(closing.new) && backTo === article.id, { into, after, backTo, closing: closing && { old: closing.old, new: closing.new } });
+
+            // A notification about the item opens it beside the notifications.
+            await api('POST', `/content/${article.id}/comments`, { body: 'A comment of the pane check' }, other.token);
+            let note = null;
+            for (let i = 0; i < 50 && !note; i++, await sleep(200)) note = (await api('GET', '/notifications?limit=10', undefined, me.token)).items.find((n) => n.kind === 'social.comment' && n.item?.id === article.id);
+            const row = `[data-ui="notification"] a[href^="${itemPath}"]`;
+            await ready('/notifications', row);
+            await until(layer, 10000);
+            await clickOn(row);
+            const noted = await until(inPane(article.id), 8000);
+            await sleep(450);
+            const fromRow = ranOne(await records());
+            const there = await address();
+            check(S, 'a notification opens what it is about in the pane beside the notifications, the row into the item', !!noted && there.path === '/notifications' && there.pane?.startsWith(itemPath) && fromRow?.vt === 'same pane' && has(fromRow.old, 'vt-detail') && has(fromRow.new, 'vt-detail') && unique(fromRow.old) && unique(fromRow.new), { there, vts: fromRow && { old: fromRow.old, new: fromRow.new } });
+            await clickOn(`[data-ui="detail-close"]`);
+            await until(`!${ui('detail-pane')}`, 5000);
+
+            // Its address opens it again (a reload, Back to the list), and a narrow window shows the item's own page.
+            await go(`/people/${profile}?pane=${encodeURIComponent(itemPath)}`);
+            const reopened = await until(inPane(article.id), 10000);
+            await viewport(1000, 800);
+            const narrowed = await until(`location.pathname === '${itemPath}' && !location.search && document.querySelector('main [data-ui="item-view"][data-id="${article.id}"]') && !${ui('detail-pane')}`, 8000);
+            check(S, 'the pane’s address opens it again, and in a narrow window it is the item’s own page instead', !!reopened && !!narrowed, { reopened: !!reopened, narrowed: !!narrowed, at: await js('location.pathname + location.search') });
+
+            // Reduced motion: the pane opens and closes with no transition.
+            await viewport(1440, 900);
+            await media({ reduce: true });
+            await ready(`/people/${profile}`, cardOf(article.id));
+            await until(layer, 10000);
+            await clickOn(`${cardOf(article.id)} .card-title a`);
+            const plain = await until(inPane(article.id), 8000);
+            await key('Escape');
+            const shut = await until(`!${ui('detail-pane')}`, 5000);
+            await sleep(300);
+            const none = await records();
+            await media();
+            check(S, 'with reduced motion the pane opens and closes with no transition', !!plain && shut && none.length === 0, none.map((v) => v.vt));
+            await viewport(1280, 800);
         }
 
         // ---------- Reduced motion: none, and focus where it is with them ----------

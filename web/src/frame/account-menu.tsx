@@ -216,6 +216,7 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
             popupClass="ui-menu-account"
             header={header}
             footer={footer}
+            native={false}
             entries={entries()}
             openOnMount={props.opened}
             pendingLabel={t('web.pending')}

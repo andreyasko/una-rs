@@ -162,6 +162,11 @@ fn a_page_that_went_leaves_nothing_open() {
         Err(Error::Closed(_))
     ));
     assert!(s.is_open("12"));
+    assert_eq!(
+        s.opened(),
+        vec![(2, "other".to_owned())],
+        "which page has which store open"
+    );
     // The same account opened again (a reload whose page-load event came late): the old handle goes.
     let a = s.open("12", "31", None, "other").expect("open");
     let b = s.open("12", "31", None, "other").expect("again");

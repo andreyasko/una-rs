@@ -191,6 +191,46 @@ enum class KnownPushService(override val wireValue: String) : OpenStringRaw {
 object PushServiceSerializer : OpenEnumSerializer<KnownPushService>("PushService", KnownPushService.entries)
 typealias PushService = @Serializable(with = PushServiceSerializer::class) OpenEnum<KnownPushService>
 
+enum class KnownGroupVisibility(override val wireValue: String) : OpenStringRaw {
+    Public("public"),
+    Closed("closed"),
+    Secret("secret"),
+}
+
+object GroupVisibilitySerializer :
+    OpenEnumSerializer<KnownGroupVisibility>("GroupVisibility", KnownGroupVisibility.entries)
+typealias GroupVisibility = @Serializable(with = GroupVisibilitySerializer::class) OpenEnum<KnownGroupVisibility>
+
+enum class KnownGroupJoinPolicy(override val wireValue: String) : OpenStringRaw {
+    Open("open"),
+    Approval("approval"),
+    Invite("invite"),
+}
+
+object GroupJoinPolicySerializer :
+    OpenEnumSerializer<KnownGroupJoinPolicy>("GroupJoinPolicy", KnownGroupJoinPolicy.entries)
+typealias GroupJoinPolicy = @Serializable(with = GroupJoinPolicySerializer::class) OpenEnum<KnownGroupJoinPolicy>
+
+enum class KnownMemberStatus(override val wireValue: String) : OpenStringRaw {
+    Active("active"),
+    Pending("pending"),
+    Invited("invited"),
+    Banned("banned"),
+}
+
+object MemberStatusSerializer :
+    OpenEnumSerializer<KnownMemberStatus>("MemberStatus", KnownMemberStatus.entries)
+typealias MemberStatus = @Serializable(with = MemberStatusSerializer::class) OpenEnum<KnownMemberStatus>
+
+enum class KnownEventRsvpStatus(override val wireValue: String) : OpenStringRaw {
+    Going("going"),
+    Maybe("maybe"),
+}
+
+object EventRsvpStatusSerializer :
+    OpenEnumSerializer<KnownEventRsvpStatus>("EventRsvpStatus", KnownEventRsvpStatus.entries)
+typealias EventRsvpStatus = @Serializable(with = EventRsvpStatusSerializer::class) OpenEnum<KnownEventRsvpStatus>
+
 enum class KnownLoginStatus(override val wireValue: String) : OpenStringRaw {
     SignedIn("signed_in"),
     TwoFactorRequired("two_factor_required"),
@@ -746,6 +786,123 @@ data class SearchContentHit(
             else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
         }
 }
+
+// MARK: - Groups, Events, Discussions & Profile Editing
+
+@Serializable
+data class GroupViewerMembership(
+    val status: MemberStatus,
+    val role: String = "member",
+    @SerialName("can_post") val canPost: Boolean = true,
+    @SerialName("can_edit") val canEdit: Boolean = false,
+)
+
+@Serializable
+data class GroupView(
+    val id: String,
+    val handle: String? = null,
+    @SerialName("display_name") val displayName: String,
+    val about: String = "",
+    val visibility: GroupVisibility = OpenEnum.Known(KnownGroupVisibility.Public),
+    @SerialName("join_policy") val joinPolicy: GroupJoinPolicy = OpenEnum.Known(KnownGroupJoinPolicy.Open),
+    @SerialName("member_count") val memberCount: Int = 0,
+    val featured: Boolean = false,
+    val viewer: GroupViewerMembership? = null,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class JoinGroupRequest(
+    val token: String? = null,
+)
+
+@Serializable
+data class JoinGroupResult(
+    val status: MemberStatus,
+)
+
+@Serializable
+data class EventViewerState(
+    val rsvp: EventRsvpStatus? = null,
+    val favorited: Boolean = false,
+    @SerialName("can_comment") val canComment: Boolean = true,
+)
+
+@Serializable
+data class EventView(
+    val id: String,
+    val title: String,
+    val summary: String = "",
+    val author: ProfileSummary? = null,
+    val cover: MediaView? = null,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("ends_at") val endsAt: String? = null,
+    @SerialName("all_day") val allDay: Boolean = false,
+    val timezone: String = "UTC",
+    val location: String? = null,
+    @SerialName("online_url") val onlineUrl: String? = null,
+    val capacity: Int? = null,
+    @SerialName("going_count") val goingCount: Int = 0,
+    val viewer: EventViewerState? = null,
+)
+
+@Serializable
+data class EventRsvpRequest(
+    val status: EventRsvpStatus,
+)
+
+@Serializable
+data class DiscussionStats(
+    val replies: Int = 0,
+    val reactions: Int = 0,
+    val views: Long = 0L,
+    val score: Int = 0,
+)
+
+@Serializable
+data class DiscussionView(
+    val id: String,
+    val title: String,
+    val excerpt: String = "",
+    @SerialName("body_html") val bodyHtml: String? = null,
+    val author: ProfileSummary? = null,
+    val pinned: Boolean = false,
+    val locked: Boolean = false,
+    val resolved: Boolean = false,
+    val stats: DiscussionStats = DiscussionStats(),
+    @SerialName("last_activity_at") val lastActivityAt: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class NewDiscussionRequest(
+    val title: String,
+    @SerialName("body_html") val bodyHtml: String,
+    val audience: String? = "public",
+) {
+    companion object {
+        fun fromPlainText(title: String, body: String, audience: String? = "public"): NewDiscussionRequest {
+            val escaped = body
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br>")
+            return NewDiscussionRequest(title = title, bodyHtml = "<p>$escaped</p>", audience = audience)
+        }
+    }
+}
+
+@Serializable
+data class UpdateProfileRequest(
+    @SerialName("display_name") val displayName: String? = null,
+    val handle: String? = null,
+    val about: String? = null,
+)
+
+@Serializable
+data class UpdateAccountRequest(
+    val locale: String? = null,
+)
 
 // MARK: - Media Uploads & Push Device Registration
 

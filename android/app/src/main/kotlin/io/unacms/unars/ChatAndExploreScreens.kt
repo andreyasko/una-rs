@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import io.unacms.unacore.ChatMessageView
 import io.unacms.unacore.ClientTypeInfo
 import io.unacms.unacore.ConversationView
+import io.unacms.unacore.DiscussionView
 import io.unacms.unacore.MediaView
 import io.unacms.unacore.ProfileConnections
 import io.unacms.unacore.ProfileSummary
@@ -591,6 +594,14 @@ fun NewChatPickerDialog(
     )
 }
 
+private enum class ExploreFilter(val labelKey: String) {
+    All("explore.all"),
+    Groups("explore.groups"),
+    Events("explore.events"),
+    Discussions("explore.discussions"),
+    People("explore.people"),
+}
+
 @Composable
 fun ExploreScreen(
     session: AppSessionState,
@@ -598,10 +609,13 @@ fun ExploreScreen(
     onOpenProfile: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(ExploreFilter.All) }
     var peopleResults by remember { mutableStateOf<List<ProfileSummary>>(emptyList()) }
     var contentResults by remember { mutableStateOf<List<SearchContentHit>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
+    var showNewDiscussion by remember { mutableStateOf(false) }
+    var selectedDiscussion by remember { mutableStateOf<DiscussionView?>(null) }
 
     LaunchedEffect(session.deepLinkedSearchQuery) {
         val incoming = session.deepLinkedSearchQuery
@@ -643,7 +657,7 @@ fun ExploreScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search people and posts…") },
+                placeholder = { Text(session.t("explore.search_placeholder")) },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
@@ -702,91 +716,185 @@ fun ExploreScreen(
             }
         } else {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Spaces & Types", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (session.config.types.isNotEmpty()) {
-                        Text(
-                            "${session.config.types.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space2)) {
+                    items(ExploreFilter.entries) { filter ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = { Text(session.t(filter.labelKey)) },
                         )
                     }
                 }
             }
 
-            if (session.config.types.isEmpty()) {
+            if (selectedFilter == ExploreFilter.All) {
                 item {
-                    UnaCard {
-                        Text(
-                            "Publish a custom type or install an App Pack in Studio, then refresh.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(session.t("explore.spaces_types"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (session.config.types.isNotEmpty()) {
+                            Text(
+                                "${session.config.types.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            } else {
-                items(session.config.types, key = { "t-${it.typeKey}" }) { typeInfo ->
-                    UnaCard(modifier = Modifier.clickable { onOpenType(typeInfo) }) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(UnaMetrics.avatarLG)
-                                    .clip(RoundedCornerShape(UnaMetrics.radiusSmall))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
+
+                if (session.config.types.isEmpty()) {
+                    item {
+                        UnaCard {
+                            Text(
+                                "Publish a custom type or install an App Pack in Studio, then refresh.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(session.config.types, key = { "t-${it.typeKey}" }) { typeInfo ->
+                        UnaCard(modifier = Modifier.clickable { onOpenType(typeInfo) }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space3),
                             ) {
-                                Icon(
-                                    imageVector = unaMaterialIcon(typeInfo.icon),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(UnaMetrics.avatarLG)
+                                        .clip(RoundedCornerShape(UnaMetrics.radiusSmall))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = unaMaterialIcon(typeInfo.icon),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(typeInfo.localizedPlural(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${typeInfo.typeKey} · v${typeInfo.version} · ${typeInfo.fieldCount} fields",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(typeInfo.localizedPlural(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${typeInfo.typeKey} · v${typeInfo.version} · ${typeInfo.fieldCount} fields",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
 
-            item {
-                Spacer(Modifier.height(UnaMetrics.space1))
-                Text("People", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (selectedFilter == ExploreFilter.All || selectedFilter == ExploreFilter.Groups) {
+                val visibleGroups = if (selectedFilter == ExploreFilter.All) session.groups.take(4) else session.groups
+                if (visibleGroups.isNotEmpty() || selectedFilter == ExploreFilter.Groups) {
+                    item {
+                        Text(session.t("explore.groups"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (visibleGroups.isEmpty()) {
+                        item {
+                            UnaCard { Text(session.t("groups.empty"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    } else {
+                        items(visibleGroups, key = { "g-${it.id}" }) { group ->
+                            GroupRowCard(group = group, session = session)
+                        }
+                    }
+                }
             }
 
-            if (session.people.isEmpty()) {
+            if (selectedFilter == ExploreFilter.All || selectedFilter == ExploreFilter.Events) {
+                val visibleEvents = if (selectedFilter == ExploreFilter.All) session.events.take(4) else session.events
+                if (visibleEvents.isNotEmpty() || selectedFilter == ExploreFilter.Events) {
+                    item {
+                        Text(session.t("explore.events"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (visibleEvents.isEmpty()) {
+                        item {
+                            UnaCard { Text(session.t("events.empty"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    } else {
+                        items(visibleEvents, key = { "e-${it.id}" }) { event ->
+                            EventRowCard(event = event, session = session)
+                        }
+                    }
+                }
+            }
+
+            if (selectedFilter == ExploreFilter.All || selectedFilter == ExploreFilter.Discussions) {
+                val visibleDiscussions = if (selectedFilter == ExploreFilter.All) session.discussions.take(4) else session.discussions
+                if (visibleDiscussions.isNotEmpty() || selectedFilter == ExploreFilter.Discussions) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(session.t("explore.discussions"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (session.currentUser != null) {
+                                TextButton(onClick = { showNewDiscussion = true }) {
+                                    Text(session.t("discussions.new"))
+                                }
+                            }
+                        }
+                    }
+                    if (visibleDiscussions.isEmpty()) {
+                        item {
+                            UnaCard { Text(session.t("discussions.empty"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    } else {
+                        items(visibleDiscussions, key = { "d-${it.id}" }) { disc ->
+                            DiscussionRowCard(discussion = disc, session = session, onOpen = { selectedDiscussion = disc })
+                        }
+                    }
+                }
+            }
+
+            if (selectedFilter == ExploreFilter.All || selectedFilter == ExploreFilter.People) {
                 item {
-                    UnaCard {
-                        Text(
-                            "Tap Refresh to discover community members.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Spacer(Modifier.height(UnaMetrics.space1))
+                    Text(session.t("explore.people"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+
+                if (session.people.isEmpty()) {
+                    item {
+                        UnaCard {
+                            Text(
+                                "Tap Refresh to discover community members.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(session.people, key = { "p-${it.id}" }) { person ->
+                        ProfileDirectoryCard(
+                            person = person,
+                            avatarUrl = session.resolveUrl(person.avatar),
+                            onClick = { onOpenProfile(person.id) },
                         )
                     }
                 }
-            } else {
-                items(session.people, key = { "p-${it.id}" }) { person ->
-                    ProfileDirectoryCard(
-                        person = person,
-                        avatarUrl = session.resolveUrl(person.avatar),
-                        onClick = { onOpenProfile(person.id) },
-                    )
-                }
             }
         }
+    }
+
+    if (showNewDiscussion) {
+        NewDiscussionDialog(session = session, onDismiss = { showNewDiscussion = false })
+    }
+
+    val activeDiscussion = selectedDiscussion
+    if (activeDiscussion != null) {
+        DiscussionRepliesSheet(
+            discussion = activeDiscussion,
+            session = session,
+            onDismiss = { selectedDiscussion = null },
+        )
     }
 }
 
@@ -1052,6 +1160,16 @@ fun ProfileDetailSheet(
                         Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(UnaMetrics.space2))
                         Text("Message")
+                    }
+                } else if (session.currentUser != null && isSelf) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            session.showEditProfileDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                    ) {
+                        Text(session.t("profile.edit"))
                     }
                 } else if (session.currentUser == null) {
                     Text(

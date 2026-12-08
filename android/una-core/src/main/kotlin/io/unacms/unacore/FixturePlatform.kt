@@ -301,6 +301,47 @@ class FixturePlatform : HttpTransport {
 
     private val pushDevices = mutableMapOf<String, PushDeviceView>()
 
+    private val groups = mutableListOf(
+        GroupView(
+            id = "grp-1",
+            handle = "rust-builders",
+            displayName = "Rust & Native Builders",
+            about = "Sharing patterns across una-rs, SwiftUI, and Jetpack Compose.",
+            visibility = OpenEnum.Known(KnownGroupVisibility.Public),
+            joinPolicy = OpenEnum.Known(KnownGroupJoinPolicy.Open),
+            memberCount = 28,
+            featured = true,
+            viewer = null,
+            createdAt = "2026-11-15T10:00:00Z",
+        )
+    )
+
+    private val events = mutableListOf(
+        EventView(
+            id = "evt-1",
+            title = "UNA Native Architecture Live Q&A",
+            summary = "Walkthrough of Hot Mode, UniFFI offline sync, and custom types.",
+            author = ProfileSummary(id = "8", handle = "grace", displayNameRaw = "Grace Hopper"),
+            startsAt = "2026-12-15T18:00:00Z",
+            location = "Online · Community Stage",
+            goingCount = 14,
+            viewer = EventViewerState(rsvp = null),
+        )
+    )
+
+    private val discussions = mutableListOf(
+        DiscussionView(
+            id = "disc-1",
+            title = "Best practices for offline-first mobile feeds",
+            excerpt = "How should clients reconcile keyset pages with local SQLite outbox queues?",
+            author = ProfileSummary(id = "9", handle = "maya", displayNameRaw = "Maya Chen"),
+            pinned = true,
+            stats = DiscussionStats(replies = 3, reactions = 7, views = 42L, score = 5),
+            lastActivityAt = "2026-12-07T14:00:00Z",
+            createdAt = "2026-12-06T12:00:00Z",
+        )
+    )
+
     private val approvals = mutableListOf(
         AgentApprovalInfo(
             id = "appr-1",
@@ -734,6 +775,120 @@ class FixturePlatform : HttpTransport {
                 val id = path.removePrefix("/api/v1/profiles/")
                 val profile = people.firstOrNull { it.id == id }
                 if (profile != null) jsonResponse(profile) else problemResponse(404, "not_found", "Profile not found")
+            }
+
+            request.method == "PATCH" && path.startsWith("/api/v1/profiles/") -> {
+                val id = path.removePrefix("/api/v1/profiles/")
+                val idx = people.indexOfFirst { it.id == id }
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                if (idx < 0 || body == null) {
+                    problemResponse(404, "not_found", "Profile not found")
+                } else {
+                    val req = UnaJson.decodeFromString(UpdateProfileRequest.serializer(), body)
+                    val cur = people[idx]
+                    val updated = cur.copy(
+                        displayNameRaw = req.displayName?.takeIf { it.isNotEmpty() } ?: cur.displayNameRaw,
+                        handle = req.handle ?: cur.handle,
+                        about = req.about ?: cur.about,
+                    )
+                    people[idx] = updated
+                    jsonResponse(updated)
+                }
+            }
+
+            request.method == "PATCH" && path == "/api/v1/me" -> {
+                jsonResponse(ViewerAccount(id = "7", email = "ada@example.com"))
+            }
+
+            request.method == "GET" && path == "/api/v1/groups" -> {
+                jsonResponse(KeysetPage(items = groups.toList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path.startsWith("/api/v1/groups/") && path.endsWith("/membership") -> {
+                val id = path.removePrefix("/api/v1/groups/").removeSuffix("/membership")
+                val idx = groups.indexOfFirst { it.id == id }
+                if (idx < 0) {
+                    problemResponse(404, "not_found", "Group not found")
+                } else {
+                    val g = groups[idx]
+                    val status: MemberStatus = if (g.joinPolicy == OpenEnum.Known(KnownGroupJoinPolicy.Open)) {
+                        OpenEnum.Known(KnownMemberStatus.Active)
+                    } else {
+                        OpenEnum.Known(KnownMemberStatus.Pending)
+                    }
+                    val count = if (g.viewer == null && status == OpenEnum.Known(KnownMemberStatus.Active)) g.memberCount + 1 else g.memberCount
+                    groups[idx] = g.copy(memberCount = count, viewer = GroupViewerMembership(status = status))
+                    jsonResponse(JoinGroupResult(status = status))
+                }
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/groups/") && path.endsWith("/membership") -> {
+                val id = path.removePrefix("/api/v1/groups/").removeSuffix("/membership")
+                val idx = groups.indexOfFirst { it.id == id }
+                if (idx >= 0) {
+                    val g = groups[idx]
+                    val count = if (g.viewer?.status == OpenEnum.Known(KnownMemberStatus.Active)) (g.memberCount - 1).coerceAtLeast(0) else g.memberCount
+                    groups[idx] = g.copy(memberCount = count, viewer = null)
+                }
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path == "/api/v1/events" -> {
+                jsonResponse(KeysetPage(items = events.toList(), nextCursor = null))
+            }
+
+            request.method == "PUT" && path.startsWith("/api/v1/events/") && path.endsWith("/rsvp") -> {
+                val id = path.removePrefix("/api/v1/events/").removeSuffix("/rsvp")
+                val idx = events.indexOfFirst { it.id == id }
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                if (idx < 0 || body == null) {
+                    problemResponse(404, "not_found", "Event not found")
+                } else {
+                    val req = UnaJson.decodeFromString(EventRsvpRequest.serializer(), body)
+                    val e = events[idx]
+                    val prev = e.viewer?.rsvp
+                    val count = when {
+                        prev != OpenEnum.Known(KnownEventRsvpStatus.Going) && req.status == OpenEnum.Known(KnownEventRsvpStatus.Going) -> e.goingCount + 1
+                        prev == OpenEnum.Known(KnownEventRsvpStatus.Going) && req.status != OpenEnum.Known(KnownEventRsvpStatus.Going) -> (e.goingCount - 1).coerceAtLeast(0)
+                        else -> e.goingCount
+                    }
+                    val updated = e.copy(goingCount = count, viewer = EventViewerState(rsvp = req.status))
+                    events[idx] = updated
+                    jsonResponse(updated)
+                }
+            }
+
+            request.method == "DELETE" && path.startsWith("/api/v1/events/") && path.endsWith("/rsvp") -> {
+                val id = path.removePrefix("/api/v1/events/").removeSuffix("/rsvp")
+                val idx = events.indexOfFirst { it.id == id }
+                if (idx >= 0) {
+                    val e = events[idx]
+                    val count = if (e.viewer?.rsvp == OpenEnum.Known(KnownEventRsvpStatus.Going)) (e.goingCount - 1).coerceAtLeast(0) else e.goingCount
+                    events[idx] = e.copy(goingCount = count, viewer = EventViewerState(rsvp = null))
+                }
+                HttpResponse(statusCode = 204)
+            }
+
+            request.method == "GET" && path == "/api/v1/discussions" -> {
+                jsonResponse(KeysetPage(items = discussions.toList(), nextCursor = null))
+            }
+
+            request.method == "POST" && path == "/api/v1/discussions" -> {
+                val body = request.body?.toString(StandardCharsets.UTF_8)
+                    ?: return@withLock problemResponse(422, "invalid_input", "Missing body")
+                val req = UnaJson.decodeFromString(NewDiscussionRequest.serializer(), body)
+                val stripped = req.bodyHtml.replace(Regex("<[^>]+>"), "")
+                val created = DiscussionView(
+                    id = "disc-${nextItemId++}",
+                    title = req.title,
+                    excerpt = stripped,
+                    bodyHtml = req.bodyHtml,
+                    author = people.first(),
+                    lastActivityAt = "2026-12-08T00:00:00Z",
+                    createdAt = "2026-12-08T00:00:00Z",
+                )
+                discussions.add(0, created)
+                jsonResponse(created, status = 201)
             }
 
             request.method == "GET" && path == "/api/v1/search/people" -> {

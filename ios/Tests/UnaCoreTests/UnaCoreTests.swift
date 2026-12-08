@@ -590,4 +590,53 @@ final class UnaCoreTests: XCTestCase {
         let cursorCleared = try await store3.cursor()
         XCTAssertNil(cursorCleared)
     }
+
+    func testGroupsEventsDiscussionsProfileEditAndLocalization() async throws {
+        let fixture = FixturePlatform()
+        let client = UnaAPIClient(baseURL: baseURL, transport: fixture)
+
+        // Groups: list, join, leave
+        let groupsBefore = try await client.fetchGroups().items
+        XCTAssertEqual(groupsBefore.count, 1)
+        let joined = try await client.joinGroup(id: "grp-1")
+        XCTAssertEqual(joined.status, .known(.active))
+        let groupsJoined = try await client.fetchGroups().items
+        XCTAssertEqual(groupsJoined[0].memberCount, groupsBefore[0].memberCount + 1)
+        try await client.leaveGroup(id: "grp-1")
+        let groupsLeft = try await client.fetchGroups().items
+        XCTAssertNil(groupsLeft[0].viewer)
+
+        // Events: list, RSVP going, cancel RSVP
+        let eventsBefore = try await client.fetchEvents().items
+        XCTAssertEqual(eventsBefore.count, 1)
+        let going = try await client.rsvpEvent(id: "evt-1", status: .known(.going))
+        XCTAssertEqual(going.goingCount, eventsBefore[0].goingCount + 1)
+        XCTAssertEqual(going.viewer?.rsvp, .known(.going))
+        try await client.cancelEventRsvp(id: "evt-1")
+        let eventsAfter = try await client.fetchEvents().items
+        XCTAssertEqual(eventsAfter[0].goingCount, eventsBefore[0].goingCount)
+
+        // Discussions: list, create
+        let discBefore = try await client.fetchDiscussions().items
+        XCTAssertEqual(discBefore.count, 1)
+        let created = try await client.createDiscussion(title: "Native Sync Benchmarks", body: "SQLite WAL benchmarks look great.")
+        XCTAssertEqual(created.title, "Native Sync Benchmarks")
+        let discAfter = try await client.fetchDiscussions().items
+        XCTAssertEqual(discAfter.count, 2)
+
+        // Profile edit & account locale
+        let updated = try await client.updateProfile(
+            id: "7",
+            request: UpdateProfileRequest(displayName: "Ada Byron", handle: "ada_b", about: "Writing engines.")
+        )
+        XCTAssertEqual(updated.displayName, "Ada Byron")
+        XCTAssertEqual(updated.handle, "ada_b")
+        try await client.updateAccountLocale(locale: "ru")
+
+        // Bilingual EN/RU localization strings
+        XCTAssertEqual(UnaStrings.text("tab.feed", locale: "en"), "Feed")
+        XCTAssertEqual(UnaStrings.text("tab.feed", locale: "ru"), "Лента")
+        XCTAssertEqual(UnaStrings.text("explore.discussions", locale: "ru-RU"), "Обсуждения")
+        XCTAssertEqual(UnaStrings.normalizedLocale("ru_RU"), "ru")
+    }
 }

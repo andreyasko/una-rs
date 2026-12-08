@@ -21,6 +21,9 @@ public actor FixturePlatform: HTTPTransport {
     public var messagesByConversationId: [String: [ChatMessageView]]
     public var mediaItems: [String: MediaView]
     public var pushDevices: [String: PushDeviceView]
+    public var groups: [GroupView]
+    public var events: [EventView]
+    public var discussions: [DiscussionView]
     public var approvals: [AgentApprovalInfo]
     public private(set) var requestLog: [HTTPRequest] = []
 
@@ -287,6 +290,46 @@ public actor FixturePlatform: HTTPTransport {
             )
         ]
         self.pushDevices = [:]
+        self.groups = [
+            GroupView(
+                id: "grp-1",
+                handle: "rust-builders",
+                displayName: "Rust & Native Builders",
+                about: "Sharing patterns across una-rs, SwiftUI, and Jetpack Compose.",
+                visibility: .known(.public),
+                joinPolicy: .known(.open),
+                memberCount: 28,
+                featured: true,
+                viewer: nil,
+                createdAt: "2026-11-15T10:00:00Z"
+            )
+        ]
+        self.events = [
+            EventView(
+                id: "evt-1",
+                title: "UNA Native Architecture Live Q&A",
+                summary: "Walkthrough of Hot Mode, UniFFI offline sync, and custom types.",
+                author: ProfileSummary(id: "8", handle: "grace", displayName: "Grace Hopper"),
+                startsAt: "2026-12-15T18:00:00Z",
+                location: "Online · Community Stage",
+                goingCount: 14,
+                viewer: EventViewerState(rsvp: nil)
+            )
+        ]
+        self.discussions = [
+            DiscussionView(
+                id: "disc-1",
+                title: "Best practices for offline-first mobile feeds",
+                excerpt: "How should clients reconcile keyset pages with local SQLite outbox queues?",
+                author: ProfileSummary(id: "9", handle: "maya", displayName: "Maya Chen"),
+                pinned: true,
+                locked: false,
+                resolved: false,
+                stats: DiscussionStats(replies: 3, reactions: 7, views: 42, score: 5),
+                lastActivityAt: "2026-12-07T14:00:00Z",
+                createdAt: "2026-12-06T12:00:00Z"
+            )
+        ]
         self.approvals = [
             AgentApprovalInfo(
                 id: "appr-1",
@@ -724,6 +767,98 @@ public actor FixturePlatform: HTTPTransport {
                 return try jsonResponse(p)
             }
             return try problemResponse(status: 404, code: "not_found", detail: "Profile not found")
+
+        case ("PATCH", let path) where path.hasPrefix("/api/v1/profiles/"):
+            let id = String(path.dropFirst("/api/v1/profiles/".count))
+            guard let body = request.body,
+                  let idx = people.firstIndex(where: { $0.id == id })
+            else {
+                return try problemResponse(status: 404, code: "not_found", detail: "Profile not found")
+            }
+            let req = try JSONDecoder.una.decode(UpdateProfileRequest.self, from: body)
+            if let name = req.displayName, !name.isEmpty { people[idx].displayNameRaw = name }
+            if let handle = req.handle { people[idx].handle = handle }
+            if let about = req.about { people[idx].about = about }
+            return try jsonResponse(people[idx])
+
+        case ("PATCH", "/api/v1/me"):
+            return try jsonResponse(ViewerAccount(id: "7", email: "ada@example.com", emailVerified: true, locale: "en"))
+
+        case ("GET", "/api/v1/groups"):
+            return try jsonResponse(KeysetPage(items: groups, nextCursor: nil))
+
+        case ("POST", let path) where path.hasPrefix("/api/v1/groups/") && path.hasSuffix("/membership"):
+            let id = String(path.dropFirst("/api/v1/groups/".count).dropLast("/membership".count))
+            guard let idx = groups.firstIndex(where: { $0.id == id }) else {
+                return try problemResponse(status: 404, code: "not_found", detail: "Group not found")
+            }
+            let nextStatus: MemberStatus = groups[idx].joinPolicy == .known(.open) ? .known(.active) : .known(.pending)
+            if groups[idx].viewer == nil && nextStatus == .known(.active) {
+                groups[idx].memberCount += 1
+            }
+            groups[idx].viewer = GroupViewerMembership(status: nextStatus)
+            return try jsonResponse(JoinGroupResult(status: nextStatus))
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/groups/") && path.hasSuffix("/membership"):
+            let id = String(path.dropFirst("/api/v1/groups/".count).dropLast("/membership".count))
+            if let idx = groups.firstIndex(where: { $0.id == id }) {
+                if groups[idx].viewer?.status == .known(.active) {
+                    groups[idx].memberCount = max(0, groups[idx].memberCount - 1)
+                }
+                groups[idx].viewer = nil
+            }
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", "/api/v1/events"):
+            return try jsonResponse(KeysetPage(items: events, nextCursor: nil))
+
+        case ("PUT", let path) where path.hasPrefix("/api/v1/events/") && path.hasSuffix("/rsvp"):
+            let id = String(path.dropFirst("/api/v1/events/".count).dropLast("/rsvp".count))
+            guard let body = request.body,
+                  let idx = events.firstIndex(where: { $0.id == id })
+            else {
+                return try problemResponse(status: 404, code: "not_found", detail: "Event not found")
+            }
+            let req = try JSONDecoder.una.decode(EventRsvpRequest.self, from: body)
+            let prev = events[idx].viewer?.rsvp
+            if prev != .known(.going) && req.status == .known(.going) {
+                events[idx].goingCount += 1
+            } else if prev == .known(.going) && req.status != .known(.going) {
+                events[idx].goingCount = max(0, events[idx].goingCount - 1)
+            }
+            events[idx].viewer = EventViewerState(rsvp: req.status)
+            return try jsonResponse(events[idx])
+
+        case ("DELETE", let path) where path.hasPrefix("/api/v1/events/") && path.hasSuffix("/rsvp"):
+            let id = String(path.dropFirst("/api/v1/events/".count).dropLast("/rsvp".count))
+            if let idx = events.firstIndex(where: { $0.id == id }) {
+                if events[idx].viewer?.rsvp == .known(.going) {
+                    events[idx].goingCount = max(0, events[idx].goingCount - 1)
+                }
+                events[idx].viewer = EventViewerState(rsvp: nil)
+            }
+            return HTTPResponse(statusCode: 204)
+
+        case ("GET", "/api/v1/discussions"):
+            return try jsonResponse(KeysetPage(items: discussions, nextCursor: nil))
+
+        case ("POST", "/api/v1/discussions"):
+            guard let body = request.body else {
+                return try problemResponse(status: 422, code: "invalid_input", detail: "Missing body")
+            }
+            let req = try JSONDecoder.una.decode(NewDiscussionRequest.self, from: body)
+            let stripped = req.bodyHtml.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            let created = DiscussionView(
+                id: "disc-\(Int.random(in: 2000...9999))",
+                title: req.title,
+                excerpt: stripped,
+                bodyHtml: req.bodyHtml,
+                author: ProfileSummary(id: "7", handle: "ada", displayName: "Ada Lovelace"),
+                lastActivityAt: "2026-12-08T00:00:00Z",
+                createdAt: "2026-12-08T00:00:00Z"
+            )
+            discussions.insert(created, at: 0)
+            return try jsonResponse(created, status: 201)
 
         case ("GET", "/api/v1/admin/agents/approvals"):
             let pending = approvals.filter { $0.status == .known(.pending) }

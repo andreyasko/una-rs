@@ -105,12 +105,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 
-private enum class RootTab(val label: String, val iconName: String) {
-    Home("Home", "home"),
-    Feed("Feed", "flame"),
-    Chat("Chat", "message-circle"),
-    Explore("Explore", "search"),
-    Settings("Settings", "settings"),
+private enum class RootTab(val labelKey: String, val iconName: String) {
+    Home("tab.home", "home"),
+    Feed("tab.feed", "flame"),
+    Chat("tab.chat", "message-circle"),
+    Explore("tab.explore", "search"),
+    Settings("tab.settings", "settings"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,7 +154,7 @@ fun UnaRootScreen(session: AppSessionState) {
     }
 
     val currentTab = RootTab.entries[session.selectedTab.coerceIn(0, RootTab.entries.lastIndex)]
-    val title = if (currentTab == RootTab.Home) session.config.site.name else currentTab.label
+    val title = if (currentTab == RootTab.Home) session.config.site.name else session.t(currentTab.labelKey)
 
     Scaffold(
         topBar = {
@@ -196,19 +196,20 @@ fun UnaRootScreen(session: AppSessionState) {
                         selected = session.selectedTab == index,
                         onClick = { session.selectedTab = index },
                         icon = {
+                            val tabLabel = session.t(tab.labelKey)
                             val badgeCount = when (tab) {
                                 RootTab.Chat -> session.unreadMessagesCount
                                 else -> 0
                             }
                             if (badgeCount > 0) {
                                 BadgedBox(badge = { Badge { Text("$badgeCount") } }) {
-                                    Icon(unaMaterialIcon(tab.iconName), contentDescription = tab.label)
+                                    Icon(unaMaterialIcon(tab.iconName), contentDescription = tabLabel)
                                 }
                             } else {
-                                Icon(unaMaterialIcon(tab.iconName), contentDescription = tab.label)
+                                Icon(unaMaterialIcon(tab.iconName), contentDescription = tabLabel)
                             }
                         },
-                        label = { Text(tab.label) },
+                        label = { Text(session.t(tab.labelKey)) },
                     )
                 }
             }
@@ -280,7 +281,7 @@ fun UnaRootScreen(session: AppSessionState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Alerts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(session.t("nav.alerts"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     if (session.currentUser != null && session.unreadNotificationsCount > 0) {
                         TextButton(onClick = { scope.launch { session.markAllNotificationsRead() } }) {
                             Text("Mark read")
@@ -313,6 +314,10 @@ fun UnaRootScreen(session: AppSessionState) {
 
     if (session.pendingTwoFactorChallenge != null) {
         TwoFactorChallengeDialog(session = session)
+    }
+
+    if (session.showEditProfileDialog) {
+        EditProfileDialog(session = session, onDismiss = { session.showEditProfileDialog = false })
     }
 }
 
@@ -1516,7 +1521,7 @@ private fun SettingsOverviewScreen(session: AppSessionState) {
         session.currentUser?.let { user ->
             item {
                 UnaCard {
-                    Text("Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(session.t("settings.account"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(UnaMetrics.space2))
                     KeyValueRow("Profile", user.displayName)
                     user.activeProfile?.handle?.takeIf { it.isNotEmpty() }?.let { KeyValueRow("Handle", "@$it") }
@@ -1525,11 +1530,52 @@ private fun SettingsOverviewScreen(session: AppSessionState) {
                         KeyValueRow("Studio Roles", user.studioRoles.joinToString(", "))
                     }
                     Spacer(Modifier.height(UnaMetrics.space3))
+                    Button(
+                        onClick = { session.showEditProfileDialog = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
+                    ) {
+                        Text(session.t("profile.edit"))
+                    }
+                    Spacer(Modifier.height(UnaMetrics.space2))
                     OutlinedButton(
                         onClick = { scope.launch { session.signOut() } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = UnaMetrics.minTouchTarget),
                     ) {
-                        Text("Sign out", color = MaterialTheme.colorScheme.error)
+                        Text(session.t("settings.sign_out"), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        item {
+            UnaCard {
+                Text(session.t("settings.language"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(UnaMetrics.space2))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space2),
+                ) {
+                    if (session.locale == "en") {
+                        Button(
+                            onClick = {},
+                            modifier = Modifier.weight(1f).heightIn(min = UnaMetrics.minTouchTarget),
+                        ) { Text("English") }
+                    } else {
+                        OutlinedButton(
+                            onClick = { scope.launch { session.setLocale("en") } },
+                            modifier = Modifier.weight(1f).heightIn(min = UnaMetrics.minTouchTarget),
+                        ) { Text("English") }
+                    }
+                    if (session.locale == "ru") {
+                        Button(
+                            onClick = {},
+                            modifier = Modifier.weight(1f).heightIn(min = UnaMetrics.minTouchTarget),
+                        ) { Text("Русский") }
+                    } else {
+                        OutlinedButton(
+                            onClick = { scope.launch { session.setLocale("ru") } },
+                            modifier = Modifier.weight(1f).heightIn(min = UnaMetrics.minTouchTarget),
+                        ) { Text("Русский") }
                     }
                 }
             }

@@ -21,6 +21,10 @@ public final class AppSessionModel {
     public private(set) var conversations: [ConversationView] = []
     public private(set) var unreadMessagesCount: Int = 0
     public private(set) var people: [ProfileSummary] = []
+    public private(set) var groups: [GroupView] = []
+    public private(set) var events: [EventView] = []
+    public private(set) var discussions: [DiscussionView] = []
+    public private(set) var locale: String = "en"
     public private(set) var lastMessageEventConversationId: String?
     public private(set) var messageEventTick: Int = 0
     public private(set) var likedContentIds: Set<String> = []
@@ -36,6 +40,7 @@ public final class AppSessionModel {
     public var selectedTab: Int = 0
     public var showOperatorConsole: Bool = false
     public var showNotificationsSheet: Bool = false
+    public var showEditProfileSheet: Bool = false
     public var selectedProfileId: String?
     public var activeChatConversation: ConversationView?
     public var pendingTwoFactorChallenge: String?
@@ -64,6 +69,9 @@ public final class AppSessionModel {
         self.syncStore = syncStore
         self.storageEngineName = syncStore.storageEngineName
         self.tokenStore = tokenStore
+        self.locale = UnaStrings.normalizedLocale(
+            UserDefaults.standard.string(forKey: Self.savedLocaleKey) ?? Locale.current.identifier
+        )
         self.fixturePlatform = FixturePlatform()
         self.cacheURL = cacheURL
 
@@ -84,6 +92,20 @@ public final class AppSessionModel {
     public static let savedServerURLKey = "una.ios.serverURL"
     public static let savedFixtureModeKey = "una.ios.useFixtureMode"
     public static let savedPushDeviceIdKey = "una.ios.pushDeviceId"
+    public static let savedLocaleKey = "una.ios.locale"
+
+    public func t(_ key: String) -> String {
+        UnaStrings.text(key, locale: locale)
+    }
+
+    public func setLocale(_ newLocale: String) async {
+        let normalized = UnaStrings.normalizedLocale(newLocale)
+        self.locale = normalized
+        UserDefaults.standard.set(normalized, forKey: Self.savedLocaleKey)
+        if currentUser != nil {
+            try? await apiClient.updateAccountLocale(locale: normalized)
+        }
+    }
 
     public func resolveURL(_ path: String?) -> URL? {
         apiClient.resolveURL(path)
@@ -284,6 +306,9 @@ public final class AppSessionModel {
         async let pageTask: ResolvedPage? = try? apiClient.resolvePage(path: "/")
         async let approvalsTask: KeysetPage<AgentApprovalInfo>? = try? apiClient.fetchPendingApprovals()
         async let peopleTask: KeysetPage<ProfileSummary>? = try? apiClient.fetchPeople(limit: 25)
+        async let groupsTask: KeysetPage<GroupView>? = try? apiClient.fetchGroups(limit: 25)
+        async let eventsTask: KeysetPage<EventView>? = try? apiClient.fetchEvents(limit: 25)
+        async let discussionsTask: KeysetPage<DiscussionView>? = try? apiClient.fetchDiscussions(limit: 25)
 
         let feedPage: KeysetPage<Activity>?
         if currentUser != nil {
@@ -315,6 +340,15 @@ public final class AppSessionModel {
         }
         if let peoplePage = await peopleTask {
             self.people = peoplePage.items
+        }
+        if let groupsPage = await groupsTask {
+            self.groups = groupsPage.items
+        }
+        if let eventsPage = await eventsTask {
+            self.events = eventsPage.items
+        }
+        if let discussionsPage = await discussionsTask {
+            self.discussions = discussionsPage.items
         }
         if currentUser != nil {
             await loadNotifications()
@@ -642,6 +676,65 @@ public final class AppSessionModel {
 
     public func searchContent(query: String) async throws -> [SearchContentHit] {
         try await apiClient.searchContent(query: query).items
+    }
+
+    // MARK: - Groups, Events, Discussions & Profile Editing
+
+    public func toggleGroupMembership(_ group: GroupView) async throws {
+        guard currentUser != nil else { return }
+        if group.viewer != nil {
+            try await apiClient.leaveGroup(id: group.id)
+            if let idx = groups.firstIndex(where: { $0.id == group.id }) {
+                if groups[idx].viewer?.status == .known(.active) {
+                    groups[idx].memberCount = max(0, groups[idx].memberCount - 1)
+                }
+                groups[idx].viewer = nil
+            }
+        } else {
+            let res = try await apiClient.joinGroup(id: group.id)
+            if let idx = groups.firstIndex(where: { $0.id == group.id }) {
+                if res.status == .known(.active) {
+                    groups[idx].memberCount += 1
+                }
+                groups[idx].viewer = GroupViewerMembership(status: res.status)
+            }
+        }
+    }
+
+    public func setEventRsvp(_ event: EventView, status: EventRsvpStatus?) async throws {
+        guard currentUser != nil else { return }
+        if let status {
+            let updated = try await apiClient.rsvpEvent(id: event.id, status: status)
+            if let idx = events.firstIndex(where: { $0.id == event.id }) {
+                events[idx] = updated
+            }
+        } else {
+            try await apiClient.cancelEventRsvp(id: event.id)
+            if let idx = events.firstIndex(where: { $0.id == event.id }) {
+                if events[idx].viewer?.rsvp == .known(.going) {
+                    events[idx].goingCount = max(0, events[idx].goingCount - 1)
+                }
+                events[idx].viewer?.rsvp = nil
+            }
+        }
+    }
+
+    public func createDiscussion(title: String, body: String) async throws -> DiscussionView {
+        let created = try await apiClient.createDiscussion(title: title, body: body)
+        discussions.insert(created, at: 0)
+        return created
+    }
+
+    public func updateActiveProfile(displayName: String, handle: String?, about: String?) async throws {
+        guard let profileId = currentUser?.activeProfile?.id else { return }
+        let trimmedHandle = handle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let req = UpdateProfileRequest(
+            displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+            handle: (trimmedHandle?.isEmpty == false) ? trimmedHandle : nil,
+            about: about?.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        _ = try await apiClient.updateProfile(id: profileId, request: req)
+        await refreshContent()
     }
 
     public func fetchPublicType(key: String) async throws -> PublicTypeInfo {

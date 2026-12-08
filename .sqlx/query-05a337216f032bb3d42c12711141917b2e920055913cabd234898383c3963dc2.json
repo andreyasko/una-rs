@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 'r' AS \"what!\", r.profile_id AS \"who\", r.target_id AS \"id!\", NULL::bigint AS \"other\", r.kind AS \"value\", NULL::bigint AS \"n\"\n               FROM reactions r WHERE r.profile_id = ANY($1) AND r.target_id = ANY($2)\n               UNION ALL\n               SELECT 'f', f.profile_id, f.content_id, NULL, NULL, NULL\n               FROM favorites f WHERE f.profile_id = ANY($1) AND f.content_id = ANY($2)\n               UNION ALL\n               SELECT 'k', k.profile_id, k.target_id, NULL, NULL, k.value::bigint\n               FROM votes k WHERE k.profile_id = ANY($1) AND k.target_id = ANY($2)\n               UNION ALL\n               SELECT 's', a.actor_id, a.object_id, NULL, NULL, NULL\n               FROM activities a WHERE a.verb = 'reposted' AND a.actor_id = ANY($1) AND a.object_id = ANY($2)\n               UNION ALL\n               SELECT 'v', v.profile_id, p.content_id, v.option_id, NULL, NULL\n               FROM poll_votes v JOIN polls p ON p.id = v.poll_id\n               WHERE v.profile_id = ANY($1) AND p.content_id = ANY($2)\n               UNION ALL\n               SELECT 'o', NULL, p.content_id, o.id, NULL, o.votes::bigint\n               FROM polls p JOIN poll_options o ON o.poll_id = p.id WHERE p.content_id = ANY($2)\n               UNION ALL\n               SELECT 'n', NULL, p.content_id, NULL, NULL, p.voters::bigint\n               FROM polls p WHERE p.content_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "what!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "who",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "other",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "value",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "n",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "05a337216f032bb3d42c12711141917b2e920055913cabd234898383c3963dc2"
+}

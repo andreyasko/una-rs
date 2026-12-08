@@ -20,6 +20,7 @@ import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { FieldLists, pickLabel } from './field-lists';
 import { load, ProblemNote, Waiting } from './load';
+import { ManageActions, ManageThumb, type ManageAction } from './manage';
 import { parseOptional } from './numbers';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
 import { CustomTypes } from './types';
@@ -207,123 +208,132 @@ function FieldsForm(props: { form: FieldForm; lists: ReturnType<typeof load<Admi
                             when={data().fields.length > 0}
                             fallback={<p class="muted">{t('web.studio.fields.empty')}</p>}
                         >
-                            <div class="table-scroll">
-                                <table class="table" data-ui="fields-table">
-                                    <thead>
-                                        <tr>
-                                            <Show when={data().fields.length > 1}>
-                                                <th scope="col">{t('web.studio.fields.order')}</th>
-                                            </Show>
-                                            <th scope="col">{t('web.studio.fields.field')}</th>
-                                            <th scope="col">{t('web.studio.fields.type')}</th>
-                                            <th scope="col">{t('web.studio.fields.shown_in')}</th>
-                                            <th scope="col">{t('web.studio.fields.privacy')}</th>
-                                            <th scope="col" class="end">{t('web.studio.fields.actions')}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <For each={data().fields}>
-                                            {(f) => (
-                                                <tr
-                                                    data-ui="field-row"
-                                                    data-name={f.name}
-                                                    data-item={f.id}
-                                                    onDragOver={(e) => {
-                                                        if (dragged()?.startsWith(`f:${props.form}:`)) e.preventDefault();
-                                                    }}
-                                                    onDrop={(e) => {
-                                                        e.preventDefault();
-                                                        dropOnto(f.id, afterHalf(e, e.currentTarget));
-                                                    }}
-                                                >
-                                                    <Show when={data().fields.length > 1}>
-                                                        <td class="nowrap">
-                                                            <MoveHandle
-                                                                id={`f:${props.form}:${f.id}`}
-                                                                label={t('web.studio.move.named', { name: pickLabel(f.labels, locales(), f.name) })}
-                                                                moving={moving() === f.id}
-                                                                onPick={(on) => setMoving(on ? f.id : null)}
-                                                                onMove={(dir) => moveByDirection(f.id, dir)}
-                                                            />
-                                                        </td>
-                                                    </Show>
-                                                    <td>
-                                                        <div class="role-title">{pickLabel(f.labels, locales(), f.name)}</div>
-                                                        <div>
-                                                            <code>{f.name}</code>
-                                                        </div>
-                                                        <ul class="chips">
-                                                            <Show when={f.standard}>
-                                                                <li class="chip">{t('web.studio.fields.standard')}</li>
-                                                            </Show>
-                                                            <Show when={f.required}>
-                                                                <li class="chip accent">{t('web.studio.fields.required')}</li>
-                                                            </Show>
-                                                            <Show when={f.unique}>
-                                                                <li class="chip">{t('web.studio.fields.unique')}</li>
-                                                            </Show>
-                                                            <Show when={f.searchable}>
-                                                                <li class="chip">{t('web.studio.fields.searchable')}</li>
-                                                            </Show>
-                                                            <Show when={f.rules_invalid}>
-                                                                <li class="chip warn">{t('web.studio.fields.rules_invalid')}</li>
-                                                            </Show>
-                                                        </ul>
-                                                    </td>
-                                                    <td>
-                                                        <div>{t(`web.studio.fields.type.${f.type}`)}</div>
-                                                        <Show when={f.list}>
-                                                            <div class="muted">
-                                                                <code>{f.list}</code>
-                                                            </div>
-                                                        </Show>
-                                                    </td>
-                                                    <td>
-                                                        <Show
-                                                            when={f.displays.length > 0}
-                                                            fallback={<span class="chip">{t('web.studio.fields.hidden')}</span>}
-                                                        >
-                                                            <ul class="chips">
-                                                                <For each={f.displays}>
-                                                                    {(d) => <li class="chip">{t(`web.studio.fields.display.${d}`)}</li>}
-                                                                </For>
-                                                            </ul>
-                                                        </Show>
-                                                    </td>
-                                                    <td>
-                                                        <div>{t(`web.studio.fields.audience.${f.audience_default}`)}</div>
-                                                        <Show when={f.audience_choosable}>
-                                                            <div class="muted">{t('web.studio.fields.audience_member')}</div>
-                                                        </Show>
-                                                    </td>
-                                                    <td class="end row-actions">
-                                                        <button
-                                                            type="button"
-                                                            class="button small"
-                                                            data-ui="field-edit"
-                                                            onClick={() => setEditing(f)}
-                                                        >
-                                                            {t('web.studio.fields.edit')}
-                                                        </button>
-                                                        <Show when={!f.standard}>
-                                                            <button
-                                                                type="button"
-                                                                class="button danger small"
-                                                                data-ui="field-delete"
-                                                                onClick={() => {
+                            <div class="manage-wrap">
+                                <div class="table-scroll">
+                                    <table class="table manage-table" data-ui="fields-table">
+                                        <thead>
+                                            <tr>
+                                                <Show when={data().fields.length > 1}>
+                                                    <th scope="col">{t('web.studio.fields.order')}</th>
+                                                </Show>
+                                                <th scope="col">{t('web.studio.fields.field')}</th>
+                                                <th scope="col">{t('web.studio.fields.type')}</th>
+                                                <th scope="col">{t('web.studio.fields.shown_in')}</th>
+                                                <th scope="col">{t('web.studio.fields.privacy')}</th>
+                                                <th scope="col" class="end">{t('web.studio.fields.actions')}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <For each={data().fields}>
+                                                {(f) => {
+                                                    const label = () => pickLabel(f.labels, locales(), f.name);
+                                                    const actions = (): ManageAction[] => {
+                                                        const list: ManageAction[] = [
+                                                            { id: 'edit', label: t('web.studio.fields.edit'), icon: 'edit', ui: 'field-edit', onClick: () => setEditing(f) },
+                                                        ];
+                                                        if (!f.standard) {
+                                                            list.push({
+                                                                id: 'delete',
+                                                                label: t('web.studio.fields.delete'),
+                                                                icon: 'delete',
+                                                                danger: true,
+                                                                ui: 'field-delete',
+                                                                onClick: () => {
                                                                     setError(null);
                                                                     setDeleting(f);
-                                                                }}
-                                                            >
-                                                                {t('web.studio.fields.delete')}
-                                                            </button>
-                                                        </Show>
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </For>
-                                    </tbody>
-                                </table>
+                                                                },
+                                                            });
+                                                        }
+                                                        return list;
+                                                    };
+                                                    return (
+                                                        <tr
+                                                            data-ui="field-row"
+                                                            data-name={f.name}
+                                                            data-item={f.id}
+                                                            onDragOver={(e) => {
+                                                                if (dragged()?.startsWith(`f:${props.form}:`)) e.preventDefault();
+                                                            }}
+                                                            onDrop={(e) => {
+                                                                e.preventDefault();
+                                                                dropOnto(f.id, afterHalf(e, e.currentTarget));
+                                                            }}
+                                                        >
+                                                            <Show when={data().fields.length > 1}>
+                                                                <td class="nowrap" data-label={t('web.studio.fields.order')}>
+                                                                    <MoveHandle
+                                                                        id={`f:${props.form}:${f.id}`}
+                                                                        label={t('web.studio.move.named', { name: label() })}
+                                                                        moving={moving() === f.id}
+                                                                        onPick={(on) => setMoving(on ? f.id : null)}
+                                                                        onMove={(dir) => moveByDirection(f.id, dir)}
+                                                                    />
+                                                                </td>
+                                                            </Show>
+                                                            <td class="manage-primary-cell">
+                                                                <div class="manage-cell-main">
+                                                                    <ManageThumb name={label()} category="structure" />
+                                                                    <div class="manage-copy">
+                                                                        <div class="manage-title">{label()}</div>
+                                                                        <div class="manage-sub">
+                                                                            <code>{f.name}</code>{' '}
+                                                                            <span class="chips">
+                                                                                <Show when={f.standard}>
+                                                                                    <span class="u-pill">{t('web.studio.fields.standard')}</span>
+                                                                                </Show>
+                                                                                <Show when={f.required}>
+                                                                                    <span class="u-pill accent">{t('web.studio.fields.required')}</span>
+                                                                                </Show>
+                                                                                <Show when={f.unique}>
+                                                                                    <span class="u-pill">{t('web.studio.fields.unique')}</span>
+                                                                                </Show>
+                                                                                <Show when={f.searchable}>
+                                                                                    <span class="u-pill">{t('web.studio.fields.searchable')}</span>
+                                                                                </Show>
+                                                                                <Show when={f.rules_invalid}>
+                                                                                    <span class="u-pill warn">{t('web.studio.fields.rules_invalid')}</span>
+                                                                                </Show>
+                                                                            </span>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+                                                            <td data-label={t('web.studio.fields.type')}>
+                                                                <div>{t(`web.studio.fields.type.${f.type}`)}</div>
+                                                                <Show when={f.list}>
+                                                                    <div class="muted">
+                                                                        <code>{f.list}</code>
+                                                                    </div>
+                                                                </Show>
+                                                            </td>
+                                                            <td data-label={t('web.studio.fields.shown_in')}>
+                                                                <Show
+                                                                    when={f.displays.length > 0}
+                                                                    fallback={<span class="u-pill">{t('web.studio.fields.hidden')}</span>}
+                                                                >
+                                                                    <ul class="chips">
+                                                                        <For each={f.displays}>
+                                                                            {(d) => <li class="u-pill">{t(`web.studio.fields.display.${d}`)}</li>}
+                                                                        </For>
+                                                                    </ul>
+                                                                </Show>
+                                                            </td>
+                                                            <td data-label={t('web.studio.fields.privacy')}>
+                                                                <div>{t(`web.studio.fields.audience.${f.audience_default}`)}</div>
+                                                                <Show when={f.audience_choosable}>
+                                                                    <div class="muted">{t('web.studio.fields.audience_member')}</div>
+                                                                </Show>
+                                                            </td>
+                                                            <td class="end manage-actions-cell">
+                                                                <ManageActions actions={actions()} subject={label()} />
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                }}
+                                            </For>
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         </Show>
 
@@ -614,7 +624,6 @@ function FieldEditorDialog(props: {
                             <label class="ui-field inline">
                                 <input
                                     type="checkbox"
-                                    class="ui-switch"
                                     name={`display:${d}`}
                                     checked={initialDisplays().includes(d)}
                                 />
@@ -627,23 +636,22 @@ function FieldEditorDialog(props: {
 
             <div class="field-checks">
                 <label class="ui-field inline">
-                    <input type="checkbox" class="ui-switch" name="required" checked={existing()?.required ?? false} />
+                    <input type="checkbox" name="required" checked={existing()?.required ?? false} />
                     <span>{t('web.studio.fields.required')}</span>
                 </label>
                 <Show when={!existing() && canBeUnique(fieldType())}>
                     <label class="ui-field inline">
-                        <input type="checkbox" class="ui-switch" name="unique" checked={false} />
+                        <input type="checkbox" name="unique" checked={false} />
                         <span>{t('web.studio.fields.unique')}</span>
                     </label>
                 </Show>
                 <label class="ui-field inline">
-                    <input type="checkbox" class="ui-switch" name="searchable" checked={existing()?.searchable ?? false} />
+                    <input type="checkbox" name="searchable" checked={existing()?.searchable ?? false} />
                     <span>{t('web.studio.fields.searchable')}</span>
                 </label>
                 <label class="ui-field inline">
                     <input
                         type="checkbox"
-                        class="ui-switch"
                         name="audience_choosable"
                         checked={existing()?.audience_choosable ?? false}
                     />
@@ -714,7 +722,6 @@ function FieldEditorDialog(props: {
                         <label class="ui-field inline">
                             <input
                                 type="checkbox"
-                                class="ui-switch"
                                 name="integer"
                                 checked={existing()?.rules.integer ?? false}
                             />

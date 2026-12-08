@@ -49,13 +49,129 @@ const Dots = () => (
     </svg>
 );
 
+const UP_PATH =
+    'M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z';
+const DOWN_PATH =
+    'M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z';
+
+const pressed = (on: boolean) => (on ? 'true' : 'false');
+
+export function ScoreView(props: {
+    score: number | null;
+    vote: number | null | undefined;
+    disabled?: boolean;
+    title?: string;
+    size?: 'compact' | 'regular';
+    onVote?: (value: 1 | -1) => void;
+}): JSX.Element {
+    const btnSize = () => (props.size === 'compact' ? 'mini' : 'small');
+    const up = () => props.vote === 1;
+    const down = () => props.vote === -1;
+    return (
+        <span
+            class={`social-votes score-capsule${props.size === 'compact' ? ' compact' : ''}`}
+            data-ui="score-capsule"
+            data-vote={props.vote ?? 0}
+            role="group"
+            aria-label={t('web.social.votes')}
+        >
+            <button
+                type="button"
+                class={`button ghost icon ${btnSize()} score-btn`}
+                data-ui="vote-up"
+                aria-pressed={pressed(up())}
+                aria-disabled={props.disabled ? 'true' : undefined}
+                title={props.title}
+                aria-label={t('web.social.vote.up')}
+                onClick={() => props.onVote?.(1)}
+            >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill={up() ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d={UP_PATH} />
+                </svg>
+            </button>
+            <Show when={props.score !== null}>
+                <span class="social-count score-value" data-ui="score">
+                    <span class="visually-hidden">{t('web.social.score')} </span>
+                    {props.score}
+                </span>
+            </Show>
+            <button
+                type="button"
+                class={`button ghost icon ${btnSize()} score-btn`}
+                data-ui="vote-down"
+                aria-pressed={pressed(down())}
+                aria-disabled={props.disabled ? 'true' : undefined}
+                title={props.title}
+                aria-label={t('web.social.vote.down')}
+                onClick={() => props.onVote?.(-1)}
+            >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill={down() ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d={DOWN_PATH} />
+                </svg>
+            </button>
+        </span>
+    );
+}
+
+/** Standalone flat bx_score capsule for cards & compact discussion rows. */
+export function ScoreCapsule(props: {
+    id: string;
+    score: number | null | undefined;
+    vote: number | null | undefined;
+    canReact?: boolean;
+    size?: 'compact' | 'regular';
+    onChanged?: (score: number | null, currentVote: 1 | -1 | null) => void;
+}): JSX.Element {
+    const [stored, setStored] = createSignal<Social>({
+        comments: 0,
+        reactions: 0,
+        counts: null,
+        reposts: 0,
+        score: props.score ?? 0,
+        reaction: null,
+        vote: (props.vote as 1 | -1 | null | undefined) ?? null,
+        favorited: false,
+        reposted: false,
+    });
+    const state = { get: stored, set: setStored };
+    const [busy, setBusy] = createSignal(false);
+    const cast = async (value: 1 | -1) => {
+        const why = needsNetwork();
+        if (why) {
+            notify({ title: why });
+            return;
+        }
+        if (busy() || props.canReact === false) return;
+        const next = stored().vote === value ? null : value;
+        setBusy(true);
+        try {
+            await attempt(state, (s) => vote(s, next), () => api.setVote(props.id, next));
+            props.onChanged?.(stored().score, stored().vote as 1 | -1 | null);
+        } catch (e) {
+            notify({ title: problemText(e), kind: 'error' });
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <ScoreView
+            score={stored().score}
+            vote={stored().vote}
+            size={props.size ?? 'compact'}
+            disabled={busy() || !!needsNetwork() || props.canReact === false}
+            title={needsNetwork()}
+            onVote={(v) => void cast(v)}
+        />
+    );
+}
+
 export type BarProps = {
     /** The content's id: an item's or a comment's. */
     id: string;
     what: 'item' | 'comment';
     viewer: api.ItemViewer;
     /** The counts the page came with; a comment comes with none. */
-    stats?: { comments?: number; reactions?: number; reposts?: number };
+    stats?: { comments?: number; reactions?: number; reposts?: number; score?: number | null };
     /** The activity that shows the item, for reposting. */
     activity?: { id: string; reposted: boolean; can_repost: boolean } | null;
     votes?: boolean;
@@ -79,9 +195,9 @@ export function ItemBar(props: BarProps): JSX.Element {
         reactions: props.stats?.reactions ?? 0,
         counts: null,
         reposts: props.stats?.reposts ?? 0,
-        score: null,
+        score: props.stats?.score ?? null,
         reaction: props.viewer.reaction ?? null,
-        vote: null,
+        vote: props.viewer.vote ?? null,
         favorited: props.viewer.favorited,
         reposted: props.activity?.reposted ?? false,
     });
@@ -228,7 +344,6 @@ export function ItemBar(props: BarProps): JSX.Element {
         if (value === 'edit') props.onEdit?.();
         else if (value === 'delete' || value === 'report') setAsking(value);
     };
-    const pressed = (on: boolean) => (on ? 'true' : 'false');
     const waiting = () => (busy() ? 'true' : undefined);
     // Votes, reposts and saves need the network (only reactions wait in the outbox): disabled offline, with why.
     const online = () => (busy() || needsNetwork() ? 'true' : undefined);
@@ -308,24 +423,17 @@ export function ItemBar(props: BarProps): JSX.Element {
                 </button>
             </Show>
             <Show when={props.votes}>
-                <span class="social-votes" role="group" aria-label={t('web.social.votes')}>
-                    <button type="button" class="button ghost icon small" data-ui="vote-up" aria-pressed={pressed(social().vote === 1)} aria-disabled={online()} title={needsNetwork()} aria-label={t('web.social.vote.up')} onClick={whenOnline(() => setVote(1))}>
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="m6 15 6-6 6 6" />
-                        </svg>
-                    </button>
-                    <Show when={social().score !== null}>
-                        <span class="social-count" data-ui="score">
-                            <span class="visually-hidden">{t('web.social.score')} </span>
-                            {social().score}
-                        </span>
-                    </Show>
-                    <button type="button" class="button ghost icon small" data-ui="vote-down" aria-pressed={pressed(social().vote === -1)} aria-disabled={online()} title={needsNetwork()} aria-label={t('web.social.vote.down')} onClick={whenOnline(() => setVote(-1))}>
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path d="m6 9 6 6 6-6" />
-                        </svg>
-                    </button>
-                </span>
+                <ScoreView
+                    score={social().score}
+                    vote={social().vote}
+                    disabled={!!online()}
+                    title={needsNetwork()}
+                    onVote={(v) => {
+                        const why = needsNetwork();
+                        if (why) notify({ title: why });
+                        else void setVote(v);
+                    }}
+                />
             </Show>
             <Show when={props.commentsHref}>
                 <a class="button ghost small" data-ui="comments-link" href={props.commentsHref}>

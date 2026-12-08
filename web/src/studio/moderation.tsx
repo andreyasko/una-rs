@@ -23,6 +23,7 @@ import { notify } from '../app/notify';
 import { Prompt } from '../ui/dialog';
 import { ChoiceControl } from '../ui/form-controls';
 import { ProblemNote, when } from './load';
+import { ManageBulkBar } from './manage';
 import { asksFirst, destructive, TYPES } from './reports';
 
 type Report = Schemas['OpenReport'];
@@ -44,6 +45,7 @@ export function Moderation(): JSX.Element {
     const [loaded, setLoaded] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [asking, setAsking] = createSignal<{ report: Report; opener: HTMLElement } | null>(null);
+    const [selected, setSelected] = createSignal<Set<string>>(new Set());
     const locale = () => catalog()?.locale ?? 'en';
     let asked = 0;
 
@@ -59,6 +61,7 @@ export function Moderation(): JSX.Element {
             setItems(more ? [...items(), ...page.items] : page.items);
             setNext(page.next_cursor ?? null);
             setLoaded(true);
+            if (!more) setSelected(new Set<string>());
         } catch (e) {
             if (ask === asked) setError(e);
         } finally {
@@ -87,6 +90,28 @@ export function Moderation(): JSX.Element {
         }
         await fetchPage(type(), false);
     };
+    const toggleSelected = (id: string) =>
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    const dismissSelected = async () => {
+        const ids = [...selected()];
+        if (ids.length === 0 || busy()) return;
+        setBusy(true);
+        setError(null);
+        try {
+            await Promise.all(ids.map((id) => send('POST', `/moderation/reports/${encodeURIComponent(id)}/resolve`, { action: 'dismiss' })));
+            notify({ title: t('web.studio.moderation.done.dismiss'), kind: 'success' });
+        } catch (e) {
+            setError(e);
+        } finally {
+            setBusy(false);
+        }
+        await fetchPage(type(), false);
+    };
     const press = (report: Report, action: Action, e: MouseEvent) => {
         if (asksFirst(action)) setAsking({ report, opener: e.currentTarget as HTMLElement });
         else void resolve(report, action);
@@ -101,6 +126,7 @@ export function Moderation(): JSX.Element {
                         ui="moderation-type"
                         label={t('web.studio.moderation.type')}
                         none={t('web.studio.moderation.type.all')}
+                        size="small"
                         choices={TYPES.map((k) => ({ value: k, label: t(`web.studio.moderation.type.${k}`) }))}
                         value={type()}
                         onChange={narrow}
@@ -110,17 +136,29 @@ export function Moderation(): JSX.Element {
             <ProblemNote error={error()} ui="moderation-error" />
             <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="moderation-empty">{t('web.studio.moderation.empty')}</p>}>
+                    <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
+                        <button type="button" class="button small" data-ui="moderation-bulk-dismiss" aria-disabled={busy() ? 'true' : undefined} onClick={() => void dismissSelected()}>
+                            {t('web.studio.moderation.action.dismiss')}
+                        </button>
+                    </ManageBulkBar>
                     <ul class="moderation-list" aria-busy={busy() ? 'true' : undefined} data-ui="moderation-reports">
                         <For each={items()}>
                             {(r) => (
-                                <li class="card moderation-report" data-ui="moderation-report" data-id={r.id} data-type={r.subject_type} data-target={r.target_id}>
+                                <li class="card moderation-report" data-ui="moderation-report" data-id={r.id} data-type={r.subject_type} data-target={r.target_id} data-selected={selected().has(r.id) ? 'true' : undefined}>
                                     <p class="moderation-head">
-                                        <span class="chip" data-ui="moderation-kind">
+                                        <input
+                                            type="checkbox"
+                                            class="manage-check"
+                                            aria-label={t('web.manage.select_row', { name: r.subject.title || kindWords(r.subject.kind) })}
+                                            checked={selected().has(r.id)}
+                                            onChange={() => toggleSelected(r.id)}
+                                        />
+                                        <span class="u-pill" data-ui="moderation-kind">
                                             {kindWords(r.subject.kind)}
                                         </span>
                                         <strong data-ui="moderation-reason">{has(`web.report.reason.${r.reason}`) ? t(`web.report.reason.${r.reason}`) : r.reason}</strong>
                                         <Show when={r.reports_on_target > 1}>
-                                            <span class="chip accent" data-ui="moderation-count">
+                                            <span class="u-pill accent" data-ui="moderation-count">
                                                 {t('web.studio.moderation.count', { count: r.reports_on_target })}
                                             </span>
                                         </Show>

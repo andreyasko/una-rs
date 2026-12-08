@@ -14,7 +14,7 @@ import { problemText } from '../app/problems';
 import { badges, status } from '../app/live';
 import { switchProfile } from '../app/auth';
 import { canOpenStudio } from '../app/studio-access';
-import { Avatar } from '../frame/frame';
+import { PersonRow } from '../rows/person-row';
 import { useTitle } from '../frame/title';
 
 export function MemberHome(props: { me: Me }): JSX.Element {
@@ -60,22 +60,23 @@ export function MemberHome(props: { me: Me }): JSX.Element {
                     <ul class="rows" data-ui="profiles">
                         <For each={props.me.profiles}>
                             {(p) => (
-                                <li class="row">
-                                    <Avatar name={p.display_name} src={p.avatar} />
-                                    <span class="grow">
-                                        {p.display_name}
-                                        <Show when={p.handle}>{(h) => <small class="muted"> @{h()}</small>}</Show>
-                                    </span>
-                                    <Show
-                                        when={p.id !== props.me.active_profile_id}
-                                        fallback={<span class="chip accent">{t('web.home.acting')}</span>}
-                                    >
-                                        {/* aria-disabled, not disabled, while switching: a disabled button drops focus. */}
-                                        <button type="button" class="button small" aria-disabled={switching() !== null ? 'true' : undefined} onClick={() => void act(p.id)}>
-                                            {t('web.home.act_as')}
-                                        </button>
-                                    </Show>
-                                </li>
+                                <PersonRow
+                                    class="row"
+                                    profile={p}
+                                    showOnline={false}
+                                    subtitle={p.handle ? `@${p.handle}` : undefined}
+                                    trailing={
+                                        <Show
+                                            when={p.id !== props.me.active_profile_id}
+                                            fallback={<span class="chip accent">{t('web.home.acting')}</span>}
+                                        >
+                                            {/* aria-disabled, not disabled, while switching: a disabled button drops focus. */}
+                                            <button type="button" class="button small" aria-disabled={switching() !== null ? 'true' : undefined} onClick={() => void act(p.id)}>
+                                                {t('web.home.act_as')}
+                                            </button>
+                                        </Show>
+                                    }
+                                />
                             )}
                         </For>
                     </ul>

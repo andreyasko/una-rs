@@ -10,7 +10,7 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
-import { profileHref } from '../blocks/parts';
+import { formatDuration, profileHref } from '../blocks/parts';
 import { ago, fileSize, mediaUrl, safeUrl, type LinkPreview, type Media, type Profile, type Shown } from './model';
 
 const locale = () => catalog()?.locale ?? 'en';
@@ -51,12 +51,18 @@ export function When(props: { at: string | null | undefined; href?: string | nul
     );
 }
 
-/** A profile's picture, or its first letter. */
+/** A profile's picture, or its first letter, with Option 1 online indicator when present. */
 export function Face(props: { p: Profile | null }): JSX.Element {
+    const online = () => Boolean((props.p as { online?: boolean } | null)?.online);
     return (
-        <span class="face" aria-hidden="true">
-            <Show when={props.p?.avatar} fallback={(props.p?.display_name.trim()[0] ?? '?').toUpperCase()}>
-                <img src={`${props.p?.avatar}?size=thumb`} alt="" width="40" height="40" loading="lazy" />
+        <span class="avatar-wrap" aria-hidden="true">
+            <span class="face">
+                <Show when={props.p?.avatar} fallback={(props.p?.display_name.trim()[0] ?? '?').toUpperCase()}>
+                    <img src={`${props.p?.avatar}?size=thumb`} alt="" width="40" height="40" loading="lazy" />
+                </Show>
+            </span>
+            <Show when={online()}>
+                <span class="online-dot" />
             </Show>
         </span>
     );
@@ -68,6 +74,20 @@ export function Audience(props: { audience: string }): JSX.Element {
     return (
         <Show when={props.audience !== 'public'}>
             <span class="chip audience" data-audience={props.audience}>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    {props.audience === 'private' ? (
+                        <>
+                            <rect width="18" height="11" x="3" y="11" rx="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                        </>
+                    ) : (
+                        <>
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                            <circle cx="9" cy="7" r="4" />
+                            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                        </>
+                    )}
+                </svg>
                 {has(key()) ? t(key()) : props.audience}
             </span>
         </Show>
@@ -143,7 +163,7 @@ export function MediaList(props: { media: Media[]; alt: string; href?: string | 
             <img src={mediaUrl(m, props.large && pictures().length === 1 ? 'large' : 'medium')} alt={props.alt || label()} width={m.width ?? undefined} height={m.height ?? undefined} loading="lazy" />
         );
         return (
-            <li>
+            <li class="u-media-well">
                 <Show
                     when={props.open}
                     fallback={
@@ -170,15 +190,21 @@ export function MediaList(props: { media: Media[]; alt: string; href?: string | 
                     </ul>
                 </Show>
                 <For each={others()}>
-                    {(m) =>
-                        m.kind === 'video' && mediaUrl(m, 'mp4') ? (
-                            <video controls preload="none" src={mediaUrl(m, 'mp4')} poster={mediaUrl(m, 'poster') || undefined} />
+                    {(m) => {
+                        const dur = formatDuration((m as { duration_ms?: number | null }).duration_ms);
+                        return m.kind === 'video' && mediaUrl(m, 'mp4') ? (
+                            <div class="u-media-well video-well">
+                                <video controls preload="none" src={mediaUrl(m, 'mp4')} poster={mediaUrl(m, 'poster') || undefined} />
+                                <Show when={dur}>
+                                    <span class="u-duration-badge">{dur}</span>
+                                </Show>
+                            </div>
                         ) : m.kind === 'audio' ? (
                             <audio controls preload="none" src={m.url} />
                         ) : (
                             <FileLink m={m} />
-                        )
-                    }
+                        );
+                    }}
                 </For>
             </div>
         </Show>

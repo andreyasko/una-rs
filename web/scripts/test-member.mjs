@@ -210,7 +210,8 @@ test('what a feed holds of an item', () => {
     assert.equal(s.body_html, '<p>Hello</p>');
     assert.equal(s.audience, 'friends');
     assert.equal(s.at, '2026-11-20T10:00:01Z');
-    assert.deepEqual(s.counts, { reactions: 3, comments: 2, reposts: 1, views: 10 });
+    assert.deepEqual(s.counts, { reactions: 3, comments: 2, reposts: 1, views: 10, score: null });
+    assert.deepEqual(s.mine, { reaction: null, vote: null, favorited: false });
     assert.deepEqual(s.may, { edit: false, remove: true, comment: true, react: true });
     assert.equal(s.whole, false);
     // A guest's copy has no viewer: nothing is offered.

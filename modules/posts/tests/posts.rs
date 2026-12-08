@@ -93,7 +93,7 @@ async fn publishing_sanitizes_and_derives_text(pool: PgPool) {
     );
     assert_eq!(
         created["viewer"],
-        json!({ "reaction": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true })
+        json!({ "reaction": null, "vote": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true })
     );
 
     let id = created["id"].as_str().unwrap();

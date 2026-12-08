@@ -1,27 +1,47 @@
-<section class="block block-post_list" data-kind="posts.list">
+<section class="block block-post_list" data-kind="posts.list" data-surface="canvas">
   <h2 class="block-title">
     "Posts"
-  <ul class="cards">
+  <ul class="card-grid">
     <li>
-      <article class="item post" data-id="201">
-        <h3>
-          <a href="/posts/201">
-            "A first post"
-        <p class="text">
-          "Hello world & friends."
-        <p class="byline">
-          <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
-          <a class="author" href="/people/101">
-            "Ana Lima"
-          <time datetime="2026-11-21T10:20:30.197832Z">
-            "2026-11-21"
+      <article class="content-card item post u-card" data-id="201">
+        <a aria-hidden="true" class="content-card-media u-media-well" href="/posts/201" tabindex="-1">
+          <img alt="" loading="lazy" src="/api/v1/files/m301-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+        <div class="content-card-body">
+          <h3 class="content-card-title">
+            <a href="/posts/201">
+              "A first post"
+          <p class="content-card-excerpt">
+            "Hello world & friends."
+        <div class="content-card-foot">
+          <span class="content-card-author">
+            <img alt="" class="avatar mini" height="20" src="/api/v1/images/1019?size=thumb" width="20">
+            <a class="author" href="/people/101">
+              "Ana Lima"
+            <time datetime="2026-11-21T10:20:30.197832Z">
+              "2026-11-21"
+          <span class="content-card-stat">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="num">
+              "1"
     <li>
-      <article class="item post" data-id="204">
-        <h3>
-          <a href="/posts/204">
-            "Second"
-        <p class="byline">
-          <a class="author" href="/people/102">
-            "Bo <Chen>"
-          <time datetime="2026-11-21T10:20:30.197832Z">
-            "2026-11-21"
+      <article class="content-card item post u-card" data-id="204">
+        <a aria-hidden="true" class="content-card-media u-media-well" href="/posts/204" tabindex="-1">
+          <img alt="" loading="lazy" src="/api/v1/files/m301-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+        <div class="content-card-body">
+          <h3 class="content-card-title">
+            <a href="/posts/204">
+              "Second"
+        <div class="content-card-foot">
+          <span class="content-card-author">
+            <span aria-hidden="true" class="avatar-monogram mini">
+              "B"
+            <a class="author" href="/people/102">
+              "Bo <Chen>"
+            <time datetime="2026-11-21T10:20:30.197832Z">
+              "2026-11-21"
+          <span class="content-card-stat">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="num">
+              "1"

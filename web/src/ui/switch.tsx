@@ -7,6 +7,29 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/solid/field';
 import { Switch as Root, SwitchThumb } from '@ui-sdk/solid/switch';
 import './ui.css';
 
+export function InlineSwitch(props: {
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    ui?: string;
+    confirm?: string;
+    onChange: (checked: boolean) => void;
+}): JSX.Element {
+    return (
+        <Root
+            class="ui-switch"
+            data-ui={props.ui ?? 'switch'}
+            data-agent-confirm={props.confirm}
+            checked={props.checked}
+            disabled={props.disabled}
+            aria-label={props.label}
+            onCheckedChange={(checked) => props.onChange(checked)}
+        >
+            <SwitchThumb class="ui-switch-thumb" />
+        </Root>
+    );
+}
+
 export function SwitchField(props: {
     label: string;
     description?: string;

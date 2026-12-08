@@ -15,9 +15,10 @@
  * away (unsaved.ts), and what is typed while a save is on its way is
  * among them: the form stays as it is through its own save.
  */
-import { createMemo, createSignal, For, Show, untrack } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import { useNavigate } from '../app/router';
 import type { JSX } from '@solidjs/web';
+import { attachGlider } from '../app/glider';
 import { get, Problem, type SettingsGroupInfo } from '../app/api';
 import { send } from '../app/send';
 import { t } from '../app/i18n';
@@ -73,10 +74,20 @@ export function Settings(props: { group?: string }): JSX.Element {
         setRevRefresh((n) => n + 1);
         setTab('revisions');
     };
+    let detachNav: (() => void) | undefined;
+    onCleanup(() => detachNav?.());
     const settingsPanel = () => (
         <Waiting loaded={groups}>
             <div class="studio-settings" data-ui="settings">
-                <nav class="settings-nav card" aria-label={t('web.studio.settings.groups')} data-vt-nav>
+                <nav
+                    class="settings-nav card"
+                    aria-label={t('web.studio.settings.groups')}
+                    data-vt-nav
+                    ref={(el: HTMLElement) => {
+                        detachNav?.();
+                        detachNav = attachGlider(el, '.settings-groups a');
+                    }}
+                >
                     <label class="ui-field">
                         <span class="ui-label">{t('web.studio.settings.search')}</span>
                         <input class="ui-input" type="search" data-ui="settings-search" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder={t('web.studio.settings.search_hint')} />

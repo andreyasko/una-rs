@@ -124,7 +124,7 @@ function ModulesList(): JSX.Element {
                 <div class="toolbar">
                     <label class="ui-field grow">
                         <span class="ui-label">{t('web.studio.modules.filter')}</span>
-                        <input class="ui-input" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="modules-filter" />
+                        <input class="ui-input small" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="modules-filter" />
                     </label>
                     <label class="ui-field inline">
                         <input type="checkbox" role="switch" class="ui-switch" checked={offOnly()} onChange={(e) => setOffOnly(e.currentTarget.checked)} data-ui="modules-off-only" />

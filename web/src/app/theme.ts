@@ -11,6 +11,8 @@ import { recall, remember } from './storage';
 export type Theme = 'system' | 'light' | 'dark';
 export type Density = 'standard' | 'compact';
 
+export const DENSITY_STORAGE_KEY = 'bx-density';
+
 const stored = recall('una.theme');
 const [theme, setThemeSignal] = createSignal<Theme>(stored === 'light' || stored === 'dark' ? stored : 'system');
 export { theme };
@@ -38,13 +40,37 @@ export function setTheme(next: Theme) {
     });
 }
 
-const storedDensity = recall('una.density');
-const [density, setDensitySignal] = createSignal<Density>(storedDensity === 'compact' ? 'compact' : 'standard');
+export function readDensity(): Density {
+    const bx = recall(DENSITY_STORAGE_KEY);
+    if (bx === 'compact') return 'compact';
+    if (bx === 'default') return 'standard';
+    return recall('una.density') === 'compact' ? 'compact' : 'standard';
+}
+
+function applyDensityAttribute(next: Density) {
+    if (typeof document === 'undefined') return;
+    if (next === 'compact') document.documentElement.dataset.density = 'compact';
+    else delete document.documentElement.dataset.density;
+}
+
+const [density, setDensitySignal] = createSignal<Density>(readDensity());
 export { density };
 
 export function setDensity(next: Density) {
     setDensitySignal(next);
+    remember(DENSITY_STORAGE_KEY, next === 'compact' ? 'compact' : 'default');
     remember('una.density', next === 'compact' ? 'compact' : null);
-    if (next === 'compact') document.documentElement.dataset.density = 'compact';
-    else delete document.documentElement.dataset.density;
+    applyDensityAttribute(next);
+}
+
+export function syncDensityFromStorage() {
+    const next = readDensity();
+    setDensitySignal(next);
+    applyDensityAttribute(next);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (e) => {
+        if (e.key === null || e.key === DENSITY_STORAGE_KEY || e.key === 'una.density') syncDensityFromStorage();
+    });
 }

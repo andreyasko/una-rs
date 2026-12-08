@@ -4,17 +4,14 @@
  * to the button are its; the entries are the wrapper's.
  *
  * Entries are actions (`onAction` hears their value), links (followed like
- * any link, so the router takes them) and choices (a radio group: one of a
- * few, such as the profile a session acts as; `onChoice` hears it). The menu
- * stays open on a choice, as the pattern has it, so the change shows.
- *
- * A link may carry a count (`badge`), shown beside its words and said in
- * `badgeLabel` to screen readers.
+ * any link, so the router takes them), choices (a radio group), separators,
+ * or non-interactive raw slots (e.g. a header or CTA button) excluded from
+ * the 150ms hover/keyboard sliding highlight glider.
  *
  * `data-ui` marks the parts for tests: `menu-trigger`, `menu`, and
  * `menu-item` with `data-value`.
  */
-import { For, onSettled, untrack } from 'solid-js';
+import { For, onCleanup, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
     createMenuController,
@@ -28,22 +25,42 @@ import {
     MenuSeparator,
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
+import { attachGlider } from '../app/glider';
 import './ui.css';
 
 export type MenuEntry =
-    | { kind: 'action'; value: string; label: string; destructive?: boolean }
-    | { kind: 'link'; href: string; label: string; badge?: number; badgeLabel?: string }
+    | {
+          kind: 'action';
+          value: string;
+          label: string;
+          subtitle?: string;
+          icon?: () => JSX.Element;
+          avatar?: () => JSX.Element;
+          trailing?: () => JSX.Element;
+          tooltip?: string;
+          destructive?: boolean;
+          chipIcon?: boolean;
+      }
+    | {
+          kind: 'link';
+          href: string;
+          label: string;
+          subtitle?: string;
+          icon?: () => JSX.Element;
+          avatar?: () => JSX.Element;
+          trailing?: () => JSX.Element;
+          badge?: number;
+          badgeLabel?: string;
+          count?: number;
+          current?: boolean;
+          chipIcon?: boolean;
+      }
     | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string }[] }
-    | { kind: 'separator' };
+    | { kind: 'separator' }
+    | { kind: 'raw'; id: string; render: (close: () => void) => JSX.Element };
 
 type Of<K extends MenuEntry['kind']> = Extract<MenuEntry, { kind: K }>;
 
-/**
- * Each entry with what it is across a rebuild: its action, its link, its group, or which separator it is. A
- * caller builds its entries anew when a count or a label changes (the account menu's, as the stream's badges come);
- * keyed by this, an item keeps its element, so focus stays on it, rather than every item being drawn again and focus
- * falling to the page.
- */
 function keyed(entries: MenuEntry[]): { key: string; entry: MenuEntry }[] {
     // A key twice (two separators, a link listed twice) is told apart by how many came before it.
     const seen = new Map<string, number>();
@@ -55,11 +72,25 @@ function keyed(entries: MenuEntry[]): { key: string; entry: MenuEntry }[] {
                   ? `action:${entry.value}`
                   : entry.kind === 'link'
                     ? `link:${entry.href}`
-                    : `choice:${entry.name}`;
+                    : entry.kind === 'raw'
+                      ? `raw:${entry.id}`
+                      : `choice:${entry.name}`;
         const n = seen.get(what) ?? 0;
         seen.set(what, n + 1);
         return { entry, key: `${what}#${n}` };
     });
+}
+
+function RowMedia(props: { avatar?: () => JSX.Element; icon?: () => JSX.Element; chipIcon?: boolean }): JSX.Element | null {
+    if (props.avatar) return props.avatar();
+    if (props.icon) {
+        return (
+            <span class={props.chipIcon ? 'u-menu-row-chip' : 'u-menu-row-icon'} aria-hidden="true">
+                {props.icon()}
+            </span>
+        );
+    }
+    return null;
 }
 
 export function Menu(props: {
@@ -75,8 +106,14 @@ export function Menu(props: {
     /** What screen readers hear while a slow action runs. */
     pendingLabel: string;
     triggerClass?: string;
+    popupClass?: string;
+    header?: (close: () => void) => JSX.Element;
+    footer?: (close: () => void) => JSX.Element;
 }): JSX.Element {
     const controller = createMenuController();
+    const close = () => void controller.close();
+    let detach: (() => void) | undefined;
+    onCleanup(() => detach?.());
     onSettled(() => {
         if (props.openOnMount) void controller.open({ focus: props.openOnMount });
     });
@@ -85,17 +122,44 @@ export function Menu(props: {
             <MenuTrigger class={props.triggerClass ?? 'ui-button'} data-ui="menu-trigger" aria-label={props.label}>
                 {props.trigger}
             </MenuTrigger>
-            <MenuContent class="ui-popup ui-menu" data-ui="menu" sideOffset={6} align="end">
+            <MenuContent
+                class={props.popupClass ? `ui-popup ui-menu ${props.popupClass}` : 'ui-popup ui-menu'}
+                data-ui="menu"
+                sideOffset={6}
+                align="end"
+                ref={(el: HTMLElement) => {
+                    detach?.();
+                    el.classList.add('ui-menu-glider-active');
+                    detach = attachGlider(el, '.ui-menu-item');
+                }}
+            >
+                <Show when={props.header}>{(h) => h()(close)}</Show>
                 <For each={keyed(props.entries)} keyed={(k) => k.key}>
                     {(k) => {
                         // Its kind is in its key, so it never changes; what it says (a count, a label) does, and is read where it is drawn.
                         const kind = untrack(() => k().entry.kind);
                         if (kind === 'separator') return <MenuSeparator class="ui-separator" />;
+                        if (kind === 'raw') {
+                            const e = () => k().entry as Of<'raw'>;
+                            return e().render(close);
+                        }
                         if (kind === 'action') {
                             const e = () => k().entry as Of<'action'>;
                             return (
-                                <MenuItem class="ui-menu-item" data-ui="menu-item" data-value={e().value} value={e().value} destructive={e().destructive}>
-                                    {e().label}
+                                <MenuItem
+                                    class="ui-menu-item"
+                                    data-ui="menu-item"
+                                    data-value={e().value}
+                                    value={e().value}
+                                    destructive={e().destructive}
+                                    title={e().tooltip}
+                                >
+                                    <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
+                                    <span class="ui-menu-text">
+                                        <span>{e().label}</span>
+                                        <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
+                                    </span>
+                                    {e().trailing?.()}
                                 </MenuItem>
                             );
                         }
@@ -106,10 +170,20 @@ export function Menu(props: {
                                     class="ui-menu-item"
                                     data-ui="menu-item"
                                     data-value={e().href}
+                                    aria-current={e().current ? 'page' : undefined}
                                     render={(p: JSX.HTMLAttributes<HTMLAnchorElement>) => <a {...p} href={e().href} />}
                                     label={e().label}
                                 >
-                                    <span class="ui-menu-text">{e().label}</span>
+                                    <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
+                                    <span class="ui-menu-text">
+                                        <span>{e().label}</span>
+                                        <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
+                                    </span>
+                                    <Show when={e().count && e().count! > 0}>
+                                        <span class="u-count" aria-hidden="true">
+                                            {e().count}
+                                        </span>
+                                    </Show>
                                     {e().badge ? (
                                         <>
                                             <span class="badge ui-menu-badge" aria-hidden="true">
@@ -118,6 +192,7 @@ export function Menu(props: {
                                             <span class="visually-hidden">{e().badgeLabel}</span>
                                         </>
                                     ) : null}
+                                    {e().trailing?.()}
                                 </MenuItem>
                             );
                         }
@@ -130,7 +205,7 @@ export function Menu(props: {
                                         <MenuRadioItem class="ui-menu-item" data-ui="menu-item" data-value={o().value} value={o().value} label={o().label}>
                                             <MenuItemIndicator class="ui-menu-check" />
                                             <span class="ui-menu-text">
-                                                {o().label}
+                                                <span>{o().label}</span>
                                                 {o().hint ? <small>{o().hint}</small> : null}
                                             </span>
                                         </MenuRadioItem>
@@ -140,6 +215,7 @@ export function Menu(props: {
                         );
                     }}
                 </For>
+                <Show when={props.footer}>{(f) => f()(close)}</Show>
             </MenuContent>
         </Root>
     );

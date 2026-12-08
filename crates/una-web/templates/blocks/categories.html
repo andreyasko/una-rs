@@ -1,0 +1,7 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% set has_icons = d|selectattr("icon")|list|length > 0 %}
+{% call m.frame(block, "categories") %}<nav class="u-menu categories-nav" aria-label="{{ t("web.discussions.categories") }}">
+<a class="u-menu-row categories-item" href="/discussions">{% if has_icons %}{{ m.glyph("layout-grid", 16, "categories-icon") }}{% endif %}<span class="u-menu-row-label">{{ t("web.discussions.all_categories") }}</span></a>{% for c in d %}
+<a class="u-menu-row categories-item" href="/discussions?category={{ c.id }}"{% if c.parent_id %} data-child="true"{% endif %}>{% if has_icons %}{{ m.glyph(c.icon or "folder", 16, "categories-icon") }}{% endif %}<span class="u-menu-row-label">{{ c.name }}</span>{% if c.count and c.count > 0 %}<span class="u-count">{{ c.count }}</span>{% endif %}</a>{% endfor %}
+</nav>{% endcall %}

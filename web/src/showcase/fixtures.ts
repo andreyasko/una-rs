@@ -188,8 +188,45 @@ export const ACTIVITY_FEED: Activity = {
             ],
         },
         links: [],
-        stats: { comments: 7, reactions: 23, reposts: 4, views: 190 },
+        stats: { comments: 7, reactions: 23, reposts: 4, views: 190, score: 19 },
         published_at: '2026-11-28T04:10:00Z',
         viewer: null,
     },
 } as unknown as Activity;
+
+export type DiscussionFixture = Schemas['Discussion'];
+
+export const DISCUSSIONS: DiscussionFixture[] = [
+    {
+        id: '9401',
+        title: 'RFC: Unified five-archetype card tokens across UNA web and native',
+        excerpt: 'Comparing shadow-only surfaces on canvas against concentric 12px inner wells across Posts, Discussions, Profiles, and Studio.',
+        author: PROFILES[0],
+        category: { id: 'cat-1', name: 'Architecture', slug: 'architecture' },
+        pinned: true,
+        locked: false,
+        resolved: true,
+        stats: { replies: 18, participants: 9, score: 42 },
+        viewer: { vote: 1, reaction: null, favorited: false, can_react: true, can_comment: true, can_edit: false, can_delete: false },
+        published_at: '2026-11-27T11:20:00Z',
+        last_reply_at: '2026-11-28T09:15:00Z',
+        last_reply_by: PROFILES[1],
+        created_at: '2026-11-27T11:20:00Z',
+    } as unknown as DiscussionFixture,
+    {
+        id: '9402',
+        title: 'How we cut first-load JavaScript to 46.8 KB with Solid 2 seams',
+        excerpt: 'Keeping public SSR snapshots 100% pure HTML and lazy-loading interactive controls on intent.',
+        author: PROFILES[1],
+        category: { id: 'cat-2', name: 'Performance', slug: 'performance' },
+        pinned: false,
+        locked: false,
+        resolved: false,
+        stats: { replies: 7, participants: 5, score: 17 },
+        viewer: null,
+        published_at: '2026-11-25T16:45:00Z',
+        last_reply_at: '2026-11-26T08:10:00Z',
+        last_reply_by: PROFILES[0],
+        created_at: '2026-11-25T16:45:00Z',
+    } as unknown as DiscussionFixture,
+];

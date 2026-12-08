@@ -1,8 +1,35 @@
-/* A row's actions (rows/actions.tsx): at the end of the row, under its words on narrow screens. */
+/* Shared profile row + row actions (rows/person-row.tsx, rows/actions.tsx). */
+.person-row { display: grid; gap: var(--space-2); min-inline-size: 0; container-type: inline-size; container-name: person-row; }
+.person-row-main { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
+.person-row-avatar {
+    display: grid; place-items: center; flex: none; overflow: hidden;
+    inline-size: var(--avatar-sm); block-size: var(--avatar-sm);
+    border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700;
+}
+.person-row-avatar.xs { inline-size: var(--avatar-xs); block-size: var(--avatar-xs); font-size: var(--text-xs); }
+.person-row-avatar.md { inline-size: var(--avatar-md); block-size: var(--avatar-md); }
+.person-row-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.person-row-words { display: grid; gap: 1px; flex: 1 1 auto; min-inline-size: 0; }
+.person-row-words .person-name { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.person-row-words a.person-name:hover { text-decoration: underline; }
+.person-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); font-size: var(--text-s); color: var(--muted); min-inline-size: 0; overflow-wrap: anywhere; }
+.person-row-end { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; margin-inline-start: auto; }
+
 .row-actions { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; flex: none; }
 .row-actions:empty { display: none; }
-.person .row-actions { flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 400px) {
-    .person { flex-wrap: wrap; }
-    .person .row-actions { margin-inline-start: auto; }
+.person-row .row-actions { flex-wrap: wrap; justify-content: flex-end; }
+.person-row[data-sidebar] {
+    gap: 0; margin-inline: -8px; padding: 4px 8px; min-block-size: var(--row-menu-height);
+    border-radius: var(--radius-row); transition: background var(--dur-fast);
+}
+.person-row[data-sidebar]:hover { background: var(--row-hover); }
+.person-row[data-sidebar] .person-row-main { gap: var(--space-2); }
+.person-row[data-sidebar] .person-name { font-size: var(--text-s); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-row[data-sidebar] .person-row-sub { font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.person-row[data-sidebar] .row-actions { flex-wrap: nowrap; gap: 4px; }
+@container person-row (max-width: 420px) {
+    .person-row-main { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
+    .person-row[data-sidebar] .person-row-main { flex-wrap: nowrap; align-items: center; }
+    .person-row:not([data-sidebar]) .person-row-end,
+    .person-row:not([data-sidebar]) .row-actions { inline-size: 100%; justify-content: flex-start; padding-inline-start: calc(var(--avatar-sm) + var(--space-3)); margin-inline-start: 0; }
 }

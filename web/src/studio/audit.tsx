@@ -136,16 +136,18 @@ export function Audit(): JSX.Element {
                         ui="audit-kind"
                         label={t('web.studio.audit.kind')}
                         none={t('web.studio.audit.every_kind')}
+                        size="small"
                         choices={FAMILIES.map((k) => ({ value: k, label: kindWords(k) }))}
                         value={filters().action}
                         onChange={(action) => change({ action })}
                     />
-                    {field(t('web.studio.audit.actor'), <input class="ui-input" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().actor} onChange={(e) => change({ actor: e.currentTarget.value })} data-ui="audit-actor" />)}
+                    {field(t('web.studio.audit.actor'), <input class="ui-input small" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().actor} onChange={(e) => change({ actor: e.currentTarget.value })} data-ui="audit-actor" />)}
                     <ChoiceControl
                         id="audit-about"
                         ui="audit-about"
                         label={t('web.studio.audit.subject')}
                         required
+                        size="small"
                         choices={[
                             { value: 'account', label: t('web.studio.audit.subject_kind.account') },
                             { value: 'item', label: t('web.studio.audit.subject_kind.item') },
@@ -153,9 +155,9 @@ export function Audit(): JSX.Element {
                         value={filters().about}
                         onChange={(about) => change({ about: about as Filters['about'] })}
                     />
-                    {field(t('web.studio.audit.subject_id'), <input class="ui-input" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().subject} onChange={(e) => change({ subject: e.currentTarget.value })} data-ui="audit-subject" />, true)}
-                    <DateControl id="audit-since" ui="audit-since" label={t('web.studio.audit.since')} locale={locale()} max={filters().until || undefined} value={filters().since} onChange={(since) => since !== filters().since && change({ since })} words={DATE_WORDS()} />
-                    <DateControl id="audit-until" ui="audit-until" label={t('web.studio.audit.until')} locale={locale()} min={filters().since || undefined} value={filters().until} onChange={(until) => until !== filters().until && change({ until })} words={DATE_WORDS()} />
+                    {field(t('web.studio.audit.subject_id'), <input class="ui-input small" inputmode="numeric" placeholder={t('web.studio.audit.id_placeholder')} value={filters().subject} onChange={(e) => change({ subject: e.currentTarget.value })} data-ui="audit-subject" />, true)}
+                    <DateControl id="audit-since" ui="audit-since" label={t('web.studio.audit.since')} size="small" locale={locale()} max={filters().until || undefined} value={filters().since} onChange={(since) => since !== filters().since && change({ since })} words={DATE_WORDS()} />
+                    <DateControl id="audit-until" ui="audit-until" label={t('web.studio.audit.until')} size="small" locale={locale()} min={filters().since || undefined} value={filters().until} onChange={(until) => until !== filters().until && change({ until })} words={DATE_WORDS()} />
                 </div>
                 <p class="muted" role="status" data-ui="audit-count">
                     {t('web.studio.audit.loaded', { count: items().length })}
@@ -170,49 +172,50 @@ export function Audit(): JSX.Element {
             <ProblemNote error={error()} />
             <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="audit-empty">{t('web.studio.audit.empty')}</p>}>
-                    <div class="table-scroll card flush" aria-busy={busy() ? 'true' : undefined}>
-                        <table class="table" data-ui="audit">
-                            <thead>
-                                <tr>
-                                    <th scope="col">{t('web.studio.audit.when')}</th>
-                                    <th scope="col">{t('web.studio.audit.action')}</th>
-                                    <th scope="col">{t('web.studio.audit.target')}</th>
-                                    <th scope="col">{t('web.studio.audit.who')}</th>
-                                    <th scope="col">{t('web.studio.audit.subject')}</th>
-                                </tr>
-                            </thead>
-                            <For each={items()}>
-                                {(e) => (
-                                    <tbody>
-                                        <tr data-ui="audit-row" data-action={e.action}>
-                                            <td class="nowrap muted">{when(e.created_at, locale())}</td>
-                                            <td>
-                                                <button type="button" class="button link" aria-expanded={open() === e.id ? 'true' : 'false'} aria-controls={`audit-${e.id}`} onClick={() => setOpen(open() === e.id ? null : e.id)}>
-                                                    <code>{e.action}</code>
-                                                </button>
-                                                <Show when={typeof reason(e) === 'string'}>
-                                                    <div class="muted" data-ui="audit-reason">
-                                                        {t('web.studio.audit.reason')}: {String(reason(e))}
-                                                    </div>
-                                                </Show>
-                                            </td>
-                                            <td>
-                                                <code class="wrap">{e.target}</code>
-                                            </td>
-                                            <td class="muted">{who(e)}</td>
-                                            <td>
-                                                <Show when={e.subject_account_id}>
-                                                    <button type="button" class="button link" data-ui="audit-about-account" onClick={() => change({ about: 'account', subject: e.subject_account_id ?? '' })}>
-                                                        {t('web.studio.audit.subject_kind.account')} {e.subject_account_id}
+                    <div class="manage-wrap card flush" aria-busy={busy() ? 'true' : undefined}>
+                        <div class="table-scroll">
+                            <table class="table manage-table" data-ui="audit">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{t('web.studio.audit.when')}</th>
+                                        <th scope="col">{t('web.studio.audit.action')}</th>
+                                        <th scope="col">{t('web.studio.audit.target')}</th>
+                                        <th scope="col">{t('web.studio.audit.who')}</th>
+                                        <th scope="col">{t('web.studio.audit.subject')}</th>
+                                    </tr>
+                                </thead>
+                                <For each={items()}>
+                                    {(e) => (
+                                        <tbody>
+                                            <tr data-ui="audit-row" data-action={e.action}>
+                                                <td class="nowrap muted" data-label={t('web.studio.audit.when')}>{when(e.created_at, locale())}</td>
+                                                <td data-label={t('web.studio.audit.action')}>
+                                                    <button type="button" class="button link" aria-expanded={open() === e.id ? 'true' : 'false'} aria-controls={`audit-${e.id}`} onClick={() => setOpen(open() === e.id ? null : e.id)}>
+                                                        <code>{e.action}</code>
                                                     </button>
-                                                </Show>
-                                                <Show when={e.subject_item_id}>
-                                                    <button type="button" class="button link" data-ui="audit-about-item" onClick={() => change({ about: 'item', subject: e.subject_item_id ?? '' })}>
-                                                        {t('web.studio.audit.subject_kind.item')} {e.subject_item_id}
-                                                    </button>
-                                                </Show>
-                                            </td>
-                                        </tr>
+                                                    <Show when={typeof reason(e) === 'string'}>
+                                                        <div class="muted" data-ui="audit-reason">
+                                                            {t('web.studio.audit.reason')}: {String(reason(e))}
+                                                        </div>
+                                                    </Show>
+                                                </td>
+                                                <td data-label={t('web.studio.audit.target')}>
+                                                    <code class="wrap">{e.target}</code>
+                                                </td>
+                                                <td class="muted" data-label={t('web.studio.audit.who')}>{who(e)}</td>
+                                                <td data-label={t('web.studio.audit.subject')}>
+                                                    <Show when={e.subject_account_id}>
+                                                        <button type="button" class="button link" data-ui="audit-about-account" onClick={() => change({ about: 'account', subject: e.subject_account_id ?? '' })}>
+                                                            {t('web.studio.audit.subject_kind.account')} {e.subject_account_id}
+                                                        </button>
+                                                    </Show>
+                                                    <Show when={e.subject_item_id}>
+                                                        <button type="button" class="button link" data-ui="audit-about-item" onClick={() => change({ about: 'item', subject: e.subject_item_id ?? '' })}>
+                                                            {t('web.studio.audit.subject_kind.item')} {e.subject_item_id}
+                                                        </button>
+                                                    </Show>
+                                                </td>
+                                            </tr>
                                         <tr id={`audit-${e.id}`} hidden={open() !== e.id} class="audit-detail">
                                             <td colspan={5}>
                                                 <dl class="details">
@@ -241,6 +244,7 @@ export function Audit(): JSX.Element {
                                 )}
                             </For>
                         </table>
+                        </div>
                     </div>
                 </Show>
             </Show>

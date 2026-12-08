@@ -245,9 +245,14 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                         <img class="cover" src={`${profile().cover}?size=large`} alt="" />
                     </Show>
                     <div class="profile-head">
-                        <span class="profile-face" aria-hidden="true">
-                            <Show when={profile().avatar} fallback={(profile().display_name.trim()[0] ?? '?').toUpperCase()}>
-                                <img src={`${profile().avatar}?size=medium`} alt="" width="96" height="96" />
+                        <span class="avatar-wrap" aria-hidden="true">
+                            <span class="profile-face">
+                                <Show when={profile().avatar} fallback={(profile().display_name.trim()[0] ?? '?').toUpperCase()}>
+                                    <img src={`${profile().avatar}?size=medium`} alt="" width="96" height="96" />
+                                </Show>
+                            </span>
+                            <Show when={!mine() && (profile() as { online?: boolean }).online}>
+                                <span class="online-dot lg" />
                             </Show>
                         </span>
                         <div class="profile-names">

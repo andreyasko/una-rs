@@ -217,6 +217,7 @@ export function DeclaredSignals(): JSX.Element {
                     id="signals-event-filter"
                     ui="signals-event-filter"
                     label={t('web.studio.signals.filter_event')}
+                    size="small"
                     choices={[
                         { value: '', label: t('web.studio.signals.all_events') },
                         ...EVENT_TYPES.map((ev) => ({ value: ev, label: eventLabel(ev) })),

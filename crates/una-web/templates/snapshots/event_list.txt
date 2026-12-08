@@ -1,0 +1,88 @@
+<section class="block block-event_list" data-kind="events.list" data-surface="canvas">
+  <h2 class="block-title">
+    "Events"
+  <ul class="card-grid">
+    <li>
+      <article class="content-card event item u-card" data-id="901">
+        <a aria-hidden="true" class="content-card-media u-media-well" href="/events/901" tabindex="-1">
+          <img alt="" loading="lazy" src="/api/v1/files/m321-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+        <div class="content-card-body">
+          <div class="content-card-meta">
+            <span class="content-card-stat">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M8 2v3">
+                <path d="M16 2v3">
+                <rect height="18" rx="2" width="18" x="3" y="3">
+                <path d="M3 9h18">
+                <path d="M8 13h.01">
+                <path d="M12 13h.01">
+                <path d="M16 13h.01">
+                <path d="M8 17h.01">
+                <path d="M12 17h.01">
+                <path d="M16 17h.01">
+              <time datetime="2026-12-15T18:00:00Z">
+                "2026-12-15"
+            <span class="content-card-stat">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0">
+                <circle cx="12" cy="10" r="3">
+              <span>
+                "Harbour Hall"
+          <h3 class="content-card-title">
+            <a href="/events/901">
+              "Town hall meetup"
+          <p class="content-card-excerpt">
+            "Monthly community sync and demos."
+        <div class="content-card-foot">
+          <span class="content-card-author">
+            <img alt="" class="avatar mini" height="20" src="/api/v1/images/1019?size=thumb" width="20">
+            <a class="author" href="/people/101">
+              "Ana Lima"
+          <span class="content-card-stat">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+              <circle cx="9" cy="7" r="4">
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87">
+              <path d="M16 3.13a4 4 0 0 1 0 7.75">
+            <span class="num">
+              "14"
+    <li>
+      <article class="content-card event item u-card" data-id="902">
+        <a aria-hidden="true" class="content-card-media u-media-well" href="/events/902" tabindex="-1">
+          <span aria-hidden="true" class="content-card-thumb-empty">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24">
+              <path d="M8 2v3">
+              <path d="M16 2v3">
+              <rect height="18" rx="2" width="18" x="3" y="3">
+              <path d="M3 9h18">
+              <path d="M8 13h.01">
+              <path d="M12 13h.01">
+              <path d="M16 13h.01">
+              <path d="M8 17h.01">
+              <path d="M12 17h.01">
+              <path d="M16 17h.01">
+        <div class="content-card-body">
+          <div class="content-card-meta">
+            <span class="content-card-stat">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M8 2v3">
+                <path d="M16 2v3">
+                <rect height="18" rx="2" width="18" x="3" y="3">
+                <path d="M3 9h18">
+                <path d="M8 13h.01">
+                <path d="M12 13h.01">
+                <path d="M16 13h.01">
+                <path d="M8 17h.01">
+                <path d="M12 17h.01">
+                <path d="M16 17h.01">
+              <time datetime="2026-12-20T15:00:00Z">
+                "2026-12-20"
+          <h3 class="content-card-title">
+            <a href="/events/902">
+              "Online Q&A"
+        <div class="content-card-foot">
+          <span class="content-card-author">
+            <span aria-hidden="true" class="avatar-monogram mini">
+              "B"
+            <a class="author" href="/people/102">
+              "Bo Chen"

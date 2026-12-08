@@ -36698,7 +36698,8 @@
         "required": [
           "id",
           "slug",
-          "name"
+          "name",
+          "icon"
         ],
         "properties": {
           "id": {
@@ -36709,6 +36710,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -38809,6 +38816,7 @@
           "description",
           "position",
           "parent_id",
+          "icon",
           "visible_to"
         ],
         "properties": {
@@ -38833,6 +38841,13 @@
           },
           "description": {
             "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Lucide icon name (e.g. `megaphone`, `sparkles`)."
           },
           "visible_to": {
             "type": [
@@ -38865,6 +38880,13 @@
           },
           "description": {
             "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Lucide icon name (lowercase letters, digits, dashes)."
           },
           "parent_id": {
             "oneOf": [
@@ -38962,7 +38984,8 @@
         "required": [
           "replies",
           "reactions",
-          "views"
+          "views",
+          "score"
         ],
         "properties": {
           "replies": {
@@ -38977,6 +39000,10 @@
           "views": {
             "type": "integer",
             "format": "int64"
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -41539,7 +41566,8 @@
           "comments",
           "reactions",
           "reposts",
-          "views"
+          "views",
+          "score"
         ],
         "properties": {
           "comments": {
@@ -41557,6 +41585,10 @@
           "views": {
             "type": "integer",
             "format": "int64"
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -41569,7 +41601,8 @@
           "can_comment",
           "can_edit",
           "can_delete",
-          "reaction"
+          "reaction",
+          "vote"
         ],
         "properties": {
           "reaction": {
@@ -41578,6 +41611,14 @@
               "null"
             ],
             "description": "Their reaction, if any."
+          },
+          "vote": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, -1 or absent."
           },
           "favorited": {
             "type": "boolean"

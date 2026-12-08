@@ -1,9 +1,10 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
 {% set hx = "h2" if block.heading else "h3" %}
-{% call m.frame(block, "post_list") %}<ul class="cards">{% for p in d.items %}<li>
-<article class="item post" data-id="{{ p.id }}">
-<{{ hx }}>
-<a href="{{ item_href("post", p.id) }}">{{ p.title }}</a>
-</{{ hx }}>{% if p.summary %}<p class="text">{{ p.summary }}</p>{% endif %}{{ m.byline(p.author, p.published_at or p.created_at, none) }}</article>
+{% call m.frame(block, "post_list", "canvas") %}<ul class="card-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for p in d.items %}<li>
+<article class="item post u-card content-card" data-id="{{ p.id }}">
+<a class="content-card-media u-media-well" href="{{ item_href("post", p.id) }}" tabindex="-1" aria-hidden="true">{% if p.cover and media_src(p.cover, "medium") %}<img src="{{ media_src(p.cover, "medium") }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ m.glyph("msg", 24) }}</span>{% endif %}</a>
+<div class="content-card-body">{% if p.category %}<div class="content-card-meta"><span class="u-pill">{{ p.category.name }}</span></div>{% endif %}<{{ hx }} class="content-card-title"><a href="{{ item_href("post", p.id) }}">{{ p.title }}</a></{{ hx }}>{% if p.summary %}<p class="content-card-excerpt">{{ p.summary }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if p.author %}{{ m.card_avatar(p.author) }}<a class="author" href="{{ profile_href(p.author) }}">{{ p.author.display_name }}</a>{% endif %}{% set at = p.published_at or p.created_at %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{% if p.stats and p.stats.comments > 0 %}<span class="content-card-stat">{{ m.glyph("msg", 14) }}<span class="num">{{ p.stats.comments }}</span></span>{% endif %}</div>
+</article>
 </li>{% endfor %}</ul>{% endcall %}

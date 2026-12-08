@@ -13,13 +13,14 @@
  * that aren't the app's (a module's page), as links. A section is listed
  * where the gate answers its address. Each section is a chunk of its own.
  */
-import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { switchProfile, ways, type Ways } from '../app/auth';
 import { patient } from '../app/chunks';
 import { gate } from '../app/embedded';
 import { answers } from '../app/gate';
+import { attachGlider } from '../app/glider';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -166,8 +167,19 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
             </a>
         </li>
     );
+    let detachNav: (() => void) | undefined;
+    onCleanup(() => detachNav?.());
     return (
-        <nav class="settings-list" aria-label={t('web.settings.title')} data-ui="settings-list" data-vt-nav>
+        <nav
+            class="settings-list"
+            aria-label={t('web.settings.title')}
+            data-ui="settings-list"
+            data-vt-nav
+            ref={(el: HTMLElement) => {
+                detachNav?.();
+                detachNav = attachGlider(el, 'a.settings-link');
+            }}
+        >
             <p class="settings-list-title" aria-hidden="true">
                 {t('web.settings.title')}
             </p>
@@ -221,6 +233,8 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
 /** Switch: the account's other profiles, the group's pages then the chosen one's. */
 function Switcher(props: { me: Me }): JSX.Element {
     const [open, setOpen] = createSignal(false);
+    let detachSwitch: (() => void) | undefined;
+    onCleanup(() => detachSwitch?.());
     const [busy, setBusy] = createSignal(false);
     let button: HTMLButtonElement | undefined;
     const others = () => props.me.profiles.filter((p) => p.id !== props.me.active_profile_id);
@@ -258,20 +272,30 @@ function Switcher(props: { me: Me }): JSX.Element {
                 {t('web.settings.switch')}
             </button>
             <Show when={open()}>
-                <ul class="settings-switch-list card" id="settings-switch-list" aria-label={t('web.account.act_as')}>
-                    <For each={others()}>
-                        {(p) => (
-                            <li>
-                                <button type="button" class="settings-link" data-ui="settings-switch-to" data-profile={p.id} aria-disabled={busy() ? 'true' : undefined} onClick={() => void choose(p.id)}>
-                                    <span class="grow">{p.display_name}</span>
-                                    <Show when={p.handle}>
-                                        <span class="muted small">@{p.handle}</span>
-                                    </Show>
-                                </button>
-                            </li>
-                        )}
-                    </For>
-                </ul>
+                <div
+                    class="settings-switch-list ui-popup u-menu"
+                    id="settings-switch-list"
+                    aria-label={t('web.account.act_as')}
+                    ref={(el: HTMLElement) => {
+                        detachSwitch?.();
+                        detachSwitch = attachGlider(el, '.settings-link');
+                    }}
+                >
+                    <ul class="settings-switch-links">
+                        <For each={others()}>
+                            {(p) => (
+                                <li>
+                                    <button type="button" class="settings-link" data-ui="settings-switch-to" data-profile={p.id} aria-disabled={busy() ? 'true' : undefined} onClick={() => void choose(p.id)}>
+                                        <span class="grow">{p.display_name}</span>
+                                        <Show when={p.handle}>
+                                            <span class="muted small">@{p.handle}</span>
+                                        </Show>
+                                    </button>
+                                </li>
+                            )}
+                        </For>
+                    </ul>
+                </div>
             </Show>
         </div>
     );

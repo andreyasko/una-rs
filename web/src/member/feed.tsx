@@ -19,6 +19,8 @@ import { limitedWords } from '../frame/standing';
 import { draftKey, writeDraft, type DraftPoll } from '../compose/draft';
 import { arrival } from '../app/router';
 import { Frame, profileHref } from '../blocks/parts';
+import { Segmented } from '../ui/segmented';
+import { compactThumb, feedDensity, setFeedDensity } from './feed-density';
 import { feedSource, fromActivity, itemPath, olderPath, type Activity, type Profile, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
 import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
@@ -26,16 +28,46 @@ import { activity, drawing, openFeed, older, restart, showFresh } from './store'
 
 type Page = Schemas['Page_Activity'];
 
+const LayoutListIcon = () => (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="7" height="7" x="3" y="3" rx="1" />
+        <rect width="7" height="7" x="3" y="14" rx="1" />
+        <path d="M14 4h7" />
+        <path d="M14 9h7" />
+        <path d="M14 15h7" />
+        <path d="M14 20h7" />
+    </svg>
+);
+
+const Rows2Icon = () => (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M3 12h18" />
+    </svg>
+);
+
 /** One activity as a card: who reposted it, the item with its author, what is attached, the counts, and the action row's place. */
-export function FeedCard(props: { a: Activity }): JSX.Element {
+export function FeedCard(props: { a: Activity; compact?: boolean }): JSX.Element {
     const shown = () => fromActivity(props.a);
     const href = () => itemPath(shown().kind, shown().id);
     const label = () => `feed-who-${props.a.id}`;
     const kept = () => (props.a.promoted ? 'promoted' : props.a.pinned || props.a.sticky ? 'pinned' : null);
     let card: HTMLElement | undefined;
     const edit = editing(() => card);
+    const compact = () => !!props.compact && !edit.on();
+    const thumb = () => (compact() ? compactThumb(shown()) : null);
     return (
-        <article class="item feed-card" data-ui="feed-card" data-id={props.a.id} data-item={shown().id} data-kind={shown().kind} tabindex="-1" aria-labelledby={label()} ref={(el: HTMLElement) => (card = el)}>
+        <article
+            class="item u-card feed-card"
+            data-ui="feed-card"
+            data-id={props.a.id}
+            data-item={shown().id}
+            data-kind={shown().kind}
+            data-compact={compact() ? 'true' : undefined}
+            tabindex="-1"
+            aria-labelledby={label()}
+            ref={(el: HTMLElement) => (card = el)}
+        >
             <Show when={props.a.verb === 'reposted' || kept() || shown().kind !== 'feed_post'}>
                 <p class="card-notes">
                     <Show when={kept()}>{(k) => <span class="chip accent">{t(`web.feed.${k()}`)}</span>}</Show>
@@ -46,6 +78,12 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
                     </Show>
                     <Show when={props.a.verb === 'reposted'}>
                         <span class="reposted" data-ui="reposted">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m2 9 3-3 3 3" />
+                                <path d="M13 18H7a2 2 0 0 1-2-2V6" />
+                                <path d="m22 15-3 3-3-3" />
+                                <path d="M11 6h6a2 2 0 0 1 2 2v10" />
+                            </svg>
                             <Show when={props.a.actor} fallback={t('web.feed.reposted_anonymous')}>
                                 {(actor) => (
                                     <>
@@ -58,19 +96,57 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
                 </p>
             </Show>
             <Who shown={shown()} href={href()} labelId={label()} />
-            <Show when={shown().title}>
-                <h3 class="card-title">
-                    <Show when={href()} fallback={shown().title}>
-                        <a href={href() ?? ''}>{shown().title}</a>
+            <Show
+                when={compact()}
+                fallback={
+                    <>
+                        <Show when={shown().title}>
+                            <h3 class="card-title">
+                                <Show when={href()} fallback={shown().title}>
+                                    <a href={href() ?? ''}>{shown().title}</a>
+                                </Show>
+                            </h3>
+                        </Show>
+                        <Show when={edit.on()} fallback={<Body shown={shown()} clamp />}>
+                            <ItemEdit shown={shown()} done={edit.stop} />
+                        </Show>
+                        <MediaList media={shown().media} alt={shown().title} href={href()} />
+                        <ItemPoll shown={shown()} />
+                        <Links links={shown().links} />
+                    </>
+                }
+            >
+                <div class="feed-compact-row" data-ui="feed-compact-row">
+                    <div class="feed-compact-copy">
+                        <Show when={shown().title}>
+                            <h3 class="card-title">
+                                <Show when={href()} fallback={shown().title}>
+                                    <a href={href() ?? ''}>{shown().title}</a>
+                                </Show>
+                            </h3>
+                        </Show>
+                        <Body shown={shown()} clamp />
+                    </div>
+                    <Show when={thumb()}>
+                        {(src) => (
+                            <Show
+                                when={href()}
+                                fallback={
+                                    <span class="feed-compact-thumb u-media-well" data-ui="feed-compact-thumb">
+                                        <img src={src()} alt="" loading="lazy" />
+                                    </span>
+                                }
+                            >
+                                {(to) => (
+                                    <a class="feed-compact-thumb u-media-well" href={to()} data-ui="feed-compact-thumb" aria-label={shown().title || kindName(shown().kind)}>
+                                        <img src={src()} alt="" loading="lazy" />
+                                    </a>
+                                )}
+                            </Show>
+                        )}
                     </Show>
-                </h3>
+                </div>
             </Show>
-            <Show when={edit.on()} fallback={<Body shown={shown()} clamp />}>
-                <ItemEdit shown={shown()} done={edit.stop} />
-            </Show>
-            <MediaList media={shown().media} alt={shown().title} href={href()} />
-            <ItemPoll shown={shown()} />
-            <Links links={shown().links} />
             <Counts shown={shown()} commentsHref={href() ? `${href()}#comments` : null} />
             <ItemActions shown={shown()} activity={props.a} where="card" onEdit={edit.start} />
         </article>
@@ -180,16 +256,16 @@ function PendingPost(props: { e: outbox.Entry }): JSX.Element {
         media: [],
         poll: null,
         links: [],
-        counts: { reactions: 0, comments: 0, reposts: null, views: null },
+        counts: { reactions: 0, comments: 0, reposts: null, views: null, score: null },
         may: null,
-        mine: { reaction: null, favorited: false },
+        mine: { reaction: null, vote: null, favorited: false },
         event: null,
         marks: [],
         whole: false,
     });
     const label = () => `feed-pending-${props.e.key}`;
     return (
-        <article class="item feed-card" data-ui="feed-pending" data-key={props.e.key} data-state={props.e.state} aria-busy={props.e.state === 'sending' ? 'true' : undefined} aria-labelledby={label()}>
+        <article class="item u-card feed-card" data-ui="feed-pending" data-key={props.e.key} data-state={props.e.state} aria-busy={props.e.state === 'sending' ? 'true' : undefined} aria-labelledby={label()}>
             <Who shown={shown()} labelId={label()} />
             {/* Its paragraphs as the server's card will have them, as text: drawn at the size it will be. */}
             <div class="item-body body clamp" data-ui="pending-body">
@@ -225,11 +301,11 @@ function PendingPost(props: { e: outbox.Entry }): JSX.Element {
 }
 
 /** The card of the activity `id`, while the store has it: one the viewer may no longer see is gone from the list by itself. */
-function Held(props: { id: string }): JSX.Element {
-    return <Show when={activity(props.id)}>{(a) => <FeedCard a={a()} />}</Show>;
+function Held(props: { id: string; compact?: boolean }): JSX.Element {
+    return <Show when={activity(props.id)}>{(a) => <FeedCard a={a()} compact={props.compact} />}</Show>;
 }
 
-export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; data: Page; main: boolean }): JSX.Element {
+export function LiveFeed(props: { kind: string; title: string; endpoint: string | null; design?: Schemas['BlockDesign'] | null; data: Page; main: boolean }): JSX.Element {
     const endpoint = props.endpoint ?? props.kind;
     const source = feedSource(props.kind, props.endpoint);
     // By Back, and by a link to a page this tab held, the feed is as it was left (what is new since comes behind
@@ -300,8 +376,20 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
     };
     const pending = () => outbox.entries().filter((e) => e.kind === 'post' && !outbox.isOwn(e.key) && takes(e)).sort((a, b) => b.at - a.at);
     return (
-        <Frame block={{ kind: props.kind, title: props.title, data: null }} renderer="feed">
-            <div class="live-feed" data-ui="feed" data-feed={props.kind} data-endpoint={endpoint}>
+        <Frame block={{ kind: props.kind, title: props.title, design: props.design, endpoint: props.endpoint, data: null }} renderer="feed" surface="canvas">
+            <div class="live-feed" data-ui="feed" data-feed={props.kind} data-endpoint={endpoint} data-feed-density={feedDensity()}>
+                <div class="feed-density-bar" data-ui="feed-density-bar">
+                    <Segmented
+                        ui="feed-density"
+                        label={t('web.feed.view.label')}
+                        value={feedDensity()}
+                        options={[
+                            { value: 'full', label: t('web.feed.view.full'), icon: LayoutListIcon, ui: 'feed-density-full' },
+                            { value: 'compact', label: t('web.feed.view.compact'), icon: Rows2Icon, ui: 'feed-density-compact' },
+                        ]}
+                        onValueChange={(v) => setFeedDensity(v === 'compact' ? 'compact' : 'full')}
+                    />
+                </div>
                 {/* What changed, said once: new posts waiting, older ones loaded, the end. */}
                 <p class="visually-hidden" role="status" aria-live="polite" data-ui="feed-status">
                     {waiting() > 0 ? t('web.feed.new', { count: waiting() }) : said()}
@@ -328,7 +416,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                             <For each={feed.state().ids}>
                                 {(id) => (
                                     <li>
-                                        <Held id={id} />
+                                        <Held id={id} compact={feedDensity() === 'compact'} />
                                     </li>
                                 )}
                             </For>

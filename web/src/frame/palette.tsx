@@ -46,6 +46,13 @@ import { Icon } from './nav';
 type Found = { people: CommandEntry[]; groups: CommandEntry[] };
 type Group = { id: string; display_name: string; handle: string | null; member_count: number };
 
+const glyphInitial = (name: string) => ([...name.trim()][0] ?? '?').toUpperCase();
+const thumbIcon = (name: string, src: string | null | undefined, shape: 'circle' | 'tile') => () => (
+    <span class={`ui-palette-thumb ${shape}`} aria-hidden="true">
+        {src ? <img src={`${src}?size=thumb`} alt="" width="40" height="40" loading="lazy" /> : glyphInitial(name)}
+    </span>
+);
+
 /** Long enough to search: counted in characters as una-rs counts them, so one emoji is one. */
 const searchable = (q: string) => [...q.trim()].length >= SEARCH_MIN_LENGTH;
 
@@ -149,8 +156,20 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
                 ]);
                 if (mine.signal.aborted) return;
                 setFound({
-                    people: people.slice(0, 8).map((p) => ({ value: `go:${profilePath(p)}`, label: p.display_name, hint: p.handle ? '@' + p.handle : undefined, found: true, icon: icon('user') })),
-                    groups: groups.items.map((g) => ({ value: `go:/groups/${g.id}`, label: g.display_name, hint: g.handle ? '@' + g.handle : undefined, found: true, icon: icon('users') })),
+                    people: people.slice(0, 8).map((p) => ({
+                        value: `go:${profilePath(p)}`,
+                        label: p.display_name,
+                        hint: p.handle ? '@' + p.handle : undefined,
+                        found: true,
+                        icon: thumbIcon(p.display_name, p.avatar, 'circle'),
+                    })),
+                    groups: groups.items.map((g) => ({
+                        value: `go:/groups/${g.id}`,
+                        label: g.display_name,
+                        hint: g.handle ? '@' + g.handle : undefined,
+                        found: true,
+                        icon: thumbIcon(g.display_name, null, 'tile'),
+                    })),
                 });
                 setWords(q);
                 setStatus('idle');

@@ -1,0 +1,31 @@
+{
+  "words": {
+    "web.discussions.categories": "Categories",
+    "web.discussions.all_categories": "All discussions"
+  },
+  "block": {
+    "kind": "discussions.categories",
+    "title": "Categories",
+    "data": [
+      {
+        "id": "10",
+        "parent_id": null,
+        "slug": "general",
+        "name": "General",
+        "description": "General discussions.",
+        "visible_to": null,
+        "position": 0,
+        "count": 14
+      },
+      {
+        "id": "11",
+        "parent_id": "10",
+        "slug": "feedback",
+        "name": "Feedback",
+        "description": "Product ideas.",
+        "visible_to": null,
+        "position": 1
+      }
+    ]
+  }
+}

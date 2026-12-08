@@ -9,11 +9,24 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
+import { t } from '../app/i18n';
+import { CardGlyph } from '../cards/glyphs';
+
+export type BlockDesign = Schemas['BlockDesign'];
 
 /** A block as a component gets it: its kind, its title in words, the endpoint's answer. */
 /** `heading` when the block's title is the page's `<h1>` (no block on the page draws its own). */
-export type Block = { kind: string; title: string; data: unknown; heading?: boolean };
-export type BlockProps = { block: Block };
+export type Block = {
+    kind: string;
+    title: string;
+    data: unknown;
+    heading?: boolean;
+    design?: BlockDesign | null;
+    endpoint?: string | null;
+    compact?: boolean;
+    full?: boolean;
+};
+export type BlockProps = { block: Block; search?: string };
 
 type Profile = Schemas['Profile'];
 type Media = Schemas['Media'];
@@ -39,6 +52,25 @@ export const itemHref = (kind: string, id: string) => `/${BASES[kind] ?? 'feed-p
 /** The day of a timestamp, as the server writes it. */
 export const day = (at: string) => at.slice(0, 10);
 
+/** Formats milliseconds as `m:ss` or `h:mm:ss` matching `duration` filter in `render.rs`. */
+export function formatDuration(ms: number | null | undefined): string {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '';
+    const totalSecs = Math.floor(ms / 1000);
+    const hours = Math.floor(totalSecs / 3600);
+    const mins = Math.floor((totalSecs % 3600) / 60);
+    const secs = totalSecs % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
+}
+
+/** Uppercase initial character matching `initial` filter in `render.rs`. */
+export function initial(name: string | null | undefined): string {
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) return '?';
+    const first = [...trimmed][0];
+    return first ? first.toUpperCase() : '?';
+}
+
 /** A media row's URL at `size`, falling back as the server's `media_src` does. */
 export function mediaSrc(m: Media | null | undefined, size: string): string {
     if (!m) return '';
@@ -51,10 +83,43 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
     return variant(size);
 }
 
-export function Frame(props: { block: Block; renderer: string; children: JSX.Element }): JSX.Element {
+export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; children: JSX.Element }): JSX.Element {
+    const d = () => props.block.design;
+    const isCanvas = () => {
+        if (props.block.compact) return false;
+        const design = d();
+        if (design?.frame?.bg === true) return false;
+        return (
+            props.surface === 'canvas' ||
+            design?.frame?.bg === false ||
+            design?.bg_hidden_on?.includes('desktop') === true
+        );
+    };
+    const hideTitle = () =>
+        d()?.frame?.title === false || d()?.title_hidden_on?.includes('desktop') === true;
+    const titleEl = () =>
+        props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
+
     return (
-        <section class={`block block-${props.renderer}`} data-kind={props.block.kind}>
-            <Show when={props.block.title}>{props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>}</Show>
+        <section
+            class={`block block-${props.renderer}`}
+            data-kind={props.block.kind}
+            data-surface={isCanvas() ? 'canvas' : undefined}
+            data-full={props.block.full ? 'true' : undefined}
+            data-compact={props.block.compact ? 'true' : undefined}
+        >
+            <Show when={props.block.title && !hideTitle()}>
+                <Show when={d()?.more_path} fallback={titleEl()}>
+                    {(more) => (
+                        <div class="block-head">
+                            {titleEl()}
+                            <a class="block-more" href={more()}>
+                                {t('web.block.see_all')}
+                            </a>
+                        </div>
+                    )}
+                </Show>
+            </Show>
             {props.children}
         </section>
     );
@@ -65,6 +130,41 @@ export function Avatar(props: { p: { avatar?: string | null } }): JSX.Element {
         <Show when={props.p.avatar}>
             <img class="avatar" src={`${props.p.avatar}?size=thumb`} alt="" width="40" height="40" />
         </Show>
+    );
+}
+
+export function CardAvatar(props: { p: { avatar?: string | null; display_name?: string | null } | null | undefined }): JSX.Element {
+    return (
+        <Show when={props.p}>
+            {(p) => (
+                <Show
+                    when={p().avatar}
+                    fallback={
+                        <span class="avatar-monogram mini" aria-hidden="true">
+                            {initial(p().display_name)}
+                        </span>
+                    }
+                >
+                    <img class="avatar mini" src={`${p().avatar}?size=thumb`} alt="" width="20" height="20" />
+                </Show>
+            )}
+        </Show>
+    );
+}
+
+export function ScoreStatic(props: { score: number }): JSX.Element {
+    return (
+        <span class="score-capsule compact static" data-ui="score-capsule">
+            <span class="score-static-icon">
+                <CardGlyph name="up" size={14} />
+            </span>
+            <span class="score-value" data-ui="score">
+                {props.score}
+            </span>
+            <span class="score-static-icon">
+                <CardGlyph name="down" size={14} />
+            </span>
+        </span>
     );
 }
 
@@ -96,15 +196,17 @@ export function Byline(props: { p: Profile | null | undefined; at: string | null
 }
 
 export function Image(props: { m: Media | null | undefined; alt: string }): JSX.Element {
+    const src = () => mediaSrc(props.m, 'large');
     return (
-        <Show when={mediaSrc(props.m, 'large')}>
-            <img src={mediaSrc(props.m, 'large')} alt={props.alt} loading="lazy" />
+        <Show when={src()}>
+            <img src={src()} alt={props.alt} loading="lazy" />
         </Show>
     );
 }
 
-/** An item's title in a list: one level under the block's title, so <h2> where that is the page's <h1>. */
-export const ItemHeading = (props: { top?: boolean; children: JSX.Element }): JSX.Element => (props.top ? <h2>{props.children}</h2> : <h3>{props.children}</h3>);
+export function ItemHeading(props: { top: boolean | undefined; class?: string; children: JSX.Element }): JSX.Element {
+    return props.top ? <h2 class={props.class}>{props.children}</h2> : <h3 class={props.class}>{props.children}</h3>;
+}
 
 export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element {
     const o = () => props.a.object;

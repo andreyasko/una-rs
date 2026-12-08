@@ -554,7 +554,7 @@ export function Thread(props: {
     );
 
     return (
-        <div class="thread" data-ui="thread" role="group" tabindex="-1" aria-label={props.title || t('web.thread.title')} ref={(el: HTMLElement) => (section = el)}>
+        <div class="comment-thread" data-ui="thread" role="group" tabindex="-1" aria-label={props.title || t('web.thread.title')} ref={(el: HTMLElement) => (section = el)}>
             <Show when={top.loaded() && top.level().entries.length === 0 && !top.fresh().length}>
                 <p class="muted" data-ui="thread-empty">
                     {t('web.thread.empty')}

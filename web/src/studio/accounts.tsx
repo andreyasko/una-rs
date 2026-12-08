@@ -123,7 +123,7 @@ export function Accounts(): JSX.Element {
                 <form class="filters" onSubmit={submit} data-ui="accounts-filter" role="search">
                     <label class="ui-field grow">
                         <span class="ui-label">{t('web.studio.accounts.q')}</span>
-                        <input class="ui-input" name="q" value={filter().q} placeholder={t('web.studio.accounts.q_hint')} data-ui="accounts-q" />
+                        <input class="ui-input small" name="q" value={filter().q} placeholder={t('web.studio.accounts.q_hint')} data-ui="accounts-q" />
                     </label>
                     <ChoiceControl
                         id="accounts-role"
@@ -131,6 +131,7 @@ export function Accounts(): JSX.Element {
                         ui="accounts-role"
                         label={t('web.studio.accounts.role')}
                         none={t('web.studio.accounts.any')}
+                        size="small"
                         choices={assignable().map((r) => ({ value: r.key, label: `${r.title} (${r.holders})` }))}
                         value={picks().role}
                         onChange={(role) => setPicks({ ...picks(), role })}
@@ -143,13 +144,14 @@ export function Accounts(): JSX.Element {
                                 ui="accounts-studio-role"
                                 label={t('web.studio.accounts.studio_role')}
                                 none={t('web.studio.accounts.any')}
+                                size="small"
                                 choices={(s().data() ?? []).map((r) => ({ value: r.key, label: `${r.title} (${r.holders})` }))}
                                 value={picks().studio_role}
                                 onChange={(studio_role) => setPicks({ ...picks(), studio_role })}
                             />
                         )}
                     </Show>
-                    <button type="submit" class="button primary" aria-disabled={busy() ? 'true' : undefined} data-ui="accounts-search">
+                    <button type="submit" class="button primary small" aria-disabled={busy() ? 'true' : undefined} data-ui="accounts-search">
                         {t('web.studio.accounts.search')}
                     </button>
                 </form>

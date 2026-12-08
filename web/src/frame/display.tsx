@@ -12,13 +12,12 @@ import { applyLocale, catalog, languages, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { loadMe, me } from '../app/session';
-import { density, setDensity, setTheme, theme, type Density, type Theme } from '../app/theme';
+import { setTheme, theme, type Theme } from '../app/theme';
 
 // Its own chunk, loaded from here and from Settings, so the first load names neither.
 const AccessChoices = lazy(() => import('./access').then((m) => ({ default: m.AccessChoices })));
 
 const THEMES: Theme[] = ['system', 'light', 'dark'];
-const DENSITIES: Density[] = ['standard', 'compact'];
 
 export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.Element {
     const changeLanguage = async (locale: string) => {
@@ -41,17 +40,6 @@ export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.E
                         <label class="choice">
                             <input type="radio" name="theme" value={value} checked={theme() === value} onChange={() => setTheme(value)} />
                             {t(`web.display.theme.${value}`)}
-                        </label>
-                    )}
-                </For>
-            </fieldset>
-            <fieldset class="choices">
-                <legend>{t('web.display.density')}</legend>
-                <For each={DENSITIES}>
-                    {(value) => (
-                        <label class="choice">
-                            <input type="radio" name="density" value={value} checked={density() === value} onChange={() => setDensity(value)} />
-                            {t(`web.display.density.${value}`)}
                         </label>
                     )}
                 </For>

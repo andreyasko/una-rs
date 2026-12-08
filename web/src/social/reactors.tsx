@@ -17,7 +17,7 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { profileHref } from '../blocks/parts';
-import { Avatar } from '../frame/frame';
+import { PersonRow } from '../rows/person-row';
 import { Sheet } from '../ui/dialog';
 import { glyph, kindName } from './actions';
 import * as api from './api';
@@ -133,17 +133,22 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
                     <ul class="reactors-list" data-ui="reactors-list">
                         <For each={listOf(at()).items} keyed={(r) => r.profile.id}>
                             {(r) => (
-                                <li class="reactor" data-ui="reactor" data-profile={r().profile.id} data-kind={r().kind} data-vt-row>
-                                    <Avatar name={r().profile.display_name} src={r().profile.avatar} />
-                                    <a class="reactor-name" href={profileHref(r().profile)} onClick={() => setOpen(false)}>
-                                        <bdi>{r().profile.display_name}</bdi>
-                                    </a>
-                                    <Show when={at() === null}>
-                                        <span class="reactor-kind" role="img" aria-label={kindName(r().kind)} title={kindName(r().kind)}>
-                                            {glyph(r().kind)}
-                                        </span>
-                                    </Show>
-                                </li>
+                                <PersonRow
+                                    class="reactor"
+                                    ui="reactor"
+                                    linkClass="reactor-name"
+                                    attrs={{ profile: r().profile.id, kind: r().kind, vtRow: true }}
+                                    profile={r().profile}
+                                    href={profileHref(r().profile)}
+                                    onNavigate={() => setOpen(false)}
+                                    trailing={
+                                        at() === null ? (
+                                            <span class="reactor-kind" role="img" aria-label={kindName(r().kind)} title={kindName(r().kind)}>
+                                                {glyph(r().kind)}
+                                            </span>
+                                        ) : undefined
+                                    }
+                                />
                             )}
                         </For>
                     </ul>

@@ -9,19 +9,20 @@ import type { JSX } from '@solidjs/web';
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/solid/segmented-control';
 import './ui.css';
 
-export type SegmentedOption = { value: string; label: string; disabled?: boolean };
+export type SegmentedOption = { value: string; label: string; icon?: () => JSX.Element; disabled?: boolean; ui?: string };
 
 export function Segmented(props: {
     label: string;
     options: SegmentedOption[];
     value?: string;
     defaultValue?: string;
+    ui?: string;
     onValueChange?: (value: string, source: string) => void;
 }): JSX.Element {
     return (
         <SegmentedControl
             class="ui-segmented"
-            data-ui="segmented"
+            data-ui={props.ui ?? 'segmented'}
             aria-label={props.label}
             value={props.value}
             defaultValue={props.defaultValue}
@@ -32,8 +33,9 @@ export function Segmented(props: {
             <SegmentedControlIndicator class="ui-segmented-indicator" />
             <For each={props.options}>
                 {(opt) => (
-                    <SegmentedControlItem class="ui-segmented-item" value={opt.value} disabled={opt.disabled}>
-                        {opt.label}
+                    <SegmentedControlItem class="ui-segmented-item" value={opt.value} disabled={opt.disabled} data-ui={opt.ui}>
+                        {opt.icon?.()}
+                        <span>{opt.label}</span>
                     </SegmentedControlItem>
                 )}
             </For>

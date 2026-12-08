@@ -15,6 +15,7 @@ import { onFrame } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
 import { ChoiceControl } from '../ui/form-controls';
+import { InlineSwitch } from '../ui/switch';
 import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { ProblemNote, when } from './load';
@@ -78,9 +79,10 @@ function emptyField(): DraftField {
 }
 
 function statusChip(status: TypeManifestStatus): string {
-    if (status === 'published') return 'chip accent';
-    if (status === 'discarded') return 'chip warn';
-    return 'chip';
+    if (status === 'published') return 'u-pill ok';
+    if (status === 'discarded') return 'u-pill danger';
+    if (status === 'draft') return 'u-pill accent';
+    return 'u-pill';
 }
 
 function shortDigest(digest: string): string {
@@ -366,6 +368,7 @@ export function CustomTypes(): JSX.Element {
                     id="types-status"
                     ui="types-status"
                     label={t('web.studio.types.filter_status')}
+                    size="small"
                     choices={[
                         { value: '', label: t('web.studio.types.all_statuses') },
                         ...STATUSES.map((s) => ({ value: s, label: statusLabel(s) })),
@@ -480,17 +483,13 @@ export function CustomTypes(): JSX.Element {
                                             </button>
                                         </Show>
                                         <Show when={m.status === 'published' && canToggle()}>
-                                            <button
-                                                type="button"
-                                                class="button ghost small"
-                                                data-ui="type-toggle-disabled"
+                                            <InlineSwitch
+                                                ui="type-toggle-disabled"
+                                                label={m.disabled ? t('web.studio.types.enable') : t('web.studio.types.disable')}
+                                                checked={!m.disabled}
                                                 disabled={acting()}
-                                                onClick={() => void toggleDisabled(m)}
-                                            >
-                                                {m.disabled
-                                                    ? t('web.studio.types.enable')
-                                                    : t('web.studio.types.disable')}
-                                            </button>
+                                                onChange={() => void toggleDisabled(m)}
+                                            />
                                         </Show>
                                         <Show when={m.status === 'published'}>
                                             <button

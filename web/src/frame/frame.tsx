@@ -38,6 +38,7 @@ import { branding } from '../app/site';
 import { recall } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
 import { OnIntent } from './intent';
+import { observeStickyBar } from './sticky';
 import { reveal, StandingNotice } from './standing';
 
 // What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
@@ -97,8 +98,15 @@ const Brand = () => (
 function Bar(): JSX.Element {
     const profile = () => activeProfile();
     const unread = () => badges().notifications ?? 0;
+    const [barEl, setBarEl] = createSignal<HTMLElement | undefined>(undefined);
+    let stopSticky: (() => void) | undefined;
+    createEffect(barEl, (el) => {
+        stopSticky?.();
+        stopSticky = el ? observeStickyBar(el) : undefined;
+    });
+    onCleanup(() => stopSticky?.());
     return (
-        <header class="bar">
+        <header class="bar" ref={setBarEl}>
             <Brand />
             <Show when={layout() === 'top'}>
                 <Loading>
@@ -128,7 +136,7 @@ function Bar(): JSX.Element {
             <OnIntent
                 load={() => import('./display')}
                 button={(on) => (
-                    <button type="button" class="button icon" aria-label={t('web.display.title')} aria-haspopup="dialog" data-ui="popover-trigger" {...on}>
+                    <button type="button" class="button ghost icon" aria-label={t('web.display.title')} aria-haspopup="dialog" aria-expanded="false" data-ui="popover-trigger" {...on}>
                         <Gear />
                     </button>
                 )}
@@ -187,7 +195,7 @@ function Bar(): JSX.Element {
                                 <OnIntent
                                     load={() => import('../notifications/quick')}
                                     button={(on) => (
-                                        <button type="button" class="button icon bell-button" aria-label={bellLabel()} aria-haspopup="dialog" data-ui="bell-trigger" {...on}>
+                                        <button type="button" class="button ghost icon bell-button" aria-label={bellLabel()} aria-haspopup="dialog" aria-expanded="false" data-ui="bell-trigger" {...on}>
                                             {bell()}
                                         </button>
                                     )}

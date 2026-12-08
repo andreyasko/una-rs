@@ -5,7 +5,8 @@
  * or font size (those stay in src/ui/controls.css and src/ui/ui.css).
  */
 
-.ui-lab { max-inline-size: 1080px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding-block-end: var(--space-7); }
+.ui-lab { max-inline-size: 1080px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding-block-end: var(--space-7); min-inline-size: 0; }
+.ui-lab > *, .ui-lab-stage > *, .ui-lab-section > * { min-inline-size: 0; }
 
 .ui-lab-head { display: grid; }
 .ui-lab-head h1 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.02em; }
@@ -33,14 +34,15 @@
 .ui-lab-section-head p { margin: 0; color: var(--muted); font-size: var(--text-s); }
 
 .ui-specimen {
-    background: var(--surface); border-radius: var(--radius-l); box-shadow: var(--shadow-card);
-    padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
+    background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+    padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-inline-size: 0;
 }
 .ui-specimen-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .ui-specimen-head h2 { margin: 0; font-size: var(--text-m); }
 .ui-specimen-desc { margin: 2px 0 0; font-size: var(--text-s); color: var(--muted); }
 .ui-specimen-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
-.ui-specimen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.ui-specimen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-inline-size: 0; }
+.ui-specimen-body > * { min-inline-size: 0; }
 .ui-specimen-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ui-specimen-stack { display: grid; gap: var(--space-3); max-inline-size: 460px; }
 .ui-specimen-foot {
@@ -52,7 +54,7 @@
 .ui-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--space-4); }
 .ui-compare-col {
     background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-4);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; min-inline-size: 0;
 }
 .ui-compare-col-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ui-compare-col-head h3 { margin: 0; font-size: var(--text-m); }
@@ -76,7 +78,7 @@
 }
 .ui-mcp-log code { font-family: var(--font-mono); }
 
-.ui-matrix-scroll { overflow-x: auto; overscroll-behavior-inline: contain; }
+.ui-matrix-scroll { overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%; contain: inline-size; }
 .ui-matrix { inline-size: 100%; border-collapse: collapse; font-size: var(--text-s); }
 .ui-matrix th, .ui-matrix td { padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
 .ui-matrix thead th { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
@@ -120,7 +122,7 @@
 .ui-sketch-card figcaption strong { color: var(--fg); }
 .ui-sketch-card figcaption code { font-family: var(--font-mono); font-size: var(--text-xs); }
 /* The diagrams' text is 10.5–12 units in an 800-unit viewBox: drawn no narrower than 920px it stays at 12px or more, and a narrow card scrolls it sideways. */
-.ui-sketch-scroll { overflow-x: auto; overscroll-behavior-inline: contain; }
+.ui-sketch-scroll { overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%; contain: inline-size; }
 .ui-sketch-svg { display: block; inline-size: 100%; min-inline-size: 920px; block-size: auto; color: var(--fg); }
 
 .ui-sketch-svg .sk-panel { fill: color-mix(in srgb, var(--surface) 88%, transparent); stroke: var(--line-strong); stroke-width: 1.25; stroke-dasharray: 4 3; }
@@ -187,7 +189,7 @@
 ::view-transition-old(vt-lab-head), ::view-transition-old(vt-lab-bar) { display: none; }
 
 /* Cross-project reference (reference.ts, reference-table.tsx). */
-.ui-ref-scroll { overflow-x: auto; overscroll-behavior-inline: contain; }
+.ui-ref-scroll { overflow-x: auto; overscroll-behavior-inline: contain; max-inline-size: 100%; contain: inline-size; }
 .ui-ref-table td, .ui-ref-table th[scope='row'] { min-inline-size: 120px; }
 .ui-ref-table th[scope='row'] { font-weight: 600; }
 .ui-ref-note { display: block; margin-block-start: 2px; font-weight: 400; color: var(--muted); font-size: var(--text-xs); }

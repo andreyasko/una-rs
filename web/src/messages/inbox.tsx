@@ -130,7 +130,9 @@ function Row(props: { c: Conversation; me: string | null; open: boolean }): JSX.
                         <ContextChip c={props.c} />
                         <Show when={props.c.viewer.starred}>
                             <span class="inbox-star" title={t('web.messages.starred')} aria-label={t('web.messages.starred')}>
-                                ★
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                                    <path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9z" />
+                                </svg>
                             </span>
                         </Show>
                         <Show when={props.c.viewer.muted}>

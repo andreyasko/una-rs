@@ -30,6 +30,7 @@ pub struct ItemStats {
     pub reactions: i32,
     pub reposts: i32,
     pub views: i64,
+    pub score: i32,
 }
 
 /// The posted or reposted item.
@@ -112,6 +113,7 @@ pub(crate) struct Row {
     reactions: i32,
     reposts: i32,
     views: i64,
+    vote_score: i32,
     doc_version: i64,
 }
 
@@ -120,7 +122,7 @@ pub(crate) const COLUMNS: &str = "a.id, a.verb, a.actor_id, a.actor_hidden, a.ob
      a.pinned_at IS NOT NULL AS pinned, a.sticky_at IS NOT NULL AS sticky, \
      a.promoted_at IS NOT NULL AS promoted, a.created_at, \
      c.kind, c.author_id, c.anonymous, c.audience, c.context_id, c.published_at, c.comments_enabled, \
-     s.comments, s.reactions, s.reposts, s.views, COALESCE(d.version, 0) AS doc_version";
+     s.comments, s.reactions, s.reposts, s.views, (s.score_up - s.score_down) AS vote_score, COALESCE(d.version, 0) AS doc_version";
 
 /// Activities with their item (`c`), its counts and its document version.
 pub(crate) const FROM: &str = " FROM activities a JOIN content c ON c.id = a.object_id \
@@ -148,7 +150,7 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
                   a.promoted_at IS NOT NULL AS "promoted!", a.created_at,
                   c.kind, c.author_id AS "author_id: Id", c.anonymous, c.audience AS "audience: Audience",
                   c.context_id AS "context_id: Id", c.published_at, c.comments_enabled,
-                  s.comments, s.reactions, s.reposts, s.views, COALESCE(d.version, 0) AS "doc_version!"
+                  s.comments, s.reactions, s.reposts, s.views, (s.score_up - s.score_down) AS "vote_score!", COALESCE(d.version, 0) AS "doc_version!"
            FROM activities a JOIN content c ON c.id = a.object_id JOIN content_stats s ON s.content_id = c.id
            LEFT JOIN content_docs d ON d.content_id = c.id
            WHERE a.id = ANY($1)"#,
@@ -166,6 +168,7 @@ struct Live {
     favorites: HashSet<Id>,
     reposted: HashSet<Id>,
     voted: HashMap<Id, Id>,
+    votes: HashMap<Id, i16>,
 }
 
 impl Live {
@@ -184,6 +187,9 @@ impl Live {
                UNION ALL
                SELECT 'f', f.profile_id, f.content_id, NULL, NULL, NULL
                FROM favorites f WHERE f.profile_id = ANY($1) AND f.content_id = ANY($2)
+               UNION ALL
+               SELECT 'k', k.profile_id, k.target_id, NULL, NULL, k.value::bigint
+               FROM votes k WHERE k.profile_id = ANY($1) AND k.target_id = ANY($2)
                UNION ALL
                SELECT 's', a.actor_id, a.object_id, NULL, NULL, NULL
                FROM activities a WHERE a.verb = 'reposted' AND a.actor_id = ANY($1) AND a.object_id = ANY($2)
@@ -219,6 +225,11 @@ impl Live {
                 }
                 "s" => {
                     live.entry(who).or_default().reposted.insert(id);
+                }
+                "k" => {
+                    if let Some(v) = row.n.and_then(|n| i16::try_from(n).ok()) {
+                        live.entry(who).or_default().votes.insert(id, v);
+                    }
                 }
                 "v" => {
                     if let Some(option) = row.other {
@@ -408,6 +419,7 @@ async fn seen_by<'a>(
         favorites,
         reposted,
         voted,
+        votes,
     } = ctx
         .acting
         .and_then(|me| live.get(&me))
@@ -423,7 +435,7 @@ async fn seen_by<'a>(
         &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
         crate::permissions::MODERATE,
     );
-    let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites);
+    let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites, votes);
     Ok(Seen {
         ctx,
         reposted,
@@ -483,6 +495,7 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
                 reactions: r.reactions,
                 reposts: r.reposts,
                 views: r.views,
+                score: r.vote_score,
             },
             published_at: r.published_at,
             viewer: seen.marks.viewer(

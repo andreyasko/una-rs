@@ -149,7 +149,7 @@ export function ItemEdit(props: { shown: Shown; done: () => void }): JSX.Element
 export function ItemActions(props: { shown: Shown; activity?: Activity; where: 'card' | 'page'; onEdit?: () => void }): JSX.Element {
     const viewer = (): api.ItemViewer | null => {
         const may = props.shown.may;
-        return may && { reaction: props.shown.mine.reaction, favorited: props.shown.mine.favorited, can_react: may.react, can_comment: may.comment, can_edit: may.edit, can_delete: may.remove };
+        return may && { reaction: props.shown.mine.reaction, vote: props.shown.mine.vote, favorited: props.shown.mine.favorited, can_react: may.react, can_comment: may.comment, can_edit: may.edit, can_delete: may.remove };
     };
     const href = () => itemPath(props.shown.kind, props.shown.id);
     return (
@@ -169,7 +169,7 @@ export function ItemActions(props: { shown: Shown; activity?: Activity; where: '
                         id={props.shown.id}
                         what="item"
                         viewer={v()}
-                        stats={{ comments: props.shown.counts.comments, reactions: props.shown.counts.reactions, reposts: props.shown.counts.reposts ?? undefined }}
+                        stats={{ comments: props.shown.counts.comments, reactions: props.shown.counts.reactions, reposts: props.shown.counts.reposts ?? undefined, score: props.shown.counts.score }}
                         activity={props.activity?.viewer ? { id: props.activity.id, reposted: props.activity.viewer.reposted, can_repost: props.activity.viewer.can_repost } : null}
                         votes={props.where === 'page' && props.shown.kind === 'discussion'}
                         favorites

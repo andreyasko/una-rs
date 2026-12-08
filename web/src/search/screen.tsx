@@ -33,7 +33,8 @@ import { recall, remember } from '../app/storage';
 import { useTitle } from '../frame/title';
 import { GroupCard } from '../groups/list';
 import type { Group } from '../groups/model';
-import { Face, kindName, When } from '../member/parts';
+import { CardGlyph, kindGlyph } from '../cards/glyphs';
+import { kindName, When } from '../member/parts';
 import { profilePath } from '../app/embedded';
 import { PeopleList } from '../profiles/people-list';
 import type { After } from '../rows/logic';
@@ -284,7 +285,7 @@ function PeopleRows(props: { rows: Row[]; label: string; onGone: (id: string) =>
 
 function GroupRows(props: { rows: Group[]; label: string }): JSX.Element {
     return (
-        <ul class="group-cards" aria-label={props.label} data-ui="search-groups">
+        <ul class="profile-grid" aria-label={props.label} data-ui="search-groups">
             <For each={props.rows}>{(g) => <GroupCard group={g} row={g} onSettled={joined} />}</For>
         </ul>
     );
@@ -415,7 +416,7 @@ function Marked(props: { text: string; words: string[] }): JSX.Element {
     return <For each={marked(props.text, props.words)}>{(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}</For>;
 }
 
-/** Found items: each its kind, its title (or its words) as the link to its page, its words, who and when. */
+/** Found items: Archetype 4 48px horizontal search rows with 40x40 10px-rounded thumb, single-line title, snippet & meta. */
 function Hits(props: { rows: HitRow[]; words: string[]; label: string; ref?: (el: HTMLUListElement) => void }): JSX.Element {
     return (
         <ul class="search-hits" aria-label={props.label} ref={props.ref}>
@@ -424,33 +425,39 @@ function Hits(props: { rows: HitRow[]; words: string[]; label: string; ref?: (el
                     const lead = r.title || r.text;
                     return (
                         <li class="search-hit" data-ui="search-hit" data-id={r.id} data-kind={r.kind}>
-                            <span class="chip search-hit-kind">{kindName(r.kind)}</span>
-                            <Show when={r.href} fallback={<span class="search-hit-link">{<Marked text={lead} words={props.words} />}</span>}>
-                                {(href) => (
-                                    <a class={`search-hit-link${r.title ? ' title' : ' words'}`} href={href()}>
-                                        <Marked text={lead} words={props.words} />
-                                    </a>
-                                )}
-                            </Show>
-                            <Show when={r.title && r.text}>
-                                <p class="search-hit-text">
-                                    <Marked text={r.text} words={props.words} />
-                                </p>
-                            </Show>
-                            <span class="search-hit-who muted small" data-vt-row>
-                                <Show when={r.author} fallback={t('web.item.anonymous')}>
-                                    {(a) => (
-                                        <a class="search-hit-author" href={profilePath(a())}>
-                                            <Face p={a() as Schemas['Profile']} />
-                                            {a().display_name}
+                            <span class="search-hit-thumb u-media-well" aria-hidden="true">
+                                <Show when={r.author?.avatar} fallback={<CardGlyph name={kindGlyph(r.kind)} size={18} />}>
+                                    {(src) => <img src={`${src()}?size=thumb`} alt="" width="40" height="40" loading="lazy" />}
+                                </Show>
+                            </span>
+                            <div class="search-hit-body">
+                                <Show when={r.href} fallback={<span class="search-hit-link">{<Marked text={lead} words={props.words} />}</span>}>
+                                    {(href) => (
+                                        <a class={`search-hit-link${r.title ? ' title' : ' words'}`} href={href()}>
+                                            <Marked text={lead} words={props.words} />
                                         </a>
                                     )}
                                 </Show>
-                                <Show when={r.at}>
-                                    {' · '}
-                                    <When at={r.at} />
+                                <Show when={r.title && r.text}>
+                                    <p class="search-hit-text">
+                                        <Marked text={r.text} words={props.words} />
+                                    </p>
                                 </Show>
-                            </span>
+                                <div class="search-hit-meta" data-vt-row>
+                                    <span class="u-pill search-hit-kind">{kindName(r.kind)}</span>
+                                    <Show when={r.author} fallback={<span>{t('web.item.anonymous')}</span>}>
+                                        {(a) => (
+                                            <a class="search-hit-author" href={profilePath(a())}>
+                                                {a().display_name}
+                                            </a>
+                                        )}
+                                    </Show>
+                                    <Show when={r.at}>
+                                        <span aria-hidden="true">·</span>
+                                        <When at={r.at} />
+                                    </Show>
+                                </div>
+                            </div>
                         </li>
                     );
                 }}

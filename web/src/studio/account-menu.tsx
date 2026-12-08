@@ -10,15 +10,16 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import type { Opened } from '../frame/intent';
+import { Glyph } from '../ui/glyphs';
 import { Menu, type MenuEntry } from '../ui/menu';
 
 export function StudioAccountMenu(props: { me: Me; trigger: JSX.Element; label: string; opened: Opened }): JSX.Element {
     const navigate = useNavigate();
     const entries = (): MenuEntry[] => [
-        { kind: 'link', href: '/', label: t('web.studio.back_to_site') },
-        { kind: 'link', href: '/settings/security', label: t('web.studio.account_security') },
+        { kind: 'link', href: '/', label: t('web.studio.back_to_site'), icon: () => <Glyph name="arrow-left" size={18} /> },
+        { kind: 'link', href: '/settings/security', label: t('web.studio.account_security'), icon: () => <Glyph name="shield" size={18} /> },
         { kind: 'separator' },
-        { kind: 'action', value: 'sign-out', label: t('menu.sign_out'), destructive: true },
+        { kind: 'action', value: 'sign-out', label: t('menu.sign_out'), icon: () => <Glyph name="log-out" size={18} />, destructive: true },
     ];
     return (
         <Menu

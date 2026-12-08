@@ -129,7 +129,7 @@ export async function settingsChecks(t) {
     await js('history.back()');
     const backed = await until(`location.pathname === '/settings' && ${ui('checkup')}`, 8000);
     await js('history.forward()');
-    const forward = await until(`location.pathname === '/settings/account' && ${ui('settings-account')}`, 8000);
+    const forward = await until(`location.pathname === '/settings/account' && ${ui('settings-email-address')}`, 8000);
     check(s, 'Back and Forward move between the checkup and a section', backed && forward, await where());
 
     // Language and theme, saved as they change.

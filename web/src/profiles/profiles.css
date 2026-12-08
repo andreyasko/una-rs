@@ -19,12 +19,12 @@
 .profile-actions .profile-more { margin-inline-start: auto; }
 .profile-sent { font-size: var(--text-s); }
 .profile-friends { block-size: 32px; }
-.profile-sections, .profile-kinds { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); border-block-end: 1px solid var(--line); padding-block-end: var(--space-2); }
-.profile-sections a { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 36px; padding: 0 var(--space-3); border-radius: var(--radius-full); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); }
-.profile-sections a:hover { background: var(--surface-2); }
-.profile-sections a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
-.profile-sections[data-has-indicator] a[aria-current='page'] { background: transparent; }
-.profile-kinds { border: 0; padding: 0; }
+.profile-sections, .profile-kinds { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); border-block-end: 1px solid var(--line); padding: var(--space-1) var(--space-1) var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) 0; }
+.profile-sections a { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full); color: var(--muted); text-decoration: none; font-weight: 500; font-size: var(--text-s); transition: background var(--dur-fast), color var(--dur-fast); }
+.profile-sections a:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
+.profile-sections a[aria-current='page'], .profile-sections a[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
+.profile-sections[data-has-indicator] a[aria-current='page'], .profile-sections[data-has-indicator] a[aria-current='page']:hover { background: transparent; color: var(--accent-strong); }
+.profile-kinds { border: 0; padding: var(--space-1); margin: calc(-1 * var(--space-1)); }
 .profile-count { color: var(--muted); font-weight: 500; }
 .profile-section { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .profile-section > .block-title { margin: 0; }
@@ -34,14 +34,8 @@
 .profile-list { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .profile-list .form-error, .profile-list .muted { margin: 0; }
 
-/* People: the profile's connections, the People page and its search. */
+/* People: shared base row styles in rows/rows.css. */
 .people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.person { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
-.person-words { display: grid; min-inline-size: 0; }
-.person-name { color: var(--fg); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.person-name:hover { text-decoration: underline; }
-.person .handle, .person-note { font-size: var(--text-s); overflow-wrap: anywhere; }
-.person .handle { color: var(--muted); }
 .people-page { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .people-search { margin: 0; }
 

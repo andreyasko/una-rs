@@ -159,7 +159,7 @@ export const ITEM_BLOCKS: Record<string, string | null> = {
     'events.view': 'event',
 };
 
-export type Counts = { reactions: number; comments: number; reposts: number | null; views: number | null };
+export type Counts = { reactions: number; comments: number; reposts: number | null; views: number | null; score: number | null };
 export type May = { edit: boolean; remove: boolean; comment: boolean; react: boolean };
 
 /** An item as its page and its card show it, from whichever answer carried it. */
@@ -192,17 +192,18 @@ export type Shown = {
     whole: boolean;
 };
 
-export type Mine = { reaction: string | null; favorited: boolean };
-type ViewerLike = { can_edit?: boolean; can_delete?: boolean; can_comment?: boolean; can_react?: boolean; reaction?: string | null; favorited?: boolean; rsvp?: string | null } | null | undefined;
-const mine = (v: ViewerLike): Mine => ({ reaction: v?.reaction ?? null, favorited: v?.favorited === true });
+export type Mine = { reaction: string | null; vote: number | null; favorited: boolean };
+type ViewerLike = { can_edit?: boolean; can_delete?: boolean; can_comment?: boolean; can_react?: boolean; reaction?: string | null; vote?: number | null; favorited?: boolean; rsvp?: string | null } | null | undefined;
+const mine = (v: ViewerLike): Mine => ({ reaction: v?.reaction ?? null, vote: typeof v?.vote === 'number' ? v.vote : null, favorited: v?.favorited === true });
 const may = (v: ViewerLike): May | null => (v ? { edit: v.can_edit === true, remove: v.can_delete === true, comment: v.can_comment === true, react: v.can_react === true } : null);
 
-type StatsLike = { reactions?: number; comments?: number; replies?: number; reposts?: number; views?: number } | null | undefined;
+type StatsLike = { reactions?: number; comments?: number; replies?: number; reposts?: number; views?: number; score?: number } | null | undefined;
 const counts = (s: StatsLike): Counts => ({
     reactions: s?.reactions ?? 0,
     comments: s?.comments ?? s?.replies ?? 0,
     reposts: typeof s?.reposts === 'number' ? s.reposts : null,
     views: typeof s?.views === 'number' ? s.views : null,
+    score: typeof s?.score === 'number' ? s.score : null,
 });
 
 /** What a feed holds of an item: its card. */

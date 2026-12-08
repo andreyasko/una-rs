@@ -27,11 +27,12 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { navigate } from '../app/router';
 import { Prompt } from '../ui/dialog';
+import { PersonRow } from '../rows/person-row';
 import * as api from './api';
 import { FoundList, FoundRow, savedList, searchList, Unsave } from './found';
 import { detailsMay, type Conversation, type Message } from './model';
 import { PeoplePicker } from './people';
-import { Face, nameOf, profilePath } from './parts';
+import { nameOf, profilePath } from './parts';
 import { conversationPath, DETAILS_TABS, detailsPath, inboxPath, type DetailsTab } from './routes';
 import { dropRow } from './store';
 
@@ -245,13 +246,13 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
                 </form>
             </Show>
             <div class="details-switches">
-                <label class="choice">
-                    <input type="checkbox" role="switch" data-ui="details-mute" checked={props.c.viewer.muted} onChange={() => void toggle('muted')} />
-                    {t('web.messages.mute')}
+                <label class="ui-switch-row">
+                    <span class="ui-switch-label">{t('web.messages.mute')}</span>
+                    <input type="checkbox" role="switch" class="ui-switch" data-ui="details-mute" checked={props.c.viewer.muted} onChange={() => void toggle('muted')} />
                 </label>
-                <label class="choice">
-                    <input type="checkbox" role="switch" data-ui="details-star" checked={props.c.viewer.starred} onChange={() => void toggle('starred')} />
-                    {t('web.messages.star')}
+                <label class="ui-switch-row">
+                    <span class="ui-switch-label">{t('web.messages.star')}</span>
+                    <input type="checkbox" role="switch" class="ui-switch" data-ui="details-star" checked={props.c.viewer.starred} onChange={() => void toggle('starred')} />
                 </label>
             </div>
             <div class="details-row">
@@ -304,26 +305,31 @@ function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) =>
                 <ul class="details-members" data-ui="details-members">
                     <For each={members()}>
                         {(m) => (
-                            <li data-ui="details-member" data-id={m.profile.id}>
-                                <a href={profilePath(m.profile)}>
-                                    <Face p={m.profile} size="small" />
-                                    <span>{m.profile.id === me() ? t('web.messages.you') : m.profile.display_name}</span>
-                                </a>
-                                <span class="details-member-end">
-                                    <Show when={m.role === 'owner' || m.moderator}>
-                                        <span class="chip" data-ui="details-role">
-                                            {t(m.role === 'owner' ? 'web.messages.role.owner' : 'web.messages.role.moderator')}
-                                        </span>
-                                    </Show>
-                                    <Show when={may().remove && m.profile.id !== me()}>
-                                        <button type="button" class="button ghost icon small" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                                                <path d="M18 6 6 18M6 6l12 12" />
-                                            </svg>
-                                        </button>
-                                    </Show>
-                                </span>
-                            </li>
+                            <PersonRow
+                                ui="details-member"
+                                attrs={{ id: m.profile.id }}
+                                profile={m.profile}
+                                avatarSize="xs"
+                                showOnline={m.profile.id !== me()}
+                                href={profilePath(m.profile)}
+                                label={m.profile.id === me() ? t('web.messages.you') : m.profile.display_name}
+                                trailing={
+                                    <span class="details-member-end">
+                                        <Show when={m.role === 'owner' || m.moderator}>
+                                            <span class="chip" data-ui="details-role">
+                                                {t(m.role === 'owner' ? 'web.messages.role.owner' : 'web.messages.role.moderator')}
+                                            </span>
+                                        </Show>
+                                        <Show when={may().remove && m.profile.id !== me()}>
+                                            <button type="button" class="button ghost icon small" data-ui="details-remove" aria-label={t('web.messages.remove_who', { name: m.profile.display_name })} title={t('web.messages.remove')} onClick={() => setAsking({ kind: 'remove', who: m.profile })}>
+                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                                    <path d="M18 6 6 18M6 6l12 12" />
+                                                </svg>
+                                            </button>
+                                        </Show>
+                                    </span>
+                                }
+                            />
                         )}
                     </For>
                 </ul>

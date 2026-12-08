@@ -14,6 +14,7 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button ghost` | No fill or line until hovered: toolbars, rows, the bar, the social bar. |
 | `button danger` | The danger colour, for what can't be undone. |
 | `button link` | Words in the link colour, no box: a button inside text or a list row. |
+| `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent or primary), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
 | `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
@@ -84,11 +85,15 @@ Rules:
   the bottom above the tab bar on a phone) whose kind is an icon as well as
   its words; an error stays until it is closed.
 - **Blocks, as UNA's.** Cards and blocks are 60% white over the page
-  (`--block`; zinc-800 at 60% in dark), 22 px corners (`--radius-card`, 18
-  compact) and UNA's shadow: a faint inner rim and a soft drop in six layers
-  (`--shadow-card`). Menus, popovers and dialogs are opaque white (zinc-800
-  in dark) with UNA's and NEO's popover shadow (`--shadow-2`), 20 px corners
-  for menus and 24 for dialogs; menu rows are 44 px with 12 px corners.
+  (`--block`; zinc-800 at 60% in dark), shadow-only (`border: 0`) with 20 px
+  corners (`--radius-card`, 16 compact) and UNA's shadow: a faint inner rim
+  and a soft drop (`--shadow-card`). Menus, popovers and dialogs are opaque
+  white (zinc-800 in dark) with shadow Stacks (`--shadow-2`, `--shadow-modal`),
+  20 px (16 compact) corners for menus and popovers, 24 px (20 compact) for
+  dialogs; menu rows are 44 px (40 compact) with 12 px (10 compact) corners
+  and a synchronized 150 ms sliding highlight glider; dialog scrims use
+  black/45% (light) / black/72% (dark) with a subtle 2 px backdrop blur;
+  open popover triggers hold soft accent wash + accent ink.
 - **The reference.** `/ui/reference` and the first table of each `/ui`
   section record UNA's, NEO's and una-rs's values side by side and the common
   default (`web/src/showcase/reference.ts`). Change a default there and here
@@ -183,9 +188,9 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    36 / 44 / 64 / 96 / 160 / 320`, plugging the 44→96 gap at its geometric
    mean `64 px`, 100% native Tailwind v3/v4 classes).
 2. **Optional `compact` density for fine pointers (`desktop` / mouse).**
-   Stored in `localStorage` as `una.density` (`'compact'`), applied before
-   first paint as `data-density="compact"` on `<html>` (`index.html`), and
-   toggled in the Display popover (`src/frame/display.tsx`) and Account
+   Stored in `localStorage` as `bx-density` (`'compact' | 'default'`, with legacy `una.density` fallback), applied before
+   first paint as `data-density="compact"` on `<html>` (`index.html`), synced across tabs on `storage`, and
+   toggled via the **Compact mode** switch in the Accessibility / Display popover (`src/frame/access.tsx`) and Account
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
@@ -196,7 +201,7 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    - **Typography & spacing:** body `14 px` with a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
      12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
-     `--card-pad: 16px`, `--radius-card: 18px`).
+     `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).
 
 Documented visually with interactive specimens and sketch diagrams in the
 non-production `/ui/sizing` section (`web/src/showcase/sections/sizing.tsx`).

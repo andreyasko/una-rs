@@ -22,6 +22,7 @@ pub struct CategoryRef {
     pub id: Id,
     pub slug: String,
     pub name: String,
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -30,6 +31,7 @@ pub struct DiscussionStats {
     pub replies: i32,
     pub reactions: i32,
     pub views: i64,
+    pub score: i32,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -116,6 +118,7 @@ pub(crate) struct Row {
     pub(crate) comments: i32,
     pub(crate) reactions: i32,
     pub(crate) views: i64,
+    pub(crate) score: i32,
 }
 
 impl Row {
@@ -142,7 +145,8 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
                   d.last_reply_by AS "last_reply_by: Id", d.last_activity_at,
                   c.author_id AS "author_id: Id", c.audience AS "audience: Audience",
                   c.context_id AS "context_id: Id", c.featured_at IS NOT NULL AS "featured!",
-                  c.created_at, c.updated_at, s.comments, s.reactions, s.views
+                  c.created_at, c.updated_at, s.comments, s.reactions, s.views,
+                  (s.score_up - s.score_down) AS "score!"
            FROM discussions d JOIN content c ON c.id = d.id JOIN content_stats s ON s.content_id = d.id
            WHERE d.id = ANY($1)"#,
         &raw,
@@ -253,6 +257,7 @@ pub(crate) async fn hydrate(
                         id: c.id,
                         slug: c.slug.clone(),
                         name: c.name.clone(),
+                        icon: c.icon.clone(),
                     }),
                 pinned: r.pinned,
                 locked: r.locked,
@@ -264,6 +269,7 @@ pub(crate) async fn hydrate(
                     replies: r.comments,
                     reactions: r.reactions,
                     views: r.views,
+                    score: r.score,
                 },
                 poll: loaded.poll(r.id),
                 links: loaded.links(r.id),

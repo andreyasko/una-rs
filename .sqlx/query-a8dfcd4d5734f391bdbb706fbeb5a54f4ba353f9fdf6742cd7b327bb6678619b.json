@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE discussion_categories\n           SET parent_id = $2, slug = $3::text, name = $4, description = $5, visible_to = $6, position = $7\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", parent_id AS \"parent_id: Id\", slug::text AS \"slug!\", name,\n                     description, visible_to, position",
+  "query": "UPDATE discussion_categories\n           SET parent_id = $2, slug = $3::text, name = $4, description = $5, icon = $6, visible_to = $7, position = $8\n           WHERE id = $1\n           RETURNING id AS \"id: Id\", parent_id AS \"parent_id: Id\", slug::text AS \"slug!\", name,\n                     description, icon, visible_to, position",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,17 @@
       },
       {
         "ordinal": 5,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discussion_categories",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -65,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "position",
         "type_info": "Int4",
         "origin": {
@@ -83,6 +94,7 @@
         "Text",
         "Text",
         "Text",
+        "Text",
         "TextArray",
         "Int4"
       ]
@@ -94,8 +106,9 @@
       false,
       false,
       true,
+      true,
       false
     ]
   },
-  "hash": "2fdb1fa3af4996964884609f2e0b63706c37346cbba99fdc22d53390b80476c5"
+  "hash": "a8dfcd4d5734f391bdbb706fbeb5a54f4ba353f9fdf6742cd7b327bb6678619b"
 }

@@ -28,6 +28,7 @@ import { activeProfile } from '../app/session';
 import { profileHref } from '../blocks/parts';
 import { OnIntent } from '../frame/intent';
 import { RowActions } from '../rows/actions';
+import { PersonRow } from '../rows/person-row';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { sectionPath } from './routes';
@@ -187,67 +188,71 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                                     let row: HTMLLIElement | undefined;
                                     const actions = () => memberActions(role(), self(), m);
                                     return (
-                                        <li class="group-member" data-ui="group-member" data-id={m.profile.id} data-role={m.role} data-vt-row ref={(el) => (row = el)}>
-                                            <span class="face" aria-hidden="true">
-                                                <Show when={m.profile.avatar} fallback={(m.profile.display_name.trim()[0] ?? '?').toUpperCase()}>
-                                                    <img src={`${m.profile.avatar}?size=thumb`} alt="" width="40" height="40" loading="lazy" />
-                                                </Show>
-                                            </span>
-                                            <span class="group-person">
-                                                <a class="name" href={profileHref(m.profile)}>
-                                                    {m.profile.display_name}
-                                                </a>
-                                                <span class="muted small">
+                                        <PersonRow
+                                            class="group-member"
+                                            ui="group-member"
+                                            linkClass="name"
+                                            attrs={{ id: m.profile.id, role: m.role, vtRow: true }}
+                                            ref={(el) => (row = el)}
+                                            profile={m.profile}
+                                            avatarSize="md"
+                                            href={profileHref(m.profile)}
+                                            subtitle={
+                                                <>
                                                     <Show when={m.role !== 'member' && m.status === 'active'}>
                                                         <span class="chip" data-ui="group-member-role">
                                                             {t(`web.groups.role.${m.role}`)}
-                                                        </span>{' '}
+                                                        </span>
                                                     </Show>
-                                                    {t(`web.groups.members.since.${m.status}`, { date: dateWords(m.since) })}
+                                                    <span>{t(`web.groups.members.since.${m.status}`, { date: dateWords(m.since) })}</span>
+                                                </>
+                                            }
+                                            trailing={
+                                                <span class="group-member-actions">
+                                                    <Show when={m.actions?.length}>
+                                                        <RowActions id={m.profile.id} name={m.profile.display_name} actions={m.actions} />
+                                                    </Show>
+                                                    <Show when={actions().includes('approve')}>
+                                                        <button type="button" class="button small primary" data-ui="group-approve" aria-label={t('web.groups.member.approve_who', { name: m.profile.display_name })} aria-disabled={working() ? 'true' : undefined} onClick={() => void act('approve', m)}>
+                                                            {t('web.groups.member.approve')}
+                                                        </button>
+                                                        <button type="button" class="button small" data-ui="group-decline" aria-label={t('web.groups.member.decline_who', { name: m.profile.display_name })} aria-disabled={working() ? 'true' : undefined} onClick={() => void act('decline', m)}>
+                                                            {t('web.groups.member.decline')}
+                                                        </button>
+                                                    </Show>
+                                                    <Show when={entries(m).length}>
+                                                        <OnIntent
+                                                            load={() => import('../ui/menu')}
+                                                            arrows
+                                                            button={(on) => (
+                                                                <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.groups.member.more', { name: m.profile.display_name })} {...on}>
+                                                                    <Dots />
+                                                                </button>
+                                                            )}
+                                                        >
+                                                            {(mod, focus) => (
+                                                                <mod.Menu
+                                                                    trigger={<Dots />}
+                                                                    label={t('web.groups.member.more', { name: m.profile.display_name })}
+                                                                    triggerClass="button ghost icon small"
+                                                                    entries={entries(m)}
+                                                                    onAction={(v) => choose(v as MemberAction, m, row?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null)}
+                                                                    openOnMount={focus}
+                                                                    pendingLabel={t('web.pending')}
+                                                                />
+                                                            )}
+                                                        </OnIntent>
+                                                    </Show>
                                                 </span>
-                                            </span>
-                                            <span class="group-member-actions">
-                                                <Show when={m.actions?.length}>
-                                                    <RowActions id={m.profile.id} name={m.profile.display_name} actions={m.actions} />
+                                            }
+                                            below={
+                                                <Show when={refused()?.id === m.profile.id}>
+                                                    <span class="field-error" role="alert" data-ui="group-member-error">
+                                                        {problemText(refused()?.error)}
+                                                    </span>
                                                 </Show>
-                                                <Show when={actions().includes('approve')}>
-                                                    <button type="button" class="button small primary" data-ui="group-approve" aria-label={t('web.groups.member.approve_who', { name: m.profile.display_name })} aria-disabled={working() ? 'true' : undefined} onClick={() => void act('approve', m)}>
-                                                        {t('web.groups.member.approve')}
-                                                    </button>
-                                                    <button type="button" class="button small" data-ui="group-decline" aria-label={t('web.groups.member.decline_who', { name: m.profile.display_name })} aria-disabled={working() ? 'true' : undefined} onClick={() => void act('decline', m)}>
-                                                        {t('web.groups.member.decline')}
-                                                    </button>
-                                                </Show>
-                                                <Show when={entries(m).length}>
-                                                    <OnIntent
-                                                        load={() => import('../ui/menu')}
-                                                        arrows
-                                                        button={(on) => (
-                                                            <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.groups.member.more', { name: m.profile.display_name })} {...on}>
-                                                                <Dots />
-                                                            </button>
-                                                        )}
-                                                    >
-                                                        {(mod, focus) => (
-                                                            <mod.Menu
-                                                                trigger={<Dots />}
-                                                                label={t('web.groups.member.more', { name: m.profile.display_name })}
-                                                                triggerClass="button ghost icon small"
-                                                                entries={entries(m)}
-                                                                onAction={(v) => choose(v as MemberAction, m, row?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null)}
-                                                                openOnMount={focus}
-                                                                pendingLabel={t('web.pending')}
-                                                            />
-                                                        )}
-                                                    </OnIntent>
-                                                </Show>
-                                            </span>
-                                            <Show when={refused()?.id === m.profile.id}>
-                                                <span class="field-error" role="alert" data-ui="group-member-error">
-                                                    {problemText(refused()?.error)}
-                                                </span>
-                                            </Show>
-                                        </li>
+                                            }
+                                        />
                                     );
                                 }}
                             </For>

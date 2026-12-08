@@ -28,10 +28,13 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("posts.list", "post_list"),
     ("discussions.view", "discussion"),
     ("discussions.list", "discussion_list"),
+    ("discussions.categories", "categories"),
     ("identity.profile", "profile"),
     ("identity.people", "profiles"),
     ("groups.view", "group"),
     ("groups.list", "profiles"),
+    ("albums.list", "album_list"),
+    ("events.list", "event_list"),
     ("timeline.public", "feed"),
     ("timeline.hot", "feed"),
     ("timeline.for_you", "feed"),
@@ -72,9 +75,14 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("macros.html", include_str!("../../templates/macros.html")),
     ("head.html", include_str!("../../templates/head.html")),
     ("frame.html", include_str!("../../templates/frame.html")),
+    ("activity", include_str!("../../templates/blocks/activity.html")),
     (
-        "activity",
-        include_str!("../../templates/blocks/activity.html"),
+        "album_list",
+        include_str!("../../templates/blocks/album_list.html"),
+    ),
+    (
+        "categories",
+        include_str!("../../templates/blocks/categories.html"),
     ),
     (
         "comments",
@@ -84,9 +92,10 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "discussion",
         include_str!("../../templates/blocks/discussion.html"),
     ),
+    ("discussion_list", include_str!("../../templates/blocks/discussion_list.html")),
     (
-        "discussion_list",
-        include_str!("../../templates/blocks/discussion_list.html"),
+        "event_list",
+        include_str!("../../templates/blocks/event_list.html"),
     ),
     ("feed", include_str!("../../templates/blocks/feed.html")),
     ("group", include_str!("../../templates/blocks/group.html")),
@@ -136,6 +145,7 @@ pub(crate) struct BlockView<'a> {
     pub(crate) title: String,
     pub(crate) data: &'a Value,
     pub(crate) heading: bool,
+    pub(crate) design: &'a Value,
 }
 
 /// The templates, ready to render. Made once per process.
@@ -188,6 +198,8 @@ impl Renderer {
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
         env.add_filter("day", |at: JValue| day(&text(&at)));
+        env.add_filter("duration", |ms: JValue| duration(&ms));
+        env.add_filter("initial", |name: JValue| initial(&text(&name)));
         Ok(Self { env, translate })
     }
 
@@ -333,4 +345,32 @@ fn number(n: &JValue) -> Option<String> {
 /// The day of a timestamp (`2026-11-21T10:20:30Z` → `2026-11-21`).
 pub(crate) fn day(at: &str) -> String {
     at.get(..10).unwrap_or(at).to_owned()
+}
+
+/// Formats milliseconds as `m:ss` or `h:mm:ss` for video duration pills.
+pub(crate) fn duration(ms: &JValue) -> String {
+    let Ok(ms) = i64::try_from(ms.clone()) else {
+        return String::new();
+    };
+    if ms <= 0 {
+        return String::new();
+    }
+    let total_secs = ms / 1000;
+    let hours = total_secs / 3600;
+    let mins = (total_secs % 3600) / 60;
+    let secs = total_secs % 60;
+    if hours > 0 {
+        format!("{hours}:{mins:02}:{secs:02}")
+    } else {
+        format!("{mins}:{secs:02}")
+    }
+}
+
+/// Uppercase initial character for avatar/card monograms.
+pub(crate) fn initial(name: &str) -> String {
+    name.trim()
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".to_owned())
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 'f' AS \"kind!\", content_id AS \"id!: Id\", NULL::smallint AS val\n                   FROM favorites WHERE profile_id = $1 AND content_id = ANY($2)\n                   UNION ALL\n                   SELECT 'v', target_id, value\n                   FROM votes WHERE profile_id = $1 AND target_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "val",
+        "type_info": "Int2",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b3fc6ed8bb53eaa8e50a62962afbdcefe52e7055b7a52b328785a3d525c0e92a"
+}

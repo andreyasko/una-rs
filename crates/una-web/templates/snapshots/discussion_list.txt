@@ -1,26 +1,64 @@
 <section class="block block-discussion_list" data-kind="discussions.list">
   <h2 class="block-title">
     "Discussions"
-  <ul class="cards">
+  <ul class="discussion-rows">
     <li>
-      <article class="discussion item" data-id="202">
-        <h3>
-          <a href="/discussions/202">
-            "What next?"
-        <p class="text">
-          "What do you think?"
-        <p class="byline">
-          <a class="author" href="/people/102">
-            "Bo <Chen>"
-          <time datetime="2026-11-19T09:00:00Z">
-            "2026-11-19"
+      <article class="discussion discussion-row item" data-id="202">
+        <div class="discussion-row-main">
+          <span class="discussion-row-avatar">
+            <span aria-hidden="true" class="avatar-monogram mini">
+              "B"
+          <div class="discussion-row-body">
+            <div class="discussion-row-top">
+              <h3 class="discussion-row-title">
+                <a href="/discussions/202">
+                  "What next?"
+            <div class="discussion-row-meta">
+              <a class="author" href="/people/102">
+                "Bo <Chen>"
+              <time datetime="2026-11-21T10:20:30Z">
+                "2026-11-21"
+              <span class="content-card-stat">
+                <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+                <span class="num">
+        <div class="discussion-row-aside">
+          <span class="compact score-capsule static" data-ui="score-capsule">
+            <span class="score-static-icon">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
+            <span class="score-value" data-ui="score">
+              "0"
+            <span class="score-static-icon">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
     <li>
-      <article class="discussion item" data-id="205">
-        <h3>
-          <a href="/discussions/205">
-            "Empty"
-        <p class="byline">
-          <a class="author" href="/people/102">
-            "Bo <Chen>"
-          <time datetime="2026-11-19T09:00:00Z">
-            "2026-11-19"
+      <article class="discussion discussion-row item" data-id="205">
+        <div class="discussion-row-main">
+          <span class="discussion-row-avatar">
+            <span aria-hidden="true" class="avatar-monogram mini">
+              "B"
+          <div class="discussion-row-body">
+            <div class="discussion-row-top">
+              <h3 class="discussion-row-title">
+                <a href="/discussions/205">
+                  "Empty"
+            <div class="discussion-row-meta">
+              <a class="author" href="/people/102">
+                "Bo <Chen>"
+              <time datetime="2026-11-21T10:20:30Z">
+                "2026-11-21"
+              <span class="content-card-stat">
+                <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+                <span class="num">
+        <div class="discussion-row-aside">
+          <span class="compact score-capsule static" data-ui="score-capsule">
+            <span class="score-static-icon">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
+            <span class="score-value" data-ui="score">
+              "0"
+            <span class="score-static-icon">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">

@@ -1,0 +1,89 @@
+{
+  "words": {},
+  "block": {
+    "kind": "albums.list",
+    "title": "Albums",
+    "data": {
+      "items": [
+        {
+          "id": "801",
+          "title": "Autumn walk",
+          "excerpt": "Foliage along the river.",
+          "preview": [
+            {
+              "id": "311",
+              "kind": "image",
+              "mime": "image/jpeg",
+              "size": 10,
+              "state": "ready",
+              "original_name": "leaf.jpg",
+              "url": "/api/v1/files/m311?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+              "download_url": "/api/v1/files/m311?disposition=attachment",
+              "variants": {
+                "medium": {
+                  "url": "/api/v1/files/m311-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                  "width": 10,
+                  "height": 10
+                }
+              },
+              "width": 10,
+              "height": 10,
+              "duration_ms": null
+            }
+          ],
+          "author": {
+            "id": "101",
+            "kind": "person",
+            "handle": "ana",
+            "display_name": "Ana Lima",
+            "about": "",
+            "status": "active",
+            "avatar": "/api/v1/images/1019",
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "stats": {
+            "items": 12,
+            "comments": 2,
+            "reactions": 0,
+            "views": 10
+          },
+          "published_at": "2026-11-18T08:00:00Z",
+          "created_at": "2026-11-18T08:00:00Z"
+        },
+        {
+          "id": "802",
+          "title": "Empty album",
+          "excerpt": "",
+          "preview": [],
+          "author": {
+            "id": "102",
+            "kind": "person",
+            "handle": null,
+            "display_name": "Bo Chen",
+            "about": "",
+            "status": "active",
+            "avatar": null,
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "stats": {
+            "items": 0,
+            "comments": 0,
+            "reactions": 0,
+            "views": 0
+          },
+          "published_at": null,
+          "created_at": "2026-11-19T08:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+}

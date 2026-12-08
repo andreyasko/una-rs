@@ -14,6 +14,7 @@ import { send } from '../app/send';
 import { ChoiceControl } from '../ui/form-controls';
 import { FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
+import { ManageActions, ManageThumb, type ManageAction } from './manage';
 
 type Workflow = Schemas['AdminWorkflow'];
 type WorkflowDetail = Schemas['AdminWorkflowDetail'];
@@ -29,9 +30,11 @@ type DetailState = { loading: true } | { detail: WorkflowDetail } | { error: unk
 type ApprovalModal = { wf: Workflow; approve: boolean };
 
 function statusChip(status: WorkflowStatus): string {
-    if (status === 'failed') return 'chip warn';
-    if (status === 'running' || status === 'waiting') return 'chip accent';
-    return 'chip';
+    if (status === 'failed') return 'u-pill danger';
+    if (status === 'completed') return 'u-pill ok';
+    if (status === 'running') return 'u-pill accent';
+    if (status === 'waiting') return 'u-pill warn';
+    return 'u-pill';
 }
 
 function formatJson(raw: string | null | undefined): string {
@@ -236,6 +239,7 @@ export function Workflows(): JSX.Element {
                         ui="workflows-status"
                         label={t('web.studio.jobs.status')}
                         none={t('web.studio.jobs.every_status')}
+                        size="small"
                         choices={STATUSES.map((s) => ({ value: s, label: t(`web.studio.workflows.status.${s}`) }))}
                         value={filters().status}
                         onChange={(v) => changeFilters({ status: v as '' | WorkflowStatus })}
@@ -245,6 +249,7 @@ export function Workflows(): JSX.Element {
                         ui="workflows-wait-kind"
                         label={t('web.studio.workflows.wait_kind')}
                         none={t('web.studio.jobs.every_status')}
+                        size="small"
                         choices={WAIT_KINDS.map((k) => ({ value: k, label: t(`web.studio.workflows.wait.${k}`) }))}
                         value={filters().wait_kind}
                         onChange={(v) => changeFilters({ wait_kind: v })}
@@ -255,6 +260,7 @@ export function Workflows(): JSX.Element {
                             ui="workflows-kind"
                             label={t('web.studio.jobs.kind')}
                             none={t('web.studio.jobs.every_kind')}
+                            size="small"
                             choices={kindChoices()}
                             value={filters().kind}
                             onChange={(v) => changeFilters({ kind: v })}
@@ -281,124 +287,137 @@ export function Workflows(): JSX.Element {
                         when={items().length > 0}
                         fallback={<p class="muted" data-ui="workflows-empty">{t('web.studio.workflows.empty')}</p>}
                     >
-                        <div class="table-scroll">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">{t('web.studio.jobs.kind')}</th>
-                                        <th scope="col">{t('web.studio.jobs.status')}</th>
-                                        <th scope="col">{t('web.studio.workflows.state')}</th>
-                                        <th scope="col">{t('web.studio.jobs.updated')}</th>
-                                        <th scope="col">
-                                            <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <For each={items()}>
-                                        {(wf) => {
-                                            const active = () => wf.status === 'running' || wf.status === 'waiting';
-                                            const waitingApproval = () =>
-                                                wf.status === 'waiting' && wf.wait_kind === 'approval' && !!wf.wait_step && !!wf.wait_digest;
-                                            const expanded = () => open() === wf.id;
-                                            return (
-                                                <>
-                                                    <tr data-ui="workflow-row" data-workflow={wf.id}>
-                                                        <th scope="row">
-                                                            <code class="wrap">{wf.kind}</code>
-                                                            <Show when={wf.unique_key}>
-                                                                <span class="muted block">{wf.unique_key}</span>
-                                                            </Show>
-                                                        </th>
-                                                        <td>
-                                                            <span class="chips">
-                                                                <span class={statusChip(wf.status)}>
-                                                                    {t(`web.studio.workflows.status.${wf.status}`)}
+                        <div class="manage-wrap">
+                            <div class="table-scroll">
+                                <table class="table manage-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">{t('web.studio.jobs.kind')}</th>
+                                            <th scope="col">{t('web.studio.jobs.status')}</th>
+                                            <th scope="col">{t('web.studio.workflows.state')}</th>
+                                            <th scope="col">{t('web.studio.jobs.updated')}</th>
+                                            <th scope="col" class="end">
+                                                <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <For each={items()}>
+                                            {(wf) => {
+                                                const active = () => wf.status === 'running' || wf.status === 'waiting';
+                                                const waitingApproval = () =>
+                                                    wf.status === 'waiting' && wf.wait_kind === 'approval' && !!wf.wait_step && !!wf.wait_digest;
+                                                const expanded = () => open() === wf.id;
+                                                const actions = (): ManageAction[] => {
+                                                    const out: ManageAction[] = [
+                                                        {
+                                                            id: 'details',
+                                                            label: t(expanded() ? 'web.studio.jobs.hide' : 'web.studio.jobs.details'),
+                                                            icon: 'view',
+                                                            expanded: expanded(),
+                                                            ui: 'workflow-detail-toggle',
+                                                            onClick: () => toggleDetail(wf.id),
+                                                        },
+                                                    ];
+                                                    if (waitingApproval()) {
+                                                        out.push({
+                                                            id: 'approve',
+                                                            label: t('web.studio.workflows.approve'),
+                                                            icon: 'check',
+                                                            ui: 'workflow-approve',
+                                                            onClick: () => {
+                                                                setDialogError(null);
+                                                                setReviewing({ wf, approve: true });
+                                                            },
+                                                        });
+                                                        out.push({
+                                                            id: 'reject',
+                                                            label: t('web.studio.workflows.reject'),
+                                                            icon: 'x',
+                                                            danger: true,
+                                                            ui: 'workflow-reject',
+                                                            onClick: () => {
+                                                                setDialogError(null);
+                                                                setReviewing({ wf, approve: false });
+                                                            },
+                                                        });
+                                                    }
+                                                    if (active()) {
+                                                        out.push({
+                                                            id: 'cancel',
+                                                            label: t('web.studio.workflows.cancel'),
+                                                            icon: 'delete',
+                                                            danger: true,
+                                                            ui: 'workflow-cancel',
+                                                            onClick: () => {
+                                                                setDialogError(null);
+                                                                setCancelling(wf);
+                                                            },
+                                                        });
+                                                    }
+                                                    return out;
+                                                };
+                                                return (
+                                                    <>
+                                                        <tr data-ui="workflow-row" data-workflow={wf.id}>
+                                                            <th scope="row" class="manage-primary-cell">
+                                                                <div class="manage-cell-main">
+                                                                    <ManageThumb name={wf.kind} category="extensions" />
+                                                                    <div class="manage-copy">
+                                                                        <div class="manage-title">
+                                                                            <code class="wrap">{wf.kind}</code>
+                                                                        </div>
+                                                                        <Show when={wf.unique_key}>
+                                                                            <div class="manage-sub">{wf.unique_key}</div>
+                                                                        </Show>
+                                                                    </div>
+                                                                </div>
+                                                            </th>
+                                                            <td data-label={t('web.studio.jobs.status')}>
+                                                                <span class="chips">
+                                                                    <span class={statusChip(wf.status)}>
+                                                                        {t(`web.studio.workflows.status.${wf.status}`)}
+                                                                    </span>
+                                                                    <Show when={wf.wait_kind}>
+                                                                        {(wk) => (
+                                                                            <span class="u-pill">
+                                                                                {t(`web.studio.workflows.wait.${wk()}`)}
+                                                                            </span>
+                                                                        )}
+                                                                    </Show>
                                                                 </span>
-                                                                <Show when={wf.wait_kind}>
-                                                                    {(wk) => (
-                                                                        <span class="chip">
-                                                                            {t(`web.studio.workflows.wait.${wk()}`)}
-                                                                        </span>
-                                                                    )}
+                                                            </td>
+                                                            <td data-label={t('web.studio.workflows.state')}>
+                                                                <Show when={wf.error}>
+                                                                    <span class="job-error muted">{wf.error}</span>
                                                                 </Show>
-                                                            </span>
-                                                        </td>
-                                                        <td>
-                                                            <Show when={wf.error}>
-                                                                <span class="job-error muted">{wf.error}</span>
-                                                            </Show>
-                                                            <Show when={!wf.error && wf.wait_step}>
-                                                                <span class="muted">
-                                                                    <code>{wf.wait_step}</code>
-                                                                    <Show when={wf.wait_key}> · <code>{wf.wait_key}</code></Show>
-                                                                    <Show when={wf.wake_at}> · {when(wf.wake_at, locale())}</Show>
-                                                                </span>
-                                                            </Show>
-                                                        </td>
-                                                        <td class="nowrap muted">{when(wf.updated_at, locale())}</td>
-                                                        <td class="row-actions">
-                                                            <button
-                                                                type="button"
-                                                                class="button small"
-                                                                aria-expanded={expanded() ? 'true' : 'false'}
-                                                                data-ui="workflow-detail-toggle"
-                                                                onClick={() => toggleDetail(wf.id)}
-                                                            >
-                                                                {t(expanded() ? 'web.studio.jobs.hide' : 'web.studio.jobs.details')}
-                                                            </button>
-                                                            <Show when={waitingApproval()}>
-                                                                <button
-                                                                    type="button"
-                                                                    class="button primary small"
-                                                                    data-ui="workflow-approve"
-                                                                    onClick={() => {
-                                                                        setDialogError(null);
-                                                                        setReviewing({ wf, approve: true });
-                                                                    }}
-                                                                >
-                                                                    {t('web.studio.workflows.approve')}
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    class="button small"
-                                                                    data-ui="workflow-reject"
-                                                                    onClick={() => {
-                                                                        setDialogError(null);
-                                                                        setReviewing({ wf, approve: false });
-                                                                    }}
-                                                                >
-                                                                    {t('web.studio.workflows.reject')}
-                                                                </button>
-                                                            </Show>
-                                                            <Show when={active()}>
-                                                                <button
-                                                                    type="button"
-                                                                    class="button small"
-                                                                    data-ui="workflow-cancel"
-                                                                    onClick={() => {
-                                                                        setDialogError(null);
-                                                                        setCancelling(wf);
-                                                                    }}
-                                                                >
-                                                                    {t('web.studio.workflows.cancel')}
-                                                                </button>
-                                                            </Show>
-                                                        </td>
-                                                    </tr>
-                                                    <Show when={expanded()}>
-                                                        <tr class="audit-detail">
-                                                            <td colspan={5}>
-                                                                <WorkflowDetailView state={details()[wf.id]} locale={locale()} />
+                                                                <Show when={!wf.error && wf.wait_step}>
+                                                                    <span class="muted">
+                                                                        <code>{wf.wait_step}</code>
+                                                                        <Show when={wf.wait_key}> · <code>{wf.wait_key}</code></Show>
+                                                                        <Show when={wf.wake_at}> · {when(wf.wake_at, locale())}</Show>
+                                                                    </span>
+                                                                </Show>
+                                                            </td>
+                                                            <td class="nowrap muted" data-label={t('web.studio.jobs.updated')}>{when(wf.updated_at, locale())}</td>
+                                                            <td class="end manage-actions-cell">
+                                                                <ManageActions actions={actions()} subject={wf.kind} />
                                                             </td>
                                                         </tr>
-                                                    </Show>
-                                                </>
-                                            );
-                                        }}
-                                    </For>
-                                </tbody>
-                            </table>
+                                                        <Show when={expanded()}>
+                                                            <tr class="audit-detail">
+                                                                <td colspan={5}>
+                                                                    <WorkflowDetailView state={details()[wf.id]} locale={locale()} />
+                                                                </td>
+                                                            </tr>
+                                                        </Show>
+                                                    </>
+                                                );
+                                            }}
+                                        </For>
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                         <Show when={next()}>
                             <div class="actions start">

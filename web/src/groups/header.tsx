@@ -169,7 +169,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
     const label = () => `group-name-${g().id}`;
 
     return (
-        <header class="group-header" data-ui="group-header" data-id={g().id} data-standing={s().kind} aria-labelledby={label()} ref={(el: HTMLElement) => (root = el)}>
+        <header class="group-header block" data-ui="group-header" data-id={g().id} data-standing={s().kind} aria-labelledby={label()} ref={(el: HTMLElement) => (root = el)}>
             <div class="group-top">
                 <GroupMark name={g().display_name} size="large" />
                 <div class="group-words">

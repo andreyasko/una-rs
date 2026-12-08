@@ -131,17 +131,16 @@ first gives the page asked for from the server its crossfade too.
 
 | Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
 |---|---|---|
-| `forward` | The main column crossfades and slides 12 px from the end side (24 px on phones), mirrored right to left. | A drill-in link (card → item, row → profile), Forward. |
-| `back` | The same, from the start side. | Back. |
-| `section forward` / `section back` | What is under a horizontal `[data-vt-nav]` (profile/group tabs, top `.sections`, phone `.tabbar`, mobile horizontal strip, `/ui`, group/search filter chips) slides 24 px horizontally over `--dur-slow` (250 ms) by tab order; the navigator stays pinned and its active indicator glides horizontally in sync. | Horizontal route navigators (`data-vt-nav`), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
-| `section forward vertical` / `section back vertical` | What sits beside a vertical `[data-vt-nav]` (desktop `.rail`, desktop User Settings `.settings-list`, desktop `.studio-rail`, Studio Settings `.settings-nav`) slides 14 px vertically over `--dur-slow` (250 ms) by item order; the navigator stays pinned and its active indicator glides vertically in sync. | Vertical route navigators (`data-vt-nav`). |
-| `same` | A calm crossfade in place (no directional slide). | `.brand` or a peer nav link when no item in that nav was active (e.g. leaving `/settings` via `.rail`), the picture viewer, marking every notification read. |
+| `forward` / `back` | No blanket root shift: the page crossfades calmly in place (`--dur`, 200 ms) while dedicated shared-element morphs (`vt-face`/`vt-name` for person row → profile, `vt-media`/`vt-title`/`vt-who` for feed card → item, `vt-media` for image → viewer) carry the spatial continuity. | Drill-in links (card → item, row → profile), Back, Forward. |
+| `section forward` / `section back` (and `vertical`) | The persistent navigator and its surrounding header/side card stay pinned (`data-vt-active`) with its active indicator gliding in sync, while the swapped content crossfades calmly in place with no lateral or vertical shift. | Horizontal and vertical route navigators (`data-vt-nav`: profile/group tabs, discussions categories, `.rail`, `.sections`, `.tabbar`, User Settings, Studio, `/ui`, group/search filter chips), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
+| `same` | A calm crossfade in place. | `.brand` or a peer nav link when no item in that nav was active (e.g. leaving `/settings` via `.rail`), the picture viewer, marking every notification read. |
 | `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
 
-Durations and easing are the tokens': `--dur` (200 ms) for route crossfades
-and morphs, `--dur-slow` (280 ms) for directional `section` tab slides so
-horizontal motion reads smoothly rather than snapping, with `--ease`
-(`cubic-bezier(0.22, 1, 0.36, 1)`). The frame's pictures don't animate at all.
+Durations and easing are the tokens': `--dur` (200 ms, `--ease`
+`cubic-bezier(0.22, 1, 0.36, 1)`) for in-place crossfades and dedicated
+shared-element morphs. Blanket root slides/shifts are intentionally avoided;
+screens opt into dedicated morphs where a concrete element travels between views.
+The frame's pictures don't animate at all.
 
 **The frame stays put.** While a transition runs (`:root[data-vt]`), the
 bar (`vt-bar`), the rail (`vt-rail`) and the phone bar (`vt-tabbar`) are

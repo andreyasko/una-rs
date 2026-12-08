@@ -226,7 +226,7 @@ function LanguageList(props: { languages: Languages; reload: () => Promise<void>
                     {t('web.studio.languages.list')}
                 </h2>
                 <Show when={may(me(), 'addLanguage')}>
-                    <button type="button" class="button primary" data-ui="language-add" onClick={() => setAdding(true)}>
+                    <button type="button" class="button primary small" data-ui="language-add" onClick={() => setAdding(true)}>
                         {t('web.studio.languages.add')}
                     </button>
                 </Show>
@@ -550,6 +550,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                     ui="words-language"
                     label={t('web.studio.languages.language')}
                     required
+                    size="small"
                     choices={props.all.map((l) => ({ value: l.locale, label: l.title }))}
                     value={locale()}
                     onChange={props.onPick}
@@ -558,13 +559,14 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
             <div class="filters words-filters">
                 <label class="ui-field grow">
                     <span class="ui-label">{t('web.studio.languages.search')}</span>
-                    <input class="ui-input" type="search" data-ui="words-search" maxlength={200} value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder={t('web.studio.languages.search_hint')} />
+                    <input class="ui-input small" type="search" data-ui="words-search" maxlength={200} value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder={t('web.studio.languages.search_hint')} />
                 </label>
                 <ChoiceControl
                     id="words-module"
                     ui="words-module"
                     label={t('web.studio.languages.module')}
                     none={t('web.studio.languages.every_module')}
+                    size="small"
                     choices={(modules.data() ?? []).map((m) => ({ value: m.module, label: `${moduleWords(m.module)} (${m.keys})` }))}
                     value={module()}
                     onChange={setModule}
@@ -574,6 +576,7 @@ function Words(props: { language: Language; all: Language[]; onPick: (locale: st
                     ui="words-state"
                     label={t('web.studio.languages.show')}
                     required
+                    size="small"
                     choices={(['all', 'missing', 'overridden', 'orphaned'] as KeyState[]).map((s) => ({ value: s, label: t(`web.studio.languages.state.${s}`) }))}
                     value={state()}
                     onChange={(s) => setState(s as KeyState)}

@@ -328,6 +328,7 @@ export function Revisions(props: {
                         id="rev-status"
                         ui="revisions-status"
                         label={t('web.studio.revisions.filter_status')}
+                        size="small"
                         choices={[
                             { value: '', label: t('web.studio.revisions.all_statuses') },
                             ...STATUSES.map((s) => ({ value: s, label: statusLabel(s) })),

@@ -18,7 +18,7 @@
  */
 import { createSignal, createUniqueId, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get } from '../app/api';
+import { get, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { olderPath } from '../member/model';
@@ -28,7 +28,7 @@ import './profiles.css';
 
 type Page = { items: api.ProfileRow[]; next_cursor: string | null };
 
-export function People(props: { title: string; endpoint: string | null; data: Page; search: boolean }): JSX.Element {
+export function People(props: { title: string; endpoint: string | null; data: Page; search: boolean; compact?: boolean; design?: Schemas['BlockDesign'] | null }): JSX.Element {
     const [items, setItems] = createSignal<api.ProfileRow[]>(props.data.items);
     const [next, setNext] = createSignal<string | null>(props.data.next_cursor);
     const [loading, setLoading] = createSignal(false);
@@ -56,7 +56,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
             setNext(page.next_cursor);
             setSaid(t('web.profile.list.loaded', { count: added.length }));
             const first = added[0];
-            if (first) queueMicrotask(() => requestAnimationFrame(() => list?.querySelector<HTMLElement>(`[data-id="${CSS.escape(first.id)}"] a`)?.focus()));
+            if (first) queueMicrotask(() => requestAnimationFrame(() => list?.querySelector<HTMLElement>(`[data-id="${CSS.escape(first.id)}"] a.name, [data-id="${CSS.escape(first.id)}"] a`)?.focus()));
         } catch (e) {
             setFailed(e);
         } finally {
@@ -92,13 +92,25 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
         }, 300);
     };
 
+    const surface = () => (!props.compact && props.design?.frame?.bg !== true ? 'canvas' : undefined);
+    const hideTitle = () => props.design?.frame?.title === false || props.design?.title_hidden_on?.includes('desktop') === true;
+
     return (
-        <section class="block block-people" data-kind="identity.people">
-            <Show when={props.title}>
-                <h2 class="block-title">{props.title}</h2>
+        <section class="block block-people" data-kind="identity.people" data-surface={surface()} data-compact={props.compact ? 'true' : undefined}>
+            <Show when={props.title && !hideTitle()}>
+                <Show when={props.design?.more_path} fallback={<h2 class="block-title">{props.title}</h2>}>
+                    {(more) => (
+                        <div class="block-head">
+                            <h2 class="block-title">{props.title}</h2>
+                            <a class="block-more" href={more()}>
+                                {t('web.block.see_all')}
+                            </a>
+                        </div>
+                    )}
+                </Show>
             </Show>
             <div class="people-page" data-ui="people" ref={(el: HTMLDivElement) => (list = el)}>
-                <Show when={props.search}>
+                <Show when={props.search && !props.compact}>
                     <div class="ui-field people-search" role="search">
                         <label class="ui-label" for={field}>
                             {t('web.people.search')}
@@ -119,7 +131,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                     fallback={
                         <>
                             <Show when={items().length} fallback={<p class="muted">{t('web.feed.empty')}</p>}>
-                                <PeopleList rows={items()} view={view} onGone={gone} />
+                                <PeopleList rows={items()} view={view} compact={props.compact} onGone={gone} />
                             </Show>
                             <Show when={next()}>
                                 <div class="feed-more">
@@ -133,7 +145,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                 >
                     {(people) => (
                         <Show when={people().length} fallback={<p class="muted" data-ui="people-none">{t('web.people.none', { query: query().trim() })}</p>}>
-                            <PeopleList rows={people()} view={view} onGone={gone} label={t('web.people.results')} />
+                            <PeopleList rows={people()} view={view} compact={props.compact} onGone={gone} label={t('web.people.results')} />
                         </Show>
                     )}
                 </Show>

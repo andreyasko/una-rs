@@ -1,0 +1,10 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% set hx = "h2" if block.heading else "h3" %}
+{% call m.frame(block, "album_list", "canvas") %}<ul class="card-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for a in d.items %}<li>
+<article class="item album u-card content-card" data-id="{{ a.id }}">
+<a class="content-card-media u-media-well" href="{{ item_href("album", a.id) }}" tabindex="-1" aria-hidden="true">{% set cover = a.preview[0] if a.preview and a.preview|length > 0 else none %}{% set src = media_src(cover, "medium") if cover else "" %}{% if src %}<img src="{{ src }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ m.glyph("imgs", 24) }}</span>{% endif %}{% if a.stats and a.stats.items > 0 %}<span class="u-duration-badge">{{ m.glyph("imgs", 12) }}<span class="num">{{ a.stats.items }}</span></span>{% endif %}</a>
+<div class="content-card-body"><{{ hx }} class="content-card-title"><a href="{{ item_href("album", a.id) }}">{{ a.title }}</a></{{ hx }}>{% if a.excerpt %}<p class="content-card-excerpt">{{ a.excerpt }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if a.author %}{{ m.card_avatar(a.author) }}<a class="author" href="{{ profile_href(a.author) }}">{{ a.author.display_name }}</a>{% endif %}{% set at = a.published_at or a.created_at %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{% if a.stats and a.stats.comments > 0 %}<span class="content-card-stat">{{ m.glyph("msg", 14) }}<span class="num">{{ a.stats.comments }}</span></span>{% endif %}</div>
+</article>
+</li>{% endfor %}</ul>{% endcall %}

@@ -21,6 +21,7 @@ import { Tabs } from '../ui/tabs';
 import { may } from './access';
 import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
+import { ManageActions, ManageBulkBar, ManageThumb, type ManageAction } from './manage';
 import { Workflows } from './workflows';
 
 type Job = Schemas['AdminJob'];
@@ -62,9 +63,9 @@ function queryParams(f: Filters): URLSearchParams {
 }
 
 function statusChip(status: JobStatus): string {
-    if (status === 'dead') return 'chip warn';
-    if (status === 'running') return 'chip accent';
-    return 'chip';
+    if (status === 'dead') return 'u-pill danger';
+    if (status === 'running') return 'u-pill accent';
+    return 'u-pill';
 }
 
 function formatPayload(raw: string): string {
@@ -104,6 +105,7 @@ function JobQueue(): JSX.Element {
     const [details, setDetails] = createSignal<Record<string, DetailState>>({});
     const [confirming, setConfirming] = createSignal<ConfirmTarget | null>(null);
     const [confirmError, setConfirmError] = createSignal<unknown>(null);
+    const [selected, setSelected] = createSignal<Set<string>>(new Set());
 
     const locale = () => catalog()?.locale ?? 'en';
     const formatNum = (n: number) => new Intl.NumberFormat(locale()).format(n);
@@ -136,6 +138,7 @@ function JobQueue(): JSX.Element {
     const refreshAll = async () => {
         setDetails({});
         setOpen(null);
+        setSelected(new Set<string>());
         await Promise.all([overview.reload(), fetchPage(filters(), false)]);
     };
 
@@ -264,6 +267,35 @@ function JobQueue(): JSX.Element {
             .map((k) => ({ value: k, label: k }));
     };
 
+    const selectable = () => items().filter((j) => j.status !== 'running');
+    const toggleOne = (id: string) =>
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    const toggleAll = () => {
+        const all = selectable();
+        setSelected(selected().size === all.length && all.length > 0 ? new Set<string>() : new Set(all.map((j) => j.id)));
+    };
+    const retrySelected = () => {
+        const ids = [...selected()];
+        if (ids.length === 0) return;
+        void runAction(async () => {
+            await Promise.all(ids.map((id) => send('POST', `/admin/jobs/${encodeURIComponent(id)}/retry`)));
+            notify({ title: t('web.studio.jobs.retry_done'), kind: 'success' });
+        });
+    };
+    const forgetSelected = () => {
+        const ids = [...selected()];
+        if (ids.length === 0) return;
+        void runAction(async () => {
+            await Promise.all(ids.map((id) => send('DELETE', `/admin/jobs/${encodeURIComponent(id)}`)));
+            notify({ title: t('web.studio.jobs.forget_done'), kind: 'success' });
+        });
+    };
+
     const narrowed = () => !!(filters().status || filters().kind);
 
     return (
@@ -366,13 +398,14 @@ function JobQueue(): JSX.Element {
                                             ui="jobs-pause-select"
                                             label={t('web.studio.jobs.kind')}
                                             none={t('web.studio.jobs.pause_choose')}
+                                            size="small"
                                             choices={pausableChoices()}
                                             value={pausePick()}
                                             onChange={setPausePick}
                                         />
                                         <button
                                             type="button"
-                                            class="button"
+                                            class="button small"
                                             aria-disabled={acting() || !pausePick() ? 'true' : undefined}
                                             data-ui="jobs-pause"
                                             onClick={pauseKind}
@@ -396,6 +429,7 @@ function JobQueue(): JSX.Element {
                         ui="jobs-status"
                         label={t('web.studio.jobs.status')}
                         none={t('web.studio.jobs.every_status')}
+                        size="small"
                         choices={STATUSES.map((s) => ({ value: s, label: t(`web.studio.jobs.status.${s}`) }))}
                         value={filters().status}
                         onChange={(v) => changeFilters({ status: isStatus(v) ? v : '' })}
@@ -405,6 +439,7 @@ function JobQueue(): JSX.Element {
                         ui="jobs-kind"
                         label={t('web.studio.jobs.kind')}
                         none={t('web.studio.jobs.every_kind')}
+                        size="small"
                         choices={kindChoices()}
                         value={filters().kind}
                         onChange={(kind) => changeFilters({ kind })}
@@ -430,90 +465,123 @@ function JobQueue(): JSX.Element {
 
             <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="jobs-empty">{t('web.studio.jobs.empty')}</p>}>
-                    <div class="table-scroll card flush" aria-busy={busy() ? 'true' : undefined}>
-                        <table class="table" data-ui="jobs">
-                            <thead>
-                                <tr>
-                                    <th scope="col">{t('web.studio.jobs.kind')}</th>
-                                    <th scope="col">{t('web.studio.jobs.status')}</th>
-                                    <th scope="col" class="num">{t('web.studio.jobs.attempts')}</th>
-                                    <th scope="col">{t('web.studio.jobs.run_at')}</th>
-                                    <th scope="col">{t('web.studio.jobs.error')}</th>
-                                    <th scope="col" class="end">{t('web.studio.jobs.actions')}</th>
-                                </tr>
-                            </thead>
-                            <For each={items()}>
-                                {(job) => {
-                                    const state = () => details()[job.id];
-                                    const isOpen = () => open() === job.id;
-                                    return (
-                                        <tbody>
-                                            <tr data-ui="job-row" data-status={job.status} data-kind={job.kind}>
-                                                <td>
-                                                    <button
-                                                        type="button"
-                                                        class="button link"
-                                                        aria-expanded={isOpen() ? 'true' : 'false'}
-                                                        aria-controls={`job-${job.id}`}
-                                                        data-ui="job-inspect"
-                                                        onClick={() => toggleDetail(job.id)}
-                                                    >
-                                                        <code>{job.kind}</code>
-                                                    </button>
-                                                    <div class="muted">
-                                                        <code>{job.id}</code>
-                                                    </div>
-                                                </td>
-                                                <td class="nowrap">
-                                                    <span class={statusChip(job.status)}>{t(`web.studio.jobs.status.${job.status}`)}</span>
-                                                </td>
-                                                <td class="num nowrap">
-                                                    {job.attempts}/{job.max_attempts}
-                                                </td>
-                                                <td class="nowrap muted">{when(job.run_at, locale())}</td>
-                                                <td>
-                                                    <Show when={job.last_error} fallback={<span class="muted">{t('web.studio.jobs.no_error')}</span>}>
-                                                        <span class="job-error">{job.last_error}</span>
-                                                    </Show>
-                                                </td>
-                                                <td class="end row-actions">
-                                                    <Show when={job.status !== 'running'}>
-                                                        <button
-                                                            type="button"
-                                                            class="button small"
-                                                            aria-disabled={acting() ? 'true' : undefined}
-                                                            data-ui="job-retry"
-                                                            onClick={() => retryOne(job)}
-                                                        >
-                                                            {t('web.studio.jobs.retry')}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            class="button danger small"
-                                                            aria-disabled={acting() ? 'true' : undefined}
-                                                            data-ui="job-forget"
-                                                            onClick={() => {
-                                                                setConfirmError(null);
-                                                                setConfirming({ scope: 'one', job });
-                                                            }}
-                                                        >
-                                                            {t('web.studio.jobs.forget')}
-                                                        </button>
-                                                    </Show>
-                                                </td>
-                                            </tr>
-                                            <tr id={`job-${job.id}`} hidden={!isOpen()} class="audit-detail">
-                                                <td colspan={6}>
-                                                    <Show when={isOpen()}>
-                                                        <JobDetailView state={state()} locale={locale()} />
-                                                    </Show>
-                                                </td>
-                                            </tr>
-                                        </tbody>
-                                    );
-                                }}
-                            </For>
-                        </table>
+                    <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
+                        <button type="button" class="button primary small" data-ui="jobs-bulk-retry" aria-disabled={acting() ? 'true' : undefined} onClick={retrySelected}>
+                            {t('web.studio.jobs.retry_selected')}
+                        </button>
+                        <button type="button" class="button danger small" data-ui="jobs-bulk-forget" aria-disabled={acting() ? 'true' : undefined} onClick={forgetSelected}>
+                            {t('web.studio.jobs.forget_selected')}
+                        </button>
+                    </ManageBulkBar>
+                    <div class="manage-wrap card flush" aria-busy={busy() ? 'true' : undefined}>
+                        <div class="table-scroll">
+                            <table class="table manage-table" data-ui="jobs">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">
+                                            <input
+                                                type="checkbox"
+                                                class="manage-check"
+                                                aria-label={t('web.manage.select_all')}
+                                                checked={selectable().length > 0 && selected().size === selectable().length}
+                                                disabled={selectable().length === 0}
+                                                onChange={toggleAll}
+                                            />
+                                        </th>
+                                        <th scope="col">{t('web.studio.jobs.kind')}</th>
+                                        <th scope="col">{t('web.studio.jobs.status')}</th>
+                                        <th scope="col" class="num">{t('web.studio.jobs.attempts')}</th>
+                                        <th scope="col">{t('web.studio.jobs.run_at')}</th>
+                                        <th scope="col">{t('web.studio.jobs.error')}</th>
+                                        <th scope="col" class="end">{t('web.studio.jobs.actions')}</th>
+                                    </tr>
+                                </thead>
+                                <For each={items()}>
+                                    {(job) => {
+                                        const state = () => details()[job.id];
+                                        const isOpen = () => open() === job.id;
+                                        const isSel = () => selected().has(job.id);
+                                        const actions = (): ManageAction[] =>
+                                            job.status === 'running'
+                                                ? []
+                                                : [
+                                                      { id: 'retry', label: t('web.studio.jobs.retry'), icon: 'retry', disabled: acting(), ui: 'job-retry', onClick: () => retryOne(job) },
+                                                      {
+                                                          id: 'forget',
+                                                          label: t('web.studio.jobs.forget'),
+                                                          icon: 'delete',
+                                                          danger: true,
+                                                          disabled: acting(),
+                                                          ui: 'job-forget',
+                                                          onClick: () => {
+                                                              setConfirmError(null);
+                                                              setConfirming({ scope: 'one', job });
+                                                          },
+                                                      },
+                                                  ];
+                                        return (
+                                            <tbody>
+                                                <tr data-ui="job-row" data-status={job.status} data-kind={job.kind} data-selected={isSel() ? 'true' : undefined}>
+                                                    <td>
+                                                        <Show when={job.status !== 'running'}>
+                                                            <input
+                                                                type="checkbox"
+                                                                class="manage-check"
+                                                                aria-label={t('web.manage.select_row', { name: job.kind })}
+                                                                checked={isSel()}
+                                                                onChange={() => toggleOne(job.id)}
+                                                            />
+                                                        </Show>
+                                                    </td>
+                                                    <td class="manage-primary-cell">
+                                                        <div class="manage-cell-main">
+                                                            <ManageThumb name={job.kind} category="system" />
+                                                            <div class="manage-copy">
+                                                                <button
+                                                                    type="button"
+                                                                    class="button link"
+                                                                    aria-expanded={isOpen() ? 'true' : 'false'}
+                                                                    aria-controls={`job-${job.id}`}
+                                                                    data-ui="job-inspect"
+                                                                    onClick={() => toggleDetail(job.id)}
+                                                                >
+                                                                    <code>{job.kind}</code>
+                                                                </button>
+                                                                <div class="manage-sub">
+                                                                    <code>{job.id}</code>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td class="nowrap" data-label={t('web.studio.jobs.status')}>
+                                                        <span class={statusChip(job.status)}>{t(`web.studio.jobs.status.${job.status}`)}</span>
+                                                    </td>
+                                                    <td class="num nowrap" data-label={t('web.studio.jobs.attempts')}>
+                                                        {job.attempts}/{job.max_attempts}
+                                                    </td>
+                                                    <td class="nowrap muted" data-label={t('web.studio.jobs.run_at')}>{when(job.run_at, locale())}</td>
+                                                    <td data-label={t('web.studio.jobs.error')}>
+                                                        <Show when={job.last_error} fallback={<span class="muted">{t('web.studio.jobs.no_error')}</span>}>
+                                                            <span class="job-error">{job.last_error}</span>
+                                                        </Show>
+                                                    </td>
+                                                    <td class="end manage-actions-cell">
+                                                        <ManageActions actions={actions()} subject={job.kind} />
+                                                    </td>
+                                                </tr>
+                                                <tr id={`job-${job.id}`} hidden={!isOpen()} class="audit-detail">
+                                                    <td colspan={7}>
+                                                        <Show when={isOpen()}>
+                                                            <JobDetailView state={state()} locale={locale()} />
+                                                        </Show>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        );
+                                    }}
+                                </For>
+                            </table>
+                        </div>
                     </div>
                 </Show>
             </Show>

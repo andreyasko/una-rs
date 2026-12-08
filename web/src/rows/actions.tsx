@@ -41,11 +41,19 @@ const Dots = () => (
     </svg>
 );
 
+const Cross = () => (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+    </svg>
+);
+
 export function RowActions(props: {
     /** The row's profile or group. */
     id: string;
     name: string;
     actions: RowAction[] | undefined;
+    layout?: 'row' | 'card' | 'sidebar';
     /** The row leaves the list (Dismiss). */
     onGone?: () => void;
     /** What an action settled at, and the answer, for what the list keeps of it (a group joined). */
@@ -55,7 +63,18 @@ export function RowActions(props: {
     const [busy, setBusy] = createSignal(false);
     const [asking, setAsking] = createSignal<{ a: RowAction; opener: HTMLElement | null } | null>(null);
     let root: HTMLSpanElement | undefined;
-    const parts = () => split(actions(), props.id);
+    const isSidebar = () => props.layout === 'sidebar';
+    const parts = () => {
+        if (!isSidebar()) return split(actions(), props.id);
+        const known = actions().filter((a) => step(a.action, a.state, props.id) !== null);
+        const dismiss = known.find((a) => a.action === 'identity.dismiss') ?? null;
+        const others = known.filter((a) => a.action !== 'identity.dismiss');
+        return {
+            inline: others.slice(0, 1),
+            menu: others.slice(1),
+            dismiss,
+        };
+    };
 
     /** `a` shown as `after`: in its new state, or taken off the row. */
     const put = (a: RowAction, after: After) =>
@@ -103,8 +122,14 @@ export function RowActions(props: {
         }
     }
 
+    const btnSize = () => (isSidebar() ? 'mini' : 'small');
+    const dismissAction = () => {
+        const p = parts();
+        return 'dismiss' in p ? p.dismiss : null;
+    };
+
     return (
-        <span class="row-actions" data-ui="row-actions" ref={(el: HTMLSpanElement) => (root = el)}>
+        <span class="row-actions" data-ui="row-actions" data-layout={props.layout ?? undefined} ref={(el: HTMLSpanElement) => (root = el)}>
             {/* By name, so a button whose state changes is the same button and keeps focus. */}
             <For each={parts().inline.map((a) => a.action)}>
                 {(name) => (
@@ -112,7 +137,7 @@ export function RowActions(props: {
                         {(a) => (
                             <button
                                 type="button"
-                                class={`button small${a().pressed ? '' : ' primary'}`}
+                                class={`button ${btnSize()}${a().pressed ? '' : ' primary'}`}
                                 data-ui="row-action"
                                 data-action={a().action}
                                 data-state={a().state}
@@ -127,12 +152,28 @@ export function RowActions(props: {
                     </Show>
                 )}
             </For>
+            <Show when={dismissAction()}>
+                {(d) => (
+                    <button
+                        type="button"
+                        class="button ghost icon mini"
+                        data-ui="row-action"
+                        data-action={d().action}
+                        data-state={d().state}
+                        aria-label={t(d().named_key, { name: props.name })}
+                        aria-disabled={busy() ? 'true' : undefined}
+                        onClick={() => void press(d(), false)}
+                    >
+                        <Cross />
+                    </button>
+                )}
+            </Show>
             <Show when={parts().menu.length}>
                 <OnIntent
                     load={() => import('../ui/menu')}
                     arrows
                     button={(on) => (
-                        <button type="button" class="button ghost icon small" data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.rows.more', { name: props.name })} {...on}>
+                        <button type="button" class={`button ghost icon ${btnSize()}`} data-ui="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-label={t('web.rows.more', { name: props.name })} {...on}>
                             <Dots />
                         </button>
                     )}
@@ -141,7 +182,7 @@ export function RowActions(props: {
                         <mod.Menu
                             trigger={<Dots />}
                             label={t('web.rows.more', { name: props.name })}
-                            triggerClass="button ghost icon small"
+                            triggerClass={`button ghost icon ${btnSize()}`}
                             entries={parts().menu.map((a) => ({ kind: 'action' as const, value: a.action, label: t(a.label_key) }))}
                             onAction={(v) => {
                                 const a = actions().find((x) => x.action === v);

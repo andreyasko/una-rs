@@ -37,6 +37,8 @@ struct FixtureBlock {
     data: Value,
     #[serde(default)]
     heading: bool,
+    #[serde(default)]
+    design: Value,
 }
 
 fn root() -> PathBuf {
@@ -71,6 +73,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 title: fixture.block.title.clone(),
                 data: &fixture.block.data,
                 heading: fixture.block.heading,
+                design: &fixture.block.design,
             },
         )
         .unwrap_or_else(|e| panic!("{renderer}: {e:#}"));

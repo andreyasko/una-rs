@@ -38,6 +38,7 @@ import { drawable, holdView, keepView, noNetwork, readView, viewNow, type Kept }
 import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrival, fromServer, useLocation } from '../app/router';
+import { loadDiscussionControls } from '../blocks/discussion_list';
 import { BLOCKS } from '../blocks/registry';
 import { Profile } from '../blocks/profile';
 import { Profiles } from '../blocks/profiles';
@@ -47,7 +48,7 @@ import { messagesAt } from '../messages/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { groupOf } from '../groups/store';
-import { pageOf, sectionAt } from '../profiles/address';
+import { sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { NotFound } from '../pages/not-found';
@@ -74,7 +75,14 @@ const GroupSection = lazy(patient(() => import('../groups/screen').then((m) => (
  * (`/groups/7/members`) are their page's, which stays as it is between its sections, header and all
  * (docs/web-member-groups.md, "One page per group").
  */
-const pageFor = (at: string): string => groupSectionAt(at)?.page ?? pageOf(at);
+const pageFor = (at: string): string => {
+    const [path, query] = at.split('?');
+    if (path === '/discussions' && query) {
+        const category = new URLSearchParams(query).get('category');
+        if (category) return `/discussions?category=${encodeURIComponent(category)}`;
+    }
+    return groupSectionAt(path!)?.page ?? (sectionAt(path!, '')?.page ?? path!);
+};
 
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
 const messenger = () => import('../messages/messenger');
@@ -155,6 +163,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
                 wait.push(GroupHeader.preload());
                 if (groupSectionAt(at)) wait.push(GroupSection.preload());
             }
+            else if (b.kind === 'discussions.list' && main) wait.push(loadDiscussionControls().catch(() => {}));
             else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
@@ -188,7 +197,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
 }
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -250,6 +259,21 @@ type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolea
 
 const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown } | null)?.items);
 
+const sameSlots = (a: ResolvedPage, b: ResolvedPage) =>
+    a.layout === b.layout &&
+    a.cells.length === b.cells.length &&
+    a.cells.every((ca, ci) => {
+        const cb = b.cells[ci]!;
+        return (
+            ca.name === cb.name &&
+            ca.blocks.length === cb.blocks.length &&
+            ca.blocks.every((ba, bi) => {
+                const bb = cb.blocks[bi]!;
+                return ba.id === bb.id && ba.kind === bb.kind && (ba.error ?? null) === (bb.error ?? null);
+            })
+        );
+    });
+
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
     let turn = 0;
@@ -268,7 +292,7 @@ function Answered(props: { me: Me }): JSX.Element {
         const page = came ?? pageAt(path);
         return { path, page, held: !came && !!page && !arrival.back };
     };
-    const [state, setState] = createSignal<State>({ path: pageFor(location.pathname) });
+    const [state, setState] = createSignal<State>({ path: pageFor(location.pathname + location.search) });
     /** The newest copy of the page shown, of the same shape, as the stream or a revalidation brought it. */
     const [latest, setLatest] = createSignal<ResolvedPage | undefined>(undefined);
     /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
@@ -279,8 +303,16 @@ function Answered(props: { me: Me }): JSX.Element {
             if (mine !== turn) return;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
-            setLatest(next.page);
-            setState(next);
+            const cur = state();
+            // When switching categories on /discussions with the same block layout, keep <View> mounted so
+            // both Categories and DiscussionList (including its sort bar) stay mounted and only the rows update.
+            if (cur.page && cur.page.uri === '/discussions' && next.page!.uri === '/discussions' && sameSlots(cur.page, next.page!)) {
+                setLatest(next.page);
+                setState({ ...cur, path: next.path, held: next.held });
+            } else {
+                setLatest(next.page);
+                setState(next);
+            }
             flush();
             drawing.held = false;
             then?.();
@@ -378,7 +410,8 @@ function Answered(props: { me: Me }): JSX.Element {
             if (held) setState(next);
             // After the feed's copy's transition: drawn sooner, the page would skip it for one of its own.
             if (!fromStore(next.path, held ? settled() : undefined)) {
-                if (!held) setState(next);
+                const sameDiscussions = state().page?.uri === '/discussions' && next.path.split('?')[0] === '/discussions';
+                if (!held && !sameDiscussions) setState(next);
                 ask(next.path);
             }
         }
@@ -387,15 +420,18 @@ function Answered(props: { me: Me }): JSX.Element {
     // then the initial address is shown outside this component's owned scope (Solid 2 dev mode).
     queueMicrotask(() => {
         claim(props.me.active_profile_id);
-        show(location.pathname);
+        show(location.pathname + location.search);
     });
     // Between a profile's sections the page stays: only what its main column shows changes.
-    const shows = (at: string) => pageFor(at) !== state().path && !screenAt(at) && !messagesAt(at) && !searchAt(at) && !settingsAt(at);
+    const shows = (at: string) => {
+        const p = at.split('?')[0];
+        return pageFor(at) !== state().path && !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p);
+    };
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
-    onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at)?.id ?? ''))));
+    onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at.split('?')[0])?.id ?? ''))));
     createEffect(
-        () => location.pathname,
+        () => location.pathname + location.search,
         (at) => {
             if (shows(at)) show(at);
         },
@@ -407,7 +443,7 @@ function Answered(props: { me: Me }): JSX.Element {
         () => props.me.active_profile_id,
         (now) => {
             if (!claim(now)) return;
-            ask(pageFor(location.pathname), () => {
+            ask(pageFor(location.pathname + location.search), () => {
                 flush();
                 const heading = document.querySelector<HTMLElement>('main [data-switch-focus]') ?? document.querySelector<HTMLElement>('main h1');
                 if (document.activeElement !== document.body || !heading) return;
@@ -553,6 +589,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     if (!home) useTitle(title);
     const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
+    const hasSide = side.length > 0 || home;
     // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
     const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
     const person = (() => {
@@ -567,7 +604,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -604,13 +641,17 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         // The timeline stays as it was left while a section is shown, so coming back to it finds the same place.
         return <div class="profile-timeline" hidden={!!section()}>{blockView(b, main)}</div>;
     };
+    const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;
+    const gapHidden = () => props.page.design?.gap_hidden_on?.join(' ') || undefined;
     return (
         <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
             <div
-                class={`page member-page${side.length || home ? '' : ' narrow'}`}
+                class={`page member-page${hasSide ? '' : ' narrow'}`}
                 data-ui="member-page"
                 data-uri={props.page.uri}
-                data-layout={side.length || home ? (props.page.layout === 'sidebar_left' ? 'sidebar_left' : 'sidebar_right') : 'single'}
+                data-layout={hasSide ? (props.page.layout === 'sidebar_left' ? 'sidebar_left' : 'sidebar_right') : 'single'}
+                data-pad-hidden={padHidden()}
+                data-gap-hidden={gapHidden()}
             >
                 <Show when={!headed}>
                     <h1 class="visually-hidden">{named}</h1>
@@ -648,6 +689,7 @@ function BlockView(props: {
     /** The block's newest answer, for what a page puts in place (its comments). */
     newest: () => Block;
     main: boolean;
+    hasSide: boolean;
     item: string;
     shown: Shown | null;
     about: Shown | null;
@@ -659,11 +701,13 @@ function BlockView(props: {
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
+    const full = !props.hasSide;
+    const compact = !props.main;
     const Stage3 = BLOCKS[b.kind];
     // A group's header, with what the viewer may do there; until its code comes, the header guests see.
     if (b.kind === 'groups.view') {
         return (
-            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
+            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact }} /> : null}>
                 <GroupHeader group={b.data as Group} section={groupSectionAt(location.pathname)?.section ?? 'timeline'} refresh={props.refresh} />
             </Loading>
         );
@@ -671,14 +715,14 @@ function BlockView(props: {
     // The list of groups in a page's main column is where a member finds groups and their own.
     if (b.kind === 'groups.list' && props.main) {
         return (
-            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data }} /> : null}>
-                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint }} />
+            <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact }} /> : null}>
+                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} />
             </Loading>
         );
     }
     // A profile's header with what a member may do there; stage 3's header until its code has come.
     if (b.kind === 'identity.profile' && props.main) {
-        const shown = { kind: b.kind, title, data: b.data };
+        const shown = { kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact };
         const profile = b.data as Schemas['Profile'];
         const connections = primed.get(profile.id);
         primed.delete(profile.id);
@@ -689,22 +733,22 @@ function BlockView(props: {
         );
     }
     if (b.kind === 'identity.people' && Array.isArray((b.data as { items?: unknown }).items)) {
-        const shown = { kind: b.kind, title, data: b.data };
+        const shown = { kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact };
         return (
             <Loading fallback={<Profiles block={shown} />}>
-                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main} />
+                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main} compact={compact} design={b.design} />
             </Loading>
         );
     }
     if (b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown }).items)) {
-        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_Activity']} main={props.main} />;
+        return <LiveFeed kind={b.kind} title={title} endpoint={b.endpoint ?? null} design={b.design} data={b.data as Schemas['Page_Activity']} main={props.main} />;
     }
     // The composer, where the API said a post written on this page goes; not into a group the stream has since
     // said the viewer may no longer post into (joining and leaving ask for the page again).
     if (b.kind === 'timeline.post') {
         const into = (b.data as Schemas['Composer']).context_id ?? null;
         return (
-            <Show when={!into || groupOf(into)?.viewer?.can_post !== false}>
+            <Show when={!into || !groupOf(into) || groupOf(into)?.viewer?.can_post === true}>
                 <PostBlock into={into} />
             </Show>
         );
@@ -721,5 +765,5 @@ function BlockView(props: {
         );
     }
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: b.data }} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} /> : null;
 }

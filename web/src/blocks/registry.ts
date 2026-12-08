@@ -9,9 +9,12 @@
 import type { JSX } from '@solidjs/web';
 import type { BlockProps } from './parts';
 import { Activity } from './activity';
+import { AlbumList } from './album_list';
+import { Categories } from './categories';
 import { Comments } from './comments';
 import { Discussion } from './discussion';
 import { DiscussionList } from './discussion_list';
+import { EventList } from './event_list';
 import { Feed } from './feed';
 import { Group } from './group';
 import { Media } from './media';
@@ -34,10 +37,13 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'posts.list': PostList,
     'discussions.view': Discussion,
     'discussions.list': DiscussionList,
+    'discussions.categories': Categories,
     'identity.profile': Profile,
     'identity.people': Profiles,
     'groups.view': Group,
     'groups.list': Profiles,
+    'albums.list': AlbumList,
+    'events.list': EventList,
     'timeline.public': Feed,
     'timeline.hot': Feed,
     'timeline.for_you': Feed,

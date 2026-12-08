@@ -21,7 +21,7 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe } from '../app/session';
-import { Avatar } from '../frame/frame';
+import { PersonRow } from '../rows/person-row';
 import { ownProfiles, profileKept } from './rules';
 import { NEW_PROFILE } from './routes';
 
@@ -85,18 +85,21 @@ export function ProfilesSection(props: { me: Me }): JSX.Element {
                         {(p) => {
                             const acting = () => p().id === props.me.active_profile_id;
                             return (
-                                <li class="settings-row" data-ui="settings-profile" data-profile={p().id} data-kind={p().kind} data-acting={acting() ? 'true' : 'false'}>
-                                    <div class="settings-row-head settings-person">
-                                        <Avatar name={p().display_name} src={p().avatar} />
-                                        <div class="grow">
-                                            <strong class="settings-person-name">{p().display_name}</strong>
-                                            <p class="muted small">
-                                                {t(`form.identity.new_profile.kind.${p().kind}`)}
-                                                <Show when={p().handle}>
-                                                    {' · '}@{p().handle}
-                                                </Show>
-                                            </p>
-                                        </div>
+                                <PersonRow
+                                    class="settings-row"
+                                    ui="settings-profile"
+                                    attrs={{ profile: p().id, kind: p().kind, acting: acting() ? 'true' : 'false' }}
+                                    profile={p()}
+                                    showOnline={false}
+                                    subtitle={
+                                        <>
+                                            {t(`form.identity.new_profile.kind.${p().kind}`)}
+                                            <Show when={p().handle}>
+                                                {' · '}@{p().handle}
+                                            </Show>
+                                        </>
+                                    }
+                                    trailing={
                                         <div class="actions start settings-row-actions">
                                             <Show
                                                 when={!acting()}
@@ -126,11 +129,13 @@ export function ProfilesSection(props: { me: Me }): JSX.Element {
                                                 {t('web.settings.profiles.delete')}
                                             </button>
                                         </div>
-                                    </div>
-                                    <Show when={asking() === p().id}>
+                                    }
+                                    below={
+                                        <Show when={asking() === p().id}>
                                         <Ask name={p().display_name} busy={busy()} error={error()?.profile === p().id ? error()!.words : ''} done={(everything) => void remove(p().id, p().display_name, everything)} cancel={() => (setAsking(null), queueMicrotask(() => document.querySelector<HTMLElement>(`[data-ui="settings-profile"][data-profile="${CSS.escape(p().id)}"] [data-ui="profile-delete"]`)?.focus()))} />
                                     </Show>
-                                </li>
+                                    }
+                                />
                             );
                         }}
                     </For>

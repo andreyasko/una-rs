@@ -35,6 +35,7 @@ import { may } from './access';
 import { keysAsSent } from './block-keys';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { humanize, load, ProblemNote, Waiting } from './load';
+import { ManageThumb } from './manage';
 import { MenuEditor, MenuList } from './menus';
 import { PlainField, PLATFORMS, PlatformPicker, RolePicker, ScreenPicker, useRoles, worded } from './pickers';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
@@ -123,45 +124,55 @@ function PageList(): JSX.Element {
                 <div class="toolbar">
                     <label class="ui-field grow">
                         <span class="ui-label">{t('web.studio.pages.filter')}</span>
-                        <input class="ui-input" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="pages-filter" />
+                        <input class="ui-input small" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="pages-filter" />
                     </label>
                     <Show when={may(me(), 'createPage')}>
-                        <button type="button" class="button primary" data-ui="page-new" onClick={() => setAdding(true)}>
+                        <button type="button" class="button primary small" data-ui="page-new" onClick={() => setAdding(true)}>
                             {t('web.studio.pages.new')}
                         </button>
                     </Show>
                 </div>
-                <div class="table-scroll">
-                    <table class="table" data-ui="pages-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">{t('web.studio.pages.path')}</th>
-                                <th scope="col">{t('web.studio.pages.title')}</th>
-                                <th scope="col">{t('web.studio.pages.layout')}</th>
-                                <th scope="col">{t('web.studio.pages.visible_to')}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For each={shown()}>
-                                {(p) => (
-                                    <tr data-page={p.uri}>
-                                        <th scope="row">
-                                            <a href={`/studio/pages/${p.id}`} data-ui="page-link">
-                                                <code class="wrap">{p.uri}</code>
-                                            </a>
-                                            <Show when={p.system}>
-                                                {' '}
-                                                <span class="chip">{t('web.studio.pages.system')}</span>
-                                            </Show>
-                                        </th>
-                                        <td>{worded(p.title, p.title_key) || <span class="muted">{t('web.studio.pages.untitled')}</span>}</td>
-                                        <td>{t(`web.studio.pages.layout.${p.layout}`)}</td>
-                                        <td class="muted">{p.visible_to?.length ? p.visible_to.join(', ') : t('web.studio.pages.everyone')}</td>
-                                    </tr>
-                                )}
-                            </For>
-                        </tbody>
-                    </table>
+                <div class="manage-wrap">
+                    <div class="table-scroll">
+                        <table class="table manage-table" data-ui="pages-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('web.studio.pages.path')}</th>
+                                    <th scope="col">{t('web.studio.pages.title')}</th>
+                                    <th scope="col">{t('web.studio.pages.layout')}</th>
+                                    <th scope="col">{t('web.studio.pages.visible_to')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <For each={shown()}>
+                                    {(p) => (
+                                        <tr data-page={p.uri}>
+                                            <th scope="row" class="manage-primary-cell">
+                                                <div class="manage-cell-main">
+                                                    <ManageThumb name={worded(p.title, p.title_key) || p.uri} category="structure" />
+                                                    <div class="manage-copy">
+                                                        <div class="manage-title">
+                                                            <a href={`/studio/pages/${p.id}`} data-ui="page-link">
+                                                                <code class="wrap">{p.uri}</code>
+                                                            </a>
+                                                        </div>
+                                                        <Show when={p.system}>
+                                                            <div class="manage-sub">
+                                                                <span class="u-pill accent">{t('web.studio.pages.system')}</span>
+                                                            </div>
+                                                        </Show>
+                                                    </div>
+                                                </div>
+                                            </th>
+                                            <td data-label={t('web.studio.pages.title')}>{worded(p.title, p.title_key) || <span class="muted">{t('web.studio.pages.untitled')}</span>}</td>
+                                            <td data-label={t('web.studio.pages.layout')}>{t(`web.studio.pages.layout.${p.layout}`)}</td>
+                                            <td class="muted" data-label={t('web.studio.pages.visible_to')}>{p.visible_to?.length ? p.visible_to.join(', ') : t('web.studio.pages.everyone')}</td>
+                                        </tr>
+                                    )}
+                                </For>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             <FormDialog open={adding()} title={t('web.studio.pages.new')} submit={t('web.studio.roles.create')} busy={busy()} error={error()} onSubmit={create} onClose={() => (setAdding(false), setError(null))} ui="page-new-form">
@@ -789,13 +800,14 @@ function Preview(props: { draft: () => Schemas['PageInput']; uri: () => string; 
             <div class="filters">
                 <label class="ui-field grow">
                     <span class="ui-label">{t('web.studio.pages.preview_path')}</span>
-                    <input class="ui-input" value={path()} onInput={(e) => setPath(e.currentTarget.value)} placeholder={props.uri()} data-ui="preview-path" />
+                    <input class="ui-input small" value={path()} onInput={(e) => setPath(e.currentTarget.value)} placeholder={props.uri()} data-ui="preview-path" />
                 </label>
                 <ChoiceControl
                     id="preview-platform"
                     ui="preview-platform"
                     label={t('web.studio.pages.platforms')}
                     required
+                    size="small"
                     choices={PLATFORMS.map((p) => ({ value: p, label: t(`web.studio.pages.platform.${p}`) }))}
                     value={platform()}
                     onChange={(p) => setPlatform(p as Platform)}
@@ -804,7 +816,7 @@ function Preview(props: { draft: () => Schemas['PageInput']; uri: () => string; 
                     <input type="checkbox" role="switch" class="ui-switch" checked={guest()} onChange={(e) => setGuest(e.currentTarget.checked)} data-ui="preview-guest" />
                     <span class="ui-label">{t('web.studio.pages.as_guest')}</span>
                 </label>
-                <button type="button" class="button" data-ui="preview-run" aria-disabled={busy() ? 'true' : undefined} onClick={() => !busy() && void run()}>
+                <button type="button" class="button small" data-ui="preview-run" aria-disabled={busy() ? 'true' : undefined} onClick={() => !busy() && void run()}>
                     {t('web.studio.pages.preview_run')}
                 </button>
             </div>

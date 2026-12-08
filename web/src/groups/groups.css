@@ -14,11 +14,12 @@
 .group-invitation { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-m); background: var(--accent-soft); }
 .group-invitation p { margin: 0; }
 /* The sections: links in a row, the current one marked, scrolled sideways on a narrow screen rather than wrapped. */
-.group-sections, .group-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--line); scrollbar-width: thin; }
-.group-sections a { flex: none; padding: var(--space-2) var(--space-3); color: var(--muted); text-decoration: none; border-block-end: 2px solid transparent; margin-block-end: -1px; white-space: nowrap; }
-.group-sections a:hover { color: var(--fg); }
-.group-sections a[aria-current='page'] { color: var(--fg); font-weight: 600; border-block-end-color: var(--accent); }
-.group-sections[data-has-indicator] a[aria-current='page'] { border-block-end-color: transparent; }
+.group-sections, .group-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--line); padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
+.group-sections::-webkit-scrollbar, .group-tabs::-webkit-scrollbar { display: none; }
+.group-sections a { flex: none; display: inline-flex; align-items: center; min-block-size: var(--control-md); padding: var(--space-1) var(--space-3); color: var(--muted); font-weight: 500; text-decoration: none; border-block-end: 2px solid transparent; margin-block-end: -5px; white-space: nowrap; transition: color var(--dur-fast); }
+.group-sections a:hover:not([aria-current='page']) { color: var(--fg); }
+.group-sections a[aria-current='page'], .group-sections a[aria-current='page']:hover { color: var(--accent-strong); font-weight: 500; border-block-end-color: var(--accent); }
+.group-sections[data-has-indicator] a[aria-current='page'], .group-sections[data-has-indicator] a[aria-current='page']:hover { border-block-end-color: transparent; color: var(--accent-strong); }
 .group-tabs { border-block-end: 0; flex-wrap: wrap; }
 .group-page { display: grid; gap: var(--space-4); }
 .group-section { display: grid; gap: var(--space-3); min-inline-size: 0; }
@@ -27,11 +28,9 @@
 .group-about-facts dt { color: var(--muted); }
 .group-about-facts dd { margin: 0; }
 
-/* People: members, those found to invite. */
-.group-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.group-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-block-end: 1px solid var(--line); min-inline-size: 0; }
-.group-person { display: grid; gap: 2px; flex: 1; min-inline-size: 0; }
-.group-person .name { font-weight: 600; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
+/* People: members, those found to invite (shared base layout in rows/rows.css). */
+.group-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.group-people > li { padding: var(--space-2) 0; border-block-end: 1px solid var(--line); min-inline-size: 0; }
 .group-member-actions { display: flex; align-items: center; gap: var(--space-2); }
 .group-people .field-error { flex-basis: 100%; }
 .group-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
@@ -57,25 +56,18 @@
 .group-landing h1 { margin: 0; overflow-wrap: anywhere; }
 .group-landing p { margin: 0; }
 
-/* The list of groups. */
-.group-browser { display: grid; gap: var(--space-3); min-inline-size: 0; }
-:root[data-vt~='section'] .group-browser:has([data-ui='group-list-tabs'][data-vt-active]) > .group-browser-top { view-transition-name: vt-groups-top; }
-:root[data-vt~='section'] .group-browser > [data-ui='group-list-tabs'][data-vt-active] { view-transition-name: vt-groups-tabs; }
-::view-transition-group(vt-groups-top), ::view-transition-new(vt-groups-top),
-::view-transition-group(vt-groups-tabs), ::view-transition-new(vt-groups-tabs) { animation: none; }
-::view-transition-old(vt-groups-top), ::view-transition-old(vt-groups-tabs) { display: none; }
+/* The list of groups: header card (search + tabs) pinned while only the list card below swaps. */
+.group-browser { display: grid; gap: var(--space-4); min-inline-size: 0; }
+.group-browser-head, .group-browser-body { display: grid; gap: var(--space-3); min-inline-size: 0; }
+:root[data-vt~='section'] .group-browser:has([data-ui='group-list-tabs'][data-vt-active]) > .group-browser-head { view-transition-name: vt-groups-head; }
+::view-transition-group(vt-groups-head), ::view-transition-new(vt-groups-head) { animation: none; }
+::view-transition-old(vt-groups-head) { display: none; }
 .group-browser-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .group-search { flex: 1; min-inline-size: min(100%, 14rem); }
 .group-search .ui-input { inline-size: 100%; }
-.group-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.group-card { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); min-inline-size: 0; }
-.group-card-words { display: grid; gap: 2px; flex: 1; min-inline-size: 0; }
-.group-card-words .name { font-weight: 600; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
-.group-card-about { margin: 0; color: var(--muted); font-size: var(--text-s); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.group-card-side { flex: none; }
+.group-card-about { margin: 2px 0 0; color: var(--muted); font-size: var(--text-xs); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.group-standing { justify-self: start; }
 @media (max-width: 640px) {
     .group-top { align-items: flex-start; }
     .group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); }
-    .group-card { flex-wrap: wrap; }
-    .group-card-side { flex-basis: 100%; }
 }

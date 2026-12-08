@@ -59,8 +59,15 @@ export function Resolved(): JSX.Element {
 
 function Layout(): JSX.Element {
     const location = useLocation();
+    const at = () => {
+        if (location.pathname === '/discussions' && location.search) {
+            const category = new URLSearchParams(location.search).get('category');
+            if (category) return `/discussions?category=${encodeURIComponent(category)}`;
+        }
+        return location.pathname;
+    };
     const page = createMemo(
-        () => takePage(location.pathname, !!me()) ?? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(location.pathname)}`),
+        () => takePage(at(), !!me()) ?? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(at())}`),
     );
     return (
         <Errored
@@ -127,8 +134,10 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     useTitle(() => (props.page.splash ? welcome() : heading(props.page) || name()));
     const Splash = BLOCKS[SPLASH];
     const top = createMemo(() => headingBlock(props.page));
+    const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;
+    const gapHidden = () => props.page.design?.gap_hidden_on?.join(' ') || undefined;
     return (
-        <div class="page narrow public-page">
+        <div class="page narrow public-page" data-pad-hidden={padHidden()} data-gap-hidden={gapHidden()}>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
             <Show when={props.page.splash} fallback={<For each={props.page.cells}>{(cell) => <For each={cell.blocks}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} />}</For>}</For>}>
                 {(s) => <Splash block={{ kind: SPLASH, title: '', data: s() }} />}
@@ -140,10 +149,13 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
 /** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
 function Shown(props: { block: ResolvedBlock; top?: string }): JSX.Element {
+    const location = useLocation();
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null }} />;
+    const design = 'design' in props.block ? props.block.design : undefined;
+    const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, full: true }} search={location.search} />;
     return (
         <section class="card">
             <ul class="rows">

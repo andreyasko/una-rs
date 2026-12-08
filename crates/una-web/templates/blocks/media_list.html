@@ -1,6 +1,10 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
-{% call m.frame(block, "media_list") %}<ul class="media-grid">{% for f in d.items %}<li>
-<a href="{{ item_href(f.kind, f.id) }}">{% if f.media and media_src(f.media, "thumb") %}<img src="{{ media_src(f.media, "thumb") }}" alt="" loading="lazy">{% endif %}<span>{{ f.title }}</span>
-</a>
+{% set hx = "h2" if block.heading else "h3" %}
+{% call m.frame(block, "media_list", "canvas") %}<ul class="card-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for f in d.items %}<li>
+<article class="item media-item u-card content-card" data-id="{{ f.id }}" data-kind="{{ f.kind }}">
+<a class="content-card-media u-media-well" href="{{ item_href(f.kind, f.id) }}" tabindex="-1" aria-hidden="true">{% set src = media_src(f.media, "medium") if f.media else "" %}{% if src %}<img src="{{ src }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{% if f.kind == "video" %}{{ m.glyph("play", 24) }}{% elif f.kind == "file" %}{{ m.glyph("clip", 24) }}{% else %}{{ m.glyph("imgs", 24) }}{% endif %}</span>{% endif %}{% if f.kind == "video" and f.media and f.media.duration_ms %}<span class="u-duration-badge">{{ f.media.duration_ms|duration }}</span>{% endif %}</a>
+<div class="content-card-body"><{{ hx }} class="content-card-title"><a href="{{ item_href(f.kind, f.id) }}">{{ f.title }}</a></{{ hx }}>{% if f.excerpt %}<p class="content-card-excerpt">{{ f.excerpt }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if f.author %}{{ m.card_avatar(f.author) }}<a class="author" href="{{ profile_href(f.author) }}">{{ f.author.display_name }}</a>{% endif %}{% set at = f.published_at or f.created_at %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{% if f.stats and f.stats.comments > 0 %}<span class="content-card-stat">{{ m.glyph("msg", 14) }}<span class="num">{{ f.stats.comments }}</span></span>{% endif %}</div>
+</article>
 </li>{% endfor %}</ul>{% endcall %}

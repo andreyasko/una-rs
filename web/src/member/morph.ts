@@ -27,7 +27,7 @@ type Opened = { card: string; item: string } | { row: string | null; path: strin
 /** What each history entry was opened from, by its index (the router's, in each entry's state). */
 const opened = new Map<number, Opened>();
 
-const FACE = '.face, .avatar, .group-mark';
+const FACE = '.face, .avatar, .group-mark, .person-row-avatar, .profile-card-media';
 /** The element `selector` names in the page, when it names exactly one. */
 const one = (selector: string): Element | null => {
     const all = document.querySelectorAll(`main ${selector}`);
@@ -50,7 +50,7 @@ function item(el: Element | null): boolean {
 function row(el: Element | null, path: string): boolean {
     if (!el) return false;
     tag(el.querySelector(FACE), 'face');
-    tag([...el.querySelectorAll('a')].find((a) => a.pathname === path && a.textContent?.trim()), 'name');
+    tag([...el.querySelectorAll('a')].find((a) => a.getAttribute('aria-hidden') !== 'true' && a.pathname === path && a.textContent?.trim()), 'name');
     return true;
 }
 

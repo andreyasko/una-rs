@@ -1,0 +1,10 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% set hx = "h2" if block.heading else "h3" %}
+{% call m.frame(block, "event_list", "canvas") %}<ul class="card-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for e in d.items %}<li>
+<article class="item event u-card content-card" data-id="{{ e.id }}">
+<a class="content-card-media u-media-well" href="{{ item_href("event", e.id) }}" tabindex="-1" aria-hidden="true">{% if e.cover and media_src(e.cover, "medium") %}<img src="{{ media_src(e.cover, "medium") }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ m.glyph("cal", 24) }}</span>{% endif %}</a>
+<div class="content-card-body"><div class="content-card-meta"><span class="content-card-stat">{{ m.glyph("cal", 14) }}<time datetime="{{ e.starts_at }}">{{ e.starts_at|day }}</time></span>{% if e.location %}<span class="content-card-stat">{{ m.glyph("map", 14) }}<span>{{ e.location }}</span></span>{% endif %}</div><{{ hx }} class="content-card-title"><a href="{{ item_href("event", e.id) }}">{{ e.title }}</a></{{ hx }}>{% if e.summary %}<p class="content-card-excerpt">{{ e.summary }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if e.author %}{{ m.card_avatar(e.author) }}<a class="author" href="{{ profile_href(e.author) }}">{{ e.author.display_name }}</a>{% endif %}</span>{% if e.going_count > 0 %}<span class="content-card-stat">{{ m.glyph("users", 14) }}<span class="num">{{ e.going_count }}</span></span>{% endif %}</div>
+</article>
+</li>{% endfor %}</ul>{% endcall %}

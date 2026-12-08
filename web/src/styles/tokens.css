@@ -25,8 +25,22 @@
     --tint: rgb(10 10 12 / 8%);
     --tint-hover: rgb(10 10 12 / 12%);
     --tint-pressed: rgb(10 10 12 / 16%);
-    /* A menu row under the pointer or the keyboard (UNA's zinc-200 at 50%). */
-    --row-hover: rgb(228 228 231 / 50%);
+    /* A menu row under the pointer or the keyboard, chips and nested wells: pure ink tints aligned across Regular/Compact & Light/Dark. */
+    --row-hover: rgb(10 10 12 / 6%);
+    --row-press: rgb(10 10 12 / 11%);
+    --btn-group-bg: rgb(10 10 12 / 6%);
+    --btn-group-divider: rgb(10 10 12 / 12%);
+    --chip-rest: rgb(10 10 12 / 6%);
+    --chip-hover: rgb(10 10 12 / 12%);
+    --chip-press: rgb(10 10 12 / 18%);
+    --well-bg: rgb(10 10 12 / 3.5%);
+    --well-border: rgb(10 10 12 / 7%);
+    --row-hover-more: rgb(10 10 12 / 11%);
+    --row-press-more: rgb(10 10 12 / 18%);
+    --chip-rest-more: rgb(10 10 12 / 10%);
+    --chip-hover-more: rgb(10 10 12 / 16%);
+    --well-bg-more: rgb(10 10 12 / 6%);
+    --well-border-more: rgb(0 0 0 / 22%);
     /*
      * Headings and strong words (zinc-950), running text and a field's value (zinc-700), meta (between zinc-500
      * and -600), labels and a secondary control's words (zinc-700, hovered zinc-900). Text is WCAG AA by default
@@ -50,6 +64,8 @@
     /* Dividers (NEO's border at 60%) and a stronger line for dashed outlines (UNA's divider). */
     --line: rgb(212 212 216 / 60%);
     --line-strong: #d4d4d8;
+    --line-more: rgb(0 0 0 / 26%);
+    --line-strong-more: rgb(0 0 0 / 42%);
     /* Cards and blocks, as UNA's .bx-db-container and NEO's u-block-base: 60% white, the page showing through. */
     --block: rgb(255 255 255 / 60%);
     /*
@@ -97,11 +113,14 @@
     --accent-pressed: var(--accent-800);
     /* Accent words: links, the text of what is on (6.1:1 on --bg, 5.4:1 on --accent-soft); a link hovered one step darker. */
     --accent-strong: var(--accent-700);
+    --accent-strong-more: var(--accent-800);
     --link-hover: var(--accent-800);
     /* What is on or current, as UNA's and NEO's header tabs: step 200 at 60% (900 in dark). */
     --accent-soft: color-mix(in srgb, var(--accent-200) 60%, transparent);
-    /* A menu's current row (UNA's): step 100 (900 in dark). */
-    --accent-current: var(--accent-100);
+    --accent-soft-more: color-mix(in srgb, var(--accent-200) 85%, transparent);
+    /* A menu's current row: unified soft accent wash. */
+    --accent-current: var(--accent-soft);
+    --accent-pill-bg: color-mix(in srgb, var(--accent) 16%, transparent);
     --on-accent: #ffffff;
     /*
      * The mark in the bar, UNA's unless the site has its own, and a site's full logo when it has one
@@ -113,11 +132,13 @@
     --brand-logo: var(--brand-logo-light);
     /* Danger words (UNA's red-600; red-400 in dark, 7.2:1 on --bg) and the danger fill (NEO's rose-600, white on it 4.7:1, in both schemes). */
     --danger: #dc2626;
+    --danger-more: #b91c1c;
     --danger-fill: #e11d48;
     --on-danger: #ffffff;
     --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
     /* Danger words on --danger-soft (a form's error, a destructive row hovered): red-700, 4.9:1 on the tint over --bg; red-300 in dark, 9.1:1. --danger alone is 4.0:1 there. */
     --danger-text: #b91c1c;
+    --danger-text-more: #991b1b;
     /* Needs attention, not danger (an open decision, a language or an agent switched off): amber-800 on its tint, 5.6:1 over --bg; amber-300 in dark, 7.9:1. */
     --attention: #92400e;
     --attention-soft: color-mix(in srgb, #d97706 14%, transparent);
@@ -126,18 +147,22 @@
     /* Focus rings: 4.7:1 on --bg, 5.1:1 on --surface; a focus indicator needs 3:1. Dark takes step 500, as UNA's: 5.4:1 on --bg, 4.3:1 on --surface. */
     --focus: var(--accent);
     --shadow-1: 0 1px 2px rgb(16 18 27 / 6%), 0 1px 1px rgb(16 18 27 / 4%);
-    /* A card's or a block's edge, as UNA's blocks: a faint inner rim and a soft drop in six layers. */
-    --shadow-card-drop: 0 18px 47px rgb(0 0 0 / 3%), 0 7.5px 19px rgb(0 0 0 / 2%), 0 4px 10.5px rgb(0 0 0 / 2%),
-        0 2.3px 5.8px rgb(0 0 0 / 1%), 0 1.2px 3.1px rgb(0 0 0 / 1%), 0 0.5px 1.3px rgb(0 0 0 / 1%);
-    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 50%), var(--shadow-card-drop);
-    /* A card inside a block, as UNA's .bx-def-box and NEO's card. */
-    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 50%), 0 1px 8px -1px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 2.5%);
-    /* Menus, popovers, dialogs: UNA's and NEO's popover stack, a 1px ring and two drops. */
+    /* Shadow-only surface stacks matching UNA (tailwind.css) and NEO (theme.css / global.web.css): crisp 1px inset highlight + outer hairline + tight drop. */
+    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 1px rgb(0 0 0 / 4.5%), 0 1px 2px -1px rgb(0 0 0 / 6%), 0 3px 8px -2px rgb(0 0 0 / 5%);
+    --shadow-card-more: 0 0 0 1px rgb(212 212 216), 0 1px 2px -1px rgb(0 0 0 / 6%), 0 3px 8px -2px rgb(0 0 0 / 5%);
+    /* A card inside a block, as UNA's .bx-def-box and NEO's shadow-card-outline. */
+    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 1px rgb(0 0 0 / 6%), 0 1px 2px -1px rgb(0 0 0 / 6%), 0 2px 4px 0 rgb(0 0 0 / 4%);
+    --shadow-box-more: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 1px rgb(212 212 216), 0 1px 2px -1px rgb(0 0 0 / 6%), 0 2px 4px 0 rgb(0 0 0 / 4%);
+    /* Menus, popovers: UNA's and NEO's popover stack, a 1px ring and two drops. */
     --shadow-2: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 6px -2px rgb(0 0 0 / 5%), 0 12px 24px -4px rgb(0 0 0 / 10%);
+    --shadow-2-more: 0 0 0 1px rgb(212 212 216), 0 4px 6px -2px rgb(0 0 0 / 5%), 0 12px 24px -4px rgb(0 0 0 / 10%);
+    /* Dialog modals. */
+    --shadow-modal: 0 0 0 1px rgb(0 0 0 / 6%), 0 8px 16px -4px rgb(0 0 0 / 8%), 0 24px 48px -12px rgb(0 0 0 / 22%);
+    --shadow-modal-more: 0 0 0 1px rgb(212 212 216), 0 8px 16px -4px rgb(0 0 0 / 8%), 0 24px 48px -12px rgb(0 0 0 / 22%);
     /* The top bar's lower edge, as NEO's header. */
     --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 50%), 0 1px 8px -1px rgb(0 0 0 / 10%), 0 1px 0 rgb(0 0 0 / 2.5%);
-    /* Behind a dialog (UNA's): zinc-600 at 75%, the page's black in dark. */
-    --backdrop: rgb(82 82 91 / 75%);
+    /* Behind a dialog: black/45% in light, black/72% in dark. */
+    --backdrop: rgb(0 0 0 / 45%);
 
     /* UNA's and NEO's system stack, with Noto after it for scripts the system lacks. */
     --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
@@ -164,10 +189,12 @@
     --radius-s: 8px;
     --radius-m: 10px;
     --radius-l: 14px;
-    /* Blocks 22, cards in them 20, menus and popovers 20 with 12 rows, dialogs 24: UNA's and NEO's. */
-    --radius-card: 22px;
+    --radius-scale: 1;
+    /* Blocks 20 (1.25rem, #6840), nested cards/wells 12, popups 20 with 12 rows (20 - 8), dialogs 24: UNA's and NEO's. */
+    --radius-card: 20px;
     --radius-box: 20px;
     --radius-popup: 20px;
+    --popup-pad: 8px;
     --radius-row: 12px;
     --radius-dialog: 24px;
     --radius-full: 9999px;
@@ -188,11 +215,12 @@
     --control-pad-md: 16px;
     --control-pad-lg: 24px;
     --control-pad-xl: 32px;
-    --radius-control-xs: 6px;
-    --radius-control-sm: 10px;
+    --radius-control-xs: calc(6px * var(--radius-scale));
+    --radius-control-sm: calc(10px * var(--radius-scale));
     --radius-control: 12px;
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
+    --row-menu-height: var(--control-md);
     /* Touch hit-target expansion on mini (28+16=44) and small (36+8=44) controls. */
     --hit-xs: 8px;
     --hit-sm: 4px;
@@ -208,6 +236,8 @@
     --avatar-3xl: 320px;
 
     --bar-height: 64px;
+    --bar-visible-height: var(--bar-height);
+    --sticky-top: calc(var(--bar-visible-height) + var(--space-4));
     --card-pad: 16px;
     --block-gap: 16px;
     --rail-width: 256px;
@@ -243,7 +273,12 @@
     --space-6: 32px;
     --space-7: 48px;
 
-    --radius-card: 22px;
+    --radius-card: 20px;
+    --radius-box: 20px;
+    --radius-popup: 20px;
+    --popup-pad: 8px;
+    --radius-row: 12px;
+    --radius-dialog: 24px;
 
     --control-xs: 28px;
     --control-sm: 36px;
@@ -260,11 +295,12 @@
     --control-pad-md: 16px;
     --control-pad-lg: 24px;
     --control-pad-xl: 32px;
-    --radius-control-xs: 6px;
-    --radius-control-sm: 10px;
+    --radius-control-xs: calc(6px * var(--radius-scale));
+    --radius-control-sm: calc(10px * var(--radius-scale));
     --radius-control: 12px;
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
+    --row-menu-height: var(--control-md);
     --hit-xs: 8px;
     --hit-sm: 4px;
 
@@ -278,6 +314,8 @@
     --avatar-3xl: 320px;
 
     --bar-height: 64px;
+    --bar-visible-height: var(--bar-height);
+    --sticky-top: calc(var(--bar-visible-height) + var(--space-4));
     --card-pad: 16px;
     --block-gap: 16px;
 }
@@ -308,7 +346,12 @@
         --space-6: 24px;
         --space-7: 36px;
 
-        --radius-card: 18px;
+        --radius-card: 16px;
+        --radius-box: 16px;
+        --radius-popup: 16px;
+        --popup-pad: 6px;
+        --radius-row: 10px;
+        --radius-dialog: 20px;
 
         --control-xs: 24px;
         --control-sm: 32px;
@@ -325,11 +368,12 @@
         --control-pad-md: 14px;
         --control-pad-lg: 20px;
         --control-pad-xl: 28px;
-        --radius-control-xs: 6px;
-        --radius-control-sm: 8px;
+        --radius-control-xs: calc(6px * var(--radius-scale));
+        --radius-control-sm: calc(8px * var(--radius-scale));
         --radius-control: 10px;
         --radius-control-lg: 10px;
         --radius-control-xl: 12px;
+        --row-menu-height: 36px;
         --hit-xs: 0px;
         --hit-sm: 0px;
 
@@ -358,7 +402,21 @@
         --tint: rgb(250 250 252 / 8%);
         --tint-hover: rgb(250 250 252 / 12%);
         --tint-pressed: rgb(250 250 252 / 16%);
-        --row-hover: rgb(63 63 70 / 50%);
+        --row-hover: rgb(250 250 252 / 8%);
+        --row-press: rgb(250 250 252 / 14%);
+        --btn-group-bg: rgb(250 250 252 / 8%);
+        --btn-group-divider: rgb(250 250 252 / 16%);
+        --chip-rest: rgb(250 250 252 / 8%);
+        --chip-hover: rgb(250 250 252 / 15%);
+        --chip-press: rgb(250 250 252 / 22%);
+        --well-bg: rgb(250 250 252 / 5%);
+        --well-border: rgb(250 250 252 / 10%);
+        --row-hover-more: rgb(250 250 252 / 14%);
+        --row-press-more: rgb(250 250 252 / 22%);
+        --chip-rest-more: rgb(250 250 252 / 14%);
+        --chip-hover-more: rgb(250 250 252 / 22%);
+        --well-bg-more: rgb(250 250 252 / 9%);
+        --well-border-more: rgb(255 255 255 / 26%);
         --fg: #fafafc;
         /* Running text 10:1 on --field and 13:1 on --bg; with more contrast 14:1, and meta 7:1 or more. */
         --text: #d4d4d8;
@@ -373,6 +431,8 @@
         --control-text-hover: #f4f4f5;
         --line: rgb(63 63 70 / 60%);
         --line-strong: #3f3f46;
+        --line-more: rgb(255 255 255 / 26%);
+        --line-strong-more: rgb(255 255 255 / 42%);
         /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
         --control-border: #71717a;
         --control-border-more: var(--control-border);
@@ -384,23 +444,33 @@
         --placeholder: #71717a;
         /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
         --accent-strong: var(--accent-300);
+        --accent-strong-more: var(--accent-200);
         --link-hover: var(--accent-200);
-        --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
-        --accent-current: var(--accent-900);
+        --accent-soft: color-mix(in srgb, var(--accent-900) 68%, transparent);
+        --accent-soft-more: color-mix(in srgb, var(--accent-800) 85%, transparent);
+        --accent-current: var(--accent-soft);
+        --accent-pill-bg: color-mix(in srgb, var(--accent-400) 20%, transparent);
         --brand-mark: var(--brand-mark-dark);
         --brand-logo: var(--brand-logo-dark);
         --danger: #f87171;
+        --danger-more: #fca5a5;
         --danger-text: #fca5a5;
+        --danger-text-more: #fecaca;
         --attention: #fcd34d;
         --attention-soft: color-mix(in srgb, #f59e0b 14%, transparent);
         --ok: #6ee7b7;
         --focus: var(--accent-500);
         --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-        --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 2.4%), var(--shadow-card-drop);
-        --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 0 0 1px rgb(0 0 0 / 25%);
-        --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -4px rgb(0 0 0 / 50%);
+        --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 7.5%), 0 1px 2px 0 rgb(0 0 0 / 40%), 0 4px 12px -2px rgb(0 0 0 / 35%);
+        --shadow-card-more: 0 0 0 1px rgb(63 63 70), 0 1px 2px 0 rgb(0 0 0 / 40%), 0 4px 12px -2px rgb(0 0 0 / 35%);
+        --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 8.5%), 0 1px 3px -1px rgb(0 0 0 / 50%), 0 3px 8px -1px rgb(0 0 0 / 38%);
+        --shadow-box-more: 0 0 0 1px rgb(63 63 70), 0 1px 3px -1px rgb(0 0 0 / 50%), 0 3px 8px -1px rgb(0 0 0 / 38%);
+        --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 4px 8px -2px rgb(0 0 0 / 45%), 0 12px 24px -4px rgb(0 0 0 / 55%);
+        --shadow-2-more: inset 0 0 0 1px rgb(63 63 70), 0 4px 8px -2px rgb(0 0 0 / 45%), 0 12px 24px -4px rgb(0 0 0 / 55%);
+        --shadow-modal: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -6px rgb(0 0 0 / 55%), 0 24px 48px -12px rgb(0 0 0 / 65%);
+        --shadow-modal-more: inset 0 0 0 1px rgb(63 63 70), 0 12px 24px -6px rgb(0 0 0 / 55%), 0 24px 48px -12px rgb(0 0 0 / 65%);
         --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 1px 0 rgb(0 0 0 / 25%);
-        --backdrop: rgb(10 10 12 / 75%);
+        --backdrop: rgb(0 0 0 / 72%);
     }
 }
 
@@ -413,7 +483,21 @@
     --tint: rgb(250 250 252 / 8%);
     --tint-hover: rgb(250 250 252 / 12%);
     --tint-pressed: rgb(250 250 252 / 16%);
-    --row-hover: rgb(63 63 70 / 50%);
+    --row-hover: rgb(250 250 252 / 8%);
+    --row-press: rgb(250 250 252 / 14%);
+    --btn-group-bg: rgb(250 250 252 / 8%);
+    --btn-group-divider: rgb(250 250 252 / 16%);
+    --chip-rest: rgb(250 250 252 / 8%);
+    --chip-hover: rgb(250 250 252 / 15%);
+    --chip-press: rgb(250 250 252 / 22%);
+    --well-bg: rgb(250 250 252 / 5%);
+    --well-border: rgb(250 250 252 / 10%);
+    --row-hover-more: rgb(250 250 252 / 14%);
+    --row-press-more: rgb(250 250 252 / 22%);
+    --chip-rest-more: rgb(250 250 252 / 14%);
+    --chip-hover-more: rgb(250 250 252 / 22%);
+    --well-bg-more: rgb(250 250 252 / 9%);
+    --well-border-more: rgb(255 255 255 / 26%);
     --fg: #fafafc;
     /* Running text 10:1 on --field and 13:1 on --bg; with more contrast 14:1, and meta 7:1 or more. */
     --text: #d4d4d8;
@@ -428,6 +512,8 @@
     --control-text-hover: #f4f4f5;
     --line: rgb(63 63 70 / 60%);
     --line-strong: #3f3f46;
+    --line-more: rgb(255 255 255 / 26%);
+    --line-strong-more: rgb(255 255 255 / 42%);
     /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
     --control-border: #71717a;
     --control-border-more: var(--control-border);
@@ -439,23 +525,33 @@
     --placeholder: #71717a;
     /* The fill stays the light scheme's blue with white words, as UNA's; accent words take a lighter step (11:1 on --bg). */
     --accent-strong: var(--accent-300);
+    --accent-strong-more: var(--accent-200);
     --link-hover: var(--accent-200);
-    --accent-soft: color-mix(in srgb, var(--accent-900) 60%, transparent);
-    --accent-current: var(--accent-900);
+    --accent-soft: color-mix(in srgb, var(--accent-900) 68%, transparent);
+    --accent-soft-more: color-mix(in srgb, var(--accent-800) 85%, transparent);
+    --accent-current: var(--accent-soft);
+    --accent-pill-bg: color-mix(in srgb, var(--accent-400) 20%, transparent);
     --brand-mark: var(--brand-mark-dark);
     --brand-logo: var(--brand-logo-dark);
     --danger: #f87171;
+    --danger-more: #fca5a5;
     --danger-text: #fca5a5;
+    --danger-text-more: #fecaca;
     --attention: #fcd34d;
     --attention-soft: color-mix(in srgb, #f59e0b 14%, transparent);
     --ok: #6ee7b7;
     --focus: var(--accent-500);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 2.4%), var(--shadow-card-drop);
-    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 0 0 1px rgb(0 0 0 / 25%);
-    --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -4px rgb(0 0 0 / 50%);
+    --shadow-card: inset 0 0 0 1px rgb(255 255 255 / 7.5%), 0 1px 2px 0 rgb(0 0 0 / 40%), 0 4px 12px -2px rgb(0 0 0 / 35%);
+    --shadow-card-more: 0 0 0 1px rgb(63 63 70), 0 1px 2px 0 rgb(0 0 0 / 40%), 0 4px 12px -2px rgb(0 0 0 / 35%);
+    --shadow-box: inset 0 0 0 1px rgb(255 255 255 / 8.5%), 0 1px 3px -1px rgb(0 0 0 / 50%), 0 3px 8px -1px rgb(0 0 0 / 38%);
+    --shadow-box-more: 0 0 0 1px rgb(63 63 70), 0 1px 3px -1px rgb(0 0 0 / 50%), 0 3px 8px -1px rgb(0 0 0 / 38%);
+    --shadow-2: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 4px 8px -2px rgb(0 0 0 / 45%), 0 12px 24px -4px rgb(0 0 0 / 55%);
+    --shadow-2-more: inset 0 0 0 1px rgb(63 63 70), 0 4px 8px -2px rgb(0 0 0 / 45%), 0 12px 24px -4px rgb(0 0 0 / 55%);
+    --shadow-modal: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 24px -6px rgb(0 0 0 / 55%), 0 24px 48px -12px rgb(0 0 0 / 65%);
+    --shadow-modal-more: inset 0 0 0 1px rgb(63 63 70), 0 12px 24px -6px rgb(0 0 0 / 55%), 0 24px 48px -12px rgb(0 0 0 / 65%);
     --shadow-header: inset 0 -1px 0 rgb(255 255 255 / 5%), 0 1px 8px -1px rgb(0 0 0 / 50%), 0 1px 0 rgb(0 0 0 / 25%);
-    --backdrop: rgb(10 10 12 / 75%);
+    --backdrop: rgb(0 0 0 / 72%);
 }
 
 /*
@@ -467,12 +563,26 @@
 :root[data-contrast='more'], [data-contrast='more'] {
     --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more);
     --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
+    --line: var(--line-more); --line-strong: var(--line-strong-more);
+    --row-hover: var(--row-hover-more); --row-press: var(--row-press-more);
+    --chip-rest: var(--chip-rest-more); --chip-hover: var(--chip-hover-more);
+    --well-bg: var(--well-bg-more); --well-border: var(--well-border-more);
+    --accent-strong: var(--accent-strong-more); --accent-soft: var(--accent-soft-more); --accent-current: var(--accent-soft-more);
+    --danger: var(--danger-more); --danger-text: var(--danger-text-more); --focus: var(--accent-strong-more);
+    --shadow-card: var(--shadow-card-more); --shadow-box: var(--shadow-box-more); --shadow-2: var(--shadow-2-more); --shadow-modal: var(--shadow-modal-more);
 }
 [data-contrast='more'] { color: var(--text); }
 @media (prefers-contrast: more) {
     :root:not([data-contrast='less']) {
-        --control-border-soft: var(--control-border-more);
+        --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more);
         --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
+        --line: var(--line-more); --line-strong: var(--line-strong-more);
+        --row-hover: var(--row-hover-more); --row-press: var(--row-press-more);
+        --chip-rest: var(--chip-rest-more); --chip-hover: var(--chip-hover-more);
+        --well-bg: var(--well-bg-more); --well-border: var(--well-border-more);
+        --accent-strong: var(--accent-strong-more); --accent-soft: var(--accent-soft-more); --accent-current: var(--accent-soft-more);
+        --danger: var(--danger-more); --danger-text: var(--danger-text-more); --focus: var(--accent-strong-more);
+        --shadow-card: var(--shadow-card-more); --shadow-box: var(--shadow-box-more); --shadow-2: var(--shadow-2-more); --shadow-modal: var(--shadow-modal-more);
     }
 }
 

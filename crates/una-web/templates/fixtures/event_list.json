@@ -1,0 +1,77 @@
+{
+  "words": {},
+  "block": {
+    "kind": "events.list",
+    "title": "Events",
+    "data": {
+      "items": [
+        {
+          "id": "901",
+          "title": "Town hall meetup",
+          "summary": "Monthly community sync and demos.",
+          "cover": {
+            "id": "321",
+            "kind": "image",
+            "mime": "image/jpeg",
+            "size": 10,
+            "state": "ready",
+            "original_name": "hall.jpg",
+            "url": "/api/v1/files/m321?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "download_url": "/api/v1/files/m321?disposition=attachment",
+            "variants": {
+              "medium": {
+                "url": "/api/v1/files/m321-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+                "width": 10,
+                "height": 10
+              }
+            },
+            "width": 10,
+            "height": 10,
+            "duration_ms": null
+          },
+          "starts_at": "2026-12-15T18:00:00Z",
+          "location": "Harbour Hall",
+          "going_count": 14,
+          "author": {
+            "id": "101",
+            "kind": "person",
+            "handle": "ana",
+            "display_name": "Ana Lima",
+            "about": "",
+            "status": "active",
+            "avatar": "/api/v1/images/1019",
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          }
+        },
+        {
+          "id": "902",
+          "title": "Online Q&A",
+          "summary": "",
+          "cover": null,
+          "starts_at": "2026-12-20T15:00:00Z",
+          "location": null,
+          "going_count": 0,
+          "author": {
+            "id": "102",
+            "kind": "person",
+            "handle": null,
+            "display_name": "Bo Chen",
+            "about": "",
+            "status": "active",
+            "avatar": null,
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          }
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+}

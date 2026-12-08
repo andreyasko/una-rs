@@ -1,22 +1,31 @@
-<section class="block block-profiles" data-kind="identity.people">
+<section class="block block-profiles" data-kind="identity.people" data-surface="canvas">
   <h2 class="block-title">
     "People"
-  <ul class="people">
+  <ul class="profile-grid">
     <li>
-      <a href="/people/101">
-        <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
-        <span class="name">
-          "Ana Lima"
-      <span class="handle">
-        "@ana"
+      <article class="profile-card u-card" data-id="101">
+        <a aria-hidden="true" class="profile-card-media u-media-well" href="/people/101" tabindex="-1">
+          <img alt="" loading="lazy" src="/api/v1/images/1019?size=medium">
+        <div class="profile-card-body">
+          <a class="name" href="/people/101">
+            "Ana Lima"
+          <span class="profile-card-sub">
+            "@ana"
     <li>
-      <a href="/people/102">
-        <span class="name">
-          "Bo <Chen>"
+      <article class="profile-card u-card" data-id="102">
+        <a aria-hidden="true" class="profile-card-media u-media-well" href="/people/102" tabindex="-1">
+          <span class="profile-card-monogram">
+            "B"
+        <div class="profile-card-body">
+          <a class="name" href="/people/102">
+            "Bo <Chen>"
+          <span class="profile-card-sub">
     <li>
-      <a href="/organizations/103">
-        <img alt="" class="avatar" height="40" src="/api/v1/images/1039?size=thumb" width="40">
-        <span class="name">
-          "Crew"
-      <span class="handle">
-        "@crew"
+      <article class="profile-card u-card" data-id="103">
+        <a aria-hidden="true" class="profile-card-media u-media-well" href="/organizations/103" tabindex="-1">
+          <img alt="" loading="lazy" src="/api/v1/images/1039?size=medium">
+        <div class="profile-card-body">
+          <a class="name" href="/organizations/103">
+            "Crew"
+          <span class="profile-card-sub">
+            "@crew"

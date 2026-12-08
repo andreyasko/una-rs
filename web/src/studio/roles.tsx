@@ -33,6 +33,7 @@ import { Tabs } from '../ui/tabs';
 import { isOwner, may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
+import { ManageActions, ManageThumb, type ManageAction } from './manage';
 import { parseOptional } from './numbers';
 
 type Role = Schemas['RoleInfo'];
@@ -144,57 +145,70 @@ function MemberRoles(): JSX.Element {
                 <div class="toolbar">
                     <p class="muted grow">{t('web.studio.roles.member_about')}</p>
                     <Show when={editable()}>
-                        <button type="button" class="button primary" data-ui="role-new" onClick={() => setEditing('new')}>
+                        <button type="button" class="button primary small" data-ui="role-new" onClick={() => setEditing('new')}>
                             {t('web.studio.roles.new')}
                         </button>
                     </Show>
                 </div>
-                <div class="table-scroll">
-                    <table class="table" data-ui="roles-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">{t('web.studio.roles.role')}</th>
-                                <th scope="col">{t('web.studio.roles.holders')}</th>
-                                <th scope="col">{t('web.studio.roles.storage')}</th>
-                                <Show when={editable()}>
-                                    <th scope="col">
-                                        <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
-                                    </th>
-                                </Show>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For each={sorted()}>
-                                {(r) => (
-                                    <tr data-role={r.key}>
-                                        <th scope="row">
-                                            <span class="role-title">{r.title}</span> <code class="muted">{r.key}</code>
-                                            <span class="chips">
-                                                <Show when={r.system}><span class="chip">{t('web.studio.roles.built_in')}</span></Show>
-                                                <Show when={!r.assignable}><span class="chip">{t('web.studio.roles.by_standing')}</span></Show>
-                                                <Show when={!r.active}><span class="chip">{t('web.studio.roles.off')}</span></Show>
-                                            </span>
-                                            <Show when={r.description}><span class="muted block">{r.description}</span></Show>
+                <div class="manage-wrap">
+                    <div class="table-scroll">
+                        <table class="table manage-table" data-ui="roles-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('web.studio.roles.role')}</th>
+                                    <th scope="col">{t('web.studio.roles.holders')}</th>
+                                    <th scope="col">{t('web.studio.roles.storage')}</th>
+                                    <Show when={editable()}>
+                                        <th scope="col" class="end">
+                                            <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
                                         </th>
-                                        <td class="num">{r.holders}</td>
-                                        <td class="muted">{limits(r)}</td>
-                                        <Show when={editable()}>
-                                            <td class="row-actions">
-                                                <button type="button" class="button small" data-ui="role-edit" aria-label={t('web.studio.roles.edit_named', { role: r.title })} onClick={() => setEditing(r)}>
-                                                    {t('web.studio.roles.edit')}
-                                                </button>
-                                                <Show when={!r.system}>
-                                                    <button type="button" class="button small" data-ui="role-delete" aria-label={t('web.studio.roles.delete_named', { role: r.title })} onClick={() => setDeleting(r)}>
-                                                        {t('web.studio.roles.delete')}
-                                                    </button>
+                                    </Show>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <For each={sorted()}>
+                                    {(r) => {
+                                        const actions = (): ManageAction[] => {
+                                            const list: ManageAction[] = [
+                                                { id: 'edit', label: t('web.studio.roles.edit_named', { role: r.title }), icon: 'edit', ui: 'role-edit', onClick: () => setEditing(r) },
+                                            ];
+                                            if (!r.system) list.push({ id: 'delete', label: t('web.studio.roles.delete_named', { role: r.title }), icon: 'delete', danger: true, ui: 'role-delete', onClick: () => setDeleting(r) });
+                                            return list;
+                                        };
+                                        return (
+                                            <tr data-role={r.key}>
+                                                <th scope="row" class="manage-primary-cell">
+                                                    <div class="manage-cell-main">
+                                                        <ManageThumb name={r.title} category="actors" />
+                                                        <div class="manage-copy">
+                                                            <div class="manage-title">
+                                                                {r.title} <code class="muted">{r.key}</code>
+                                                            </div>
+                                                            <div class="manage-sub">
+                                                                <span class="chips">
+                                                                    <Show when={r.system}><span class="u-pill">{t('web.studio.roles.built_in')}</span></Show>
+                                                                    <Show when={!r.assignable}><span class="u-pill accent">{t('web.studio.roles.by_standing')}</span></Show>
+                                                                    <Show when={!r.active}><span class="u-pill warn">{t('web.studio.roles.off')}</span></Show>
+                                                                </span>
+                                                                <Show when={r.description}><span> {r.description}</span></Show>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </th>
+                                                <td class="num" data-label={t('web.studio.roles.holders')}>{r.holders}</td>
+                                                <td class="muted" data-label={t('web.studio.roles.storage')}>{limits(r)}</td>
+                                                <Show when={editable()}>
+                                                    <td class="end manage-actions-cell">
+                                                        <ManageActions actions={actions()} subject={r.title} />
+                                                    </td>
                                                 </Show>
-                                            </td>
-                                        </Show>
-                                    </tr>
-                                )}
-                            </For>
-                        </tbody>
-                    </table>
+                                            </tr>
+                                        );
+                                    }}
+                                </For>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             <FormDialog
@@ -343,7 +357,7 @@ function StudioRoles(): JSX.Element {
                 <div class="stack" data-ui="studio-roles">
                     <div class="toolbar">
                         <p class="muted grow">{t('web.studio.roles.studio_about')}</p>
-                        <button type="button" class="button primary" data-ui="studio-role-new" onClick={() => setEditing('new')}>
+                        <button type="button" class="button primary small" data-ui="studio-role-new" onClick={() => setEditing('new')}>
                             {t('web.studio.roles.new_studio')}
                         </button>
                     </div>

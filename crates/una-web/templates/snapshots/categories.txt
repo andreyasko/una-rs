@@ -1,0 +1,15 @@
+<section class="block block-categories" data-kind="discussions.categories">
+  <h2 class="block-title">
+    "Categories"
+  <nav aria-label="Categories" class="categories-nav u-menu">
+    <a class="categories-item u-menu-row" href="/discussions">
+      <span class="u-menu-row-label">
+        "All discussions"
+    <a class="categories-item u-menu-row" href="/discussions?category=10">
+      <span class="u-menu-row-label">
+        "General"
+      <span class="u-count">
+        "14"
+    <a class="categories-item u-menu-row" data-child="true" href="/discussions?category=11">
+      <span class="u-menu-row-label">
+        "Feedback"

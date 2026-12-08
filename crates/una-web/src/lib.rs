@@ -144,6 +144,7 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/groups/{id}/join",
     "/feed-posts/{id}",
     "/posts/{id}",
+    "/discussions",
     "/discussions/{id}",
     "/photos/{id}",
     "/videos/{id}",

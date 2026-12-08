@@ -38,8 +38,8 @@ function OverlaysDemo(): JSX.Element {
     const [tab, setTab] = createSignal('overview');
 
     const menuEntries = (): MenuEntry[] => [
-        { kind: 'link', href: '/people', label: 'People directory', badge: 111, badgeLabel: '111 people' },
-        { kind: 'link', href: '/groups', label: 'Groups', badge: 28, badgeLabel: '28 groups' },
+        { kind: 'link', href: '/people', label: 'People directory', count: 111 },
+        { kind: 'link', href: '/groups', label: 'Groups', count: 28 },
         { kind: 'separator' },
         {
             kind: 'choice',

@@ -30,13 +30,22 @@ code { font: var(--text-s)/1.4 var(--font-mono); }
 .skip:focus { inset-block-start: var(--space-2); }
 main:focus, main h1:focus { outline: none; }
 
-/* The top bar. */
+/* The top bar: fixed on desktop >= 1024px, shy sticky below 1024px. */
 .bar {
     position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-2);
     block-size: var(--bar-height); padding-inline: var(--space-4);
     /* As UNA's and NEO's header: the block's fill, blurred behind, and NEO's three-layer edge. */
     background: var(--block); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     box-shadow: var(--shadow-header);
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-bar='hidden'] { --sticky-top: var(--space-4); }
+@media (max-width: 1023px) {
+    :root[data-bar='hidden'] .bar { transform: translateY(-100%); }
+}
+@media (min-width: 1024px) {
+    .bar { position: fixed; inset-inline: 0; }
+    #app:has(> .bar) { padding-block-start: var(--bar-visible-height, var(--bar-height)); }
 }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--fg); text-decoration: none; font-weight: 700; margin-inline-end: var(--space-3); flex: none; }
 /* UNA's mark, or the site's (tokens.css --brand-mark). A site's full logo (brand.ts sets --brand-logo-* and data-brand-logo) takes the mark's place, 40 px tall as UNA's, and the name stays for screen readers. */
@@ -48,9 +57,9 @@ main:focus, main h1:focus { outline: none; }
 /* The top layout's sections: as many as the bar has room for, the rest scrolled to; never wider than the bar. */
 .sections { display: flex; gap: 2px; flex: 0 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin; }
 .sections a { flex: none; display: inline-flex; align-items: center; white-space: nowrap; color: var(--muted); text-decoration: none; min-block-size: var(--control-md); padding: 0 var(--space-3); border-radius: var(--radius-control); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
-.sections a:hover { color: var(--control-text-hover); background: var(--tint); }
+.sections a:hover:not([aria-current='page']) { color: var(--control-text-hover); background: var(--row-hover); }
 .sections a[aria-current='page'] { color: var(--accent-strong); background: var(--accent-soft); }
-.sections[data-has-indicator] a[aria-current='page'] { background: transparent; }
+.sections[data-has-indicator] a[aria-current='page'] { background: transparent; color: var(--accent-strong); }
 /* The search field that opens the palette: a button that looks like one. */
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -90,6 +99,9 @@ main:focus, main h1:focus { outline: none; }
 .ui-date-picker > [data-ui='date-hint'] { margin-inline-start: var(--space-1); }
 /* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
 .access { display: contents; }
+.access-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 0 var(--space-4); cursor: pointer; }
+.access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-s); color: var(--fg); }
+.access-switch-label svg { inline-size: 16px; block-size: 16px; color: var(--muted); flex: none; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
 /* Buttons are src/ui/controls.css. */
@@ -100,7 +112,11 @@ main:focus, main h1:focus { outline: none; }
 /* Pages. */
 .page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
 .page.narrow { max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
-.card { background: var(--block); border: 1px solid transparent; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); }
+.card { background: var(--block); border: 0; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); }
+.ui-well { background: var(--well-bg); border: 1px solid var(--well-border); border-radius: var(--radius-row); }
+@media (forced-colors: active) {
+    .card, .ui-well { outline: 1px solid CanvasText; }
+}
 .card > :first-child { margin-block-start: 0; }
 .card > :last-child { margin-block-end: 0; }
 .stack { display: grid; gap: var(--space-1); }
@@ -155,7 +171,7 @@ main:focus, main h1:focus { outline: none; }
    icons alone when folded, on tablets and in Studio; on phones the bar's height under it. */
 .shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
 .shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
-.rail { position: sticky; inset-block-start: var(--bar-height); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-height)); border-inline-end: 1px solid var(--line); }
+.rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); border-inline-end: 1px solid var(--line); }
 :root[data-rail='icons'] .shell[data-skeleton] { --rail-now: var(--rail-icons); }
 @media (max-width: 1023px) {
     .shell[data-layout='rail'] { --rail-now: var(--rail-icons); }
@@ -179,46 +195,24 @@ main:focus, main h1:focus { outline: none; }
     .bell-button { display: none; }
     .brand-name { max-inline-size: 14ch; }
     .page { padding: var(--space-4) var(--space-4); }
-    .card { padding: var(--space-4); }
     .hero { padding-block: var(--space-6); }
 }
 
 /*
  * View transitions (app/transition.ts, docs/web-transitions.md). Names are given only while one runs (`data-vt` on
  * <html>), so the frame's parts carry no stacking context of their own otherwise. The frame stays put: the bar, the
- * rail and the phone bar are pictures of their own, shown as they are now, and only the main column (the root's
- * picture) moves: a crossfade with a slight slide by direction, mirrored right to left. `same` is the crossfade
- * alone. A press while one runs ends it and reaches the page (app/transition.ts).
+ * rail and the phone bar are pictures of their own, shown as they are now. There is no blanket root shift or slide:
+ * route and section swaps stay a calm in-place crossfade while dedicated shared-element morphs (person row -> profile
+ * avatar/name, feed card -> item media/title/byline, image -> viewer, new post row) animate individually. A press
+ * while one runs ends it and reaches the page (app/transition.ts).
  */
-:root { --vt-shift: 12px; --vt-way: 1; }
-:root[dir='rtl'] { --vt-way: -1; }
-:root[data-vt~='back'] { --vt-shift: -12px; }
-/* Phones: one page at a time, so a page comes in from the side a little further. */
-@media (max-width: 640px) {
-    :root { --vt-shift: 24px; }
-    :root[data-vt~='back'] { --vt-shift: -24px; }
-}
-:root[data-vt~='section'] { --vt-shift: 24px; }
-:root[data-vt~='section'][data-vt~='back'] { --vt-shift: -24px; }
-:root[data-vt~='section'][data-vt~='vertical'] { --vt-shift: 14px; }
-:root[data-vt~='section'][data-vt~='vertical'][data-vt~='back'] { --vt-shift: -14px; }
 :root[data-vt] .bar { view-transition-name: vt-bar; }
 :root[data-vt] .shell > .rail { view-transition-name: vt-rail; }
 :root[data-vt] .tabbar { view-transition-name: vt-tabbar; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
-:root[data-vt~='section']::view-transition-old(root),
-:root[data-vt~='section']::view-transition-new(root) { animation-duration: var(--dur-slow); }
-:root:is([data-vt~='forward'], [data-vt~='back']):not([data-vt~='vertical'])::view-transition-old(root) { animation-name: vt-leave; }
-:root:is([data-vt~='forward'], [data-vt~='back']):not([data-vt~='vertical'])::view-transition-new(root) { animation-name: vt-enter; }
-:root[data-vt~='vertical']:is([data-vt~='forward'], [data-vt~='back'])::view-transition-old(root) { animation-name: vt-leave-y; }
-:root[data-vt~='vertical']:is([data-vt~='forward'], [data-vt~='back'])::view-transition-new(root) { animation-name: vt-enter-y; }
 ::view-transition-group(vt-bar), ::view-transition-group(vt-rail), ::view-transition-group(vt-tabbar),
 ::view-transition-new(vt-bar), ::view-transition-new(vt-rail), ::view-transition-new(vt-tabbar) { animation: none; }
 ::view-transition-old(vt-bar), ::view-transition-old(vt-rail), ::view-transition-old(vt-tabbar) { display: none; }
-@keyframes vt-leave { to { opacity: 0; translate: calc(var(--vt-shift) * var(--vt-way) * -1) 0; } }
-@keyframes vt-enter { from { opacity: 0; translate: calc(var(--vt-shift) * var(--vt-way)) 0; } }
-@keyframes vt-leave-y { to { opacity: 0; translate: 0 calc(var(--vt-shift) * -1); } }
-@keyframes vt-enter-y { from { opacity: 0; translate: 0 var(--vt-shift); } }
 
 /*
  * Sliding active indicator (app/indicator.ts): one positioned element per navigator that glides along its axis in
@@ -226,7 +220,8 @@ main:focus, main h1:focus { outline: none; }
  * sticky/fixed navigators keep their own positioning.
  */
 :where([data-has-indicator]) { position: relative; isolation: isolate; }
-:where([data-has-indicator]) > :not(.nav-indicator) { position: relative; z-index: 1; }
+:where([data-has-indicator]) > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
+:where([data-has-indicator]) > .u-menu-glider { z-index: 0; }
 .nav-indicator {
     position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; opacity: 0;
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
@@ -252,6 +247,7 @@ main:focus, main h1:focus { outline: none; }
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
 }
 @media (prefers-reduced-motion: reduce) {
-    .nav-indicator[data-ready] { transition: none; }
+    .nav-indicator[data-ready], .bar { transition: none; }
 }
-:root[data-motion='reduce'] .nav-indicator[data-ready] { transition: none; }
+:root[data-motion='reduce'] .nav-indicator[data-ready],
+:root[data-motion='reduce'] .bar { transition: none; }

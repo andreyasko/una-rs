@@ -1,0 +1,46 @@
+{
+  "words": {
+    "web.block.see_all": "See all",
+    "web.discussions.pinned": "Pinned",
+    "web.discussions.resolved": "Resolved",
+    "web.discussions.locked": "Locked"
+  },
+  "block": {
+    "kind": "discussions.list",
+    "title": "Featured discussions",
+    "design": {
+      "view": "row",
+      "more_path": "/discussions"
+    },
+    "data": {
+      "items": [
+        {
+          "id": "209",
+          "title": "Async architecture notes",
+          "excerpt": "Sharing patterns from production rollouts.",
+          "author": {
+            "id": "101",
+            "kind": "person",
+            "handle": "ana",
+            "display_name": "Ana Lima",
+            "about": "",
+            "status": "active",
+            "avatar": "/api/v1/images/1019",
+            "cover": null,
+            "created_at": "2025-12-03T14:19:47.433Z",
+            "featured": false,
+            "visible_to": "public",
+            "restricted": false
+          },
+          "category": { "id": "41", "slug": "architecture", "name": "Architecture" },
+          "pinned": true,
+          "locked": false,
+          "resolved": true,
+          "stats": { "replies": 7, "reactions": 4, "views": 30, "score": 12 },
+          "created_at": "2026-11-19T09:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+}

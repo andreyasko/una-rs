@@ -3,29 +3,43 @@
  * the composer and its editor. Loaded with their chunks, never by a guest.
  * Logical properties only; the tokens' durations stop under reduced motion.
  */
-.social-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-block-start: var(--space-3); }
-/* The bar's buttons are ghost and small (src/ui/controls.css), in the muted colour until pressed. */
+.social-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-block-start: var(--space-2); }
+/* The bar's buttons are ghost and small (src/ui/controls.css), balanced symmetric hover pills with tabular counts. */
+.social-bar .button { gap: var(--space-1); font-weight: 500; }
 .social-bar .button:not([aria-pressed='true']) { color: var(--muted); }
-.social-bar .button:hover { color: var(--fg); }
-.social-count { font-variant-numeric: tabular-nums; }
+.social-bar .button:not([aria-pressed='true']):hover { background: var(--row-hover); color: var(--fg); }
+.social-bar .button[aria-pressed='true']:hover { background: var(--accent-soft); color: var(--accent-strong); }
+.social-count { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.25em; padding: 0 2px; font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 600; }
 .social-react, .social-votes { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-.social-kinds { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-1); }
+/* Flat bx_score capsule: translucent surface, Lucide ArrowBigUp/Down, crisp tabular-nums. */
+.score-capsule {
+    position: relative; flex-wrap: nowrap; padding: 2px; border-radius: var(--radius-full);
+    background: var(--tint); color: var(--text);
+    transition: background var(--dur-fast), color var(--dur-fast);
+}
+.score-capsule[data-vote='1'] { background: var(--accent-soft); color: var(--accent-strong); }
+.score-capsule[data-vote='-1'] { background: var(--danger-soft); color: var(--danger-text); }
+.score-capsule .score-value { min-inline-size: 1.5em; padding-inline: 2px; font-weight: 600; font-size: var(--text-xs); }
+.score-capsule .score-btn { color: inherit; }
+.score-capsule .score-btn[data-ui='vote-up'][aria-pressed='true'] { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.score-capsule .score-btn[data-ui='vote-down'][aria-pressed='true'] { color: var(--danger-text); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.social-kinds { display: inline-flex; gap: 2px; padding: 3px; border: 0; border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-2); }
 .social-more { margin-inline-start: auto; }
 .social-reasons { border: 0; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-1); }
 .social-reason, .composer-check { display: flex; align-items: center; gap: var(--space-2); min-block-size: 28px; }
 
-/* The thread. Replies are indented at the start edge, a step a level, and no further than the screen allows. */
-.thread { display: grid; gap: var(--space-3); }
-.thread:focus { outline: none; }
-.thread .comments.replies { margin-block-start: var(--space-3); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--line); }
-.thread .comments.replies .comments.replies { padding-inline-start: var(--space-3); }
-.thread .comments > li[data-pending] { opacity: 0.6; }
+/* The comment thread. Replies are indented at the start edge, a step a level, and no further than the screen allows. */
+.comment-thread { display: grid; gap: var(--space-3); }
+.comment-thread:focus { outline: none; }
+.comment-thread .comments.replies { margin-block-start: var(--space-3); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--line); }
+.comment-thread .comments.replies .comments.replies { padding-inline-start: var(--space-3); }
+.comment-thread .comments > li[data-pending] { opacity: 0.6; }
 /* The comment the address named (a notification's link): marked until the page is left. */
-.thread .comments > li[data-target] > .thread-comment { border-inline-start: 3px solid var(--accent); padding-inline-start: var(--space-2); }
-.thread .comments > li:focus { outline: none; }
-.thread .comments > li:focus-visible > .thread-comment { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
-.thread .byline { margin-block-end: var(--space-1); }
-.thread .social-bar { margin-block-start: var(--space-1); }
+.comment-thread .comments > li[data-target] > .thread-comment { border-inline-start: 3px solid var(--accent); padding-inline-start: var(--space-2); }
+.comment-thread .comments > li:focus { outline: none; }
+.comment-thread .comments > li:focus-visible > .thread-comment { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.comment-thread .byline { margin-block-end: var(--space-1); }
+.comment-thread .social-bar { margin-block-start: var(--space-1); }
 .thread-toggle { margin-block-start: var(--space-1); font-weight: 600; }
 .thread-box { display: grid; gap: var(--space-2); margin-block-start: var(--space-2); }
 .thread-box textarea { resize: vertical; }
@@ -63,10 +77,8 @@
 .reactors { display: grid; gap: var(--space-3); padding-inline: var(--space-2); }
 .reactors-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-block-end: 1px solid var(--line); padding-block-end: var(--space-2); }
 .reactors-panel { display: grid; gap: var(--space-2); }
-.block .reactors-list, .reactors-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.reactor { display: flex; align-items: center; gap: var(--space-3); min-block-size: 44px; }
-.reactor-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-weight: 600; text-decoration: none; }
-.reactor-name:hover { text-decoration: underline; }
+.block .reactors-list, .reactors-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.reactor { min-block-size: var(--control-md); }
 .reactor-kind { flex: none; font-size: var(--text-l); }
 @media (min-width: 641px) {
     .ui-sheet.reactors-sheet {

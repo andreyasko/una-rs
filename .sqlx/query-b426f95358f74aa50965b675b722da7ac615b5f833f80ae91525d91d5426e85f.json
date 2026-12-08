@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id AS \"id: Id\", d.title, left(d.body_text, 280) AS \"excerpt!\", d.body_html,\n                  d.category_id AS \"category_id: Id\", d.pinned_at IS NOT NULL AS \"pinned!\",\n                  d.locked_at IS NOT NULL AS \"locked!\", d.resolvable, d.resolved_at IS NOT NULL AS \"resolved!\",\n                  d.answer_id AS \"answer_id: Id\", d.last_reply_id AS \"last_reply_id: Id\",\n                  d.last_reply_by AS \"last_reply_by: Id\", d.last_activity_at,\n                  c.author_id AS \"author_id: Id\", c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.featured_at IS NOT NULL AS \"featured!\",\n                  c.created_at, c.updated_at, s.comments, s.reactions, s.views\n           FROM discussions d JOIN content c ON c.id = d.id JOIN content_stats s ON s.content_id = d.id\n           WHERE d.id = ANY($1)",
+  "query": "SELECT d.id AS \"id: Id\", d.title, left(d.body_text, 280) AS \"excerpt!\", d.body_html,\n                  d.category_id AS \"category_id: Id\", d.pinned_at IS NOT NULL AS \"pinned!\",\n                  d.locked_at IS NOT NULL AS \"locked!\", d.resolvable, d.resolved_at IS NOT NULL AS \"resolved!\",\n                  d.answer_id AS \"answer_id: Id\", d.last_reply_id AS \"last_reply_id: Id\",\n                  d.last_reply_by AS \"last_reply_by: Id\", d.last_activity_at,\n                  c.author_id AS \"author_id: Id\", c.audience AS \"audience: Audience\",\n                  c.context_id AS \"context_id: Id\", c.featured_at IS NOT NULL AS \"featured!\",\n                  c.created_at, c.updated_at, s.comments, s.reactions, s.views,\n                  (s.score_up - s.score_down) AS \"score!\"\n           FROM discussions d JOIN content c ON c.id = d.id JOIN content_stats s ON s.content_id = d.id\n           WHERE d.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -234,6 +234,12 @@
             "name": "views"
           }
         }
+      },
+      {
+        "ordinal": 22,
+        "name": "score!",
+        "type_info": "Int4",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -263,8 +269,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "fbed58be68a0ba8bd5309e539641e4085b9bd4a0beae8f91a0214f60cd7ca806"
+  "hash": "b426f95358f74aa50965b675b722da7ac615b5f833f80ae91525d91d5426e85f"
 }

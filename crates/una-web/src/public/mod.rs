@@ -405,6 +405,7 @@ fn public_blocks<'a>(
 ) -> Option<Vec<(&'static str, BlockView<'a>)>> {
     let mut shown = Vec::new();
     if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
+        static EMPTY_DESIGN: Value = Value::Null;
         shown.push((
             "splash",
             BlockView {
@@ -412,6 +413,7 @@ fn public_blocks<'a>(
                 title: String::new(),
                 data: splash,
                 heading: false,
+                design: &EMPTY_DESIGN,
             },
         ));
     }
@@ -445,6 +447,7 @@ fn public_blocks<'a>(
                 ),
                 data: &block["data"],
                 heading: false,
+                design: &block["design"],
             },
         ));
     }

@@ -1,14 +1,24 @@
-<section class="block block-profiles" data-kind="groups.list">
+<section class="block block-profiles" data-kind="groups.list" data-surface="canvas">
   <h2 class="block-title">
     "Groups"
-  <ul class="people">
+  <ul class="profile-grid">
     <li>
-      <a href="/groups/601">
-        <span class="name">
-          "Makers"
-      <span class="handle">
-        "@makers"
+      <article class="profile-card u-card" data-id="601">
+        <a aria-hidden="true" class="profile-card-media u-media-well" href="/groups/601" tabindex="-1">
+          <span class="profile-card-monogram">
+            "M"
+        <div class="profile-card-body">
+          <a class="name" href="/groups/601">
+            "Makers"
+          <span class="profile-card-sub">
+            "12"
     <li>
-      <a href="/groups/602">
-        <span class="name">
-          "Readers & <friends>"
+      <article class="profile-card u-card" data-id="602">
+        <a aria-hidden="true" class="profile-card-media u-media-well" href="/groups/602" tabindex="-1">
+          <span class="profile-card-monogram">
+            "R"
+        <div class="profile-card-body">
+          <a class="name" href="/groups/602">
+            "Readers & <friends>"
+          <span class="profile-card-sub">
+            "3"

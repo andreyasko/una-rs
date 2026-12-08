@@ -226,6 +226,16 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
 export function go(update: () => void, from: number, link?: Element): void {
     const to: number = (history.state as { i?: number } | null)?.i ?? 0;
     const nav = navMove(location.pathname + location.search, link);
+    // In-place filter navigators (e.g. Discussions categories) update sibling content reactively without a
+    // full-document view transition so the menu stays live and its indicator glides uninterrupted.
+    if (nav?.nav.hasAttribute('data-vt-skip')) {
+        finish();
+        intent = null;
+        update();
+        flush();
+        syncNavIndicator(nav.nav, true);
+        return;
+    }
     const fromNav = !nav && link && typeof link.closest === 'function' ? link.closest(NAV_SELECTOR) : null;
     // Peer frame links whose nav has no current item to slide from (e.g. clicking the rail from /settings, or the brand)
     // crossfade in place rather than sliding as a drill-in.
@@ -239,7 +249,7 @@ export function go(update: () => void, from: number, link?: Element): void {
     // again), its leaving view shown as it is until then. So the address changes now, outside a transition, and that
     // draw starts the one transition, its first picture the leaving view, live until then: never one started and
     // skipped because its view wasn't drawn yet. Through history the leaving view stays where its reader left it.
-    if (!running && animates() && later?.(location.pathname)) {
+    if (!running && animates() && later?.(location.pathname + location.search)) {
         const it: Intent = (intent = { motion, dir, axis, activeNav, plan, at: performance.now() });
         if (link === undefined) {
             const left = scrollY;

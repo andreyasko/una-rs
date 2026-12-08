@@ -29,7 +29,6 @@ import { arrive } from '../app/transition';
 // The layout's own list components, by the kinds of their blocks: through the registry, whose chunk the member's
 // page has already loaded (importing one of its modules alone would split it off the guests' takeover).
 import { BLOCKS } from '../blocks/registry';
-import { itemPath } from '../member/model';
 import * as api from './api';
 import { CONTENT_KINDS, sectionHref, type ContentKind, type Section } from './address';
 import { sectionPath } from './logic';
@@ -182,11 +181,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
     const view = (c: Schemas['Connected']) => ({ profile: c.profile, actions: c.actions, note: t('web.profile.since', { date: new Date(c.since).toLocaleDateString(document.documentElement.lang || undefined) }) });
     const block = (data: Page): JSX.Element => {
         const b = { kind: `${props.kind}.list` };
-        switch (props.section) {
-            default:
-                if (props.kind === 'posts' || props.kind === 'discussions' || props.kind === 'photos' || props.kind === 'videos' || props.kind === 'files') return <Listed kind={b.kind} data={data} />;
-                return <Titles kind={props.kind === 'events' ? 'event' : 'album'} items={data.items as unknown as Titled[]} />;
-        }
+        return <Listed kind={b.kind} data={data} />;
     };
 
     return (
@@ -221,29 +216,4 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
 function Listed(props: { kind: string; data: unknown }): JSX.Element {
     const Component = BLOCKS[props.kind];
     return Component ? <Component block={{ kind: props.kind, title: '', data: props.data }} /> : null;
-}
-
-type Titled = { id: string; title: string; starts_at?: string; published_at?: string | null; created_at: string };
-
-/** Events and albums, which the layout's lists have no component for: each its title as a link and its day. */
-function Titles(props: { kind: 'event' | 'album'; items: Titled[] }): JSX.Element {
-    const day = (x: Titled) => x.starts_at ?? x.published_at ?? x.created_at;
-    return (
-        <ul class="cards">
-            <For each={props.items}>
-                {(x) => (
-                    <li>
-                        <article class="item" data-id={x.id}>
-                            <h3>
-                                <a href={itemPath(props.kind, x.id) ?? ''}>{x.title}</a>
-                            </h3>
-                            <p class="muted">
-                                <time datetime={day(x)}>{new Date(day(x)).toLocaleDateString(document.documentElement.lang || undefined)}</time>
-                            </p>
-                        </article>
-                    </li>
-                )}
-            </For>
-        </ul>
-    );
 }

@@ -9,13 +9,14 @@
  * - Right: Studio ⌘K search (when inside an app), Studio operational notices,
  *   Back to site, Display settings, and Operator account menu.
  */
-import { For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { useNavigate } from '../app/router';
 import { activeProfile, me } from '../app/session';
 import { Avatar, mac, openPalette } from '../frame/frame';
 import { OnIntent } from '../frame/intent';
+import { observeStickyBar } from '../frame/sticky';
 import { areaPath, type Area } from './areas';
 import { AppBadge, BellIcon, ChevronDownIcon, DisplayIcon, SearchIcon, SiteIcon } from './icons';
 import type { StudioShell } from './launcher';
@@ -89,8 +90,16 @@ export function StudioBar(props: { shell: StudioShell; slug: string; area?: Area
         </>
     );
 
+    const [barEl, setBarEl] = createSignal<HTMLElement | undefined>(undefined);
+    let stopSticky: (() => void) | undefined;
+    createEffect(barEl, (el) => {
+        stopSticky?.();
+        stopSticky = el ? observeStickyBar(el) : undefined;
+    });
+    onCleanup(() => stopSticky?.());
+
     return (
-        <header class="studio-bar" data-ui="studio-bar">
+        <header class="studio-bar" data-ui="studio-bar" ref={setBarEl}>
             <div class="studio-bar-start">
                 <a
                     class="studio-brand"
@@ -157,6 +166,7 @@ export function StudioBar(props: { shell: StudioShell; slug: string; area?: Area
                                 type="button"
                                 class="button ghost small studio-switcher-btn"
                                 aria-haspopup="dialog"
+                                aria-expanded="false"
                                 aria-label={t('web.studio.apps_switcher')}
                                 data-ui="studio-switcher-trigger"
                                 {...on}
@@ -214,6 +224,7 @@ export function StudioBar(props: { shell: StudioShell; slug: string; area?: Area
                                 class="button icon studio-notices-btn"
                                 aria-label={noticeLabel()}
                                 aria-haspopup="dialog"
+                                aria-expanded="false"
                                 data-ui="studio-notices-trigger"
                                 {...on}
                             >
@@ -245,9 +256,10 @@ export function StudioBar(props: { shell: StudioShell; slug: string; area?: Area
                     button={(on) => (
                         <button
                             type="button"
-                            class="button icon"
+                            class="button ghost icon"
                             aria-label={t('web.display.title')}
                             aria-haspopup="dialog"
+                            aria-expanded="false"
                             data-ui="popover-trigger"
                             {...on}
                         >

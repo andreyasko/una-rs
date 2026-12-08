@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ActionBtn, ToggleBtn } from '../../ui/field-input';
+import { Pagination } from '../../ui/pagination';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
 const PlusIcon = () => (
@@ -179,6 +180,53 @@ function ChipsAndStatesDemo(): JSX.Element {
     );
 }
 
+function ButtonGroupsAndPaginationDemo(): JSX.Element {
+    const [page, setPage] = createSignal(1);
+    const total = 24;
+    const perPage = 6;
+    const from = () => (page() - 1) * perPage + 1;
+    const to = () => Math.min(page() * perPage, total);
+
+    return (
+        <Specimen
+            id="buttons-groups-pagination"
+            title="Button groups & small chevron pagination"
+            description="Unified resting fill, short centered 1px hairline divider (16px small / 20px regular / 12px mini), transparent disabled segments (0.4 opacity, no split box), and 36x36 small chevron pagination."
+            source="controls.css + ui/pagination.tsx"
+            tags={['button-group', 'pagination', 'divider', 'disabled']}
+            foot={<code>.button-group · .ui-pagination · 36×36px small · 16px chevron</code>}
+        >
+            <div class="ui-specimen-row">
+                <div class="button-group" role="group" aria-label="Regular group">
+                    <button type="button" class="button">Edit</button>
+                    <button type="button" class="button">Share</button>
+                    <button type="button" class="button" disabled>Disabled</button>
+                </div>
+                <div class="button-group small" role="group" aria-label="Small primary group">
+                    <button type="button" class="button primary small">Publish</button>
+                    <button type="button" class="button primary small">Schedule</button>
+                </div>
+                <div class="button-group small accent" role="group" aria-label="Active filter group">
+                    <button type="button" class="button chip small" aria-pressed="true">Discussions</button>
+                    <button type="button" class="button icon small" aria-label="Clear Discussions filter"><XIcon /></button>
+                </div>
+            </div>
+            <div class="ui-specimen-row">
+                <Pagination
+                    label="Sample pagination"
+                    previousLabel="Previous"
+                    nextLabel="Next"
+                    hasPrevious={page() > 1}
+                    hasNext={to() < total}
+                    range={`${from()}–${to()} of ${total}`}
+                    onPrevious={() => setPage((p) => Math.max(1, p - 1))}
+                    onNext={() => setPage((p) => (p * perPage < total ? p + 1 : p))}
+                />
+            </div>
+        </Specimen>
+    );
+}
+
 export const BUTTON_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'buttons-variants',
@@ -188,6 +236,15 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
         source: 'controls.css',
         tags: ['button', 'primary', 'ghost', 'danger', 'link', 'disabled'],
         render: () => <VariantsDemo />,
+    },
+    {
+        id: 'buttons-groups-pagination',
+        section: 'buttons',
+        title: 'Button groups and small pagination',
+        description: 'Joined button groups with continuous resting surface, centered hairline dividers, muted disabled segments, and 36x36 small chevron pagination.',
+        source: 'controls.css + ui/pagination.tsx',
+        tags: ['button-group', 'pagination', 'divider', 'disabled'],
+        render: () => <ButtonGroupsAndPaginationDemo />,
     },
     {
         id: 'buttons-sizes',

@@ -7313,6 +7313,7 @@ export interface components {
             id: components["schemas"]["Id"];
             slug: string;
             name: string;
+            icon: string | null;
         };
         Cell: {
             name: string;
@@ -8048,6 +8049,8 @@ export interface components {
             slug: string;
             name: string;
             description: string;
+            /** @description Optional Lucide icon name (e.g. `megaphone`, `sparkles`). */
+            icon: string | null;
             /** @description Roles that see it and its discussions; absent for everyone. */
             visible_to: string[] | null;
             /** Format: int32 */
@@ -8057,6 +8060,8 @@ export interface components {
             slug: string;
             name: string;
             description?: string;
+            /** @description Optional Lucide icon name (lowercase letters, digits, dashes). */
+            icon?: string | null;
             parent_id?: components["schemas"]["Id"] | null;
             /**
              * @description Roles that see it; omit for everyone. An empty list leaves it to
@@ -8095,6 +8100,8 @@ export interface components {
             reactions: number;
             /** Format: int64 */
             views: number;
+            /** Format: int32 */
+            score: number;
         };
         DiscussionUnreadCount: {
             /**
@@ -8968,6 +8975,8 @@ export interface components {
             reposts: number;
             /** Format: int64 */
             views: number;
+            /** Format: int32 */
+            score: number;
         };
         /**
          * @description What the signed-in viewer has done with an item and may do with it.
@@ -8976,6 +8985,11 @@ export interface components {
         ItemViewer: {
             /** @description Their reaction, if any. */
             reaction: string | null;
+            /**
+             * Format: int32
+             * @description 1, -1 or absent.
+             */
+            vote: number | null;
             favorited: boolean;
             can_react: boolean;
             /** @description The item takes comments and the viewer may comment. */

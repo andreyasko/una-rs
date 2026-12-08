@@ -119,7 +119,7 @@ export function Permissions(): JSX.Element {
                     <div class="toolbar">
                         <label class="ui-field">
                             <span class="ui-label">{t('web.studio.permissions.filter')}</span>
-                            <input class="ui-input" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="permissions-filter" />
+                            <input class="ui-input small" type="search" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} data-ui="permissions-filter" />
                         </label>
                         <label class="ui-field inline changed-only">
                             <input type="checkbox" role="switch" class="ui-switch" checked={changedOnly()} onChange={(e) => setChangedOnly(e.currentTarget.checked)} data-ui="permissions-changed-only" />

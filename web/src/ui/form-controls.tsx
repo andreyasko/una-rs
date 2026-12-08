@@ -255,7 +255,7 @@ export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<stri
         >
             <SelectTrigger class={sized('ui-input ui-select-field', props.size)} id={props.id} data-ui="select-trigger" aria-busy={props.busy ? 'true' : undefined} {...(props.aria ?? {})}>
                 <SelectValue class="ui-select-value" />
-                <Glyph name="chevron-down" />
+                <Glyph name="chevron-down" size={props.size === 'small' || props.size === 'mini' ? 16 : undefined} />
             </SelectTrigger>
             <SelectContent class={props.size === 'small' || props.size === 'mini' ? 'ui-popup ui-select-popup fit' : 'ui-popup ui-select-popup'} data-ui="select-popup" sideOffset={6}>
                 <For each={sections(items())}>

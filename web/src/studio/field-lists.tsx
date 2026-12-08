@@ -13,6 +13,7 @@ import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
+import { ManageActions, ManageThumb, type ManageAction } from './manage';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
 
 type AdminList = Schemas['AdminList'];
@@ -157,93 +158,99 @@ export function FieldLists(props: { onChanged?: () => void }): JSX.Element {
                                     when={data().lists.length > 0}
                                     fallback={<p class="muted">{t('web.studio.fields.list_empty')}</p>}
                                 >
-                                    <div class="table-scroll">
-                                        <table class="table" data-ui="field-lists-table">
-                                            <thead>
-                                                <tr>
-                                                    <th scope="col">{t('web.studio.fields.list')}</th>
-                                                    <th scope="col" class="num">{t('web.studio.fields.values')}</th>
-                                                    <th scope="col">{t('web.studio.fields.used_by')}</th>
-                                                    <th scope="col" class="end">{t('web.studio.fields.actions')}</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <For each={data().lists}>
-                                                    {(list) => {
-                                                        const clearing = new Set(list.being_deleted);
-                                                        return (
-                                                            <tr data-ui="field-list-row" data-key={list.key}>
-                                                                <td>
-                                                                    <div class="role-title">{pickLabel(list.labels, locales(), list.key)}</div>
-                                                                    <div>
-                                                                        <code>{list.key}</code>
-                                                                        <Show when={list.standard}>
-                                                                            {' '}
-                                                                            <span class="chip">{t('web.studio.fields.standard')}</span>
-                                                                        </Show>
-                                                                    </div>
-                                                                </td>
-                                                                <td class="num nowrap">{list.size}</td>
-                                                                <td>
-                                                                    <Show
-                                                                        when={list.used_by.length > 0}
-                                                                        fallback={<span class="muted">{t('web.studio.fields.unused')}</span>}
-                                                                    >
-                                                                        <ul class="chips">
-                                                                            <For each={list.used_by}>
-                                                                                {(name) => (
-                                                                                    <li class="chip">
-                                                                                        <code>{name}</code>
-                                                                                        <Show when={clearing.has(name)}>
-                                                                                            {' '}
-                                                                                            ({t('web.studio.fields.being_deleted')})
-                                                                                        </Show>
-                                                                                    </li>
-                                                                                )}
-                                                                            </For>
-                                                                        </ul>
-                                                                    </Show>
-                                                                </td>
-                                                                <td class="end row-actions">
-                                                                    <button
-                                                                        type="button"
-                                                                        class="button small"
-                                                                        data-ui="field-list-manage"
-                                                                        onClick={() => setSelectedKey(list.key)}
-                                                                    >
-                                                                        {t('web.studio.fields.manage')}
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        class="button small"
-                                                                        data-ui="field-list-edit"
-                                                                        onClick={() => {
+                                    <div class="manage-wrap">
+                                        <div class="table-scroll">
+                                            <table class="table manage-table" data-ui="field-lists-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th scope="col">{t('web.studio.fields.list')}</th>
+                                                        <th scope="col" class="num">{t('web.studio.fields.values')}</th>
+                                                        <th scope="col">{t('web.studio.fields.used_by')}</th>
+                                                        <th scope="col" class="end">{t('web.studio.fields.actions')}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <For each={data().lists}>
+                                                        {(list) => {
+                                                            const clearing = new Set(list.being_deleted);
+                                                            const label = () => pickLabel(list.labels, locales(), list.key);
+                                                            const actions = (): ManageAction[] => {
+                                                                const out: ManageAction[] = [
+                                                                    { id: 'manage', label: t('web.studio.fields.manage'), icon: 'manage', ui: 'field-list-manage', onClick: () => setSelectedKey(list.key) },
+                                                                    {
+                                                                        id: 'edit',
+                                                                        label: t('web.studio.fields.edit'),
+                                                                        icon: 'edit',
+                                                                        ui: 'field-list-edit',
+                                                                        onClick: () => {
                                                                             setError(null);
                                                                             setEditing(list);
-                                                                        }}
-                                                                    >
-                                                                        {t('web.studio.fields.edit')}
-                                                                    </button>
-                                                                    <Show when={!list.standard && list.used_by.length === 0}>
-                                                                        <button
-                                                                            type="button"
-                                                                            class="button danger small"
-                                                                            data-ui="field-list-delete"
-                                                                            onClick={() => {
-                                                                                setError(null);
-                                                                                setDeleting(list);
-                                                                            }}
+                                                                        },
+                                                                    },
+                                                                ];
+                                                                if (!list.standard && list.used_by.length === 0) {
+                                                                    out.push({
+                                                                        id: 'delete',
+                                                                        label: t('web.studio.fields.delete'),
+                                                                        icon: 'delete',
+                                                                        danger: true,
+                                                                        ui: 'field-list-delete',
+                                                                        onClick: () => {
+                                                                            setError(null);
+                                                                            setDeleting(list);
+                                                                        },
+                                                                    });
+                                                                }
+                                                                return out;
+                                                            };
+                                                            return (
+                                                                <tr data-ui="field-list-row" data-key={list.key}>
+                                                                    <td class="manage-primary-cell">
+                                                                        <div class="manage-cell-main">
+                                                                            <ManageThumb name={label()} category="structure" />
+                                                                            <div class="manage-copy">
+                                                                                <div class="manage-title">{label()}</div>
+                                                                                <div class="manage-sub">
+                                                                                    <code>{list.key}</code>
+                                                                                    <Show when={list.standard}>
+                                                                                        {' '}
+                                                                                        <span class="u-pill">{t('web.studio.fields.standard')}</span>
+                                                                                    </Show>
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td class="num nowrap" data-label={t('web.studio.fields.values')}>{list.size}</td>
+                                                                    <td data-label={t('web.studio.fields.used_by')}>
+                                                                        <Show
+                                                                            when={list.used_by.length > 0}
+                                                                            fallback={<span class="muted">{t('web.studio.fields.unused')}</span>}
                                                                         >
-                                                                            {t('web.studio.fields.delete')}
-                                                                        </button>
-                                                                    </Show>
-                                                                </td>
-                                                            </tr>
-                                                        );
-                                                    }}
-                                                </For>
-                                            </tbody>
-                                        </table>
+                                                                            <ul class="chips">
+                                                                                <For each={list.used_by}>
+                                                                                    {(name) => (
+                                                                                        <li class="u-pill">
+                                                                                            <code>{name}</code>
+                                                                                            <Show when={clearing.has(name)}>
+                                                                                                {' '}
+                                                                                                ({t('web.studio.fields.being_deleted')})
+                                                                                            </Show>
+                                                                                        </li>
+                                                                                    )}
+                                                                                </For>
+                                                                            </ul>
+                                                                        </Show>
+                                                                    </td>
+                                                                    <td class="end manage-actions-cell">
+                                                                        <ManageActions actions={actions()} subject={label()} />
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        }}
+                                                    </For>
+                                                </tbody>
+                                            </table>
+                                        </div>
                                     </div>
                                 </Show>
 
@@ -522,7 +529,7 @@ function ListDetail(props: {
                                     <label class="ui-field grow">
                                         <span class="ui-label">{t('web.studio.fields.filter_values')}</span>
                                         <input
-                                            class="ui-input"
+                                            class="ui-input small"
                                             type="search"
                                             value={filter()}
                                             onInput={(e) => setFilter(e.currentTarget.value)}
@@ -595,7 +602,7 @@ function ListDetail(props: {
                                                                     </div>
                                                                 </Show>
                                                             </td>
-                                                            <td class="end row-actions">
+                                                            <td class="end manage-actions-cell">
                                                                 <button
                                                                     type="button"
                                                                     class="button small"

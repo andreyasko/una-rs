@@ -58,7 +58,7 @@ export const SEGMENTS: Segment[] = [
             { item: 'Primary fill, hover, pressed', una: '#2563eb, #1d4ed8, #1e40af', neo: '#2563eb, #1d4ed8, #2563eb with a scale and an overlay', before: '#3d5afe, #2f47d6, #2f47d6 (dark #8c9eff)', default: '#2563eb, #1d4ed8, #1e40af in both schemes (UNA)', change: 'neo' },
             { item: 'Text on primary', una: '#ffffff', neo: '#fafafc', before: '#ffffff / #0b0d18', default: '#ffffff in both schemes (UNA)', change: 'neo' },
             { item: 'Selected, current', una: 'rgba(191,219,254,.6) + #1d4ed8 / rgba(30,58,138,.6) + #93c5fd', neo: 'the same', before: 'accent at 12% + #2f47d6 and an accent edge', default: 'UNA’s and NEO’s fill and text, and a 1px accent edge', change: 'both', note: 'Decided 2026-12-02. The edge keeps “on” from resting on a tint alone (WCAG 1.4.11); UNA and NEO add it.' },
-            { item: 'Menu row hover', una: 'rgba(228,228,231,.5) / rgba(63,63,70,.5)', neo: '#e4e4e7 at 80% / #3f3f46 at 80%', before: 'accent at 12%', default: 'rgba(228,228,231,.5) / rgba(63,63,70,.5) (UNA)', change: 'neo' },
+            { item: 'Menu row hover', una: 'rgba(10,10,12,.06) / rgba(250,250,252,.08)', neo: 'rgba(10,10,12,.06) / rgba(250,250,252,.08)', before: 'accent at 12%', default: 'rgba(10,10,12,.06) / rgba(250,250,252,.08) with 150 ms sliding glider (UNA #6817)', change: 'none' },
             { item: 'Link, hover', una: '#1d4ed8 → #1e40af / #93c5fd → #bfdbfe', neo: '#1d4ed8 / #93c5fd', before: '#2f47d6 / #a8b6ff', default: '#1d4ed8 → #1e40af / #93c5fd → #bfdbfe', change: 'none' },
             { item: 'Danger fill, text on it', una: 'no fill', neo: '#e11d48 + #ffffff / #e11d48 + #0a0a0c', before: '#c62f3b + #ffffff / #ff7a85 + #1a0b0d', default: '#e11d48 + #ffffff in both schemes (NEO light)', change: 'both', note: 'White on #e11d48 is 4.7:1; NEO’s dark #0a0a0c on it is 4.2:1.' },
             { item: 'Danger text', una: '#dc2626 / #f87171', neo: '#e11d48', before: '#c62f3b / #ff7a85', default: '#dc2626 / #f87171 (UNA)', change: 'neo', note: '#e11d48 is 3.2:1 on #27272a in dark.' },
@@ -92,9 +92,9 @@ export const SEGMENTS: Segment[] = [
         rows: [
             { item: 'Buttons: mini, small, regular, large, xlarge', una: '6 · 10 · 12 · 12 · 14', neo: '6 · 10 · 12 · 12 · 16', before: '6 · 8 · 10 · 12 · 14', default: '6 · 10 · 12 · 12 · 14 (UNA)', change: 'neo' },
             { item: 'Fields (small)', una: '12 (10)', neo: '12 (10)', before: '10 (8)', default: '12 (10)', change: 'none' },
-            { item: 'Block, card', una: '22, 20', neo: '22, 20', before: '16', default: '22, 20', change: 'none' },
-            { item: 'Menu, its rows', una: '20, 12', neo: '20, 12', before: '10, 8', default: '20, 12', change: 'none' },
-            { item: 'Dialog', una: '14 (search dialog 24)', neo: '24', before: '14', default: '24 (NEO)', change: 'una' },
+            { item: 'Block, card', una: '20, 20 (16 compact)', neo: '20, 20 (16 compact)', before: '16', default: '20, 20 (16 compact, UNA #6840)', change: 'none' },
+            { item: 'Menu, its rows', una: '20, 12 (16, 10 compact)', neo: '20, 12', before: '10, 8', default: '20, 12 (16, 10 compact)', change: 'none' },
+            { item: 'Dialog', una: '24 (20 compact)', neo: '24', before: '14', default: '24 (20 compact)', change: 'none' },
             { item: 'Pills: chips, icon and header buttons', una: '9999', neo: '9999', before: '999; icon buttons square', default: '9999', change: 'none' },
             { item: 'Avatar', una: 'circle', neo: 'circle', before: 'circle', default: 'circle', change: 'none' },
             { item: 'Tooltip', una: '6', neo: 'pill (button tooltip), 8 (theme tooltip)', before: '8', default: '8 (NEO’s theme tooltip)', change: 'una' },
@@ -108,8 +108,8 @@ export const SEGMENTS: Segment[] = [
         rows: [
             { item: 'Block', una: 'inset rim .5 + six drops (18px 47px .03 … 0.5px 1.3px .01)', neo: 'the same', before: '0 1px 2px −1px .06, 0 2px 4px .04', default: 'UNA’s rim and six drops; dark rim .024', change: 'none' },
             { item: 'Card', una: 'inset rim .5, 0 1px 8px −1px .1, ring .025', neo: 'the same', before: 'as the block', default: 'the same', change: 'none' },
-            { item: 'Menu, popover', una: 'ring .06, 0 4px 6px −2px .05, 0 12px 24px −4px .1', neo: 'the same', before: '0 12px 32px .14, 0 2px 6px .08 and a 1px line', default: 'the same, no line; dark: inset white .1 + 0 12px 24px −4px .5', change: 'none' },
-            { item: 'Dialog', una: 'the popover’s without its ring', neo: 'the popover’s', before: 'as the menu', default: 'the popover’s (NEO)', change: 'una' },
+            { item: 'Menu, popover', una: 'ring .05, 0 4px 6px −2px .05, 0 12px 24px −4px .1', neo: 'the same', before: '0 12px 32px .14, 0 2px 6px .08 and a 1px line', default: 'shadow-only (border: 0); dark: inset white .1 + 0 12px 24px −4px .5', change: 'none' },
+            { item: 'Dialog', una: '0 24px 64px .22; backdrop black/45% (dark black/72%) + 2px blur', neo: 'the same', before: 'as the menu', default: 'shadow-only --shadow-modal + scrim (black/45% / black/72%)', change: 'none' },
             { item: 'Header edge', una: '0 1px 2px .05 (site); three layers (app layout)', neo: 'inset −1px white .5, 0 1px 8px −1px .1, 0 1px 0 .025', before: 'a 1px line', default: 'NEO’s three layers', change: 'una' },
         ],
     },
@@ -220,7 +220,7 @@ export const SEGMENTS: Segment[] = [
         summary: 'Underline tabs and segmented controls exist in both; UNA’s are the default where they differ.',
         rows: [
             { item: 'Underlined tabs', una: '14px 500; current #1d4ed8 with a 2px #3b82f6 line', neo: '3px line in the ring colour', before: '14px; current ink 600 with a 2px accent line', default: '14px 500; current #1d4ed8 / #93c5fd, 2px #3b82f6 line (UNA)', change: 'neo' },
-            { item: 'Segmented', una: '36px track ink 5%, 10 corners; white plate', neo: '40px rail at 60%, 12 corners; white pill, 8 corners', before: 'hover fill track, white indicator', default: 'UNA’s track: ink 5%, 10 corners, white plate; items stay 36px (a 44px track)', change: 'neo', note: 'una-rs keeps 36px items for touch, so its track is 8px taller than UNA’s.' },
+            { item: 'Segmented', una: '36px track ink 5%, 10px scaled corners, 4px inset, 6px inner white plate', neo: '36px track, 10px corners, 6px inner plate', before: '44px track, 36px items', default: '36px track (ink 5%, 10px scaled outer / 6px inner), 28px segments, 14px/20px medium, 16px icons', change: 'none' },
         ],
     },
     {

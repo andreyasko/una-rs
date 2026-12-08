@@ -64,7 +64,7 @@ export function MenuList(): JSX.Element {
                 <div class="toolbar">
                     <p class="muted grow">{t('web.studio.menus.about')}</p>
                     <Show when={may(me(), 'putMenu')}>
-                        <button type="button" class="button primary" data-ui="menu-new" onClick={() => setAdding(true)}>
+                        <button type="button" class="button primary small" data-ui="menu-new" onClick={() => setAdding(true)}>
                             {t('web.studio.menus.new')}
                         </button>
                     </Show>

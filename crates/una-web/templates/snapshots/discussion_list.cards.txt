@@ -1,0 +1,49 @@
+<section class="block block-discussion_list" data-kind="discussions.list" data-surface="canvas">
+  <div class="block-head">
+    <h2 class="block-title">
+      "Featured discussions"
+    <a class="block-more" href="/discussions">
+      "See all"
+  <ul class="card-grid" data-view="row">
+    <li>
+      <article class="content-card discussion discussion-card item u-card" data-id="209">
+        <div class="discussion-card-top">
+          <span class="u-pill">
+            "Architecture"
+          <span class="discussion-badges">
+            <span class="disc-badge" title="Pinned">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M12 17v5">
+                <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z">
+            <span class="disc-badge resolved" title="Resolved">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <circle cx="12" cy="12" r="10">
+                <path d="m16 9-5.5 5.5L8 12">
+          <time class="discussion-when" datetime="2026-11-19T09:00:00Z">
+            "2026-11-19"
+        <div class="content-card-body">
+          <h3 class="content-card-title">
+            <a href="/discussions/209">
+              "Async architecture notes"
+          <p class="content-card-excerpt">
+            "Sharing patterns from production rollouts."
+        <div class="content-card-foot">
+          <span class="content-card-author">
+            <img alt="" class="avatar mini" height="20" src="/api/v1/images/1019?size=thumb" width="20">
+            <a class="author" href="/people/101">
+              "Ana Lima"
+          <span class="discussion-foot-actions">
+            <span class="compact score-capsule static" data-ui="score-capsule">
+              <span class="score-static-icon">
+                <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                  <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
+              <span class="score-value" data-ui="score">
+                "12"
+              <span class="score-static-icon">
+                <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                  <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
+            <span class="content-card-stat">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+                <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+              <span class="num">
+                "7"

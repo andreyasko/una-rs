@@ -37,6 +37,8 @@ pub struct Category {
     pub slug: String,
     pub name: String,
     pub description: String,
+    /// Optional Lucide icon name (e.g. `megaphone`, `sparkles`).
+    pub icon: Option<String>,
     /// Roles that see it and its discussions; absent for everyone.
     pub visible_to: Option<Vec<String>>,
     pub position: i32,
@@ -51,7 +53,7 @@ impl Tree {
             sqlx::query_as!(
                 Category,
                 r#"SELECT id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
-                          description, visible_to, position
+                          description, icon, visible_to, position
                    FROM discussion_categories ORDER BY position, name"#
             )
             .fetch_all(conn)
@@ -181,6 +183,9 @@ pub struct CategoryInput {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Optional Lucide icon name (lowercase letters, digits, dashes).
+    #[serde(default)]
+    pub icon: Option<String>,
     pub parent_id: Option<Id>,
     /// Roles that see it; omit for everyone. An empty list leaves it to
     /// staff.
@@ -228,6 +233,18 @@ fn category_errors(input: &CategoryInput) -> Vec<FieldError> {
             "description",
             "too_long",
             "Use at most 500 characters.",
+        ));
+    }
+    if let Some(icon) = &input.icon
+        && (!(1..=64).contains(&icon.len())
+            || !icon
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    {
+        errors.push(FieldError::new(
+            "icon",
+            "invalid_icon",
+            "Use 1 to 64 lowercase letters, digits or dashes.",
         ));
     }
     let role_ok = |r: &String| {
@@ -339,15 +356,16 @@ async fn create_category(
     check_parent(&Tree::load(&mut tx).await?, None, input.parent_id)?;
     let category = sqlx::query_as!(
         Category,
-        r#"INSERT INTO discussion_categories (id, parent_id, slug, name, description, visible_to, position)
-           VALUES ($1, $2, $3::text, $4, $5, $6, $7)
+        r#"INSERT INTO discussion_categories (id, parent_id, slug, name, description, icon, visible_to, position)
+           VALUES ($1, $2, $3::text, $4, $5, $6, $7, $8)
            RETURNING id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
-                     description, visible_to, position"#,
+                     description, icon, visible_to, position"#,
         state.new_id()?.get(),
         input.parent_id.map(Id::get),
         input.slug,
         input.name.trim(),
         input.description.trim(),
+        input.icon.as_deref(),
         input.visible_to.as_deref() as Option<&[String]>,
         input.position,
     )
@@ -382,15 +400,16 @@ async fn update_category(
     let category = sqlx::query_as!(
         Category,
         r#"UPDATE discussion_categories
-           SET parent_id = $2, slug = $3::text, name = $4, description = $5, visible_to = $6, position = $7
+           SET parent_id = $2, slug = $3::text, name = $4, description = $5, icon = $6, visible_to = $7, position = $8
            WHERE id = $1
            RETURNING id AS "id: Id", parent_id AS "parent_id: Id", slug::text AS "slug!", name,
-                     description, visible_to, position"#,
+                     description, icon, visible_to, position"#,
         id.get(),
         input.parent_id.map(Id::get),
         input.slug,
         input.name.trim(),
         input.description.trim(),
+        input.icon.as_deref(),
         input.visible_to.as_deref() as Option<&[String]>,
         input.position,
     )

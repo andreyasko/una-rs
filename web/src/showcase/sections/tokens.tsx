@@ -69,7 +69,7 @@ function TokensDemo(): JSX.Element {
             <Specimen
                 id="tokens-type"
                 title="Typography and control scale"
-                description="Type tokens (standard / compact) and corners: controls 6 · 10 · 12 · 12 · 14 (--radius-control-*), blocks 22 (--radius-card), cards and menus 20 (--radius-box, --radius-popup), menu rows 12, dialogs 24 (--radius-dialog), pills 9999. Values and their sources across UNA and NEO are in the tables above."
+                description="Type tokens (standard / compact) and corners: controls 6 · 10 · 12 · 12 · 14 (--radius-control-*), blocks and cards 20 / 16 compact (--radius-card, --radius-box), menus and popovers 20 / 16 (--radius-popup), menu rows and nested wells 12 / 10 (--radius-row), dialogs 24 / 20 (--radius-dialog), pills 9999. Values and their sources across UNA and NEO are in the tables above."
                 source="styles/tokens.css"
                 tags={['typography', 'spacing', 'radii']}
             >

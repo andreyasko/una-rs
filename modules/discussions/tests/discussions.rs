@@ -124,7 +124,7 @@ async fn starting_and_editing(pool: PgPool) {
     assert_eq!(
         seen["viewer"],
         json!({
-            "reaction": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true,
+            "reaction": null, "vote": null, "favorited": false, "can_react": true, "can_comment": true, "can_edit": true, "can_delete": true,
             "subscribed": true, "seen": true, "unread_replies": 0, "can_moderate": false,
         })
     );

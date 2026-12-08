@@ -33,6 +33,7 @@ import { Prompt } from '../ui/dialog';
 import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
+import { ManageActions, ManageThumb, type ManageAction } from './manage';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 import { parseNumber } from './numbers';
@@ -170,7 +171,7 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
                 <div class="toolbar">
                     <p class="muted grow">{t('web.studio.agents.agents_about')}</p>
                     <Show when={may(me(), 'createAgent')}>
-                        <button type="button" class="button primary" data-ui="agent-new" aria-disabled={!(props.providers.data() ?? []).length ? 'true' : undefined} aria-describedby="agent-needs-provider" onClick={() => (props.providers.data() ?? []).length && open('new')}>
+                        <button type="button" class="button primary small" data-ui="agent-new" aria-disabled={!(props.providers.data() ?? []).length ? 'true' : undefined} aria-describedby="agent-needs-provider" onClick={() => (props.providers.data() ?? []).length && open('new')}>
                             {t('web.studio.agents.new_agent')}
                         </button>
                     </Show>
@@ -531,7 +532,7 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                     <Show when={may(me(), 'createAgentProvider')}>
                         <button
                             type="button"
-                            class="button primary"
+                            class="button primary small"
                             data-ui="provider-new"
                             onClick={() => {
                                 setKind('anthropic');
@@ -544,70 +545,94 @@ function ProviderList(props: { providers: ReturnType<typeof load<Provider[]>> })
                     </Show>
                 </div>
                 <Show when={(providers.data() ?? []).length > 0} fallback={<p class="muted">{t('web.studio.agents.no_providers')}</p>}>
-                    <div class="table-scroll">
-                        <table class="table" data-ui="providers-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">{t('web.studio.agents.name')}</th>
-                                    <th scope="col">{t('web.studio.agents.model')}</th>
-                                    <th scope="col">{t('web.studio.agents.key')}</th>
-                                    <th scope="col">{t('web.studio.agents.used_by')}</th>
-                                    <th scope="col">
-                                        <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <For each={providers.data() ?? []}>
-                                    {(p) => (
-                                        <tr data-provider={p.name}>
-                                            <th scope="row">
-                                                <span class="role-title">{p.name}</span>{' '}
-                                                <span class="chips">
-                                                    <span class="chip">{t(`web.studio.agents.kind.${p.kind}`)}</span>
-                                                    <Show when={!p.active}>
-                                                        <span class="chip warn">{t('web.studio.agents.off')}</span>
-                                                    </Show>
-                                                </span>
-                                                <Show when={p.base_url}>
-                                                    <code class="muted block wrap">{p.base_url}</code>
-                                                </Show>
-                                            </th>
-                                            <td>
-                                                <code class="wrap">{p.model}</code>
-                                                <Show when={p.effort}>
-                                                    <span class="muted block">{t('web.studio.agents.effort_is', { effort: p.effort! })}</span>
-                                                </Show>
-                                            </td>
-                                            <td>{p.has_key ? t('web.studio.agents.key_stored') : <span class="muted">{t('web.studio.agents.no_key')}</span>}</td>
-                                            <td class="num">{p.agents}</td>
-                                            <td class="row-actions">
-                                                <Show when={may(me(), 'updateAgentProvider')}>
-                                                    <button
-                                                        type="button"
-                                                        class="button small"
-                                                        data-ui="provider-edit"
-                                                        aria-label={t('web.studio.agents.edit_named', { agent: p.name })}
-                                                        onClick={() => {
+                    <div class="manage-wrap">
+                        <div class="table-scroll">
+                            <table class="table manage-table" data-ui="providers-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{t('web.studio.agents.name')}</th>
+                                        <th scope="col">{t('web.studio.agents.model')}</th>
+                                        <th scope="col">{t('web.studio.agents.key')}</th>
+                                        <th scope="col" class="num">{t('web.studio.agents.used_by')}</th>
+                                        <th scope="col" class="end">
+                                            <span class="visually-hidden">{t('web.studio.roles.actions')}</span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <For each={providers.data() ?? []}>
+                                        {(p) => {
+                                            const actions = (): ManageAction[] => {
+                                                const out: ManageAction[] = [];
+                                                if (may(me(), 'updateAgentProvider')) {
+                                                    out.push({
+                                                        id: 'edit',
+                                                        label: t('web.studio.agents.edit_named', { agent: p.name }),
+                                                        icon: 'edit',
+                                                        ui: 'provider-edit',
+                                                        onClick: () => {
                                                             setKind(p.kind);
                                                             setEffort(p.effort ?? '');
                                                             setEditing(p);
-                                                        }}
-                                                    >
-                                                        {t('web.studio.roles.edit')}
-                                                    </button>
-                                                </Show>
-                                                <Show when={may(me(), 'deleteAgentProvider')}>
-                                                    <button type="button" class="button small" data-ui="provider-delete" aria-label={t('web.studio.agents.delete_named', { agent: p.name })} onClick={() => setDeleting(p)}>
-                                                        {t('web.studio.roles.delete')}
-                                                    </button>
-                                                </Show>
-                                            </td>
-                                        </tr>
-                                    )}
-                                </For>
-                            </tbody>
-                        </table>
+                                                        },
+                                                    });
+                                                }
+                                                if (may(me(), 'deleteAgentProvider')) {
+                                                    out.push({
+                                                        id: 'delete',
+                                                        label: t('web.studio.agents.delete_named', { agent: p.name }),
+                                                        icon: 'delete',
+                                                        danger: true,
+                                                        ui: 'provider-delete',
+                                                        onClick: () => setDeleting(p),
+                                                    });
+                                                }
+                                                return out;
+                                            };
+                                            return (
+                                                <tr data-provider={p.name}>
+                                                    <th scope="row" class="manage-primary-cell">
+                                                        <div class="manage-cell-main">
+                                                            <ManageThumb name={p.name} category="agents" />
+                                                            <div class="manage-copy">
+                                                                <div class="manage-title">{p.name}</div>
+                                                                <div class="manage-sub">
+                                                                    <span class="chips">
+                                                                        <span class="u-pill accent">{t(`web.studio.agents.kind.${p.kind}`)}</span>
+                                                                        <Show when={!p.active}>
+                                                                            <span class="u-pill warn">{t('web.studio.agents.off')}</span>
+                                                                        </Show>
+                                                                    </span>
+                                                                    <Show when={p.base_url}>
+                                                                        {' '}
+                                                                        <code class="wrap">{p.base_url}</code>
+                                                                    </Show>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </th>
+                                                    <td data-label={t('web.studio.agents.model')}>
+                                                        <code class="wrap">{p.model}</code>
+                                                        <Show when={p.effort}>
+                                                            <span class="muted block">{t('web.studio.agents.effort_is', { effort: p.effort! })}</span>
+                                                        </Show>
+                                                    </td>
+                                                    <td data-label={t('web.studio.agents.key')}>
+                                                        <span class={p.has_key ? 'u-pill ok' : 'u-pill'}>
+                                                            {p.has_key ? t('web.studio.agents.key_stored') : t('web.studio.agents.no_key')}
+                                                        </span>
+                                                    </td>
+                                                    <td class="num" data-label={t('web.studio.agents.used_by')}>{p.agents}</td>
+                                                    <td class="end manage-actions-cell">
+                                                        <ManageActions actions={actions()} subject={p.name} />
+                                                    </td>
+                                                </tr>
+                                            );
+                                        }}
+                                    </For>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </Show>
             </div>

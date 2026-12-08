@@ -258,7 +258,7 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
     return (
         <Show when={thread.phase() !== 'missing'} fallback={<NotFound />}>
             <div
-                class="thread"
+                class="msg-thread"
                 data-ui="thread"
                 data-id={props.id}
                 data-phase={thread.phase()}

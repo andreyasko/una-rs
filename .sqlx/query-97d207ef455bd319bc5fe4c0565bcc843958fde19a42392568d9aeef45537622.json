@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO discussion_categories (id, parent_id, slug, name, description, visible_to, position)\n           VALUES ($1, $2, $3::text, $4, $5, $6, $7)\n           RETURNING id AS \"id: Id\", parent_id AS \"parent_id: Id\", slug::text AS \"slug!\", name,\n                     description, visible_to, position",
+  "query": "SELECT id AS \"id: Id\", parent_id AS \"parent_id: Id\", slug::text AS \"slug!\", name,\n                          description, icon, visible_to, position\n                   FROM discussion_categories ORDER BY position, name",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,17 @@
       },
       {
         "ordinal": 5,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discussion_categories",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "visible_to",
         "type_info": "TextArray",
         "origin": {
@@ -65,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "position",
         "type_info": "Int4",
         "origin": {
@@ -77,15 +88,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Int8",
-        "Int8",
-        "Text",
-        "Text",
-        "Text",
-        "TextArray",
-        "Int4"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -94,8 +97,9 @@
       false,
       false,
       true,
+      true,
       false
     ]
   },
-  "hash": "14c0beb924010cf0cc81a886e9cd6ee005bf7bd77746a485f98101bc62377563"
+  "hash": "97d207ef455bd319bc5fe4c0565bcc843958fde19a42392568d9aeef45537622"
 }

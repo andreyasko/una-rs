@@ -1,0 +1,49 @@
+/**
+ * Full / Compact feed view preference (`bx-tl-feed-unit` = `'compact' | 'default'`),
+ * synced across tabs via `storage` events, plus compact thumbnail extraction.
+ */
+import { createSignal } from 'solid-js';
+import { recall, remember } from '../app/storage';
+import { mediaUrl, safeUrl, type Shown } from './model';
+
+export type FeedDensity = 'full' | 'compact';
+export const FEED_DENSITY_KEY = 'bx-tl-feed-unit';
+
+export function readFeedDensity(): FeedDensity {
+    return recall(FEED_DENSITY_KEY) === 'compact' ? 'compact' : 'full';
+}
+
+const [feedDensity, setFeedDensitySignal] = createSignal<FeedDensity>(readFeedDensity());
+export { feedDensity };
+
+export function setFeedDensity(next: FeedDensity) {
+    setFeedDensitySignal(next);
+    remember(FEED_DENSITY_KEY, next === 'compact' ? 'compact' : 'default');
+}
+
+export function syncFeedDensityFromStorage() {
+    setFeedDensitySignal(readFeedDensity());
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (e) => {
+        if (e.key === null || e.key === FEED_DENSITY_KEY) syncFeedDensityFromStorage();
+    });
+}
+
+/** First image, video poster, or link preview image URL for compact feed preview cards. */
+export function compactThumb(shown: Shown): string | null {
+    for (const m of shown.media) {
+        if (m.kind === 'image') {
+            const url = mediaUrl(m, 'thumb') || mediaUrl(m, 'medium') || mediaUrl(m, 'large');
+            if (url) return url;
+        } else if (m.kind === 'video') {
+            const poster = mediaUrl(m, 'poster');
+            if (poster) return poster;
+        }
+    }
+    for (const l of shown.links) {
+        if (safeUrl(l.url) && l.image?.path) return l.image.path;
+    }
+    return null;
+}

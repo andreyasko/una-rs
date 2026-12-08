@@ -1,5 +1,17 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
-{% call m.frame(block, "profiles") %}<ul class="people">{% for p in d.items %}<li>
-<a href="{{ "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) }}">{{ m.avatar(p) }}<span class="name">{{ p.display_name }}</span>
-</a>{% if p.handle %}<span class="handle">@{{ p.handle }}</span>{% endif %}</li>{% endfor %}</ul>{% endcall %}
+{% if block.compact %}
+{% call m.frame(block, "profiles", "card") %}<ul class="sidebar-rows">{% for p in d.items %}{% set href = "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) %}<li>
+<a class="sidebar-row" href="{{ href }}">
+<span class="avatar-wrap">{% if p.avatar %}<img class="avatar sm" src="{{ p.avatar }}?size=thumb" alt="" width="36" height="36">{% else %}<span class="avatar-monogram sm" aria-hidden="true">{{ p.display_name|initial }}</span>{% endif %}</span>
+<span class="sidebar-row-body"><span class="sidebar-row-title">{{ p.display_name }}</span>{% if block.kind == "groups.list" and p.member_count is defined %}<span class="sidebar-row-sub">{{ p.member_count }}</span>{% elif p.handle %}<span class="sidebar-row-sub">@{{ p.handle }}</span>{% endif %}</span>
+</a>
+</li>{% endfor %}</ul>{% endcall %}
+{% else %}
+{% call m.frame(block, "profiles", "canvas") %}<ul class="profile-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for p in d.items %}{% set href = "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) %}<li>
+<article class="u-card profile-card" data-id="{{ p.id }}">
+<a class="profile-card-media u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if p.avatar %}<img src="{{ p.avatar }}?size=medium" alt="" loading="lazy">{% else %}<span class="profile-card-monogram">{{ p.display_name|initial }}</span>{% endif %}</a>
+<div class="profile-card-body"><a class="name" href="{{ href }}">{{ p.display_name }}</a><span class="profile-card-sub">{% if block.kind == "groups.list" and p.member_count is defined %}{{ p.member_count }}{% elif p.handle %}@{{ p.handle }}{% endif %}</span></div>
+</article>
+</li>{% endfor %}</ul>{% endcall %}
+{% endif %}

@@ -763,6 +763,11 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listAudienceRoles", "the site's roles; set up by admins"),
     ("listBlockTypes", "compiled in"),
     ("listChatAgents", "set up by admins; at most 100"),
+    (
+        "listRoleOffers",
+        "the active prices of the roles on sale; set up by admins, at most 20 a role",
+    ),
+    ("listRolePrices", "set up by admins; at most 20 a role"),
     ("listDiscussionCategories", "set up by admins"),
     ("listDiscussionParticipants", "the 20 most active"),
     (
@@ -2340,6 +2345,21 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "modules/invites/src/lib.rs",
+        1,
+        "depends on the admin module, not a role",
+    ),
+    (
+        "crates/una-acl/src/terms.rs",
+        2,
+        "keeps staff roles off sale, and adds a paid term to a profile's hold on the role it bought",
+    ),
+    (
+        "modules/payments/src/roles.rs",
+        2,
+        "refuses to sell a role a buyer already holds for good, on the profile or the account",
+    ),
+    (
+        "modules/payments/src/lib.rs",
         1,
         "depends on the admin module, not a role",
     ),

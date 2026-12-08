@@ -203,6 +203,13 @@ fn add_components(components: &mut Components, problem_codes: &[&'static str]) {
     agent_key.description =
         Some("An agent's webhook key, from its settings. Not a session.".to_owned());
     components.add_security_scheme("agentKey", SecurityScheme::Http(agent_key));
+    components.add_security_scheme(
+        "stripeSignature",
+        SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description(
+            "Stripe-Signature",
+            "Stripe's signature of a webhook's body with the endpoint's signing secret. Not a session.",
+        ))),
+    );
     components.schemas.insert(
         "ProblemCode".to_owned(),
         RefOr::T(Schema::Object(

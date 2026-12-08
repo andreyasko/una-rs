@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.role, p.amount, p.currency, p.period_unit, p.period_count,\n                          p.active AND r.active AS \"on_sale!\", r.title\n                   FROM role_prices p JOIN roles r ON r.key = p.role\n                   WHERE p.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "period_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "period_unit"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "period_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "period_count"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "on_sale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "77e46c548457f6a22633f95dac5421a66c5e14b904492c3b3cb3eb42580c09ac"
+}

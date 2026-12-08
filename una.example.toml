@@ -256,6 +256,25 @@ max_files_mb = 10240           # the most of the member's uploads one archive ca
 # room for the largest; the system's temporary directory when unset.
 # work_dir = "/var/tmp/una"
 
+[payments]
+# Payments (docs/payments.md): members buy what the site sells, starting with
+# paid member roles, through Stripe Checkout. "none" offers nothing and
+# checkout answers 503 payments_off.
+provider = "none"              # none | stripe
+checkout_minutes = 60          # how long a checkout stays open at the provider, 30 to 1440
+# With provider = "stripe" both Stripe secrets are required, or the server
+# refuses to start. They come from here, from files, or from the environment
+# (UNA_PAYMENTS__STRIPE_SECRET_KEY, UNA_PAYMENTS__STRIPE_WEBHOOK_SECRET);
+# they are never logged and never settings. Live or test follows from the
+# key. Point Stripe's webhook at
+# https://<site>/api/v1/payments/stripe/webhook with the checkout.session.*
+# events.
+# stripe_secret_key = "sk_test_..."   # the secret API key (sk_… or a restricted rk_…)
+# stripe_secret_key_path = "/run/secrets/stripe_key"
+# stripe_webhook_secret = "whsec_..." # the webhook endpoint's signing secret
+# stripe_webhook_secret_path = "/run/secrets/stripe_webhook"
+# stripe_api_url = "http://127.0.0.1:12111" # another address for Stripe's API; for tests
+
 [web]
 # The web app (web/): its shell for every page outside /api, its hashed files
 # under /assets. Served when this binary has one built in (embed-web) or dir

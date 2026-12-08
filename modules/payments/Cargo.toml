@@ -1,0 +1,38 @@
+[package]
+name = "una-payments"
+description = "Payments: prices, orders through Stripe Checkout, and paid member roles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-admin = { workspace = true }
+una-core = { workspace = true }
+una-db = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+data-encoding = { workspace = true }
+futures = { workspace = true }
+hmac = { workspace = true }
+reqwest = { workspace = true, features = ["json", "form"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-testkit = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

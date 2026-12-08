@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payment_events (provider, event_id, kind) VALUES ('stripe', $1, $2)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3edba1f802ef4112ba081a57321c23b078d2eb6bbf4d015446874a9fc3eb250b"
+}

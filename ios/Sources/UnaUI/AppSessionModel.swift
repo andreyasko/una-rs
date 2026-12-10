@@ -189,6 +189,12 @@ public final class AppSessionModel {
         self.outboxPumper = OutboxPumper(client: apiClient, store: syncStore)
         await realtimeClient.stop()
         self.realtimeState = .disconnected
+        self.homePage = nil
+        self.navigation = nil
+        self.currentUser = nil
+        self.feed = []
+        self.conversations = []
+        self.notifications = []
         await bootstrap()
     }
 

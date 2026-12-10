@@ -81,6 +81,7 @@ public struct URLSessionTransport: HTTPTransport {
         }
 
         var urlRequest = URLRequest(url: url)
+        urlRequest.timeoutInterval = 15
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
         for (key, value) in request.headers {

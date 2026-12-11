@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { ActionBtn, ToggleBtn } from '../../ui/field-input';
+import { supportsLiquidGlass } from '../../ui/floating';
 import { Pagination } from '../../ui/pagination';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
@@ -227,6 +228,176 @@ function ButtonGroupsAndPaginationDemo(): JSX.Element {
     );
 }
 
+function FloatingSurfaceDemo(): JSX.Element {
+    const [activeFilter, setActiveFilter] = createSignal<'feed' | 'media' | 'chat'>('feed');
+    const [contrastPreview, setContrastPreview] = createSignal<'default' | 'more'>('default');
+    const webglCapable = supportsLiquidGlass();
+
+    return (
+        <Specimen
+            id="buttons-floating"
+            title="Floating surface (default vs. floating)"
+            description="Intent stays in variant (secondary, primary, ghost, danger). Material/elevation moves to an orthogonal surface axis: default for in-flow cards and forms, floating strictly for overlay chrome (bars, FABs, media overlays)."
+            source="controls.css + ui/floating.ts"
+            tags={['floating', 'glass', 'floating-bar', 'surface']}
+            foot={
+                <>
+                    <code>.button.floating · .button-group.floating · .floating-bar</code>
+                    <span>{webglCapable ? 'WebGL liquid-glass upgrade eligible' : 'CSS baseline active (reduced motion/contrast or no WebGL)'}</span>
+                </>
+            }
+        >
+            <div class="ui-specimen-row">
+                <span class="chip">Preview surface contrast:</span>
+                <button
+                    type="button"
+                    class="button chip"
+                    aria-pressed={contrastPreview() === 'default' ? 'true' : 'false'}
+                    onClick={() => setContrastPreview('default')}
+                >
+                    Glass baseline
+                </button>
+                <button
+                    type="button"
+                    class="button chip"
+                    aria-pressed={contrastPreview() === 'more' ? 'true' : 'false'}
+                    onClick={() => setContrastPreview('more')}
+                >
+                    More contrast / reduced transparency
+                </button>
+            </div>
+
+            <div class="ui-floating-stage" data-contrast={contrastPreview() === 'more' ? 'more' : undefined}>
+                <div class="ui-floating-overlay">
+                    <div class="floating-bar" role="toolbar" aria-label="Floating overlay navigation">
+                        <button
+                            type="button"
+                            class="button ghost small"
+                            aria-pressed={activeFilter() === 'feed' ? 'true' : 'false'}
+                            onClick={() => setActiveFilter('feed')}
+                        >
+                            Feed
+                        </button>
+                        <button
+                            type="button"
+                            class="button ghost small"
+                            aria-pressed={activeFilter() === 'media' ? 'true' : 'false'}
+                            onClick={() => setActiveFilter('media')}
+                        >
+                            Media
+                        </button>
+                        <button
+                            type="button"
+                            class="button ghost small"
+                            aria-pressed={activeFilter() === 'chat' ? 'true' : 'false'}
+                            onClick={() => setActiveFilter('chat')}
+                        >
+                            Chat
+                        </button>
+                        <button type="button" class="button primary small">
+                            <PlusIcon />
+                            New
+                        </button>
+                    </div>
+
+                    <div class="ui-specimen-row">
+                        <button type="button" class="button floating icon" aria-label="Search overlay">
+                            <SearchIcon />
+                        </button>
+                        <button type="button" class="button primary floating icon" aria-label="Create floating action">
+                            <PlusIcon />
+                        </button>
+                    </div>
+                </div>
+
+                <div class="ui-floating-backdrop-pattern" aria-hidden="true">
+                    <div class="ui-floating-tile"><strong>Web</strong> — CSS backdrop-filter baseline + lazy WebGL liquid-glass hook</div>
+                    <div class="ui-floating-tile"><strong>iOS</strong> — Native Liquid Glass (iOS 26+) / .ultraThinMaterial fallback</div>
+                    <div class="ui-floating-tile"><strong>Android</strong> — Material 3 elevated floating pills &amp; FABs</div>
+                </div>
+
+                <div class="ui-floating-overlay">
+                    <div class="button-group floating" role="group" aria-label="Floating joined actions">
+                        <button type="button" class="button small">
+                            <HeartIcon />
+                            Like
+                        </button>
+                        <button type="button" class="button small">Share</button>
+                        <button type="button" class="button small" disabled>Mute</button>
+                    </div>
+
+                    <div class="ui-specimen-row">
+                        <button type="button" class="button floating small">
+                            Floating secondary
+                        </button>
+                        <button type="button" class="button primary floating small">
+                            Floating primary
+                        </button>
+                        <button type="button" class="button danger floating small">
+                            Remove
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Specimen>
+    );
+}
+
+function ButtonsVsLinksDemo(): JSX.Element {
+    return (
+        <Specimen
+            id="buttons-links"
+            title="Buttons vs. links vs. button-links"
+            description="No duplicate ButtonLink variant tree: navigation stays an <a> element so middle-click, copy-URL, view transitions, and screen readers work natively, while controls.css styles <a class='button'> pixel-identically to <button class='button'>."
+            source="controls.css + ui/floating.ts"
+            tags={['a', 'button', 'link', 'button-link']}
+            foot={<code>&lt;a href&gt; · &lt;button class="button link"&gt; · &lt;a class="button [variant]"&gt; · &lt;button class="button [variant]"&gt;</code>}
+        >
+            <div class="ui-compare">
+                <div class="ui-compare-col">
+                    <div class="ui-compare-col-head">
+                        <h3>Real navigation links (&lt;a&gt;)</h3>
+                        <span class="chip">DOM: &lt;a href&gt;</span>
+                    </div>
+                    <div class="ui-specimen-row">
+                        <a href="#buttons-variants">Plain inline link</a>
+                        <a href="#buttons-variants" class="button small">
+                            Secondary link CTA
+                        </a>
+                        <a href="#buttons-floating" class="button primary small">
+                            Primary link CTA
+                        </a>
+                        <a href="#buttons-sizes" class="button ghost small icon" aria-label="Inspect sizes section">
+                            <SearchIcon />
+                        </a>
+                    </div>
+                    <p class="ui-compare-note">Right-click, Cmd/Ctrl+click, and View Transitions all work natively.</p>
+                </div>
+
+                <div class="ui-compare-col">
+                    <div class="ui-compare-col-head">
+                        <h3>In-page actions (&lt;button&gt;)</h3>
+                        <span class="chip accent">DOM: &lt;button&gt;</span>
+                    </div>
+                    <div class="ui-specimen-row">
+                        <button type="button" class="button link">Inline text action</button>
+                        <button type="button" class="button small">
+                            Secondary action
+                        </button>
+                        <button type="button" class="button primary small">
+                            Primary action
+                        </button>
+                        <button type="button" class="button ghost small icon" aria-label="Favorite action">
+                            <HeartIcon />
+                        </button>
+                    </div>
+                    <p class="ui-compare-note">Use .button.link strictly for actions inside text (Reply, Show more, Cancel) — never for navigation.</p>
+                </div>
+            </div>
+        </Specimen>
+    );
+}
+
 export const BUTTON_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'buttons-variants',
@@ -236,6 +407,24 @@ export const BUTTON_SPECIMENS: SpecimenMeta[] = [
         source: 'controls.css',
         tags: ['button', 'primary', 'ghost', 'danger', 'link', 'disabled'],
         render: () => <VariantsDemo />,
+    },
+    {
+        id: 'buttons-floating',
+        section: 'buttons',
+        title: 'Floating surface (glass / native overlay chrome)',
+        description: 'Orthogonal surface axis (default vs floating): CSS glass baseline on web with lazy WebGL Liquid Glass hook, native Liquid Glass on iOS 26+, Material 3 elevated pills on Android.',
+        source: 'controls.css + ui/floating.ts',
+        tags: ['floating', 'glass', 'surface', 'overlay', 'floating-bar'],
+        render: () => <FloatingSurfaceDemo />,
+    },
+    {
+        id: 'buttons-links',
+        section: 'buttons',
+        title: 'Buttons vs. links vs. button-links',
+        description: 'Keep navigation as real <a> elements styled with .button classes instead of duplicating a separate ButtonLink variant matrix.',
+        source: 'controls.css + ui/floating.ts',
+        tags: ['link', 'anchor', 'button-link', 'semantics', 'a11y'],
+        render: () => <ButtonsVsLinksDemo />,
     },
     {
         id: 'buttons-groups-pagination',

@@ -158,6 +158,59 @@
 
 .ui-rationale-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
 .ui-rationale-card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-m); padding: var(--space-3); display: grid; gap: var(--space-1); align-content: start; }
+
+/* Floating surface overlay stage (/ui/buttons): vibrant backdrop to prove backdrop blur, specular rim and contrast fallback. */
+.ui-floating-stage {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    padding: var(--space-5);
+    display: grid;
+    gap: var(--space-4);
+    background:
+        radial-gradient(circle at 14% 22%, rgb(59 130 246 / 42%), transparent 46%),
+        radial-gradient(circle at 86% 24%, rgb(236 72 153 / 38%), transparent 44%),
+        radial-gradient(circle at 52% 88%, rgb(16 185 129 / 34%), transparent 50%),
+        linear-gradient(135deg, #dbeafe 0%, #f5d0fe 48%, #bbf7d0 100%);
+}
+:root[data-theme='dark'] .ui-floating-stage {
+    background:
+        radial-gradient(circle at 14% 22%, rgb(59 130 246 / 52%), transparent 46%),
+        radial-gradient(circle at 86% 24%, rgb(219 39 119 / 46%), transparent 44%),
+        radial-gradient(circle at 52% 88%, rgb(16 185 129 / 38%), transparent 50%),
+        linear-gradient(135deg, #172554 0%, #3b0764 52%, #064e3b 100%);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) .ui-floating-stage {
+        background:
+            radial-gradient(circle at 14% 22%, rgb(59 130 246 / 52%), transparent 46%),
+            radial-gradient(circle at 86% 24%, rgb(219 39 119 / 46%), transparent 44%),
+            radial-gradient(circle at 52% 88%, rgb(16 185 129 / 38%), transparent 50%),
+            linear-gradient(135deg, #172554 0%, #3b0764 52%, #064e3b 100%);
+    }
+}
+.ui-floating-backdrop-pattern {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--space-3);
+    pointer-events: none;
+    user-select: none;
+    opacity: 0.72;
+}
+.ui-floating-tile {
+    padding: var(--space-3);
+    border-radius: var(--radius-m);
+    background: color-mix(in srgb, var(--surface) 45%, transparent);
+    font-size: var(--text-xs);
+    color: var(--fg);
+}
+.ui-floating-overlay {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
 .ui-rationale-card h3 { margin: 0; font-size: var(--text-s); }
 .ui-rationale-card p { margin: 0; font-size: var(--text-xs); color: var(--muted); line-height: 1.5; }
 .ui-rationale-card code { font-family: var(--font-mono); }

@@ -1,5 +1,10 @@
 package io.unacms.unars
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
@@ -24,9 +29,56 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.unacms.unacore.UnaIcons
+
+/** Semantic button intent (orthogonal to [UnaControlSurface]). */
+enum class UnaButtonVariant {
+    SECONDARY,
+    PRIMARY,
+    GHOST,
+    DANGER,
+    LINK,
+}
+
+/** Control surface axis: [DEFAULT] for in-flow cards/forms, [FLOATING] strictly for overlay chrome. */
+enum class UnaControlSurface {
+    DEFAULT,
+    FLOATING,
+}
+
+/**
+ * Shared floating Material 3 capsule for overlay chrome (bars, FAB groups, media overlays).
+ * Android uses native elevated Material 3 surfaces rather than simulated iOS blur.
+ */
+@Composable
+fun UnaFloatingBar(
+    modifier: Modifier = Modifier,
+    prominent: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = if (prominent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (prominent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(UnaMetrics.space1),
+            horizontalArrangement = Arrangement.spacedBy(UnaMetrics.space1),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
 
 /** Unified UNA sizing grid for Android Material 3 (48 dp touch-safe floor). */
 object UnaMetrics {

@@ -13,8 +13,10 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button primary` | The accent: the one thing a form or a screen is for (Send, Post, Save). |
 | `button ghost` | No fill or line until hovered: toolbars, rows, the bar, the social bar. |
 | `button danger` | The danger colour, for what can't be undone. |
-| `button link` | Words in the link colour, no box: a button inside text or a list row. |
-| `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent or primary), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
+| `button link` | Words in the link colour, no box: an in-page action inside text or a list row (navigation stays a plain `<a href>`). |
+| `button floating` | Orthogonal **floating surface** for overlay chrome above scrolling content or media (FABs, media overlays, sticky pills). Composes with `primary`, `danger`, `ghost`, `icon`, and sizes; never mix next to flat controls inside in-flow cards. |
+| `floating-bar` | Shared floating glass capsule grouping sibling overlay controls so they share one continuous backdrop without mixed glass/non-glass neighbors. |
+| `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent, primary, or `floating`), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
 | `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
@@ -62,8 +64,22 @@ Rules:
 
 - **Shapes, as UNA's and NEO's.** A control is a rectangle with
   `--radius-control` corners (12 px at 44 px, as UNA's primary and form
-  buttons); an `icon` button, a `pill` (the top bar's buttons) and a chip
-  are pills. Nothing else rounds a control.
+  buttons); an `icon` button, a `pill` (the top bar's buttons), a `floating`
+  control and a chip are pills. Nothing else rounds a control.
+- **Two orthogonal axes (`variant` × `surface`).** Intent (`secondary`,
+  `primary`, `ghost`, `danger`, `link`) never carries glass or elevation.
+  Elevation lives in `surface` (`default` in-flow vs `floating` overlay
+  chrome), applied at the container (`.floating-bar`, `.button-group.floating`)
+  whenever sibling controls sit together so flat cards never mix glass and
+  non-glass buttons. Each client renders `floating` in its own idiom:
+  - **Web:** CSS translucent glass (`backdrop-filter: blur(var(--floating-blur)) saturate(180%)` + specular rim) as the zero-JS SSR baseline, with an opt-in lazy WebGL Liquid Glass enhancer hook (`web/src/ui/floating.ts`, e.g. `liquidglass.onemorethink.dev`) loaded strictly after first paint and never inside the 50 KB budget; automatically degrades to opaque `--floating-bg-more` under `prefers-reduced-transparency`, `data-contrast="more"`, `prefers-contrast: more`, and `forced-colors`.
+  - **iOS (`UnaUI`):** native Liquid Glass on iOS 26+ (`.glassEffect`) falling back to `.ultraThinMaterial` on iOS 17–25 (`UnaControlSurface.floating`).
+  - **Android (`unars-android`):** native Material 3 elevated floating pills and bars (`surfaceContainerHigh`, `UnaControlSurface.FLOATING`).
+- **Buttons vs. links vs. button-links.** Keep navigation as real `<a href>`
+  elements and style CTA links with `<a class="button [variant]">` (or the
+  shared `buttonClass()` helper in `web/src/ui/floating.ts`) instead of
+  duplicating a separate `ButtonLink` variant matrix. Reserve `.button.link`
+  for non-navigating actions inside text (`Reply`, `Show more`, `Cancel`).
 - **Colours, as UNA's and NEO's.** The accent is a step scale
   (`--accent-50` … `--accent-950`, UNA's blue: `#2563eb` at 600). The
   primary's fill is step 600 with white words in both schemes, hovered 700

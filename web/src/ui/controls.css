@@ -11,6 +11,8 @@
  *   button ghost      no fill until hovered (8%, 12% pressed): toolbars, rows
  *   button danger     the danger fill, for what can't be undone
  *   button link       words in the link colour, no box: inline in text
+ *   floating          orthogonal surface for overlay chrome (FABs, floating bars, media overlays)
+ *   floating-bar      shared floating glass capsule grouping sibling overlay controls
  *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
  *   icon              round, an icon alone, sized by the button's size; needs a name
  *   pill              fully rounded ends (the top bar's buttons are pills without it)
@@ -117,12 +119,106 @@
 .button.link:active { background: none; }
 
 /*
+ * Floating surface (.button.floating, .button-group.floating, .floating-bar):
+ * Orthogonal to intent variants (secondary, primary, ghost, danger). Reserved strictly for
+ * overlay chrome floating above scrolling content or media so in-flow cards never mix glass
+ * and non-glass controls. Uses CSS glass by default (0 KB JS), upgrades lazily to WebGL
+ * Liquid Glass when enabled via data-floating-material="liquid", and falls back to opaque
+ * high-contrast surfaces under reduced transparency, more contrast, or forced colors.
+ */
+.button.floating:not(.link) {
+    border-radius: var(--radius-full);
+    background: var(--floating-bg);
+    color: var(--fg);
+    border-color: transparent;
+    box-shadow: var(--floating-shadow);
+    -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+    backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+    transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast), scale var(--dur-fast) ease-out;
+}
+@media (hover: hover) {
+    .button.floating:not(.link, .primary, .danger, .ghost):hover { background: var(--floating-bg-hover); color: var(--fg); }
+}
+.button.floating:not(.link, .primary, .danger, .ghost):active:not(:disabled, [aria-disabled='true']) { background: var(--floating-bg-press); }
+.button.floating.primary {
+    background: var(--floating-primary-bg);
+    border-color: transparent;
+    color: var(--on-accent);
+    box-shadow: var(--floating-primary-shadow);
+}
+@media (hover: hover) { .button.floating.primary:hover { background: var(--floating-primary-hover); border-color: transparent; color: var(--on-accent); } }
+.button.floating.primary:active:not(:disabled, [aria-disabled='true']) { background: var(--floating-primary-press); border-color: transparent; }
+.button.floating.danger {
+    background: var(--floating-danger-bg);
+    border-color: transparent;
+    color: var(--on-danger);
+    box-shadow: var(--floating-danger-shadow);
+}
+@media (hover: hover) { .button.floating.danger:hover { background: var(--danger-fill); border-color: transparent; color: var(--on-danger); } }
+.button.floating.ghost {
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+@media (hover: hover) {
+    .button.floating.ghost:hover {
+        background: var(--floating-bg);
+        box-shadow: var(--floating-shadow);
+        -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+        backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+    }
+}
+.button.floating.ghost:active:not(:disabled, [aria-disabled='true']) { background: var(--floating-bg-press); }
+.button.floating:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-strong);
+    box-shadow: var(--floating-shadow);
+}
+@media (forced-colors: active) {
+    .button.floating:not(.link),
+    .floating-bar,
+    .button-group.floating {
+        border: 1px solid ButtonText;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+
+/* Shared floating chrome bar: groups sibling overlay controls inside one continuous glass capsule. */
+.floating-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-full);
+    background: var(--floating-bg);
+    box-shadow: var(--floating-shadow);
+    -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+    backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+}
+.floating-bar > .button:not(.link) { border-radius: var(--radius-full); }
+.floating-bar > .button.floating { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.floating-bar > .button.floating.primary { background: var(--accent); box-shadow: none; }
+.floating-bar > .button.floating.danger { background: var(--danger-fill); box-shadow: none; }
+
+/*
  * Button group (.button-group around .button segments): paints one continuous resting fill
  * (neutral ink tint, accent for active filter groups, or primary), outer corners matching the segment size,
  * short centered 1px hairline divider between adjacent segments, and transparent disabled segments with
  * 0.4 opacity on the glyph/label so adjacent disabled/enabled segments never split.
  */
 .button-group { display: inline-flex; align-items: stretch; border-radius: var(--radius-control); background: var(--btn-group-bg); }
+.button-group.floating {
+    border-radius: var(--radius-full);
+    background: var(--floating-bg);
+    box-shadow: var(--floating-shadow);
+    -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+    backdrop-filter: blur(var(--floating-blur)) saturate(180%);
+}
+.button-group.floating > .button:first-child { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
+.button-group.floating > .button:last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
 .button-group:has(> .button.small), .button-group.small { border-radius: var(--radius-control-sm); }
 .button-group:has(> .button.mini), .button-group.mini { border-radius: var(--radius-control-xs); }
 .button-group:has(> .button.pill), .button-group.pill { border-radius: var(--radius-full); }

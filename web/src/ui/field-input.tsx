@@ -9,6 +9,7 @@ import { Button as SdkButton } from '@ui-sdk/solid/button';
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/solid/field';
 import { Input as SdkInput, InputClear, InputGroup } from '@ui-sdk/solid/input';
 import { Toggle as SdkToggle } from '@ui-sdk/solid/toggle';
+import { buttonClass, type ButtonSize, type ButtonSurface, type ButtonVariant } from './floating';
 import './ui.css';
 
 export function TextField(props: {
@@ -68,18 +69,21 @@ export function ToggleBtn(props: {
 }
 
 export function ActionBtn(props: {
-    variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
-    size?: 'small' | 'md' | 'large';
+    variant?: Exclude<ButtonVariant, 'link'>;
+    size?: ButtonSize | 'md';
+    surface?: ButtonSurface;
+    pill?: boolean;
     confirm?: string;
     onPress?: (source: string) => void;
     children: JSX.Element;
 }): JSX.Element {
-    const cls = () => {
-        const parts = ['button'];
-        if (props.variant && props.variant !== 'secondary') parts.push(props.variant);
-        if (props.size && props.size !== 'md') parts.push(props.size);
-        return parts.join(' ');
-    };
+    const cls = () =>
+        buttonClass({
+            variant: props.variant,
+            size: props.size === 'md' ? 'regular' : props.size,
+            surface: props.surface,
+            pill: props.pill,
+        });
     return (
         <SdkButton class={cls()} data-agent-confirm={props.confirm} onClick={(_e, d) => props.onPress?.(d.source)}>
             {props.children}

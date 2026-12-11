@@ -75,5 +75,70 @@ public extension View {
     func unaCard() -> some View {
         modifier(UnaCardModifier())
     }
+
+    /// Applies the platform floating surface for overlay chrome (bars, FABs, media overlays):
+    /// native SwiftUI Liquid Glass on iOS 26+ and `.ultraThinMaterial` with specular rim on iOS 17–25.
+    func unaFloatingSurface(prominent: Bool = false) -> some View {
+        modifier(UnaFloatingSurfaceModifier(prominent: prominent))
+    }
+}
+
+/// Semantic button intent (orthogonal to `UnaControlSurface`).
+public enum UnaButtonVariant: Sendable {
+    case secondary
+    case primary
+    case ghost
+    case danger
+    case link
+}
+
+/// Control surface axis: `standard` for in-flow cards/forms, `floating` strictly for overlay chrome.
+public enum UnaControlSurface: Sendable {
+    case standard
+    case floating
+}
+
+public struct UnaFloatingSurfaceModifier: ViewModifier {
+    public let prominent: Bool
+
+    public init(prominent: Bool = false) {
+        self.prominent = prominent
+    }
+
+    @ViewBuilder
+    public func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            if prominent {
+                content
+                    .foregroundStyle(.white)
+                    .glassEffect(.regular.tint(.accentColor).interactive(), in: .capsule)
+            } else {
+                content
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        } else {
+            fallbackSurface(content)
+        }
+        #else
+        fallbackSurface(content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackSurface(_ content: Content) -> some View {
+        if prominent {
+            content
+                .foregroundStyle(.white)
+                .background(Color.accentColor.opacity(0.92), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1))
+                .shadow(color: Color.accentColor.opacity(0.32), radius: 12, y: 6)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.unaBorder, lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+        }
+    }
 }
 #endif

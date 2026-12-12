@@ -13,5 +13,7 @@ data
 api
 parity
 docs
+# Compiled into the server: `una upgrade --check` prints its sections.
+!docs/upgrade.md
 .github
 deploy

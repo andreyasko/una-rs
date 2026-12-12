@@ -118,32 +118,37 @@ struct Guests {
 }
 
 impl LayoutCache {
-    pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
-        let sections: HashMap<String, PageSectionRow> = sqlx::query!(
+    async fn load_page_sections(db: &Db) -> anyhow::Result<HashMap<String, PageSectionRow>> {
+        let rows = sqlx::query!(
             r#"SELECT name, title, title_key, icon, submenu, actions_menu,
                       cover_media_id AS "cover_media_id: Id", design
                FROM page_sections"#
         )
         .fetch_all(db.rw())
-        .await?
-        .into_iter()
-        .map(|s| {
-            let (design, layout) = unpack_section_design(s.design);
-            (
-                s.name.clone(),
-                PageSectionRow {
-                    title: s.title,
-                    title_key: s.title_key,
-                    icon: s.icon,
-                    submenu: s.submenu,
-                    actions_menu: s.actions_menu,
-                    cover_media_id: s.cover_media_id,
-                    design,
-                    layout,
-                },
-            )
-        })
-        .collect();
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|s| {
+                let (design, layout) = unpack_section_design(s.design);
+                (
+                    s.name.clone(),
+                    PageSectionRow {
+                        title: s.title,
+                        title_key: s.title_key,
+                        icon: s.icon,
+                        submenu: s.submenu,
+                        actions_menu: s.actions_menu,
+                        cover_media_id: s.cover_media_id,
+                        design,
+                        layout,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
+        let sections = Self::load_page_sections(db).await?;
         let pages = sqlx::query!(
             r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to,
                       section, submenu, actions_menu, icon, cover_media_id AS "cover_media_id: Id", design
@@ -261,7 +266,7 @@ impl LayoutCache {
         self.pages.load_full()
     }
 
-    pub(crate) fn section(&self, name: &str) -> Option<PageSectionRow> {
+    pub(crate) fn page_section(&self, name: &str) -> Option<PageSectionRow> {
         self.sections.load().get(name).cloned()
     }
 

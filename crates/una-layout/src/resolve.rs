@@ -263,7 +263,7 @@ fn effective_layout(
     guest: bool,
 ) -> (Layout, PageDesign) {
     let section_layout = section
-        .and_then(|name| cache.section(name))
+        .and_then(|name| cache.page_section(name))
         .and_then(|s| s.layout);
     let (base_layout, base_width, base_sticky, base_fallback, base_pad, base_gap, base_guest) =
         if page_design.inherit_section_layout
@@ -1025,38 +1025,7 @@ async fn preview(
         MaybeViewer(Some(admin))
     };
     let roles = viewer.roles();
-    let rows: Vec<BlockRow> = page
-        .blocks
-        .iter()
-        .zip(stored)
-        .enumerate()
-        .filter(|(_, (b, _))| b.enabled)
-        .map(|(i, (b, params))| BlockRow {
-            id: Id::from_raw(i as i64 + 1),
-            cell: b.cell.clone(),
-            kind: b.kind.clone(),
-            params,
-            title: b.title.clone(),
-            title_key: b.title_key.clone(),
-            header: BlockHeader {
-                description: b.description.clone(),
-                description_key: b.description_key.clone(),
-                icon: b.icon.clone(),
-                header_icon: b.header_icon.clone(),
-            }
-            .trimmed(),
-            visible_to: b.visible_to.clone(),
-            platforms: b
-                .platforms
-                .as_ref()
-                .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
-            design: b.design.clone().normalized(),
-        })
-        .filter(|b| {
-            allows(b.visible_to.as_deref(), &roles)
-                && on_platform(b.platforms.as_deref(), request.platform)
-        })
-        .collect();
+    let rows = preview_block_rows(page, stored, &roles, request.platform);
     let filling = Filling {
         viewer: &viewer,
         captured: &params,
@@ -1103,6 +1072,44 @@ async fn preview(
         design,
         version: String::new(),
     }))
+}
+
+fn preview_block_rows(
+    page: &crate::admin::PageInput,
+    stored: Vec<serde_json::Value>,
+    roles: &una_acl::RoleSet,
+    platform: Platform,
+) -> Vec<BlockRow> {
+    page.blocks
+        .iter()
+        .zip(stored)
+        .enumerate()
+        .filter(|(_, (b, _))| b.enabled)
+        .map(|(i, (b, params))| BlockRow {
+            id: Id::from_raw(i as i64 + 1),
+            cell: b.cell.clone(),
+            kind: b.kind.clone(),
+            params,
+            title: b.title.clone(),
+            title_key: b.title_key.clone(),
+            header: BlockHeader {
+                description: b.description.clone(),
+                description_key: b.description_key.clone(),
+                icon: b.icon.clone(),
+                header_icon: b.header_icon.clone(),
+            }
+            .trimmed(),
+            visible_to: b.visible_to.clone(),
+            platforms: b
+                .platforms
+                .as_ref()
+                .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
+            design: b.design.clone().normalized(),
+        })
+        .filter(|b| {
+            allows(b.visible_to.as_deref(), roles) && on_platform(b.platforms.as_deref(), platform)
+        })
+        .collect()
 }
 
 /// Fallback icon from the `main` site menu matching this page's URI or its
@@ -1162,7 +1169,7 @@ fn resolve_header(
     platform: Platform,
     page: &PageRow,
 ) -> (Option<String>, Option<ResolvedPageHeader>) {
-    let sec = page.section.as_deref().and_then(|s| cache.section(s));
+    let sec = page.section.as_deref().and_then(|s| cache.page_section(s));
     let ph = &page.design.header;
     let effective_submenu = (!ph.submenu_disabled)
         .then(|| {

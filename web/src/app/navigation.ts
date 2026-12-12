@@ -12,6 +12,7 @@
 import { createSignal } from 'solid-js';
 import { get, type Schemas } from './api';
 import { patiently } from './boot';
+import { embeddedNavLayout } from './embedded';
 import { recall } from './storage';
 
 export type ItemCount = { source: 'badge'; badge: string } | { source: 'studio_notices'; fields: string[] };
@@ -28,7 +29,7 @@ const [folded, setFolded] = createSignal(recall('una.rail') === 'icons');
 export { folded, setFolded };
 
 /** The layout before the site's is known, and when it never comes. */
-export const layout = () => navigation()?.layout ?? 'rail';
+export const layout = () => navigation()?.layout ?? embeddedNavLayout() ?? 'rail';
 
 let asking = 0;
 /** Asks once; a later call wins over an earlier one still asking. */

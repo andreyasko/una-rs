@@ -106,7 +106,7 @@ jobs:
           key: sqlx-cli-0.9.1-${{ runner.os }}
       - name: Install sqlx-cli
         if: steps.sqlx-cli.outputs.cache-hit != 'true'
-        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked --force
       - name: Migrate
         run: sqlx migrate run
       - name: Query data is current
@@ -369,7 +369,7 @@ jobs:
           key: sqlx-cli-0.9.1-${{ runner.os }}
       - name: Install sqlx-cli
         if: steps.sqlx-cli.outputs.cache-hit != 'true'
-        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked --force
       - name: Query data is current
         run: scripts/sqlx-prepare.sh --check
 

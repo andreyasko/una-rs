@@ -75,7 +75,14 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("macros.html", include_str!("../../templates/macros.html")),
     ("head.html", include_str!("../../templates/head.html")),
     ("frame.html", include_str!("../../templates/frame.html")),
-    ("activity", include_str!("../../templates/blocks/activity.html")),
+    (
+        "page_header.html",
+        include_str!("../../templates/page_header.html"),
+    ),
+    (
+        "activity",
+        include_str!("../../templates/blocks/activity.html"),
+    ),
     (
         "album_list",
         include_str!("../../templates/blocks/album_list.html"),
@@ -92,7 +99,10 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "discussion",
         include_str!("../../templates/blocks/discussion.html"),
     ),
-    ("discussion_list", include_str!("../../templates/blocks/discussion_list.html")),
+    (
+        "discussion_list",
+        include_str!("../../templates/blocks/discussion_list.html"),
+    ),
     (
         "event_list",
         include_str!("../../templates/blocks/event_list.html"),
@@ -135,6 +145,57 @@ pub(crate) fn renderer(kind: &str) -> Option<&'static str> {
 
 /// The words of a catalog key in the language pages are rendered in.
 pub(crate) type Translate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FrameLayout {
+    pub(crate) nav_layout: &'static str,
+    pub(crate) layout: &'static str,
+    pub(crate) width: &'static str,
+    pub(crate) sticky: &'static str,
+    pub(crate) pad_hidden: String,
+    pub(crate) gap_hidden: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct HeaderCrumbView {
+    pub(crate) label: String,
+    pub(crate) path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct HeaderTabView {
+    pub(crate) label: String,
+    pub(crate) href: String,
+    pub(crate) current: bool,
+    pub(crate) external: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct HeaderActionView {
+    pub(crate) label: String,
+    pub(crate) href: String,
+    pub(crate) class: &'static str,
+    pub(crate) icon_only: bool,
+    pub(crate) external: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct PageHeaderView {
+    pub(crate) section: Option<String>,
+    pub(crate) title: String,
+    pub(crate) title_visible: bool,
+    pub(crate) title_hidden: String,
+    pub(crate) icon: Option<String>,
+    pub(crate) cover_visible: bool,
+    pub(crate) cover_image: Option<String>,
+    pub(crate) cover_hidden: String,
+    pub(crate) breadcrumbs: Vec<HeaderCrumbView>,
+    pub(crate) tabs: Vec<HeaderTabView>,
+    pub(crate) tabs_variant: String,
+    pub(crate) tabs_size: String,
+    pub(crate) actions: Vec<HeaderActionView>,
+    pub(crate) search_scope: Option<String>,
+}
 
 /// A block as its template gets it: the kind, the title in words (the
 /// block's own, else its `title_key`'s) and the endpoint's answer;
@@ -224,11 +285,25 @@ impl Renderer {
         )?)
     }
 
+    /// Page header HTML above a guest page's blocks.
+    pub(crate) fn page_header(&self, header: &PageHeaderView) -> anyhow::Result<String> {
+        let template = self.env.get_template("page_header.html")?;
+        Ok(template.render(
+            minijinja::context! { header => JValue::from(minijinja::value::Serde(header)) },
+        )?)
+    }
+
     /// The page's markup: the frame's place around the blocks' HTML.
-    pub(crate) fn frame(&self, site_name: &str, blocks_html: &str) -> anyhow::Result<String> {
+    pub(crate) fn frame(
+        &self,
+        site_name: &str,
+        frame: &FrameLayout,
+        blocks_html: &str,
+    ) -> anyhow::Result<String> {
         let template = self.env.get_template("frame.html")?;
         Ok(template.render(minijinja::context! {
             site_name => site_name,
+            frame => JValue::from(minijinja::value::Serde(frame)),
             blocks_html => JValue::from_safe_string(blocks_html.to_owned()),
         })?)
     }

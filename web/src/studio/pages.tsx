@@ -37,6 +37,8 @@ import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { humanize, load, ProblemNote, Waiting } from './load';
 import { ManageThumb } from './manage';
 import { MenuEditor, MenuList } from './menus';
+import { LayoutSelector } from './layout-selector';
+import { emptyHeaderDesign, HeaderSettingsFields, SectionEditor, SectionList } from './sections';
 import { PlainField, PLATFORMS, PlatformPicker, RolePicker, ScreenPicker, useRoles, worded } from './pickers';
 import { afterHalf, announce, dragged, MoveHandle, MoveHow, refocus, type Direction } from './reorder';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
@@ -52,6 +54,8 @@ type Screen = Schemas['Screen'];
 type Platform = Schemas['Platform'];
 type Role = Schemas['RoleInfo'];
 type Resolved = Schemas['ResolvedPage'];
+type SectionDef = Schemas['SectionDefinition'];
+type MenuDef = Schemas['MenuDefinition'];
 
 export const LAYOUTS: Record<Layout, string[]> = {
     single: ['main'],
@@ -68,7 +72,8 @@ export function Pages(props: { parts: string[] }): JSX.Element {
     return (
         <Switch fallback={<PageAndMenuLists />}>
             <Match when={first() === 'menu' && second()}>{(name) => <For each={[name()]}>{(n) => <MenuEditor name={n} />}</For>}</Match>
-            <Match when={first() && first() !== 'menu' && first()}>{(id) => <For each={[id()]}>{(i) => <PageEditor id={i} />}</For>}</Match>
+            <Match when={first() === 'section' && second()}>{(name) => <For each={[name()]}>{(n) => <SectionEditor name={n} />}</For>}</Match>
+            <Match when={first() && first() !== 'menu' && first() !== 'section' && first()}>{(id) => <For each={[id()]}>{(i) => <PageEditor id={i} />}</For>}</Match>
         </Switch>
     );
 }
@@ -76,15 +81,19 @@ export function Pages(props: { parts: string[] }): JSX.Element {
 function PageAndMenuLists(): JSX.Element {
     const location = useLocation();
     const navigate = useNavigate();
-    const tab = () => (new URLSearchParams(location.search).get('tab') === 'menus' ? 'menus' : 'pages');
+    const tab = () => {
+        const q = new URLSearchParams(location.search).get('tab');
+        return q === 'menus' || q === 'sections' ? q : 'pages';
+    };
     return (
         <div class="card">
             <Tabs
                 label={t('web.studio.area.pages')}
                 value={tab()}
-                onChange={(v) => navigate(v === 'menus' ? '/studio/pages?tab=menus' : '/studio/pages', { replace: true })}
+                onChange={(v) => navigate(v === 'pages' ? '/studio/pages' : `/studio/pages?tab=${v}`, { replace: true })}
                 tabs={[
                     { value: 'pages', label: t('web.studio.pages.pages'), panel: () => <PageList /> },
+                    { value: 'sections', label: t('web.studio.pages.sections'), panel: () => <SectionList /> },
                     { value: 'menus', label: t('web.studio.pages.menus'), panel: () => <MenuList /> },
                 ]}
             />
@@ -203,7 +212,20 @@ const draftOf = (p: Definition): Draft => ({
     title: p.title,
     title_key: p.title_key,
     visible_to: p.visible_to,
-    design: { padding_hidden_on: p.design.padding_hidden_on ?? [], gap_hidden_on: p.design.gap_hidden_on ?? [] },
+    section: p.section ?? null,
+    submenu: p.submenu ?? null,
+    actions_menu: p.actions_menu ?? null,
+    icon: p.icon ?? null,
+    cover_media_id: p.cover_media_id ?? null,
+    design: {
+        width: p.design.width ?? 'auto',
+        sticky_columns: p.design.sticky_columns ?? true,
+        side_fallback: p.design.side_fallback ?? 'above',
+        padding_hidden_on: p.design.padding_hidden_on ?? [],
+        gap_hidden_on: p.design.gap_hidden_on ?? [],
+        guest_layout: p.design.guest_layout ?? null,
+        header: p.design.header ?? emptyHeaderDesign(),
+    },
     blocks: p.blocks.map(({ id, ...b }) => ({ ...b, key: String(id), params: b.params ?? {}, design: b.design ?? {}, enabled: b.enabled ?? true })),
 });
 let fresh = 0;
@@ -225,23 +247,39 @@ export function startingParams(schema: JsonSchema | undefined): Record<string, J
 
 function PageEditor(props: { id: string }): JSX.Element {
     const page = load(() => get<Definition>(`/admin/layout/pages/${encodeURIComponent(props.id)}`));
-    const types = load(() => get<BlockType[]>('/admin/layout/blocks'));
+    const meta = load(() =>
+        Promise.all([
+            get<BlockType[]>('/admin/layout/blocks'),
+            get<SectionDef[]>('/admin/layout/sections'),
+            get<MenuDef[]>('/admin/layout/menus'),
+        ]),
+    );
     return (
         <Waiting loaded={page}>
-            <Waiting loaded={types}>
-                <For each={[page.data()!]}>{(p) => <Builder page={p} types={types.data()!} />}</For>
+            <Waiting loaded={meta}>
+                <For each={[page.data()!]}>
+                    {(p) => (
+                        <Builder
+                            page={p}
+                            types={meta.data()![0]}
+                            sections={meta.data()![1]}
+                            menus={meta.data()![2].filter((m) => m.kind === 'links').map((m) => m.name)}
+                        />
+                    )}
+                </For>
             </Waiting>
         </Waiting>
     );
 }
 
 /** A page's builder. It keeps what it saved itself, so a save leaves the preview, the open block and the scroll where they are. */
-function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
+function Builder(props: { page: Definition; types: BlockType[]; sections: SectionDef[]; menus: string[] }): JSX.Element {
     const navigate = useNavigate();
     const roles = useRoles();
     const [saved, setSaved] = createSignal<Draft>(draftOf(props.page));
     const stored = () => JSON.stringify(inputOf(saved()));
     const [draft, setDraft] = createSignal<Draft>(draftOf(props.page));
+    const [coverUrl, setCoverUrl] = createSignal<string | null>(props.page.cover_image ?? null);
     const [open, setOpen] = createSignal<string | null>(null);
     const [moving, setMoving] = createSignal<string | null>(null);
     const [busy, setBusy] = createSignal(false);
@@ -365,6 +403,7 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
             const next = draftOf(answer);
             next.blocks = keysAsSent(blocks, next.blocks);
             setSaved(next);
+            setCoverUrl(answer.cover_image ?? null);
             // Typed while the save was on its way: kept, and still unsaved, since una-rs didn't get it.
             if (JSON.stringify(inputOf(draft())) === json) setDraft(structuredClone(next));
             notify({ title: t('web.saved'), kind: 'success' });
@@ -426,32 +465,86 @@ function Builder(props: { page: Definition; types: BlockType[] }): JSX.Element {
                     <PlainField label={t('web.studio.pages.title_key')} help={t('web.studio.pages.key_help')} value={draft().title_key ?? ''} readonly={!editable()} error={fieldText(error(), 'title_key')} onInput={(k) => update({ title_key: k.trim() || null })} ui="page-title-key" />
                 </div>
                 <RolePicker label={t('web.studio.pages.who_opens')} roles={roles} value={draft().visible_to ?? null} onChange={(visible_to) => update({ visible_to })} error={fieldText(error(), 'visible_to')} ui="page-roles" />
-                <fieldset class="setting-group">
-                    <legend>{t('web.studio.pages.layout')}</legend>
-                    <div class="layouts" role="radiogroup" aria-label={t('web.studio.pages.layout')}>
-                        <For each={Object.keys(LAYOUTS) as Layout[]}>
-                            {(l) => (
-                                <label class="layout-choice" data-layout={l}>
-                                    <input type="radio" name="layout" value={l} checked={draft().layout === l} disabled={!editable()} onChange={() => setLayout(l)} data-ui="page-layout" />
-                                    <span class="layout-picture" aria-hidden="true">
-                                        <For each={LAYOUTS[l]}>{(c) => <span class={`layout-cell ${c}`} />}</For>
-                                    </span>
-                                    <span>{t(`web.studio.pages.layout.${l}`)}</span>
-                                </label>
-                            )}
-                        </For>
-                    </div>
-                </fieldset>
                 <div class="field-row">
-                    <ScreenPicker label={t('web.studio.pages.padding_hidden_on')} value={draft().design?.padding_hidden_on ?? []} onChange={(v) => update({ design: { ...draft().design, padding_hidden_on: v } })} ui="page-padding" />
-                    <ScreenPicker label={t('web.studio.pages.gap_hidden_on')} value={draft().design?.gap_hidden_on ?? []} onChange={(v) => update({ design: { ...draft().design, gap_hidden_on: v } })} ui="page-gap" />
+                    <ChoiceControl
+                        id="page-section"
+                        ui="page-section"
+                        label={t('web.studio.pages.section')}
+                        disabled={!editable()}
+                        choices={[
+                            { value: '', label: t('web.studio.pages.section_none') },
+                            ...props.sections.map((s) => ({ value: s.name, label: `${worded(s.title, s.title_key) || s.name} (${s.name})` })),
+                        ]}
+                        value={draft().section ?? ''}
+                        onChange={(v) => update({ section: v || null })}
+                        error={fieldText(error(), 'section')}
+                    />
+                    <Show when={draft().section}>
+                        {(sec) => (
+                            <div class="ui-field">
+                                <span class="ui-label">&nbsp;</span>
+                                <a class="button small" href={`/studio/pages/section/${encodeURIComponent(sec())}`} data-ui="page-section-edit">
+                                    {t('web.studio.pages.section_edit')}
+                                </a>
+                            </div>
+                        )}
+                    </Show>
                 </div>
+                <LayoutSelector
+                    layout={draft().layout}
+                    design={draft().design ?? { inherit_section_layout: true, width: 'auto', sticky_columns: true, side_fallback: 'above', padding_hidden_on: [], gap_hidden_on: [], guest_layout: null, header: emptyHeaderDesign() }}
+                    section={(() => {
+                        const sec = props.sections.find((s) => s.name === draft().section);
+                        return sec ? { name: sec.name, title: worded(sec.title, sec.title_key) || sec.name, layout: sec.layout } : null;
+                    })()}
+                    editable={editable()}
+                    onLayoutChange={setLayout}
+                    onDesignChange={(design) => update({ design })}
+                />
+                <HeaderSettingsFields
+                    mode="page"
+                    editable={editable()}
+                    menus={props.menus}
+                    submenu={draft().submenu ?? null}
+                    actionsMenu={draft().actions_menu ?? null}
+                    icon={draft().icon ?? null}
+                    coverMediaId={draft().cover_media_id ?? null}
+                    coverPreviewUrl={coverUrl()}
+                    header={draft().design?.header ?? emptyHeaderDesign()}
+                    error={error()}
+                    prefix="design.header"
+                    onSubmenu={(submenu) => update({ submenu })}
+                    onActionsMenu={(actions_menu) => update({ actions_menu })}
+                    onIcon={(icon) => update({ icon })}
+                    onCover={(cover_media_id, preview) => {
+                        update({ cover_media_id });
+                        setCoverUrl(preview);
+                    }}
+                    onHeader={(patch) =>
+                        update({
+                            design: {
+                                ...draft().design,
+                                header: { ...(draft().design?.header ?? emptyHeaderDesign()), ...patch },
+                            },
+                        })
+                    }
+                />
             </section>
             <section class="card" aria-labelledby="blocks-title">
                 <h2 id="blocks-title" class="card-title">
                     {t('web.studio.pages.blocks')}
                 </h2>
                 <p class="muted">{t('web.studio.pages.blocks_how')}</p>
+                <Show
+                    when={(() => {
+                        const sec = props.sections.find((s) => s.name === draft().section);
+                        const sl = sec?.layout;
+                        if (!sl || draft().design?.inherit_section_layout === false || sl.layout === draft().layout) return null;
+                        return { section: worded(sec!.title, sec!.title_key) || sec!.name, layout: t(`web.studio.pages.layout.${sl.layout}`) };
+                    })()}
+                >
+                    {(note) => <p class="muted small">{t('web.studio.pages.layout_inherited_blocks_note', note())}</p>}
+                </Show>
                 <Show when={fieldText(error(), 'blocks')}>{(text) => <p class="form-error">{text()}</p>}</Show>
                 <MoveHow />
                 <div class={`cells ${draft().layout}`} data-ui="cells">

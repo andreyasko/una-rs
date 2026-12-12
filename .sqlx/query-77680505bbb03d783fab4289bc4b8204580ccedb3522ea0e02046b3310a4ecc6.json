@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT menu, id AS \"id: Id\", parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                      visible_to, platforms, hidden_on\n               FROM menu_items WHERE enabled ORDER BY menu, position, id",
+  "query": "SELECT menu, id AS \"id: Id\", parent_id AS \"parent_id: Id\", label, label_key, icon, target,\n                      visible_to, platforms, hidden_on, emphasis\n               FROM menu_items WHERE enabled ORDER BY menu, position, id",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "hidden_on"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "emphasis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "emphasis"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +138,9 @@
       false,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "813cba837f6c6c4322e23ce9bcb6ec2ef11637f359dce18a56937c0409ecc3c2"
+  "hash": "77680505bbb03d783fab4289bc4b8204580ccedb3522ea0e02046b3310a4ecc6"
 }

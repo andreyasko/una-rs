@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET expires_at = now() + interval '1 hour'\n             WHERE id = $1\n               AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = $1)\n               AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = $1)\n               AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e15d04bc2f68f19dc7de5384799d98829f67a80d41082e8f0cc6283a1a8c254"
+}

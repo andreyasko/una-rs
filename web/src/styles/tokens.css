@@ -235,6 +235,13 @@
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
     --row-menu-height: var(--control-md);
+    --menu-pull: -8px;
+    --menu-gap: 4px;
+    --menu-row-py: 6px;
+    --menu-row-ps: 8px;
+    --menu-row-pe: 12px;
+    --menu-chip: 32px;
+    --menu-chip-icon: 20px;
     /* Touch hit-target expansion on mini (28+16=44) and small (36+8=44) controls. */
     --hit-xs: 8px;
     --hit-sm: 4px;
@@ -315,6 +322,13 @@
     --radius-control-lg: 12px;
     --radius-control-xl: 14px;
     --row-menu-height: var(--control-md);
+    --menu-pull: -8px;
+    --menu-gap: 4px;
+    --menu-row-py: 6px;
+    --menu-row-ps: 8px;
+    --menu-row-pe: 12px;
+    --menu-chip: 32px;
+    --menu-chip-icon: 20px;
     --hit-xs: 8px;
     --hit-sm: 4px;
 
@@ -366,6 +380,13 @@
         --popup-pad: 6px;
         --radius-row: 10px;
         --radius-dialog: 20px;
+        --menu-pull: -6px;
+        --menu-gap: 2px;
+        --menu-row-py: 4px;
+        --menu-row-ps: 6px;
+        --menu-row-pe: 10px;
+        --menu-chip: 28px;
+        --menu-chip-icon: 18px;
 
         --control-xs: 24px;
         --control-sm: 32px;

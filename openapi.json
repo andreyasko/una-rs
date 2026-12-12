@@ -7794,6 +7794,226 @@
         ]
       }
     },
+    "/admin/layout/sections": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Every page section with its shared header defaults.",
+        "operationId": "listPageSections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SectionDefinition"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/admin/layout/sections/{name}": {
+      "put": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Creates or replaces a page section's shared header defaults.",
+        "operationId": "putPageSection",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SectionDefinition"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "layout"
+        ],
+        "operationId": "deletePageSection",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ]
+      }
+    },
     "/admin/modules": {
       "get": {
         "tags": [
@@ -41816,6 +42036,210 @@
           }
         }
       },
+      "GuestLayoutOverride": {
+        "type": "object",
+        "description": "Optional layout override applied specifically to signed-out guests\n(resolved server-side for both SSR and client takeover).",
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/Layout",
+            "default": "single"
+          },
+          "width": {
+            "$ref": "#/components/schemas/PageWidth",
+            "default": "auto"
+          },
+          "sticky_columns": {
+            "type": "boolean",
+            "default": true
+          },
+          "side_fallback": {
+            "$ref": "#/components/schemas/SideFallback",
+            "default": "above"
+          },
+          "padding_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "gap_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          }
+        }
+      },
+      "HeaderAudience": {
+        "type": "string",
+        "description": "Who sees a page header part (title or cover band): nobody, everyone,\nguests only, or signed-in members only. Matches UNA's page cover/title\naudience setting.",
+        "enum": [
+          "off",
+          "all",
+          "guests",
+          "members"
+        ]
+      },
+      "HeaderBreadcrumb": {
+        "type": "object",
+        "required": [
+          "label",
+          "label_key",
+          "path"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "HeaderDesign": {
+        "type": "object",
+        "description": "Header and cover settings stored on a section (`page_sections.design`) or\noverridden per page (`pages.design.header`). `None` fields inherit from\nthe page's section (or built-in defaults when there is no section).",
+        "properties": {
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeaderAudience",
+                "description": "Cover band visibility by audience; `None` inherits from section (`off` if none)."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "cover_hidden_on": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "description": "Screens the cover band is hidden on; `None` inherits from section.",
+            "default": null
+          },
+          "title_show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeaderAudience",
+                "description": "Title row visibility by audience; `None` inherits from section."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "title_hidden_on": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "description": "Screens the title row is hidden on; `None` inherits from section.",
+            "default": null
+          },
+          "cover_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Literal title override for the visible page header.",
+            "default": null
+          },
+          "cover_title_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Catalog key overriding the visible page header title.",
+            "default": null
+          },
+          "icon_show": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to show the section/page icon before the title (`None` inherits, default true).",
+            "default": null
+          },
+          "submenu_disabled": {
+            "type": "boolean",
+            "description": "Hide an inherited section submenu on this page.",
+            "default": false
+          },
+          "actions_disabled": {
+            "type": "boolean",
+            "description": "Hide an inherited section actions menu on this page.",
+            "default": false
+          },
+          "tabs_variant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TabVariant",
+                "description": "Submenu tab style (`underline` or `capsule`); `None` inherits from section."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tabs_size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TabSize",
+                "description": "Submenu tab size (`md` or `sm`); `None` inherits from section."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "actions_max_visible": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Maximum actions kept visible outside the More menu (`0..=6`); `None` inherits.",
+            "default": null,
+            "minimum": 0
+          },
+          "search_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Scoped search kind for a header search trigger (e.g. `discussions`); `None` inherits.",
+            "default": null
+          },
+          "breadcrumbs": {
+            "type": "boolean",
+            "description": "Render a section/page breadcrumb on line 1 instead of a bare title.",
+            "default": false
+          }
+        }
+      },
       "Held": {
         "type": "object",
         "description": "An entity the client holds.",
@@ -42765,6 +43189,10 @@
             },
             "description": "Screens the item is hidden on (UNA's \"Hidden on\")."
           },
+          "emphasis": {
+            "$ref": "#/components/schemas/MenuItemEmphasis",
+            "description": "Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`)."
+          },
           "enabled": {
             "type": "boolean"
           }
@@ -43212,6 +43640,16 @@
           }
         ]
       },
+      "MenuItemEmphasis": {
+        "type": "string",
+        "description": "How an item in a page action menu presents itself and participates in\noverflow collapsing into the More menu.",
+        "enum": [
+          "default",
+          "primary",
+          "icon",
+          "overflow"
+        ]
+      },
       "MenuKind": {
         "type": "string",
         "description": "What a menu holds: links (the site's navigation) or actions on the\nrows of lists.",
@@ -43226,6 +43664,7 @@
           "id",
           "label",
           "target",
+          "emphasis",
           "label_key",
           "icon",
           "count"
@@ -43251,6 +43690,10 @@
           },
           "target": {
             "$ref": "#/components/schemas/Target"
+          },
+          "emphasis": {
+            "$ref": "#/components/schemas/MenuItemEmphasis",
+            "description": "Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`)."
           },
           "hidden_on": {
             "type": "array",
@@ -45898,7 +46341,13 @@
           "design",
           "blocks",
           "title_key",
-          "visible_to"
+          "visible_to",
+          "section",
+          "submenu",
+          "actions_menu",
+          "icon",
+          "cover_media_id",
+          "cover_image"
         ],
         "properties": {
           "id": {
@@ -45932,6 +46381,50 @@
               "type": "string"
             }
           },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions_menu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "design": {
             "$ref": "#/components/schemas/PageDesign"
           },
@@ -45945,8 +46438,25 @@
       },
       "PageDesign": {
         "type": "object",
-        "description": "How a page sits on each screen, as UNA's page App config (`padding`,\n`gap`): the screens its content has no padding around (blocks run to the\nscreen's edges, as a feed does on phones) or no gap between blocks.",
+        "description": "How a page sits on each screen, as UNA's page App config (`padding`,\n`gap`), plus explicit page width, sticky sidebars, unmatched side-block\nhandling, optional guest layout override, section layout inheritance, and\npage header/cover overrides.",
         "properties": {
+          "inherit_section_layout": {
+            "type": "boolean",
+            "description": "When `true` (default) and the page's section defines a shared layout,\ninherit columns, width, sticky sidebars, side fallback, screen masks,\nand guest override from the section. Set `false` to override on this page.",
+            "default": true
+          },
+          "width": {
+            "$ref": "#/components/schemas/PageWidth",
+            "default": "auto"
+          },
+          "sticky_columns": {
+            "type": "boolean",
+            "default": true
+          },
+          "side_fallback": {
+            "$ref": "#/components/schemas/SideFallback",
+            "default": "above"
+          },
           "padding_hidden_on": {
             "type": "array",
             "items": {
@@ -45960,6 +46470,37 @@
               "$ref": "#/components/schemas/Screen"
             },
             "default": []
+          },
+          "guest_layout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestLayoutOverride",
+                "description": "Optional layout override for signed-out guests; `null` inherits the page's default layout."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "header": {
+            "$ref": "#/components/schemas/HeaderDesign",
+            "default": {
+              "cover": null,
+              "cover_hidden_on": null,
+              "title_show": null,
+              "title_hidden_on": null,
+              "cover_title": null,
+              "cover_title_key": null,
+              "icon_show": null,
+              "submenu_disabled": false,
+              "actions_disabled": false,
+              "tabs_variant": null,
+              "tabs_size": null,
+              "actions_max_visible": null,
+              "search_scope": null,
+              "breadcrumbs": false
+            }
           }
         }
       },
@@ -45995,6 +46536,45 @@
               "type": "string"
             },
             "description": "Roles that may open it; absent for everyone."
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Section whose header defaults this page inherits (`page_sections.name`)."
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Submenu rendered as tabs above the blocks; overrides the section's submenu."
+          },
+          "actions_menu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Actions menu rendered on the right side of the header; overrides the section's."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lucide icon shown before the header title; overrides the section's icon."
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Uploaded image for this page's cover band; overrides the section's cover."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "design": {
             "oneOf": [
@@ -46050,7 +46630,9 @@
           "layout",
           "title",
           "title_key",
-          "visible_to"
+          "visible_to",
+          "section",
+          "submenu"
         ],
         "properties": {
           "id": {
@@ -46082,8 +46664,31 @@
             "items": {
               "type": "string"
             }
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
+      },
+      "PageWidth": {
+        "type": "string",
+        "description": "Container max-width for a page (`auto` picks by column count: 768px for\nsingle, 1080px for two columns, 1280px for three columns).",
+        "enum": [
+          "auto",
+          "narrow",
+          "standard",
+          "wide",
+          "full"
+        ]
       },
       "Page_Activity": {
         "type": "object",
@@ -48969,7 +49574,8 @@
           "title_key",
           "splash",
           "section",
-          "submenu"
+          "submenu",
+          "header"
         ],
         "properties": {
           "id": {
@@ -49033,6 +49639,17 @@
             ],
             "description": "The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),\nas UNA's page submenus: settings' Email, Password, Sessions, Delete."
           },
+          "header": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedPageHeader",
+                "description": "Resolved page header (cover band, title/breadcrumbs, icon, actions and\nsubmenu tabs); `null` for pages without a configured section or header."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "design": {
             "$ref": "#/components/schemas/PageDesign",
             "description": "How the page sits on each screen (`padding`, `gap`); absent: the client's default."
@@ -49040,6 +49657,109 @@
           "version": {
             "type": "string",
             "description": "A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client\nholds it at as a `page` in the change stream, which answers the page again only when it is different."
+          }
+        }
+      },
+      "ResolvedPageHeader": {
+        "type": "object",
+        "description": "Resolved page header and cover for this viewer and platform: section\ndefaults merged with any per-page overrides, ready to render in one\nround trip with zero extra menu fetches.",
+        "required": [
+          "title",
+          "title_visible",
+          "cover_visible",
+          "tabs_variant",
+          "tabs_size",
+          "actions_max_visible",
+          "section",
+          "title_key",
+          "icon",
+          "cover_image",
+          "search_scope"
+        ],
+        "properties": {
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_visible": {
+            "type": "boolean"
+          },
+          "title_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            }
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover_visible": {
+            "type": "boolean"
+          },
+          "cover_image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            }
+          },
+          "breadcrumbs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeaderBreadcrumb"
+            }
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            }
+          },
+          "tabs_variant": {
+            "$ref": "#/components/schemas/TabVariant"
+          },
+          "tabs_size": {
+            "$ref": "#/components/schemas/TabSize"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            }
+          },
+          "actions_max_visible": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "search_scope": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -49573,6 +50293,191 @@
           "mobile-app"
         ]
       },
+      "SectionDefinition": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "design",
+          "title_key",
+          "icon",
+          "submenu",
+          "actions_menu",
+          "cover_media_id",
+          "cover_image",
+          "layout"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions_menu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/HeaderDesign"
+          },
+          "layout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SectionInput": {
+        "type": "object",
+        "description": "Shared header and optional default page layout for all pages belonging to a section.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions_menu": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/HeaderDesign"
+          },
+          "layout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionLayout",
+                "description": "Optional shared default layout (and guest override) inherited by pages in this section."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SectionLayout": {
+        "type": "object",
+        "description": "Shared default page layout stored on a section (`page_sections`). Every\npage assigned to the section inherits these layout settings (including\nits optional guest layout override) unless `inherit_section_layout` is\nswitched off on that page.",
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/Layout",
+            "default": "sidebar_left"
+          },
+          "width": {
+            "$ref": "#/components/schemas/PageWidth",
+            "default": "auto"
+          },
+          "sticky_columns": {
+            "type": "boolean",
+            "default": true
+          },
+          "side_fallback": {
+            "$ref": "#/components/schemas/SideFallback",
+            "default": "above"
+          },
+          "padding_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "gap_hidden_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "default": []
+          },
+          "guest_layout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestLayoutOverride",
+                "description": "Optional layout override for signed-out guests inherited by pages in this section."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
       "SelectedAudience": {
         "type": "object",
         "description": "Who an item with the audience `selected` is shown to, as its author\npicked. Told to the author and staff alone: nobody else learns who\nelse was picked, and cards, which every viewer shares, never hold it.",
@@ -49817,6 +50722,15 @@
           },
           "value": {}
         }
+      },
+      "SideFallback": {
+        "type": "string",
+        "description": "What happens to blocks placed in `side` / `left` / `right` when the\nresolved layout for this viewer is `single` (for example, a guest override).",
+        "enum": [
+          "above",
+          "below",
+          "hide"
+        ]
       },
       "SignIn": {
         "type": "object",
@@ -50479,6 +51393,22 @@
             }
           }
         }
+      },
+      "TabSize": {
+        "type": "string",
+        "description": "Visual size for a page header's submenu tab bar.",
+        "enum": [
+          "md",
+          "sm"
+        ]
+      },
+      "TabVariant": {
+        "type": "string",
+        "description": "Visual style for a page header's submenu tab bar.",
+        "enum": [
+          "underline",
+          "capsule"
+        ]
       },
       "TaggedItem": {
         "type": "object",

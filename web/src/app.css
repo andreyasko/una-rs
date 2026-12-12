@@ -30,13 +30,11 @@ code { font: var(--text-s)/1.4 var(--font-mono); }
 .skip:focus { inset-block-start: var(--space-2); }
 main:focus, main h1:focus { outline: none; }
 
-/* The top bar: fixed on desktop >= 1024px, shy sticky below 1024px. */
+/* The top bar: fixed on desktop >= 1024px, shy sticky below 1024px. Same --bg surface as the page and sidebar, no drop shadow. */
 .bar {
     position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-2);
     block-size: var(--bar-height); padding-inline: var(--space-4);
-    /* As UNA's and NEO's header: the block's fill, blurred behind, and NEO's three-layer edge. */
-    background: var(--block); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-    box-shadow: var(--shadow-header);
+    background: var(--bg); border-block-end: 1px solid var(--line);
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-bar='hidden'] { --sticky-top: var(--space-4); }
@@ -109,9 +107,62 @@ main:focus, main h1:focus { outline: none; }
 .actions.start { justify-content: flex-start; }
 .actions.center { justify-content: center; }
 
-/* Pages. */
-.page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
+/* Pages & unified server-driven multi-column layout grid (shared by SSR, guest takeover, and member pages). */
+/* 16 px all around on mobile and tablet; 24 px all around on large desktop (>= 1024 px). */
+.page { padding: var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
+@media (min-width: 1024px) {
+    .page { padding: var(--space-5); }
+    :root:not([data-bar='hidden']) { --sticky-top: calc(var(--bar-visible-height) + var(--space-5)); }
+}
 .page.narrow { max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
+.layout-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
+.layout-page[data-width='narrow'] { max-inline-size: var(--content-width); }
+.layout-page[data-width='standard'] { max-inline-size: 1080px; }
+.layout-page[data-width='wide'] { max-inline-size: 1280px; }
+.layout-page[data-width='full'] { max-inline-size: none; }
+.layout-page[data-pad-hidden~='desktop'] { padding-inline: 0; }
+.layout-page[data-gap-hidden~='desktop'] { gap: 0; }
+@media (max-width: 1023px) {
+    .layout-page[data-pad-hidden~='tablet'] { padding-inline: 0; }
+    .layout-page[data-gap-hidden~='tablet'] { gap: 0; }
+}
+@media (max-width: 640px) {
+    .layout-page[data-pad-hidden~='phone'], .layout-page[data-pad-hidden~='mobile'] { padding-inline: 0; }
+    .layout-page[data-gap-hidden~='phone'], .layout-page[data-gap-hidden~='mobile'] { gap: 0; }
+}
+.layout-main, .layout-side, .layout-left, .layout-right { display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
+@media (min-width: 961px) {
+    :where(.layout-page:not([data-layout='single'])) > .page-head { grid-area: head; }
+    :where(.layout-page:not([data-layout='single'])) > .layout-main { grid-area: main; }
+    :where(.layout-page:not([data-layout='single'])) > .layout-side { grid-area: side; }
+    :where(.layout-page:not([data-layout='single'])) > .layout-left { grid-area: left; }
+    :where(.layout-page:not([data-layout='single'])) > .layout-right { grid-area: right; }
+    .layout-page[data-layout='sidebar_right'] { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'main side'; }
+    .layout-page[data-layout='sidebar_right']:has(> .page-head) { grid-template-areas: 'head head' 'main side'; grid-template-rows: auto 1fr; }
+    .layout-page[data-layout='sidebar_left'] { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: 'side main'; }
+    .layout-page[data-layout='sidebar_left']:has(> .page-head) { grid-template-areas: 'head head' 'side main'; grid-template-rows: auto 1fr; }
+    .layout-page[data-layout='three_columns'] { grid-template-columns: 260px minmax(0, 1fr) 280px; grid-template-areas: 'left main right'; }
+    .layout-page[data-layout='three_columns']:has(> .page-head) { grid-template-areas: 'head head head' 'left main right'; grid-template-rows: auto 1fr; }
+}
+@media (min-width: 1024px) {
+    .layout-page[data-sticky='true'] > :is(.layout-side, .layout-left, .layout-right) {
+        position: sticky;
+        inset-block-start: calc(var(--sticky-top) - 12px);
+        align-self: start;
+        max-block-size: calc(100dvh - var(--sticky-top) - var(--space-4) + 24px);
+        overflow-y: auto;
+        scrollbar-width: none;
+        padding: 12px;
+        margin: -12px;
+    }
+    .layout-page[data-sticky='true'] > :is(.layout-side, .layout-left, .layout-right)::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 960px) {
+    .layout-page { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; grid-template-rows: none; }
+    .layout-page > .page-head { order: -2; }
+    .layout-page > :is(.layout-side, .layout-left, .layout-right) { order: 1; }
+    .layout-page > :is(.layout-side, .layout-left):has(.block-categories) { order: -1; }
+}
 .card { background: var(--block); border: 0; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); }
 .ui-well { background: var(--well-bg); border: 1px solid var(--well-border); border-radius: var(--radius-row); }
 @media (forced-colors: active) {
@@ -170,6 +221,8 @@ main:focus, main h1:focus { outline: none; }
 /* The main navigation's room, kept before its chunk (frame/nav.tsx) comes: the rail's column beside the page,
    icons alone when folded, on tablets and in Studio; on phones the bar's height under it. */
 .shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
+.shell[data-layout='rail'] > .rail { grid-column: 1; }
+.shell[data-layout='rail'] > main { grid-column: 2; min-inline-size: 0; }
 .shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
 .rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); border-inline-end: 1px solid var(--line); }
 :root[data-rail='icons'] .shell[data-skeleton] { --rail-now: var(--rail-icons); }
@@ -194,7 +247,6 @@ main:focus, main h1:focus { outline: none; }
     /* Phones: the count is on the bar's item and the account button, and the page itself is one press away. */
     .bell-button { display: none; }
     .brand-name { max-inline-size: 14ch; }
-    .page { padding: var(--space-4) var(--space-4); }
     .hero { padding-block: var(--space-6); }
 }
 

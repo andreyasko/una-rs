@@ -75,16 +75,344 @@ pub struct Frame {
     pub padding: bool,
 }
 
-/// How a page sits on each screen, as UNA's page App config (`padding`,
-/// `gap`): the screens its content has no padding around (blocks run to the
-/// screen's edges, as a feed does on phones) or no gap between blocks.
+/// Who sees a page header part (title or cover band): nobody, everyone,
+/// guests only, or signed-in members only. Matches UNA's page cover/title
+/// audience setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderAudience {
+    Off,
+    All,
+    Guests,
+    Members,
+}
+
+impl HeaderAudience {
+    pub(crate) fn matches(self, signed_in: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::All => true,
+            Self::Guests => !signed_in,
+            Self::Members => signed_in,
+        }
+    }
+}
+
+/// Visual style for a page header's submenu tab bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TabVariant {
+    /// Bottom-indicator underline tabs over a full-width rule (section subpages).
+    #[default]
+    Underline,
+    /// Soft rounded pill tabs (NEO-style / list-filter subpages).
+    Capsule,
+}
+
+/// Visual size for a page header's submenu tab bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TabSize {
+    #[default]
+    Md,
+    Sm,
+}
+
+/// How an item in a page action menu presents itself and participates in
+/// overflow collapsing into the More menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuItemEmphasis {
+    /// Standard secondary button; stays visible until the visible cap fills.
+    #[default]
+    Default,
+    /// Primary CTA button; prioritized to stay outside the More menu.
+    Primary,
+    /// Compact icon-only action button (e.g. export, stats, scoped search).
+    Icon,
+    /// Always placed inside the More overflow menu.
+    Overflow,
+}
+
+impl MenuItemEmphasis {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Primary => "primary",
+            Self::Icon => "icon",
+            Self::Overflow => "overflow",
+        }
+    }
+
+    pub(crate) fn from_stored(value: &str) -> Self {
+        match value {
+            "primary" => Self::Primary,
+            "icon" => Self::Icon,
+            "overflow" => Self::Overflow,
+            _ => Self::Default,
+        }
+    }
+}
+
+/// Maximum actions allowed outside the More overflow menu.
+pub const MAX_VISIBLE_ACTIONS: u8 = 6;
+/// Default number of actions shown outside the More overflow menu.
+pub const DEFAULT_VISIBLE_ACTIONS: u8 = 3;
+
+/// Header and cover settings stored on a section (`page_sections.design`) or
+/// overridden per page (`pages.design.header`). `None` fields inherit from
+/// the page's section (or built-in defaults when there is no section).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
-pub struct PageDesign {
+pub struct HeaderDesign {
+    /// Cover band visibility by audience; `None` inherits from section (`off` if none).
+    pub cover: Option<HeaderAudience>,
+    /// Screens the cover band is hidden on; `None` inherits from section.
+    pub cover_hidden_on: Option<Vec<Screen>>,
+    /// Title row visibility by audience; `None` inherits from section.
+    pub title_show: Option<HeaderAudience>,
+    /// Screens the title row is hidden on; `None` inherits from section.
+    pub title_hidden_on: Option<Vec<Screen>>,
+    /// Literal title override for the visible page header.
+    pub cover_title: Option<String>,
+    /// Catalog key overriding the visible page header title.
+    pub cover_title_key: Option<String>,
+    /// Whether to show the section/page icon before the title (`None` inherits, default true).
+    pub icon_show: Option<bool>,
+    /// Hide an inherited section submenu on this page.
+    pub submenu_disabled: bool,
+    /// Hide an inherited section actions menu on this page.
+    pub actions_disabled: bool,
+    /// Submenu tab style (`underline` or `capsule`); `None` inherits from section.
+    pub tabs_variant: Option<TabVariant>,
+    /// Submenu tab size (`md` or `sm`); `None` inherits from section.
+    pub tabs_size: Option<TabSize>,
+    /// Maximum actions kept visible outside the More menu (`0..=6`); `None` inherits.
+    pub actions_max_visible: Option<u8>,
+    /// Scoped search kind for a header search trigger (e.g. `discussions`); `None` inherits.
+    pub search_scope: Option<String>,
+    /// Render a section/page breadcrumb on line 1 instead of a bare title.
+    pub breadcrumbs: bool,
+}
+
+impl HeaderDesign {
+    pub(crate) fn normalized(mut self) -> Self {
+        for list in self
+            .cover_hidden_on
+            .as_mut()
+            .into_iter()
+            .chain(self.title_hidden_on.as_mut())
+        {
+            list.sort();
+            list.dedup();
+        }
+        self.cover_title = self
+            .cover_title
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        self.cover_title_key = self
+            .cover_title_key
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        self.search_scope = self
+            .search_scope
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        self
+    }
+
+    pub(crate) fn from_stored(value: serde_json::Value) -> Self {
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Container max-width for a page (`auto` picks by column count: 768px for
+/// single, 1080px for two columns, 1280px for three columns).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PageWidth {
+    #[default]
+    Auto,
+    Narrow,
+    Standard,
+    Wide,
+    Full,
+}
+
+/// What happens to blocks placed in `side` / `left` / `right` when the
+/// resolved layout for this viewer is `single` (for example, a guest override).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SideFallback {
+    #[default]
+    Above,
+    Below,
+    Hide,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Optional layout override applied specifically to signed-out guests
+/// (resolved server-side for both SSR and client takeover).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct GuestLayoutOverride {
+    pub layout: Layout,
+    pub width: PageWidth,
+    #[serde(default = "default_true")]
+    pub sticky_columns: bool,
+    pub side_fallback: SideFallback,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub padding_hidden_on: Vec<Screen>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gap_hidden_on: Vec<Screen>,
+}
+
+impl Default for GuestLayoutOverride {
+    fn default() -> Self {
+        Self {
+            layout: Layout::Single,
+            width: PageWidth::Auto,
+            sticky_columns: true,
+            side_fallback: SideFallback::Above,
+            padding_hidden_on: Vec::new(),
+            gap_hidden_on: Vec::new(),
+        }
+    }
+}
+
+impl GuestLayoutOverride {
+    pub(crate) fn normalized(mut self) -> Self {
+        for list in [&mut self.padding_hidden_on, &mut self.gap_hidden_on] {
+            list.sort();
+            list.dedup();
+        }
+        self
+    }
+}
+
+/// Shared default page layout stored on a section (`page_sections`). Every
+/// page assigned to the section inherits these layout settings (including
+/// its optional guest layout override) unless `inherit_section_layout` is
+/// switched off on that page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct SectionLayout {
+    pub layout: Layout,
+    pub width: PageWidth,
+    #[serde(default = "default_true")]
+    pub sticky_columns: bool,
+    pub side_fallback: SideFallback,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub padding_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gap_hidden_on: Vec<Screen>,
+    /// Optional layout override for signed-out guests inherited by pages in this section.
+    pub guest_layout: Option<GuestLayoutOverride>,
+}
+
+impl Default for SectionLayout {
+    fn default() -> Self {
+        Self {
+            layout: Layout::SidebarLeft,
+            width: PageWidth::Auto,
+            sticky_columns: true,
+            side_fallback: SideFallback::Above,
+            padding_hidden_on: Vec::new(),
+            gap_hidden_on: Vec::new(),
+            guest_layout: None,
+        }
+    }
+}
+
+impl SectionLayout {
+    pub(crate) fn normalized(mut self) -> Self {
+        for list in [&mut self.padding_hidden_on, &mut self.gap_hidden_on] {
+            list.sort();
+            list.dedup();
+        }
+        self.guest_layout = self.guest_layout.map(GuestLayoutOverride::normalized);
+        self
+    }
+}
+
+/// Unpacks a `page_sections.design` JSONB blob into its header defaults and
+/// optional shared page layout defaults.
+pub(crate) fn unpack_section_design(
+    value: serde_json::Value,
+) -> (HeaderDesign, Option<SectionLayout>) {
+    let layout = value
+        .get("layout")
+        .filter(|v| !v.is_null())
+        .and_then(|v| serde_json::from_value::<SectionLayout>(v.clone()).ok())
+        .map(SectionLayout::normalized);
+    let header = HeaderDesign::from_stored(value);
+    (header, layout)
+}
+
+/// Packs a section's header defaults and optional shared page layout defaults
+/// into `page_sections.design` JSONB.
+pub(crate) fn pack_section_design(
+    header: &HeaderDesign,
+    layout: Option<&SectionLayout>,
+) -> serde_json::Value {
+    let mut obj = match serde_json::to_value(header) {
+        Ok(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    if let Some(sl) = layout
+        && let Ok(val) = serde_json::to_value(sl)
+    {
+        obj.insert("layout".to_owned(), val);
+    }
+    serde_json::Value::Object(obj)
+}
+
+/// How a page sits on each screen, as UNA's page App config (`padding`,
+/// `gap`), plus explicit page width, sticky sidebars, unmatched side-block
+/// handling, optional guest layout override, section layout inheritance, and
+/// page header/cover overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct PageDesign {
+    /// When `true` (default) and the page's section defines a shared layout,
+    /// inherit columns, width, sticky sidebars, side fallback, screen masks,
+    /// and guest override from the section. Set `false` to override on this page.
+    #[serde(default = "default_true")]
+    pub inherit_section_layout: bool,
+    pub width: PageWidth,
+    #[serde(default = "default_true")]
+    pub sticky_columns: bool,
+    pub side_fallback: SideFallback,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub padding_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gap_hidden_on: Vec<Screen>,
+    /// Optional layout override for signed-out guests; `null` inherits the page's default layout.
+    pub guest_layout: Option<GuestLayoutOverride>,
+    #[serde(default, skip_serializing_if = "HeaderDesign::is_default")]
+    pub header: HeaderDesign,
+}
+
+impl Default for PageDesign {
+    fn default() -> Self {
+        Self {
+            inherit_section_layout: true,
+            width: PageWidth::Auto,
+            sticky_columns: true,
+            side_fallback: SideFallback::Above,
+            padding_hidden_on: Vec::new(),
+            gap_hidden_on: Vec::new(),
+            guest_layout: None,
+            header: HeaderDesign::default(),
+        }
+    }
 }
 
 impl PageDesign {
@@ -94,6 +422,8 @@ impl PageDesign {
             list.sort();
             list.dedup();
         }
+        self.guest_layout = self.guest_layout.map(GuestLayoutOverride::normalized);
+        self.header = self.header.normalized();
         self
     }
 
@@ -570,6 +900,50 @@ pub(crate) fn check_title(field: String, title: &str, errors: &mut Vec<FieldErro
             field,
             "too_long",
             "Use at most 200 characters.",
+        ));
+    }
+}
+
+pub(crate) fn check_header_design(
+    prefix: &str,
+    header: &HeaderDesign,
+    errors: &mut Vec<FieldError>,
+) {
+    let field = |name: &str| {
+        if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}.{name}")
+        }
+    };
+    if let Some(title) = &header.cover_title {
+        check_title(field("cover_title"), title, errors);
+    }
+    check_key(
+        field("cover_title_key"),
+        header.cover_title_key.as_deref(),
+        errors,
+    );
+    if header
+        .actions_max_visible
+        .is_some_and(|n| n > MAX_VISIBLE_ACTIONS)
+    {
+        errors.push(FieldError::new(
+            field("actions_max_visible"),
+            "invalid_range",
+            format!("Use 0 to {MAX_VISIBLE_ACTIONS}."),
+        ));
+    }
+    if header.search_scope.as_deref().is_some_and(|s| {
+        !(1..=32).contains(&s.len())
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }) {
+        errors.push(FieldError::new(
+            field("search_scope"),
+            "invalid_name",
+            "Use lowercase letters, digits and dashes.",
         ));
     }
 }

@@ -1,5 +1,6 @@
 {#- What the app's frame shows around a page before it takes over: the top
-    bar's place, with the site's name, and the page's column, so nothing
-    moves when the app's own replace them (docs/web-public.md). -#}
+    bar's place, the navigation shell (reserving the rail's exact room before
+    first paint so nothing shifts sideways on takeover), and the page's
+    configured layout grid (docs/web-public.md). -#}
 <header class="bar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">{{ site_name }}</span></a></header>
-<main id="main" tabindex="-1" data-public><div class="page narrow public-page">{{ blocks_html|safe }}</div></main>
+<div class="shell" data-layout="{{ frame.nav_layout }}" data-skeleton>{% if frame.nav_layout == 'rail' %}<div class="rail" aria-hidden="true"></div>{% endif %}<main id="main" tabindex="-1" data-public><div class="page layout-page public-page" data-layout="{{ frame.layout }}" data-width="{{ frame.width }}" data-sticky="{{ frame.sticky }}"{% if frame.pad_hidden %} data-pad-hidden="{{ frame.pad_hidden }}"{% endif %}{% if frame.gap_hidden %} data-gap-hidden="{{ frame.gap_hidden }}"{% endif %}>{{ blocks_html|safe }}</div></main></div>

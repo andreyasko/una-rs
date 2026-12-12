@@ -1,0 +1,52 @@
+{%- import "macros.html" as m -%}
+<header class="page-head" data-ui="page-header"{% if header.section %} data-section="{{ header.section }}"{% endif %}>
+{%- if header.cover_visible -%}
+<div class="page-cover" data-ui="page-cover"{% if header.cover_hidden %} data-hidden-on="{{ header.cover_hidden }}"{% endif %} aria-hidden="true">
+{%- if header.cover_image %}<img src="{{ header.cover_image }}" alt="">{% endif -%}
+</div>
+{%- endif -%}
+{%- if header.title_visible or header.actions or header.search_scope -%}
+<div class="page-head-row">
+{%- if header.title_visible -%}
+<div class="page-head-lead"{% if header.title_hidden %} data-hidden-on="{{ header.title_hidden }}"{% endif %}>
+{%- if header.icon -%}<span class="page-head-icon" aria-hidden="true">{{ m.glyph(header.icon, 26, "icon") }}</span>{%- endif -%}
+{%- if header.breadcrumbs -%}
+<nav class="page-head-crumbs" aria-label="{{ t('web.page.breadcrumbs') }}">
+{%- for crumb in header.breadcrumbs -%}
+{%- if not loop.first %}<span class="page-head-crumb-sep" aria-hidden="true">/</span>{% endif -%}
+{%- if not loop.last and crumb.path -%}
+<a class="page-head-crumb" href="{{ crumb.path }}">{{ crumb.label }}</a>
+{%- else -%}
+<h1 class="page-head-title">{{ crumb.label }}</h1>
+{%- endif -%}
+{%- endfor -%}
+</nav>
+{%- else -%}
+<h1 class="page-head-title">{{ header.title }}</h1>
+{%- endif -%}
+</div>
+{%- endif -%}
+{%- if header.actions or header.search_scope -%}
+<div class="page-head-actions" data-ui="page-header-actions">
+{%- if header.search_scope -%}
+<a href="/search?kind={{ header.search_scope }}" class="button small icon" aria-label="{{ t('web.search.submit') }}" data-ui="page-header-search" data-emphasis="icon">{{ m.glyph("search", 18, "icon") }}</a>
+{%- endif -%}
+{%- for action in header.actions -%}
+<a href="{{ action.href }}" class="{{ action.class }}"{% if action.icon_only %} aria-label="{{ action.label }}"{% endif %}{% if action.external %} target="_blank" rel="noopener noreferrer"{% endif %}>
+{%- if not action.icon_only %}<span>{{ action.label }}</span>{% endif -%}
+</a>
+{%- endfor -%}
+</div>
+{%- endif -%}
+</div>
+{%- endif -%}
+{%- if header.tabs -%}
+<nav class="page-head-tabs" data-ui="page-header-tabs" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}" aria-label="{{ header.title }}">
+<div class="u-tabs" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}">
+{%- for tab in header.tabs -%}
+<a href="{{ tab.href }}" class="u-tab"{% if tab.current %} aria-current="page"{% endif %}{% if tab.external %} target="_blank" rel="noopener noreferrer"{% endif %}><span>{{ tab.label }}</span></a>
+{%- endfor -%}
+</div>
+</nav>
+{%- endif -%}
+</header>

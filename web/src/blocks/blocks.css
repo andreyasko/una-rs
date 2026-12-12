@@ -1,7 +1,7 @@
 /* Blocks una-rs renders for guests (the server's templates, src/blocks/): the same classes on the server's
    markup and on the app's, so a page looks the same before and after the app takes it over. Imported by
    main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. */
-.public-page { padding: var(--space-6) var(--space-4); margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
+.public-page { margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
 .public-page:has(.card-grid, .profile-grid) { max-inline-size: 1080px; }
 .public-page[data-pad-hidden~='desktop'] { padding-inline: 0; }
 .public-page[data-gap-hidden~='desktop'] { gap: 0; }
@@ -11,7 +11,7 @@
     .block { outline: 1px solid CanvasText; }
     .block[data-surface='canvas'] { outline: 0; }
 }
-.block > :last-child { margin-block-end: 0; }
+.block > :last-child:not(.u-menu) { margin-block-end: 0; }
 /* A block's title, an <h2>, or the page's <h1> where no block draws its own: the same 20px either way. */
 .block-title { font-size: var(--text-title); line-height: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-3); }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-block-end: var(--space-3); }
@@ -67,42 +67,56 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 .prose hr { margin-block: var(--space-5); border: 0; border-block-start: 1px solid var(--line); }
 /* Running text is read line by line: on a text page and an item's own page (guests' and members'), its lines stop near 70 characters. Feed cards keep their width. */
 :is(.block-text, .block-post, .block-discussion, .block-media, .item-view) .prose { max-inline-size: 36em; }
-@media (max-width: 640px) {
-    .public-page { padding: var(--space-4) var(--space-3); }
-}
+/* Mobile padding inherits .page (16 px all around) and .layout-page[data-pad-hidden~='phone']. */
 
-/* Discussions categories block: vertical MenuRow sidebar on desktop, horizontal filter chips on mobile and guest single-column pages. */
-.categories-icon { flex: none; color: var(--muted); transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
-.categories-item:is(:hover, [aria-current='page']) .categories-icon { color: currentColor; }
+/* Discussions categories block: vertical MenuRow sidebar on desktop (concentric 8px/6px inset + 32px/28px icon chips), horizontal filter chips on mobile and guest single-column pages. */
+.categories-icon { flex: none; }
 .categories-item[data-child='true'] { padding-inline-start: var(--space-6); }
 @media (min-width: 961px) {
     .member-page .categories-nav[data-has-indicator] .categories-item[aria-current='page'],
     .member-page .categories-nav[data-has-indicator] .categories-item[aria-current='page']:hover { background: transparent; color: var(--accent-strong); }
 }
 @media (max-width: 960px) {
-    .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
+    .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
     .categories-nav::-webkit-scrollbar { display: none; }
     .categories-nav .u-menu-glider, .categories-nav .nav-indicator { display: none; }
-    .categories-item {
-        flex: none; inline-size: auto; min-block-size: var(--control-sm); block-size: var(--control-sm);
+    .categories-nav .u-menu-row.categories-item,
+    .categories-nav .u-menu-row.categories-item:has(> .u-menu-row-chip) {
+        flex: none; inline-size: auto; min-block-size: var(--control-sm); block-size: var(--control-sm); gap: 6px;
         padding: 0 var(--control-pad-sm); border-radius: var(--radius-full); background: var(--chip-rest); color: var(--text); font-size: var(--text-s);
     }
-    .categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
-    .categories-item:hover:not([aria-current='page']) { background: var(--chip-hover); color: var(--fg); }
-    .categories-item[aria-current='page'], .categories-item[aria-current='page']:hover {
+    .categories-nav .u-menu-row.categories-item .u-menu-row-chip,
+    .categories-nav .u-menu-row.categories-item:is(:hover, :active, [aria-current='page'], [aria-current='page']:hover, [aria-current='page']:active) .u-menu-row-chip {
+        inline-size: 16px; block-size: 16px; border-radius: 0; background: transparent; color: currentColor;
+    }
+    .categories-nav .u-menu-row.categories-item .u-menu-row-chip > svg { inline-size: 16px; block-size: 16px; }
+    .categories-nav .u-menu-row.categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
+    .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); color: var(--fg); }
+    .categories-nav .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); color: var(--fg); }
+    .categories-nav .u-menu-row.categories-item[aria-current='page'],
+    .categories-nav .u-menu-row.categories-item[aria-current='page']:is(:hover, :active) {
         background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent);
     }
 }
-.public-page .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
-.public-page .categories-nav::-webkit-scrollbar { display: none; }
-.public-page .categories-nav .u-menu-glider, .public-page .categories-nav .nav-indicator { display: none; }
-.public-page .categories-item {
-    flex: none; inline-size: auto; min-block-size: var(--control-sm); block-size: var(--control-sm);
+/* Single-column desktop pages (e.g. a guest Single override) render Categories as a horizontal chip strip. */
+.layout-page[data-layout='single'] .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
+.layout-page[data-layout='single'] .categories-nav::-webkit-scrollbar { display: none; }
+.layout-page[data-layout='single'] .categories-nav .u-menu-glider, .layout-page[data-layout='single'] .categories-nav .nav-indicator { display: none; }
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item,
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:has(> .u-menu-row-chip) {
+    flex: none; inline-size: auto; min-block-size: var(--control-sm); block-size: var(--control-sm); gap: 6px;
     padding: 0 var(--control-pad-sm); border-radius: var(--radius-full); background: var(--chip-rest); color: var(--text); font-size: var(--text-s);
 }
-.public-page .categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
-.public-page .categories-item:hover:not([aria-current='page']) { background: var(--chip-hover); color: var(--fg); }
-.public-page .categories-item[aria-current='page'], .public-page .categories-item[aria-current='page']:hover {
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item .u-menu-row-chip,
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:is(:hover, :active, [aria-current='page'], [aria-current='page']:hover, [aria-current='page']:active) .u-menu-row-chip {
+    inline-size: 16px; block-size: 16px; border-radius: 0; background: transparent; color: currentColor;
+}
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item .u-menu-row-chip > svg { inline-size: 16px; block-size: 16px; }
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); color: var(--fg); }
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); color: var(--fg); }
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[aria-current='page'],
+.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[aria-current='page']:is(:hover, :active) {
     background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent);
 }
 
@@ -190,7 +204,7 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 .block-discussion_list[data-compact='true'] { padding: var(--card-pad); }
 .block-discussion_list[data-compact='true'] > .block-title,
 .block-discussion_list[data-compact='true'] > .block-head { padding: 0; }
-.discussion-sort-bar { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--card-pad) var(--space-2); }
+.discussion-sort-bar { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3); }
 .block ul.discussion-rows, ul.discussion-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
 .block ul.discussion-rows > li + li, ul.discussion-rows > li + li { border-block-start: 1px solid var(--line); }
 .discussion-row {

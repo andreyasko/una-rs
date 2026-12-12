@@ -39,7 +39,10 @@ use tower::ServiceExt;
 use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
 use una_kernel::{AppState, SiteSettings};
 
-use self::render::{BlockView, OWN_HEADING, Renderer, SPLASH, SUBJECTS, renderer};
+use self::render::{
+    BlockView, FrameLayout, HeaderActionView, HeaderCrumbView, HeaderTabView, OWN_HEADING,
+    PageHeaderView, Renderer, SPLASH, SUBJECTS, renderer,
+};
 use crate::build::{Build, File};
 use crate::embed::json_script;
 use crate::gate::Gate;
@@ -159,9 +162,10 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         "/api/v1/layout/resolve?platform=web&path={}",
         encode(asked.path)
     );
-    let (resolved, branding) = tokio::join!(
+    let (resolved, branding, navigation) = tokio::join!(
         internal(api, &resolve, None),
-        internal(api, "/api/v1/branding", None)
+        internal(api, "/api/v1/branding", None),
+        internal(api, "/api/v1/layout/navigation?platform=web", None),
     );
     let (StatusCode::OK, resolved) = resolved? else {
         return None;
@@ -170,10 +174,21 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         Some((StatusCode::OK, branding)) => branding,
         _ => Value::Null,
     };
+    let navigation = match navigation {
+        Some((StatusCode::OK, nav)) => nav,
+        _ => Value::Null,
+    };
+    let nav_layout = if navigation["layout"].as_str() == Some("top") {
+        "top"
+    } else {
+        "rail"
+    };
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
-    let blocks = render_blocks(pages, &shown)?;
+    let frame = frame_layout(&resolved, &shown, nav_layout);
+    let mut blocks = render_header(pages, &resolved, &branding, asked.path)?;
+    blocks.push_str(&render_columns(pages, &shown, frame.layout)?);
     let public_url = &pages.state.config().http.public_url;
     let meta = meta::of(
         &resolved,
@@ -185,10 +200,12 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         },
         &pages.renderer,
     );
-    let rendered = pages
-        .renderer
-        .head(&meta)
-        .and_then(|head| Ok((head, pages.renderer.frame(&meta.site_name, &blocks)?)));
+    let rendered = pages.renderer.head(&meta).and_then(|head| {
+        Ok((
+            head,
+            pages.renderer.frame(&meta.site_name, &frame, &blocks)?,
+        ))
+    });
     let (head, markup) = match rendered {
         Ok(rendered) => rendered,
         Err(e) => {
@@ -201,7 +218,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     data.push_str(
         &json_script(
             crate::PAGE_DATA,
-            &json!({ "path": asked.path, "page": resolved, "branding": branding }),
+            &json!({ "path": asked.path, "page": resolved, "branding": branding, "navigation": navigation }),
         )
         .ok()?,
     );
@@ -221,18 +238,239 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     Some(answer(pages, asked, html, &resolved))
 }
 
-fn render_blocks(pages: &Pages, shown: &[(&'static str, BlockView<'_>)]) -> Option<String> {
-    let mut blocks = String::new();
-    for (renderer, block) in shown {
-        match pages.renderer.block(renderer, block) {
-            Ok(html) => blocks.push_str(&html),
+fn frame_layout(
+    resolved: &Value,
+    shown: &[(&str, &'static str, BlockView<'_>)],
+    nav_layout: &'static str,
+) -> FrameLayout {
+    let has_side = shown
+        .iter()
+        .any(|(cell, _, _)| matches!(*cell, "side" | "left" | "right"));
+    let has_three =
+        shown.iter().any(|(c, _, _)| *c == "left") || shown.iter().any(|(c, _, _)| *c == "right");
+    let raw = resolved["layout"].as_str().unwrap_or("single");
+    let layout = match raw {
+        "sidebar_left" if has_side => "sidebar_left",
+        "sidebar_right" if has_side => "sidebar_right",
+        "three_columns" if has_three => "three_columns",
+        "three_columns" if has_side => "sidebar_right",
+        _ => "single",
+    };
+    let design = &resolved["design"];
+    let width = match design["width"].as_str().unwrap_or("auto") {
+        "narrow" => "narrow",
+        "standard" => "standard",
+        "wide" => "wide",
+        "full" => "full",
+        _ => match layout {
+            "single" => "narrow",
+            "three_columns" => "wide",
+            _ => "standard",
+        },
+    };
+    let sticky = if design["sticky_columns"] == false {
+        "false"
+    } else {
+        "true"
+    };
+    let join = |key: &str| {
+        design[key]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default()
+    };
+    FrameLayout {
+        nav_layout,
+        layout,
+        width,
+        sticky,
+        pad_hidden: join("padding_hidden_on"),
+        gap_hidden: join("gap_hidden_on"),
+    }
+}
+
+fn render_columns(
+    pages: &Pages,
+    shown: &[(&str, &'static str, BlockView<'_>)],
+    layout: &str,
+) -> Option<String> {
+    let mut main = String::new();
+    let mut side = String::new();
+    let mut left = String::new();
+    let mut right = String::new();
+    for (cell, renderer, block) in shown {
+        let html = match pages.renderer.block(renderer, block) {
+            Ok(html) => html,
             Err(e) => {
                 tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
                 return None;
             }
+        };
+        if layout == "three_columns" {
+            match *cell {
+                "left" => left.push_str(&html),
+                "right" | "side" => right.push_str(&html),
+                _ => main.push_str(&html),
+            }
+        } else if layout != "single" && matches!(*cell, "side" | "left" | "right") {
+            side.push_str(&html);
+        } else {
+            main.push_str(&html);
         }
     }
-    Some(blocks)
+    let mut out = String::new();
+    if !left.is_empty() {
+        out.push_str("<aside class=\"layout-left\">");
+        out.push_str(&left);
+        out.push_str("</aside>");
+    }
+    out.push_str("<div class=\"layout-main\">");
+    out.push_str(&main);
+    out.push_str("</div>");
+    if !side.is_empty() {
+        out.push_str("<aside class=\"layout-side\">");
+        out.push_str(&side);
+        out.push_str("</aside>");
+    }
+    if !right.is_empty() {
+        out.push_str("<aside class=\"layout-right\">");
+        out.push_str(&right);
+        out.push_str("</aside>");
+    }
+    Some(out)
+}
+
+fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
+    let Some(h) = resolved.get("header").filter(|v| v.is_object()) else {
+        return Some(String::new());
+    };
+    let words = &pages.renderer;
+    let join_screens = |key: &str| {
+        h[key]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default()
+    };
+    let breadcrumbs = h["breadcrumbs"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|c| HeaderCrumbView {
+                    label: words.title(
+                        c["label"].as_str().unwrap_or_default(),
+                        c["label_key"].as_str(),
+                    ),
+                    path: c["path"].as_str().map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (tabs, actions) = header_tabs_and_actions(words, h, path);
+    let view = PageHeaderView {
+        section: h["section"].as_str().map(str::to_owned),
+        title: words.title(
+            h["title"].as_str().unwrap_or_default(),
+            h["title_key"].as_str(),
+        ),
+        title_visible: h["title_visible"] == true,
+        title_hidden: join_screens("title_hidden_on"),
+        icon: h["icon"].as_str().map(str::to_owned),
+        cover_visible: h["cover_visible"] == true,
+        cover_image: h["cover_image"]
+            .as_str()
+            .or_else(|| branding["images"]["cover"].as_str())
+            .map(str::to_owned),
+        cover_hidden: join_screens("cover_hidden_on"),
+        breadcrumbs,
+        tabs,
+        tabs_variant: h["tabs_variant"].as_str().unwrap_or("underline").to_owned(),
+        tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
+        actions,
+        search_scope: h["search_scope"].as_str().map(str::to_owned),
+    };
+    match words.page_header(&view) {
+        Ok(html) => Some(html),
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "the page header didn't render");
+            None
+        }
+    }
+}
+
+fn header_tabs_and_actions(
+    words: &Renderer,
+    h: &Value,
+    path: &str,
+) -> (Vec<HeaderTabView>, Vec<HeaderActionView>) {
+    fn clean(p: &str) -> &str {
+        p.trim_end_matches('/')
+    }
+    let tabs = h["tabs"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let (href, external) = menu_href(&item["target"])?;
+                    let target_path = href.split('?').next().unwrap_or(&href);
+                    Some(HeaderTabView {
+                        label: words.title(
+                            item["label"].as_str().unwrap_or_default(),
+                            item["label_key"].as_str(),
+                        ),
+                        current: clean(path) == clean(target_path),
+                        href,
+                        external,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let max_visible = h["actions_max_visible"].as_u64().unwrap_or(3) as usize;
+    let mut actions = Vec::new();
+    if let Some(items) = h["actions"].as_array() {
+        for item in items.iter().take(max_visible) {
+            let emphasis = item["emphasis"].as_str().unwrap_or("default");
+            if emphasis == "overflow" {
+                continue;
+            }
+            let Some((href, external)) = menu_href(&item["target"]) else {
+                continue;
+            };
+            actions.push(HeaderActionView {
+                label: words.title(
+                    item["label"].as_str().unwrap_or_default(),
+                    item["label_key"].as_str(),
+                ),
+                href,
+                class: match emphasis {
+                    "primary" => "button primary small",
+                    "icon" => "button small icon",
+                    _ => "button small",
+                },
+                icon_only: emphasis == "icon",
+                external,
+            });
+        }
+    }
+    (tabs, actions)
+}
+
+fn menu_href(target: &Value) -> Option<(String, bool)> {
+    match target["type"].as_str()? {
+        "route" => Some((target["path"].as_str()?.to_owned(), false)),
+        "url" => Some((target["href"].as_str()?.to_owned(), true)),
+        _ => None,
+    }
 }
 
 /// The page's response, or `304 Not Modified` when the asker holds it
@@ -309,7 +547,11 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
             internal(api, &resolve, Some(cookie)).await
         }
     };
-    let (me, page) = tokio::join!(internal(api, "/api/v1/me", Some(cookie)), page);
+    let (me, page, navigation) = tokio::join!(
+        internal(api, "/api/v1/me", Some(cookie)),
+        page,
+        internal(api, "/api/v1/layout/navigation?platform=web", Some(cookie)),
+    );
     let (StatusCode::OK, mut me) = me? else {
         return None;
     };
@@ -322,11 +564,15 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
         Some((StatusCode::OK, page)) => page,
         _ => Value::Null,
     };
+    let navigation = match navigation {
+        Some((StatusCode::OK, nav)) => nav,
+        _ => Value::Null,
+    };
     let mut data = pages.gate_data.clone();
     data.push_str(
         &json_script(
             crate::FIRST_DATA,
-            &json!({ "path": asked.path, "me": me, "page": page }),
+            &json!({ "path": asked.path, "me": me, "page": page, "navigation": navigation }),
         )
         .ok()?,
     );
@@ -402,11 +648,12 @@ fn plain_query(query: Option<&str>) -> bool {
 fn public_blocks<'a>(
     resolved: &'a Value,
     words: &Renderer,
-) -> Option<Vec<(&'static str, BlockView<'a>)>> {
+) -> Option<Vec<(&'a str, &'static str, BlockView<'a>)>> {
     let mut shown = Vec::new();
     if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
         static EMPTY_DESIGN: Value = Value::Null;
         shown.push((
+            "main",
             "splash",
             BlockView {
                 kind: SPLASH,
@@ -421,45 +668,56 @@ fn public_blocks<'a>(
         .as_object()
         .is_some_and(|params| !params.is_empty());
     let mut subject_seen = false;
-    for block in meta::blocks(resolved) {
-        let kind = block["kind"].as_str().unwrap_or_default();
-        let Some(renderer) = renderer(kind) else {
-            continue;
-        };
-        let subject = SUBJECTS.contains(&renderer);
-        let failed = !block["error"].is_null() || block["data"].is_null();
-        if subject && !subject_seen {
-            subject_seen = true;
-            if failed || block["data"]["restricted"] == true {
-                return None;
+    if let Some(cells) = resolved["cells"].as_array() {
+        for cell in cells {
+            let cell_name = cell["name"].as_str().unwrap_or("main");
+            let Some(blocks) = cell["blocks"].as_array() else {
+                continue;
+            };
+            for block in blocks {
+                let kind = block["kind"].as_str().unwrap_or_default();
+                let Some(renderer) = renderer(kind) else {
+                    continue;
+                };
+                let subject = SUBJECTS.contains(&renderer);
+                let failed = !block["error"].is_null() || block["data"].is_null();
+                if subject && !subject_seen {
+                    subject_seen = true;
+                    if failed || block["data"]["restricted"] == true {
+                        return None;
+                    }
+                }
+                if failed {
+                    continue;
+                }
+                shown.push((
+                    cell_name,
+                    renderer,
+                    BlockView {
+                        kind,
+                        title: words.title(
+                            block["title"].as_str().unwrap_or_default(),
+                            block["title_key"].as_str(),
+                        ),
+                        data: &block["data"],
+                        heading: false,
+                        design: &block["design"],
+                    },
+                ));
             }
         }
-        if failed {
-            continue;
-        }
-        shown.push((
-            renderer,
-            BlockView {
-                kind,
-                title: words.title(
-                    block["title"].as_str().unwrap_or_default(),
-                    block["title_key"].as_str(),
-                ),
-                data: &block["data"],
-                heading: false,
-                design: &block["design"],
-            },
-        ));
     }
     if about_something && !subject_seen {
         return None;
     }
-    // Every page has an <h1>: where no block draws its own, the first block's title is it, or the
-    // page's own name on the first block when none has a title (a list page).
-    if !shown.iter().any(|(r, _)| OWN_HEADING.contains(r)) {
-        if let Some((_, first)) = shown.iter_mut().find(|(_, b)| !b.title.is_empty()) {
+    // Every page has an <h1>: where no page header or block draws its own, the first block's title is
+    // it, or the page's own name on the first block when none has a title (a list page).
+    let header_owns_h1 =
+        resolved["header"].is_object() && resolved["header"]["title_visible"] == true;
+    if !header_owns_h1 && !shown.iter().any(|(_, r, _)| OWN_HEADING.contains(r)) {
+        if let Some((_, _, first)) = shown.iter_mut().find(|(_, _, b)| !b.title.is_empty()) {
             first.heading = true;
-        } else if let Some((_, first)) = shown.first_mut() {
+        } else if let Some((_, _, first)) = shown.first_mut() {
             first.title = words.title(
                 resolved["title"].as_str().unwrap_or_default(),
                 resolved["title_key"].as_str(),

@@ -8,8 +8,9 @@
  * pages (`profilePath`).
  */
 import type { Branding, Me, ResolvedPage } from './api';
+import type { Navigation } from './navigation';
 
-type Embedded = { path: string; me?: Me | null; page?: ResolvedPage | null; branding?: Branding | null };
+type Embedded = { path: string; me?: Me | null; page?: ResolvedPage | null; branding?: Branding | null; navigation?: Navigation | null };
 
 function read(id: string): Embedded | null {
     try {
@@ -52,6 +53,24 @@ export function takeBranding(): Branding | undefined {
     const b = guest?.branding ?? undefined;
     if (guest) guest.branding = undefined;
     return b;
+}
+
+/** The navigation layout (`rail` or `top`) carried by the page, for zero-shift initial layout before hydration. */
+export function embeddedNavLayout(): 'rail' | 'top' | undefined {
+    const l = first?.navigation?.layout ?? guest?.navigation?.layout;
+    return l === 'top' || l === 'rail' ? l : undefined;
+}
+
+/** The navigation the page carried, matching whether the viewer is signed in (`una-first` for members, `una-page` for guests), once. */
+export function takeNavigation(signedIn: boolean): Navigation | undefined {
+    for (const e of signedIn ? [first] : [first, guest]) {
+        if (e?.navigation) {
+            const nav = e.navigation;
+            e.navigation = undefined;
+            return nav;
+        }
+    }
+    return undefined;
 }
 
 const renderedPath = guest?.page ? guest.path : null;

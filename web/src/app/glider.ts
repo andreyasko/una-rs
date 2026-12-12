@@ -36,6 +36,11 @@ export function attachGlider(host: HTMLElement, rowSelector = '.u-menu-row, .ui-
     };
 
     const hide = () => host.style.setProperty('--glider-o', '0');
+    const reset = () => {
+        host.style.setProperty('--glider-o', '0');
+        host.style.setProperty('--glider-w', '0px');
+        host.style.setProperty('--glider-h', '0px');
+    };
 
     const rowFrom = (target: EventTarget | null) =>
         target instanceof Element ? target.closest<HTMLElement>(rowSelector) : null;
@@ -63,6 +68,9 @@ export function attachGlider(host: HTMLElement, rowSelector = '.u-menu-row, .ui-
     });
     observer.observe(host, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
 
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reset) : null;
+    resize?.observe(host);
+
     host.addEventListener('pointerover', onPointerOver);
     host.addEventListener('pointerleave', hide);
     host.addEventListener('focusin', onFocusIn);
@@ -71,6 +79,7 @@ export function attachGlider(host: HTMLElement, rowSelector = '.u-menu-row, .ui-
 
     return () => {
         observer.disconnect();
+        resize?.disconnect();
         host.removeEventListener('pointerover', onPointerOver);
         host.removeEventListener('pointerleave', hide);
         host.removeEventListener('focusin', onFocusIn);

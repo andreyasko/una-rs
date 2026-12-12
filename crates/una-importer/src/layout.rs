@@ -981,6 +981,11 @@ fn plan_page(
             title: title.text,
             title_key: title.key,
             visible_to,
+            section: None,
+            submenu: None,
+            actions_menu: None,
+            icon: None,
+            cover_media_id: None,
             design: None,
             blocks,
         },
@@ -1820,6 +1825,7 @@ fn plan_item(
         visible_to,
         platforms: None,
         hidden_on: screens(column(row, "hidden_on").unwrap_or(0)),
+        emphasis: Default::default(),
         enabled: column(row, "active").unwrap_or(1) != 0,
     };
     if layout::check_menu_item(&link).is_err() {

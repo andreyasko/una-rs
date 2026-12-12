@@ -38,8 +38,12 @@
 .ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); color: var(--danger-text); }
 .ui-menu-item[aria-current='page'], .ui-menu-item[data-current],
 .ui-menu-item[aria-current='page'][data-highlighted], .ui-menu-item[data-current][data-highlighted] { background: var(--accent-soft); color: var(--accent-strong); }
-.ui-menu-glider-active .ui-menu-item:not([aria-current='page'], [data-current], [data-destructive])[data-highlighted] { background: transparent; }
-.ui-menu-glider-active .ui-menu-item[data-destructive][data-highlighted] { background: transparent; }
+/* When attachGlider owns hover/keyboard highlight (`[data-glider]` attribute, never wiped by reactive className), items stay transparent so fills never double. */
+[data-glider] .ui-menu-item:not([aria-current='page'], [data-current])[data-highlighted] { background: transparent; }
+[data-glider] .ui-menu-item[data-destructive][data-highlighted] { background: transparent; color: var(--danger-text); }
+.ui-menu[data-glider]:has(> .ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active) > .u-menu-glider { background: var(--row-press); }
+.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive])[data-highlighted] :is(.u-menu-row-chip, .u-count) { background: var(--chip-hover); color: var(--fg); }
+.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active :is(.u-menu-row-chip, .u-count) { background: var(--chip-press); color: var(--fg); }
 .ui-menu-item[data-pending] { opacity: 0.6; }
 .ui-menu-text { display: grid; flex: 1 1 auto; min-inline-size: 0; }
 .ui-menu-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -50,7 +54,7 @@
 .ui-separator { block-size: 1px; background: var(--line); margin: 0 var(--space-2); }
 
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
-.ui-menu { position: relative; isolation: isolate; display: grid; gap: 2px; }
+.ui-menu { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
 .ui-menu > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
 .ui-menu-account { inline-size: 288px; max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
 .ui-menu-profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-row); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); }
@@ -125,6 +129,27 @@
 .ui-toolbar { display: inline-flex; align-items: center; gap: 2px; flex: none; block-size: var(--control-sm); padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control-sm); }
 .ui-toolbar-sep { inline-size: 1px; block-size: 16px; background: var(--line); margin-inline: 2px; flex: none; }
 .ui-toggle-group { display: inline-flex; align-items: center; gap: 2px; }
+/* Radio card groups (ui/radio.tsx): visual pickers for page columns and max-widths. */
+.ui-radio-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: var(--space-2); }
+.ui-radio-cards[data-columns='5'] { grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); }
+.ui-radio-card {
+    display: grid; gap: var(--space-1); justify-items: center; align-content: center;
+    padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-row);
+    background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-s); text-align: center;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: border-color var(--dur-fast), background-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.ui-radio-card:hover:not(:disabled) { border-color: var(--control-border); background: var(--row-hover); color: var(--fg); }
+.ui-radio-card:is([data-checked], [aria-checked='true']) {
+    border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ui-radio-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ui-radio-card:disabled { opacity: 0.55; cursor: default; }
+.ui-radio-card-label { font-weight: 500; line-height: 1.25; }
+.ui-radio-card-hint { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ui-radio-card:is([data-checked], [aria-checked='true']) .ui-radio-card-hint { color: var(--accent-strong); opacity: 0.85; }
+.ui-chip-toggle-group { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Toggles sit 2px apart: their hit areas grow only up and down, or each would take its neighbour's clicks. 28px wide already clears 24px (WCAG 2.5.8). */
 .ui-toolbar .button.icon::after { inset-inline: 0; }
 .ui-toolbar .button.icon.mini { --icon: 16px; border-radius: calc(6px * var(--radius-scale, 1)); }

@@ -1262,6 +1262,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/layout/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every page section with its shared header defaults. */
+        get: operations["listPageSections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/layout/sections/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Creates or replaces a page section's shared header defaults. */
+        put: operations["putPageSection"];
+        post?: never;
+        delete: operations["deletePageSection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/modules": {
         parameters: {
             query?: never;
@@ -8966,6 +9000,102 @@ export interface components {
             join_policy?: components["schemas"]["JoinPolicy"] | null;
             post_policy?: components["schemas"]["PostPolicy"] | null;
         };
+        /**
+         * @description Optional layout override applied specifically to signed-out guests
+         *     (resolved server-side for both SSR and client takeover).
+         */
+        GuestLayoutOverride: {
+            /** @default single */
+            layout?: components["schemas"]["Layout"];
+            /** @default auto */
+            width?: components["schemas"]["PageWidth"];
+            /** @default true */
+            sticky_columns?: boolean;
+            /** @default above */
+            side_fallback?: components["schemas"]["SideFallback"];
+            /** @default [] */
+            padding_hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            gap_hidden_on?: components["schemas"]["Screen"][];
+        };
+        /**
+         * @description Who sees a page header part (title or cover band): nobody, everyone,
+         *     guests only, or signed-in members only. Matches UNA's page cover/title
+         *     audience setting.
+         * @enum {string}
+         */
+        HeaderAudience: "off" | "all" | "guests" | "members";
+        HeaderBreadcrumb: {
+            label: string;
+            label_key: string | null;
+            path: string | null;
+        };
+        /**
+         * @description Header and cover settings stored on a section (`page_sections.design`) or
+         *     overridden per page (`pages.design.header`). `None` fields inherit from
+         *     the page's section (or built-in defaults when there is no section).
+         */
+        HeaderDesign: {
+            /** @default null */
+            cover?: components["schemas"]["HeaderAudience"] | null;
+            /**
+             * @description Screens the cover band is hidden on; `None` inherits from section.
+             * @default null
+             */
+            cover_hidden_on?: components["schemas"]["Screen"][] | null;
+            /** @default null */
+            title_show?: components["schemas"]["HeaderAudience"] | null;
+            /**
+             * @description Screens the title row is hidden on; `None` inherits from section.
+             * @default null
+             */
+            title_hidden_on?: components["schemas"]["Screen"][] | null;
+            /**
+             * @description Literal title override for the visible page header.
+             * @default null
+             */
+            cover_title?: string | null;
+            /**
+             * @description Catalog key overriding the visible page header title.
+             * @default null
+             */
+            cover_title_key?: string | null;
+            /**
+             * @description Whether to show the section/page icon before the title (`None` inherits, default true).
+             * @default null
+             */
+            icon_show?: boolean | null;
+            /**
+             * @description Hide an inherited section submenu on this page.
+             * @default false
+             */
+            submenu_disabled?: boolean;
+            /**
+             * @description Hide an inherited section actions menu on this page.
+             * @default false
+             */
+            actions_disabled?: boolean;
+            /** @default null */
+            tabs_variant?: components["schemas"]["TabVariant"] | null;
+            /** @default null */
+            tabs_size?: components["schemas"]["TabSize"] | null;
+            /**
+             * Format: int32
+             * @description Maximum actions kept visible outside the More menu (`0..=6`); `None` inherits.
+             * @default null
+             */
+            actions_max_visible?: number | null;
+            /**
+             * @description Scoped search kind for a header search trigger (e.g. `discussions`); `None` inherits.
+             * @default null
+             */
+            search_scope?: string | null;
+            /**
+             * @description Render a section/page breadcrumb on line 1 instead of a bare title.
+             * @default false
+             */
+            breadcrumbs?: boolean;
+        };
         /** @description An entity the client holds. */
         Held: {
             /** @description `activity`, … */
@@ -9291,6 +9421,8 @@ export interface components {
             platforms?: components["schemas"]["Platform"][] | null;
             /** @description Screens the item is hidden on (UNA's "Hidden on"). */
             hidden_on?: components["schemas"]["Screen"][];
+            /** @description Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`). */
+            emphasis?: components["schemas"]["MenuItemEmphasis"];
             enabled?: boolean;
         };
         LinkPreview: {
@@ -9440,6 +9572,12 @@ export interface components {
             children: components["schemas"]["MenuLink"][];
         };
         /**
+         * @description How an item in a page action menu presents itself and participates in
+         *     overflow collapsing into the More menu.
+         * @enum {string}
+         */
+        MenuItemEmphasis: "default" | "primary" | "icon" | "overflow";
+        /**
          * @description What a menu holds: links (the site's navigation) or actions on the
          *     rows of lists.
          * @enum {string}
@@ -9451,6 +9589,8 @@ export interface components {
             label_key: string | null;
             icon: string | null;
             target: components["schemas"]["Target"];
+            /** @description Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`). */
+            emphasis: components["schemas"]["MenuItemEmphasis"];
             /** @description Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there. */
             hidden_on?: components["schemas"]["Screen"][];
             /** @description A `copyright` item's owner: the site's name. */
@@ -10441,19 +10581,60 @@ export interface components {
             title: string;
             title_key: string | null;
             visible_to: string[] | null;
+            section: string | null;
+            submenu: string | null;
+            actions_menu: string | null;
+            icon: string | null;
+            cover_media_id: components["schemas"]["Id"] | null;
+            cover_image: components["schemas"]["ImagePath"] | null;
             design: components["schemas"]["PageDesign"];
             blocks: components["schemas"]["BlockDefinition"][];
         };
         /**
          * @description How a page sits on each screen, as UNA's page App config (`padding`,
-         *     `gap`): the screens its content has no padding around (blocks run to the
-         *     screen's edges, as a feed does on phones) or no gap between blocks.
+         *     `gap`), plus explicit page width, sticky sidebars, unmatched side-block
+         *     handling, optional guest layout override, section layout inheritance, and
+         *     page header/cover overrides.
          */
         PageDesign: {
+            /**
+             * @description When `true` (default) and the page's section defines a shared layout,
+             *     inherit columns, width, sticky sidebars, side fallback, screen masks,
+             *     and guest override from the section. Set `false` to override on this page.
+             * @default true
+             */
+            inherit_section_layout?: boolean;
+            /** @default auto */
+            width?: components["schemas"]["PageWidth"];
+            /** @default true */
+            sticky_columns?: boolean;
+            /** @default above */
+            side_fallback?: components["schemas"]["SideFallback"];
             /** @default [] */
             padding_hidden_on?: components["schemas"]["Screen"][];
             /** @default [] */
             gap_hidden_on?: components["schemas"]["Screen"][];
+            /** @default null */
+            guest_layout?: components["schemas"]["GuestLayoutOverride"] | null;
+            /**
+             * @default {
+             *       "cover": null,
+             *       "cover_hidden_on": null,
+             *       "title_show": null,
+             *       "title_hidden_on": null,
+             *       "cover_title": null,
+             *       "cover_title_key": null,
+             *       "icon_show": null,
+             *       "submenu_disabled": false,
+             *       "actions_disabled": false,
+             *       "tabs_variant": null,
+             *       "tabs_size": null,
+             *       "actions_max_visible": null,
+             *       "search_scope": null,
+             *       "breadcrumbs": false
+             *     }
+             */
+            header?: components["schemas"]["HeaderDesign"];
         };
         /** @description A whole page. Blocks are placed in their cell in the order given. */
         PageInput: {
@@ -10463,6 +10644,15 @@ export interface components {
             title_key?: string | null;
             /** @description Roles that may open it; absent for everyone. */
             visible_to?: string[] | null;
+            /** @description Section whose header defaults this page inherits (`page_sections.name`). */
+            section?: string | null;
+            /** @description Submenu rendered as tabs above the blocks; overrides the section's submenu. */
+            submenu?: string | null;
+            /** @description Actions menu rendered on the right side of the header; overrides the section's. */
+            actions_menu?: string | null;
+            /** @description Lucide icon shown before the header title; overrides the section's icon. */
+            icon?: string | null;
+            cover_media_id?: components["schemas"]["Id"] | null;
             design?: components["schemas"]["PageDesign"] | null;
             blocks?: components["schemas"]["BlockInput"][];
         };
@@ -10487,7 +10677,15 @@ export interface components {
             title: string;
             title_key: string | null;
             visible_to: string[] | null;
+            section: string | null;
+            submenu: string | null;
         };
+        /**
+         * @description Container max-width for a page (`auto` picks by column count: 768px for
+         *     single, 1080px for two columns, 1280px for three columns).
+         * @enum {string}
+         */
+        PageWidth: "auto" | "narrow" | "standard" | "wide" | "full";
         /** @description A page of results. */
         Page_Activity: {
             items: components["schemas"]["Activity"][];
@@ -11519,6 +11717,7 @@ export interface components {
              *     as UNA's page submenus: settings' Email, Password, Sessions, Delete.
              */
             submenu: string | null;
+            header: components["schemas"]["ResolvedPageHeader"] | null;
             /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
             design?: components["schemas"]["PageDesign"];
             /**
@@ -11526,6 +11725,30 @@ export interface components {
              *     holds it at as a `page` in the change stream, which answers the page again only when it is different.
              */
             version: string;
+        };
+        /**
+         * @description Resolved page header and cover for this viewer and platform: section
+         *     defaults merged with any per-page overrides, ready to render in one
+         *     round trip with zero extra menu fetches.
+         */
+        ResolvedPageHeader: {
+            section: string | null;
+            title: string;
+            title_key: string | null;
+            title_visible: boolean;
+            title_hidden_on?: components["schemas"]["Screen"][];
+            icon: string | null;
+            cover_visible: boolean;
+            cover_image: components["schemas"]["ImagePath"] | null;
+            cover_hidden_on?: components["schemas"]["Screen"][];
+            breadcrumbs?: components["schemas"]["HeaderBreadcrumb"][];
+            tabs?: components["schemas"]["MenuItem"][];
+            tabs_variant: components["schemas"]["TabVariant"];
+            tabs_size: components["schemas"]["TabSize"];
+            actions?: components["schemas"]["MenuItem"][];
+            /** Format: int32 */
+            actions_max_visible: number;
+            search_scope: string | null;
         };
         Revision: {
             /** Format: int32 */
@@ -11733,6 +11956,51 @@ export interface components {
          * @enum {string}
          */
         Screen: "phone" | "tablet" | "desktop" | "mobile-app";
+        SectionDefinition: {
+            name: string;
+            title: string;
+            title_key: string | null;
+            icon: string | null;
+            submenu: string | null;
+            actions_menu: string | null;
+            cover_media_id: components["schemas"]["Id"] | null;
+            cover_image: components["schemas"]["ImagePath"] | null;
+            design: components["schemas"]["HeaderDesign"];
+            layout: components["schemas"]["SectionLayout"] | null;
+        };
+        /** @description Shared header and optional default page layout for all pages belonging to a section. */
+        SectionInput: {
+            title?: string;
+            title_key?: string | null;
+            icon?: string | null;
+            submenu?: string | null;
+            actions_menu?: string | null;
+            cover_media_id?: components["schemas"]["Id"] | null;
+            design?: components["schemas"]["HeaderDesign"];
+            layout?: components["schemas"]["SectionLayout"] | null;
+        };
+        /**
+         * @description Shared default page layout stored on a section (`page_sections`). Every
+         *     page assigned to the section inherits these layout settings (including
+         *     its optional guest layout override) unless `inherit_section_layout` is
+         *     switched off on that page.
+         */
+        SectionLayout: {
+            /** @default sidebar_left */
+            layout?: components["schemas"]["Layout"];
+            /** @default auto */
+            width?: components["schemas"]["PageWidth"];
+            /** @default true */
+            sticky_columns?: boolean;
+            /** @default above */
+            side_fallback?: components["schemas"]["SideFallback"];
+            /** @default [] */
+            padding_hidden_on?: components["schemas"]["Screen"][];
+            /** @default [] */
+            gap_hidden_on?: components["schemas"]["Screen"][];
+            /** @default null */
+            guest_layout?: components["schemas"]["GuestLayoutOverride"] | null;
+        };
         /**
          * @description Who an item with the audience `selected` is shown to, as its author
          *     picked. Told to the author and staff alone: nobody else learns who
@@ -11838,6 +12106,12 @@ export interface components {
             schema: unknown;
             value: unknown;
         };
+        /**
+         * @description What happens to blocks placed in `side` / `left` / `right` when the
+         *     resolved layout for this viewer is `single` (for example, a guest override).
+         * @enum {string}
+         */
+        SideFallback: "above" | "below" | "hide";
         /** @description How people sign in to this site. */
         SignIn: {
             /** @description Whether email and password sign in (`POST /auth/login`). */
@@ -12103,6 +12377,16 @@ export interface components {
             commit: string | null;
             modules: components["schemas"]["ModuleInfo"][];
         };
+        /**
+         * @description Visual size for a page header's submenu tab bar.
+         * @enum {string}
+         */
+        TabSize: "md" | "sm";
+        /**
+         * @description Visual style for a page header's submenu tab bar.
+         * @enum {string}
+         */
+        TabVariant: "underline" | "capsule";
         TaggedItem: {
             content_id: components["schemas"]["Id"];
             kind: string;
@@ -19000,6 +19284,130 @@ export interface operations {
             /** @description `permission_denied` or `two_factor_required`. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPageSections: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionDefinition"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putPageSection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionInput"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionDefinition"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deletePageSection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {

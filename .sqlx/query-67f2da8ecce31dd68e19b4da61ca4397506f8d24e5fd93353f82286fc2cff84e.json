@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cover_media_id AS \"cover_media_id: Id\" FROM page_sections WHERE name = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cover_media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "page_sections",
+            "name": "cover_media_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "67f2da8ecce31dd68e19b4da61ca4397506f8d24e5fd93353f82286fc2cff84e"
+}

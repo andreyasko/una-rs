@@ -1,52 +1,18 @@
-/* The member app's pages (src/member/): a page of the layout with its main column and its side column, feeds,
-   an item's card and its page, and the media viewer. Part of the member chunk's style sheet, never the first
-   load's. Logical properties throughout, so `dir="rtl"` mirrors it. */
-.member-page { display: grid; gap: var(--space-4); align-content: start; }
-.member-page[data-pad-hidden~='desktop'] { padding-inline: 0; }
-.member-page[data-gap-hidden~='desktop'] { gap: 0; }
-@media (max-width: 1023px) {
-    .member-page[data-pad-hidden~='tablet'] { padding-inline: 0; }
-    .member-page[data-gap-hidden~='tablet'] { gap: 0; }
-}
-@media (max-width: 640px) {
-    .member-page[data-pad-hidden~='mobile'] { padding-inline: 0; }
-    .member-page[data-gap-hidden~='mobile'] { gap: 0; }
-}
+/* The member app's pages (src/member/): builds on .layout-page in app.css, adding the home page's
+   .member-top slot, feeds, an item's card and its page, and the media viewer. Part of the member chunk's
+   style sheet, never the first load's. Logical properties throughout, so `dir="rtl"` mirrors it. */
 @media (min-width: 961px) {
-    .member-page:not(.narrow) { max-inline-size: 1080px; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'main side'; }
-    .member-page:not(.narrow):has(.member-top) { grid-template-areas: 'main top' 'main side'; grid-template-rows: auto 1fr; }
-    .member-page[data-layout='sidebar_left'] { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: 'side main'; }
+    :where(.member-page:not([data-layout='single'])) > .member-top { grid-area: top; }
+    .member-page[data-layout='sidebar_right']:has(.member-top) { grid-template-areas: 'main top' 'main side'; grid-template-rows: auto 1fr; }
+    .member-page[data-layout='sidebar_right']:has(> .page-head):has(.member-top) { grid-template-areas: 'head head' 'main top' 'main side'; grid-template-rows: auto auto 1fr; }
     .member-page[data-layout='sidebar_left']:has(.member-top) { grid-template-areas: 'top main' 'side main'; grid-template-rows: auto 1fr; }
+    .member-page[data-layout='sidebar_left']:has(> .page-head):has(.member-top) { grid-template-areas: 'head head' 'top main' 'side main'; grid-template-rows: auto auto 1fr; }
 }
-.member-main { grid-area: main; display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
-.member-top { grid-area: top; min-inline-size: 0; }
-.member-side { grid-area: side; display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
-@media (min-width: 1024px) {
-    .member-side {
-        position: sticky;
-        inset-block-start: calc(var(--sticky-top) - 12px);
-        align-self: start;
-        max-block-size: calc(100dvh - var(--sticky-top) - var(--space-4) + 24px);
-        overflow-y: auto;
-        scrollbar-width: none;
-        /* Keep scroll clip outside .block drop shadows and hairlines. */
-        padding: 12px;
-        margin: -12px;
-    }
-    .member-side::-webkit-scrollbar { display: none; }
-}
-@media (max-width: 1023px) {
-    .member-side { padding-inline: 0; }
-}
-.member-page.narrow > * { grid-area: auto; }
+.member-top { min-inline-size: 0; }
 .member-home { display: grid; gap: var(--space-4); }
 @media (max-width: 960px) {
-    /* One column: the feed, then the rest. */
-    .member-page:not(.narrow) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; grid-template-rows: none; }
-    .member-page > *, .member-home > * { grid-area: auto; }
     .member-top, .member-home { display: contents; }
-    .member-home > *, .member-side { order: 1; }
-    .member-side:has(.block-categories) { order: -1; }
+    .member-home > * { order: 1; }
 }
 
 /* A feed: steady 20px shadow-only cards on canvas (`data-surface="canvas"`). */

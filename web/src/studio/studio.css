@@ -1,5 +1,6 @@
 /* Studio OS shell: dedicated top bar (breadcrumb, dock, Studio utilities) above a full-width app workspace. */
-.studio-os { min-block-size: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+/* One column no wider than the window: the bar's app name, kept on one line, ends in an ellipsis instead of widening it. */
+.studio-os { min-block-size: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); align-content: start; }
 .studio-bar {
     position: sticky; inset-block-start: 0; z-index: 25;
     display: flex; align-items: center; gap: var(--space-3);

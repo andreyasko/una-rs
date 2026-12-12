@@ -17,6 +17,8 @@ api
 parity
 # Read by tests only, so an edit to them needn't rebuild the server.
 docs
+# Compiled into the server: `una upgrade --check` prints its sections.
+!docs/upgrade.md
 .github
 deploy
 Dockerfile

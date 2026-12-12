@@ -2267,7 +2267,7 @@ await signUpScenarios();
         await key('Enter');
         await confirmIfAsked();
         await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(cellsUri)}`, 8000);
-        await js(`document.querySelector('[data-ui="page-layout"][value="sidebar_right"]').click()`);
+        await js(`document.querySelector('[data-ui="page-layout-option"][data-value="sidebar_right"]').click()`);
         await until(`document.querySelector('[data-ui="cell"][data-cell="side"]')`, 4000);
         const addTo = async (cell, title) => {
             await pick('[data-ui="block-add-kind"]', text.kind);

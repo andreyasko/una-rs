@@ -26,7 +26,7 @@ export type Block = {
     compact?: boolean;
     full?: boolean;
 };
-export type BlockProps = { block: Block; search?: string };
+export type BlockProps = { block: Block; search?: string; basePath?: string };
 
 type Profile = Schemas['Profile'];
 type Media = Schemas['Media'];

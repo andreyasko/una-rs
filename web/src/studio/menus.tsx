@@ -45,9 +45,11 @@ type ActionInfo = Schemas['RowActionInfo'];
 type Link = Schemas['LinkInput'];
 type Target = Schemas['Target'];
 type Action = Schemas['Action'];
+type Emphasis = Schemas['MenuItemEmphasis'];
 
 const ACTIONS: Action[] = ['sign_in', 'sign_up', 'sign_out', 'switch_profile', 'compose', 'studio', 'profile', 'switch_language'];
 const TARGETS = ['route', 'url', 'action', 'text', 'copyright', 'powered_by'] as const;
+const EMPHASES: Emphasis[] = ['default', 'primary', 'icon', 'overflow'];
 
 const countItems = (m: MenuDef) => m.items.reduce((n, i) => n + 1 + (i.children?.length ?? 0), 0);
 
@@ -500,6 +502,7 @@ function ItemCard(props: {
     const chips = createMemo(() =>
         [
             l().enabled === false ? t('web.studio.pages.off') : '',
+            l().emphasis && l().emphasis !== 'default' ? t(`web.studio.menus.emphasis.${l().emphasis}`) : '',
             info() && !info()!.enabled ? t('web.studio.menus.module_off', { module: info()!.module }) : '',
             l().visible_to?.length ? t('web.studio.pages.for_roles', { roles: l().visible_to!.join(', ') }) : '',
             l().platforms?.length ? l().platforms!.map((p) => t(`web.studio.pages.platform.${p}`)).join(', ') : '',
@@ -589,6 +592,16 @@ function ItemCard(props: {
                         <PlainField label={t('web.studio.menus.label')} value={l().label} readonly={!props.editable} error={err('label')} onInput={(label) => props.onChange({ label })} ui="item-label" />
                         <PlainField label={t('web.studio.menus.label_key')} help={t('web.studio.pages.key_help')} value={l().label_key ?? ''} readonly={!props.editable} error={err('label_key')} onInput={(k) => props.onChange({ label_key: k.trim() || null })} />
                         <PlainField label={t('web.studio.pages.icon')} help={t('web.studio.pages.icon_help')} value={l().icon ?? ''} readonly={!props.editable} error={err('icon')} onInput={(i) => props.onChange({ icon: i.trim() || null })} />
+                        <ChoiceControl
+                            id={`${panel}-emphasis`}
+                            ui="item-emphasis"
+                            label={t('web.studio.menus.emphasis')}
+                            required
+                            disabled={!props.editable}
+                            choices={EMPHASES.map((e) => ({ value: e, label: t(`web.studio.menus.emphasis.${e}`) }))}
+                            value={l().emphasis ?? 'default'}
+                            onChange={(v) => props.onChange({ emphasis: v as Emphasis })}
+                        />
                     </div>
                     <div class="field-row">
                         <ChoiceControl

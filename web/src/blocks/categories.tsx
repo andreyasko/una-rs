@@ -35,6 +35,7 @@ export function Categories(props: BlockProps): JSX.Element {
     });
     const hasIcons = () => categories().some((c) => !!c.icon);
     const hasSearch = () => props.search !== undefined;
+    const base = () => props.basePath || '/discussions';
     const active = () => (props.search ? new URLSearchParams(props.search).get('category') : null);
     let navRef: HTMLElement | undefined;
     let detach: (() => void) | undefined;
@@ -54,11 +55,13 @@ export function Categories(props: BlockProps): JSX.Element {
             >
                 <a
                     class="u-menu-row categories-item"
-                    href="/discussions"
+                    href={base()}
                     aria-current={hasSearch() && active() === null ? 'page' : undefined}
                 >
                     <Show when={hasIcons()}>
-                        <CardGlyph name="layout-grid" size={16} class="categories-icon" />
+                        <span class="u-menu-row-chip" aria-hidden="true">
+                            <CardGlyph name="layout-grid" size={20} class="categories-icon" />
+                        </span>
                     </Show>
                     <span class="u-menu-row-label">{t('web.discussions.all_categories')}</span>
                 </a>
@@ -66,12 +69,14 @@ export function Categories(props: BlockProps): JSX.Element {
                     {(c) => (
                         <a
                             class="u-menu-row categories-item"
-                            href={`/discussions?category=${encodeURIComponent(c.id)}`}
+                            href={`${base()}?category=${encodeURIComponent(c.id)}`}
                             data-child={c.parent_id ? 'true' : undefined}
                             aria-current={hasSearch() && active() === c.id ? 'page' : undefined}
                         >
                             <Show when={hasIcons()}>
-                                <CardGlyph name={categoryGlyph(c.icon)} size={16} class="categories-icon" />
+                                <span class="u-menu-row-chip" aria-hidden="true">
+                                    <CardGlyph name={categoryGlyph(c.icon)} size={20} class="categories-icon" />
+                                </span>
                             </Show>
                             <span class="u-menu-row-label">{c.name}</span>
                             <Show when={c.count && c.count > 0}>

@@ -19,8 +19,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::model::{
-    BlockDesign, Layout, MenuKind, Pattern, Platform, Screen, Target, check_description,
-    check_icon, check_key, check_roles, check_title,
+    BlockDesign, HeaderDesign, Layout, MenuItemEmphasis, MenuKind, Pattern, Platform, Screen,
+    Target, check_description, check_header_design, check_icon, check_key, check_roles,
+    check_title,
 };
 use crate::navigation::valid_menu_name;
 use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
@@ -35,6 +36,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(block_types))
         .routes(routes!(list_pages, create_page))
         .routes(routes!(get_page, update_page, delete_page))
+        .routes(routes!(list_sections))
+        .routes(routes!(put_section, delete_section))
         .routes(routes!(list_menus))
         .routes(routes!(put_menu, delete_menu))
         .routes(routes!(row_actions))
@@ -157,6 +160,21 @@ pub struct PageInput {
     pub title_key: Option<String>,
     /// Roles that may open it; absent for everyone.
     pub visible_to: Option<Vec<String>>,
+    /// Section whose header defaults this page inherits (`page_sections.name`).
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Submenu rendered as tabs above the blocks; overrides the section's submenu.
+    #[serde(default)]
+    pub submenu: Option<String>,
+    /// Actions menu rendered on the right side of the header; overrides the section's.
+    #[serde(default)]
+    pub actions_menu: Option<String>,
+    /// Lucide icon shown before the header title; overrides the section's icon.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Uploaded image for this page's cover band; overrides the section's cover.
+    #[serde(default)]
+    pub cover_media_id: Option<Id>,
     /// How it sits on each screen; absent keeps what it has (a new page: the default).
     pub design: Option<crate::model::PageDesign>,
     #[serde(default)]
@@ -181,6 +199,12 @@ pub struct PageDefinition {
     pub title: String,
     pub title_key: Option<String>,
     pub visible_to: Option<Vec<String>>,
+    pub section: Option<String>,
+    pub submenu: Option<String>,
+    pub actions_menu: Option<String>,
+    pub icon: Option<String>,
+    pub cover_media_id: Option<Id>,
+    pub cover_image: Option<una_identity::ImagePath>,
     pub design: crate::model::PageDesign,
     pub blocks: Vec<BlockDefinition>,
 }
@@ -194,6 +218,43 @@ pub struct PageSummary {
     pub title: String,
     pub title_key: Option<String>,
     pub visible_to: Option<Vec<String>>,
+    pub section: Option<String>,
+    pub submenu: Option<String>,
+}
+
+/// Shared header and optional default page layout for all pages belonging to a section.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SectionInput {
+    #[serde(default)]
+    pub title: String,
+    pub title_key: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub submenu: Option<String>,
+    #[serde(default)]
+    pub actions_menu: Option<String>,
+    #[serde(default)]
+    pub cover_media_id: Option<Id>,
+    #[serde(default)]
+    pub design: HeaderDesign,
+    /// Optional shared default layout (and guest override) inherited by pages in this section.
+    #[serde(default)]
+    pub layout: Option<crate::model::SectionLayout>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SectionDefinition {
+    pub name: String,
+    pub title: String,
+    pub title_key: Option<String>,
+    pub icon: Option<String>,
+    pub submenu: Option<String>,
+    pub actions_menu: Option<String>,
+    pub cover_media_id: Option<Id>,
+    pub cover_image: Option<una_identity::ImagePath>,
+    pub design: HeaderDesign,
+    pub layout: Option<crate::model::SectionLayout>,
 }
 
 /// Checks a page and returns its blocks' stored parameters: normalized by
@@ -221,6 +282,23 @@ pub fn validate_page(state: &AppState, input: &PageInput) -> Result<Vec<Value>> 
         input.visible_to.as_deref(),
         &mut errors,
     );
+    check_icon("icon".into(), input.icon.as_deref(), &mut errors);
+    for (field, name) in [
+        ("section", input.section.as_deref()),
+        ("submenu", input.submenu.as_deref()),
+        ("actions_menu", input.actions_menu.as_deref()),
+    ] {
+        if name.is_some_and(|n| !valid_menu_name(n)) {
+            errors.push(FieldError::new(
+                field,
+                "invalid_name",
+                "Use lowercase letters, digits and underscores.",
+            ));
+        }
+    }
+    if let Some(design) = &input.design {
+        check_header_design("design.header", &design.header, &mut errors);
+    }
     if input.blocks.len() > MAX_BLOCKS {
         errors.push(FieldError::new(
             "blocks",
@@ -473,7 +551,9 @@ async fn write_blocks(
 
 async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     let page = sqlx::query!(
-        r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to, design FROM pages WHERE id = $1"#,
+        r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to,
+                  section, submenu, actions_menu, icon, cover_media_id AS "cover_media_id: Id", design
+           FROM pages WHERE id = $1"#,
         id.get()
     )
     .fetch_optional(&mut *conn)
@@ -495,6 +575,12 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
         title: page.title,
         title_key: page.title_key,
         visible_to: page.visible_to,
+        section: page.section,
+        submenu: page.submenu,
+        actions_menu: page.actions_menu,
+        icon: page.icon,
+        cover_media_id: page.cover_media_id,
+        cover_image: page.cover_media_id.map(una_identity::ImagePath),
         design: crate::model::PageDesign::from_stored(page.design),
         blocks: blocks
             .into_iter()
@@ -557,13 +643,19 @@ pub async fn save_page(
 ) -> Result<bool> {
     if create {
         sqlx::query!(
-            "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, design) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO pages (id, uri, layout, title, title_key, visible_to, section, submenu, actions_menu, icon, cover_media_id, design)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             id.get(),
             input.uri,
             input.layout as Layout,
             input.title.trim(),
             input.title_key,
             input.visible_to.as_deref() as Option<&[String]>,
+            input.section,
+            input.submenu,
+            input.actions_menu,
+            input.icon,
+            input.cover_media_id.map(Id::get),
             design_value(input.design.clone().unwrap_or_default()),
         )
         .execute(&mut *conn)
@@ -572,7 +664,8 @@ pub async fn save_page(
     } else {
         let updated = sqlx::query!(
             "UPDATE pages SET uri = $2, layout = $3, title = $4, title_key = $5, visible_to = $6,
-             design = COALESCE($7, design), updated_at = now()
+             section = $7, submenu = $8, actions_menu = $9, icon = $10, cover_media_id = $11,
+             design = COALESCE($12, design), updated_at = now()
          WHERE id = $1",
             id.get(),
             input.uri,
@@ -580,6 +673,11 @@ pub async fn save_page(
             input.title.trim(),
             input.title_key,
             input.visible_to.as_deref() as Option<&[String]>,
+            input.section,
+            input.submenu,
+            input.actions_menu,
+            input.icon,
+            input.cover_media_id.map(Id::get),
             input.design.clone().map(design_value),
         )
         .execute(&mut *conn)
@@ -616,7 +714,8 @@ async fn list_pages(
     Ok(Json(
         sqlx::query_as!(
             PageSummary,
-            r#"SELECT id AS "id: Id", uri, system, layout AS "layout: Layout", title, title_key, visible_to
+            r#"SELECT id AS "id: Id", uri, system, layout AS "layout: Layout", title, title_key,
+                      visible_to, section, submenu
                FROM pages ORDER BY uri LIMIT 1000"#
         )
         .fetch_all(state.db().ro())
@@ -656,6 +755,14 @@ async fn create_page(
     let params = validate_page(&state, &input)?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
+    check_refs(
+        &mut tx,
+        input.section.as_deref(),
+        input.submenu.as_deref(),
+        input.actions_menu.as_deref(),
+    )
+    .await?;
+    sync_cover_media(&mut tx, account, None, input.cover_media_id).await?;
     save_page(&mut tx, &state, id, &input, params, true).await?;
     let page = load_page(&mut tx, id).await?;
     audit_in(
@@ -695,7 +802,7 @@ async fn update_page(
     let params = validate_page(&state, &input)?;
     let mut tx = state.db().rw().begin().await?;
     let current = sqlx::query!(
-        "SELECT uri, system FROM pages WHERE id = $1 FOR UPDATE",
+        r#"SELECT uri, system, cover_media_id AS "cover_media_id: Id" FROM pages WHERE id = $1 FOR UPDATE"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
@@ -704,6 +811,20 @@ async fn update_page(
     if current.system && current.uri != input.uri {
         return Err(Error::conflict("system_page_path").into());
     }
+    check_refs(
+        &mut tx,
+        input.section.as_deref(),
+        input.submenu.as_deref(),
+        input.actions_menu.as_deref(),
+    )
+    .await?;
+    sync_cover_media(
+        &mut tx,
+        account,
+        current.cover_media_id,
+        input.cover_media_id,
+    )
+    .await?;
     if !save_page(&mut tx, &state, id, &input, params, false).await? {
         return Err(Error::not_found("page").into());
     }
@@ -780,6 +901,9 @@ pub struct LinkInput {
     /// Screens the item is hidden on (UNA's "Hidden on").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_on: Vec<Screen>,
+    /// Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`).
+    #[serde(default)]
+    pub emphasis: MenuItemEmphasis,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -872,8 +996,8 @@ async fn insert_link(
         .as_ref()
         .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect());
     sqlx::query!(
-        "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, hidden_on, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "INSERT INTO menu_items (id, menu, parent_id, position, label, label_key, icon, target, visible_to, platforms, hidden_on, emphasis, enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         id.get(),
         menu,
         parent.map(Id::get),
@@ -885,6 +1009,7 @@ async fn insert_link(
         link.visible_to.as_deref() as Option<&[String]>,
         platforms.as_deref() as Option<&[String]>,
         &screen_names(&link.hidden_on),
+        link.emphasis.as_str(),
         link.enabled,
     )
     .execute(conn)
@@ -908,7 +1033,7 @@ async fn list_menus(
     let rows = sqlx::query_as!(
         MenuRow,
         r#"SELECT id AS "id: Id", menu, parent_id AS "parent_id: Id", label, label_key, icon, target,
-                  visible_to, platforms, hidden_on, enabled
+                  visible_to, platforms, hidden_on, emphasis, enabled
            FROM menu_items ORDER BY menu, position, id"#
     )
     .fetch_all(state.db().ro())
@@ -951,6 +1076,7 @@ struct MenuRow {
     visible_to: Option<Vec<String>>,
     platforms: Option<Vec<String>>,
     hidden_on: Vec<String>,
+    emphasis: String,
     enabled: bool,
 }
 
@@ -978,6 +1104,7 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
                 .collect()
         }),
         hidden_on: crate::model::screens_from(&r.hidden_on),
+        emphasis: MenuItemEmphasis::from_stored(&r.emphasis),
         enabled: r.enabled,
     })
 }
@@ -1245,4 +1372,290 @@ async fn row_actions(
             })
             .collect(),
     }))
+}
+
+async fn check_refs(
+    conn: &mut PgConnection,
+    section: Option<&str>,
+    submenu: Option<&str>,
+    actions_menu: Option<&str>,
+) -> Result<()> {
+    let mut errors = Vec::new();
+    if let Some(name) = section {
+        let ok = sqlx::query_scalar!(
+            "SELECT EXISTS(SELECT 1 FROM page_sections WHERE name = $1)",
+            name
+        )
+        .fetch_one(&mut *conn)
+        .await?
+        .unwrap_or(false);
+        if !ok {
+            errors.push(FieldError::new(
+                "section",
+                "not_found",
+                "No section has this name.",
+            ));
+        }
+    }
+    for (field, name) in [("submenu", submenu), ("actions_menu", actions_menu)] {
+        if let Some(name) = name {
+            let ok = sqlx::query_scalar!(
+                "SELECT EXISTS(SELECT 1 FROM menus WHERE name = $1 AND kind = 'links')",
+                name
+            )
+            .fetch_one(&mut *conn)
+            .await?
+            .unwrap_or(false);
+            if !ok {
+                errors.push(FieldError::new(
+                    field,
+                    "unknown_menu",
+                    "No menu of links has this name.",
+                ));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+/// Claims a newly assigned cover upload (removing its expiry) and releases
+/// the previous upload if replaced or cleared.
+async fn sync_cover_media(
+    conn: &mut PgConnection,
+    account: Id,
+    previous: Option<Id>,
+    next: Option<Id>,
+) -> Result<()> {
+    if previous == next {
+        return Ok(());
+    }
+    if let Some(id) = next {
+        let media = sqlx::query!(
+            r#"SELECT kind::text AS "kind!", mime FROM media
+               WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed' FOR UPDATE"#,
+            id.get(),
+            account.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| {
+            Error::invalid(
+                "cover_media_id",
+                "unknown_media",
+                "No such upload of yours.",
+            )
+        })?;
+        if media.kind != "image" || media.mime == "image/svg+xml" {
+            return Err(Error::invalid(
+                "cover_media_id",
+                "not_an_image",
+                "Upload a PNG, JPEG, GIF or WebP image.",
+            ));
+        }
+        sqlx::query!("UPDATE media SET expires_at = NULL WHERE id = $1", id.get())
+            .execute(&mut *conn)
+            .await?;
+    }
+    if let Some(old) = previous {
+        sqlx::query!(
+            "UPDATE media SET expires_at = now() + interval '1 hour'
+             WHERE id = $1
+               AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = $1)
+               AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = $1)
+               AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = $1)",
+            old.get()
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Every page section with its shared header defaults.
+#[utoipa::path(
+    get, path = "/admin/layout/sections", tag = "layout", operation_id = "listPageSections", extensions(("x-una-permission" = json!(["studio.structure"]))),
+    responses((status = 200, body = Vec<SectionDefinition>), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn list_sections(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<SectionDefinition>>> {
+    require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
+    let rows = sqlx::query!(
+        r#"SELECT name, title, title_key, icon, submenu, actions_menu,
+                  cover_media_id AS "cover_media_id: Id", design
+           FROM page_sections ORDER BY name"#
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| {
+                let (design, layout) = crate::model::unpack_section_design(r.design);
+                SectionDefinition {
+                    name: r.name,
+                    title: r.title,
+                    title_key: r.title_key,
+                    icon: r.icon,
+                    submenu: r.submenu,
+                    actions_menu: r.actions_menu,
+                    cover_media_id: r.cover_media_id,
+                    cover_image: r.cover_media_id.map(una_identity::ImagePath),
+                    design,
+                    layout,
+                }
+            })
+            .collect(),
+    ))
+}
+
+fn validate_section(name: &str, input: &SectionInput) -> Result<()> {
+    let mut errors = Vec::new();
+    if !valid_menu_name(name) {
+        errors.push(FieldError::new(
+            "name",
+            "invalid_name",
+            "Use lowercase letters, digits and underscores.",
+        ));
+    }
+    check_title("title".into(), &input.title, &mut errors);
+    check_key("title_key".into(), input.title_key.as_deref(), &mut errors);
+    check_icon("icon".into(), input.icon.as_deref(), &mut errors);
+    for (field, menu) in [
+        ("submenu", input.submenu.as_deref()),
+        ("actions_menu", input.actions_menu.as_deref()),
+    ] {
+        if menu.is_some_and(|n| !valid_menu_name(n)) {
+            errors.push(FieldError::new(
+                field,
+                "invalid_name",
+                "Use lowercase letters, digits and underscores.",
+            ));
+        }
+    }
+    check_header_design("design", &input.design, &mut errors);
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(errors))
+    }
+}
+
+/// Creates or replaces a page section's shared header defaults.
+#[utoipa::path(
+    put, path = "/admin/layout/sections/{name}", tag = "layout", operation_id = "putPageSection", extensions(("x-una-permission" = json!(["studio.structure"]))),
+    params(("name" = String, Path)), request_body = SectionInput,
+    responses((status = 200, body = SectionDefinition), (status = 422, body = Problem, content_type = "application/problem+json")),
+)]
+async fn put_section(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(name): Path<String>,
+    Json(input): Json<SectionInput>,
+) -> ApiResult<Json<SectionDefinition>> {
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
+    validate_section(&name, &input)?;
+    let design = input.design.normalized();
+    let layout = input.layout.map(crate::model::SectionLayout::normalized);
+    let design_json = crate::model::pack_section_design(&design, layout.as_ref());
+    let mut tx = state.db().rw().begin().await?;
+    check_refs(
+        &mut tx,
+        None,
+        input.submenu.as_deref(),
+        input.actions_menu.as_deref(),
+    )
+    .await?;
+    let previous = sqlx::query_scalar!(
+        r#"SELECT cover_media_id AS "cover_media_id: Id" FROM page_sections WHERE name = $1 FOR UPDATE"#,
+        name
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    sync_cover_media(&mut tx, account, previous, input.cover_media_id).await?;
+    sqlx::query!(
+        "INSERT INTO page_sections (name, title, title_key, icon, submenu, actions_menu, cover_media_id, design)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (name) DO UPDATE SET
+            title = EXCLUDED.title,
+            title_key = EXCLUDED.title_key,
+            icon = EXCLUDED.icon,
+            submenu = EXCLUDED.submenu,
+            actions_menu = EXCLUDED.actions_menu,
+            cover_media_id = EXCLUDED.cover_media_id,
+            design = EXCLUDED.design,
+            updated_at = now()",
+        name,
+        input.title.trim(),
+        input.title_key,
+        input.icon,
+        input.submenu,
+        input.actions_menu,
+        input.cover_media_id.map(Id::get),
+        design_json,
+    )
+    .execute(&mut *tx)
+    .await?;
+    audit_in(
+        &mut tx,
+        &state,
+        account,
+        ip,
+        "layout.section_saved",
+        &name,
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    crate::cache::reload(&state).await?;
+    Ok(Json(SectionDefinition {
+        name,
+        title: input.title.trim().to_owned(),
+        title_key: input.title_key,
+        icon: input.icon,
+        submenu: input.submenu,
+        actions_menu: input.actions_menu,
+        cover_media_id: input.cover_media_id,
+        cover_image: input.cover_media_id.map(una_identity::ImagePath),
+        design,
+        layout,
+    }))
+}
+
+#[utoipa::path(
+    delete, path = "/admin/layout/sections/{name}", tag = "layout", operation_id = "deletePageSection", extensions(("x-una-permission" = json!(["studio.structure"]))), params(("name" = String, Path)),
+    responses((status = 204), (status = 403, description = NEEDS_ADMIN, body = Problem, content_type = "application/problem+json")),
+)]
+async fn delete_section(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(name): Path<String>,
+) -> ApiResult<StatusCode> {
+    let account = require_admin_change(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
+    let mut tx = state.db().rw().begin().await?;
+    let deleted = sqlx::query!("DELETE FROM page_sections WHERE name = $1", name)
+        .execute(&mut *tx)
+        .await?;
+    if deleted.rows_affected() == 1 {
+        audit_in(
+            &mut tx,
+            &state,
+            account,
+            ip,
+            "layout.section_deleted",
+            &name,
+            json!({}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    crate::cache::reload(&state).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

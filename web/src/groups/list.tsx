@@ -32,7 +32,7 @@ import './groups.css';
 
 type Block = { kind: string; title: string; data: unknown; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; full?: boolean };
 
-export function GroupBrowser(props: { block: Block }): JSX.Element {
+export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean }): JSX.Element {
     const [params] = useSearchParams();
     const location = useLocation();
     const mineShown = () => params.show === 'mine';
@@ -154,9 +154,11 @@ export function GroupBrowser(props: { block: Block }): JSX.Element {
                         </label>
                         <input class="ui-input" id="group-search" name="q" type="search" data-ui="group-search" placeholder={t('web.groups.list.search')} value={typed} onInput={(e) => search(e.currentTarget.value)} />
                     </form>
-                    <a class="button primary" href="/groups/new" data-ui="group-create">
-                        {t('menu.new_group')}
-                    </a>
+                    <Show when={!props.hasHeaderCreate}>
+                        <a class="button primary" href="/groups/new" data-ui="group-create">
+                            {t('menu.new_group')}
+                        </a>
+                    </Show>
                 </div>
                 <nav class="group-tabs" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
                     <a class="button chip" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>

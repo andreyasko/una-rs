@@ -5,7 +5,7 @@
  * Back to site) above the full-width app workspace, so every app has at most
  * one level of inner navigation.
  */
-import { createEffect, createMemo, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, For, lazy, Loading, Match, onSettled, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { patient } from '../app/chunks';
 import { gate } from '../app/embedded';
@@ -16,6 +16,7 @@ import { me } from '../app/session';
 import { installShortcut } from '../frame/shortcut';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';
+import { createAgent, registerTools } from '../ui/agent';
 import { opens } from './access';
 import { areaBySlug } from './areas';
 import { StudioBar } from './bar';
@@ -59,6 +60,16 @@ export function Studio(): JSX.Element {
     useTitle(() => (area() ? t(`web.studio.area.${slug()}`) : null));
     // Unsaved changes in an editor are asked about before a navigation takes them away (unsaved.ts).
     const guard = useLeaveGuard();
+
+    // Register Studio's UI SDK controls with the WebMCP / agent bridge (docs/web-ui-sdk.md).
+    const agent = createAgent({
+        allow: (step) => !step.confirm,
+    });
+    onSettled(() => {
+        Object.assign(window, { unaAgent: agent });
+        const unregister = registerTools(agent, { allow: (step) => !step.confirm });
+        return () => unregister();
+    });
 
     return (
         <div class="studio-os" data-ui="studio">

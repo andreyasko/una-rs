@@ -30,15 +30,15 @@ import { patient } from './app/chunks';
 import { render } from '@solidjs/web';
 import { get, Problem, type ResolvedPage } from './app/api';
 import { ATTEMPT_MS, patiently } from './app/boot';
-import { gate, holdPage, renderedAt, takeBranding } from './app/embedded';
+import { gate, holdPage, renderedAt, takeBranding, takeNavigation } from './app/embedded';
 import { answers } from './app/gate';
 import { applyLocale, guestLocale, loadLanguages, loadRenderer, prefetchRemembered } from './app/i18n';
-import { loadNavigation } from './app/navigation';
+import { adoptNavigation, loadNavigation } from './app/navigation';
 import { Router, type Route } from './app/router';
 import { loadMe, me } from './app/session';
 import { loadBranding } from './app/site';
 import { recall } from './app/storage';
-import { Frame } from './frame/frame';
+import { Frame, preloadNav } from './frame/frame';
 // The member app (docs/web-member.md): a layout page for someone signed in, behind its gate.
 import { Home, MemberPage } from './pages/home';
 import './styles/tokens.css';
@@ -151,7 +151,16 @@ function boot(app: HTMLElement) {
                         )
                       : undefined,
               );
-    void Promise.all([words, patiently(loadNavigation, failed), page, own, at === null ? null : member]).then(show);
+    const nav = first.then((m) => {
+        const embedded = takeNavigation(!!m);
+        if (embedded) {
+            adoptNavigation(embedded);
+            return;
+        }
+        return patiently(loadNavigation, failed);
+    });
+    const navChunk = preloadNav();
+    void Promise.all([words, nav, navChunk, page, own, member]).then(show);
 }
 
 const app = document.getElementById('app');

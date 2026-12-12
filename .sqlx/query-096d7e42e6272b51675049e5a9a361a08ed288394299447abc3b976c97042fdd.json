@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", uri, system, layout AS \"layout: Layout\", title, title_key, visible_to\n               FROM pages ORDER BY uri LIMIT 1000",
+  "query": "SELECT id AS \"id: Id\", uri, system, layout AS \"layout: Layout\", title, title_key,\n                      visible_to, section, submenu\n               FROM pages ORDER BY uri LIMIT 1000",
   "describe": {
     "columns": [
       {
@@ -91,6 +91,28 @@
             "name": "visible_to"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "section",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "submenu",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "submenu"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +125,10 @@
       false,
       false,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "c03a46d1f578685a0e3c9dedff8ef18431de7796d6f5d7d2ee0f50755cbdff4a"
+  "hash": "096d7e42e6272b51675049e5a9a361a08ed288394299447abc3b976c97042fdd"
 }

@@ -21,10 +21,11 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::cache::{BlockRow, LayoutCache, MenuItemRow};
+use crate::cache::{BlockRow, LayoutCache, MenuItemRow, PageRow};
 use crate::model::{
-    Action, BlockDesign, BlockHeader, Layout, Pattern, Platform, Target, allows, endpoint_url,
-    on_platform,
+    Action, BlockDesign, BlockHeader, DEFAULT_VISIBLE_ACTIONS, HeaderAudience, HeaderDesign,
+    Layout, MAX_VISIBLE_ACTIONS, MenuItemEmphasis, PageDesign, Pattern, Platform, Screen,
+    SideFallback, TabSize, TabVariant, Target, allows, endpoint_url, on_platform,
 };
 use crate::{Kind, LayoutSettings, MenuParams, kind};
 
@@ -95,6 +96,41 @@ pub struct Cell {
     pub blocks: Vec<ResolvedBlock>,
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HeaderBreadcrumb {
+    pub label: String,
+    pub label_key: Option<String>,
+    pub path: Option<String>,
+}
+
+/// Resolved page header and cover for this viewer and platform: section
+/// defaults merged with any per-page overrides, ready to render in one
+/// round trip with zero extra menu fetches.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ResolvedPageHeader {
+    pub section: Option<String>,
+    pub title: String,
+    pub title_key: Option<String>,
+    pub title_visible: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub title_hidden_on: Vec<Screen>,
+    pub icon: Option<String>,
+    pub cover_visible: bool,
+    pub cover_image: Option<una_identity::ImagePath>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cover_hidden_on: Vec<Screen>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub breadcrumbs: Vec<HeaderBreadcrumb>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<MenuItem>,
+    pub tabs_variant: TabVariant,
+    pub tabs_size: TabSize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<MenuItem>,
+    pub actions_max_visible: u8,
+    pub search_scope: Option<String>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ResolvedPage {
     pub id: Id,
@@ -118,6 +154,9 @@ pub struct ResolvedPage {
     /// The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
     /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
     pub submenu: Option<String>,
+    /// Resolved page header (cover band, title/breadcrumbs, icon, actions and
+    /// submenu tabs); `null` for pages without a configured section or header.
+    pub header: Option<ResolvedPageHeader>,
     /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
     #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]
     pub design: crate::model::PageDesign,
@@ -212,6 +251,79 @@ fn restricted_card(block: &ResolvedBlock) -> bool {
             .is_some_and(|profile| profile["restricted"] == true)
 }
 
+/// Effective layout and page design for this viewer: resolves section layout
+/// inheritance (when `page_design.inherit_section_layout` is true and the
+/// section defines a default layout) and then applies `guest_layout` when the
+/// viewer is a guest.
+fn effective_layout(
+    cache: &LayoutCache,
+    section: Option<&str>,
+    page_layout: Layout,
+    page_design: &PageDesign,
+    guest: bool,
+) -> (Layout, PageDesign) {
+    let section_layout = section
+        .and_then(|name| cache.section(name))
+        .and_then(|s| s.layout);
+    let (base_layout, base_width, base_sticky, base_fallback, base_pad, base_gap, base_guest) =
+        if page_design.inherit_section_layout
+            && let Some(sl) = section_layout.as_ref()
+        {
+            (
+                sl.layout,
+                sl.width,
+                sl.sticky_columns,
+                sl.side_fallback,
+                &sl.padding_hidden_on,
+                &sl.gap_hidden_on,
+                sl.guest_layout.as_ref(),
+            )
+        } else {
+            (
+                page_layout,
+                page_design.width,
+                page_design.sticky_columns,
+                page_design.side_fallback,
+                &page_design.padding_hidden_on,
+                &page_design.gap_hidden_on,
+                page_design.guest_layout.as_ref(),
+            )
+        };
+    let (layout, width, sticky_columns, side_fallback, padding_hidden_on, gap_hidden_on) =
+        if guest && let Some(gl) = base_guest {
+            (
+                gl.layout,
+                gl.width,
+                gl.sticky_columns,
+                gl.side_fallback,
+                gl.padding_hidden_on.clone(),
+                gl.gap_hidden_on.clone(),
+            )
+        } else {
+            (
+                base_layout,
+                base_width,
+                base_sticky,
+                base_fallback,
+                base_pad.clone(),
+                base_gap.clone(),
+            )
+        };
+    (
+        layout,
+        PageDesign {
+            inherit_section_layout: page_design.inherit_section_layout,
+            width,
+            sticky_columns,
+            side_fallback,
+            padding_hidden_on,
+            gap_hidden_on,
+            guest_layout: None,
+            header: page_design.header.clone(),
+        },
+    )
+}
+
 /// Fills a page's blocks and places them in its layout's cells. Futures
 /// are lazy: at most `CONCURRENT_BLOCKS` of them run at once.
 async fn fill_cells(
@@ -219,6 +331,7 @@ async fn fill_cells(
     api: &ApiRouter,
     filling: &Filling<'_>,
     layout: Layout,
+    side_fallback: SideFallback,
     rows: &[BlockRow],
 ) -> Result<Vec<Cell>> {
     let pending: Vec<_> = rows.iter().map(|b| fill(state, api, filling, b)).collect();
@@ -234,7 +347,7 @@ async fn fill_cells(
             blocks: Vec::new(),
         })
         .collect();
-    place(&mut cells, rows, filled)?;
+    place(&mut cells, rows, filled, side_fallback)?;
     Ok(cells)
 }
 
@@ -249,20 +362,48 @@ async fn fill_cells(
 /// path names: then it is the card alone, as UNA's private profile page,
 /// without the blocks that answer whoever asks (the profile's photos and
 /// videos, by their own audiences).
-fn place(cells: &mut [Cell], rows: &[BlockRow], filled: Vec<Result<Option<Shown>>>) -> Result<()> {
+fn place(
+    cells: &mut [Cell],
+    rows: &[BlockRow],
+    filled: Vec<Result<Option<Shown>>>,
+    side_fallback: SideFallback,
+) -> Result<()> {
     let filled: Vec<Option<Shown>> = filled.into_iter().collect::<Result<_>>()?;
     let subject_private = filled
         .iter()
         .flatten()
         .any(|s| s.from_path && (refused(&s.block) || restricted_card(&s.block)));
+    let mut above_main = Vec::new();
+    let mut below_main = Vec::new();
     for (row, shown) in rows.iter().zip(filled) {
-        if let Some(Shown { block, .. }) = shown
-            && !refused(&block)
-            && (!subject_private || block.kind == PROFILE_CARD)
-            && let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell)
-        {
-            cell.blocks.push(block);
+        let Some(Shown { block, .. }) = shown else {
+            continue;
+        };
+        if refused(&block) || (subject_private && block.kind != PROFILE_CARD) {
+            continue;
         }
+        if let Some(cell) = cells.iter_mut().find(|c| c.name == row.cell) {
+            cell.blocks.push(block);
+        } else if let Some(side) = cells.iter_mut().find(|c| c.name == "side") {
+            side.blocks.push(block);
+        } else if let Some(left) = cells.iter_mut().find(|c| c.name == "left") {
+            left.blocks.push(block);
+        } else if let Some(right) = cells.iter_mut().find(|c| c.name == "right") {
+            right.blocks.push(block);
+        } else {
+            match side_fallback {
+                SideFallback::Above => above_main.push(block),
+                SideFallback::Below => below_main.push(block),
+                SideFallback::Hide => {}
+            }
+        }
+    }
+    if let Some(main) = cells.iter_mut().find(|c| c.name == "main") {
+        if !above_main.is_empty() {
+            above_main.append(&mut main.blocks);
+            main.blocks = above_main;
+        }
+        main.blocks.extend(below_main);
     }
     Ok(())
 }
@@ -345,19 +486,32 @@ async fn resolve(
         asked: &asked,
         platform: query.platform,
     };
-    let cells = fill_cells(&state, &api, &filling, page.layout, &shown).await?;
+    let (layout, design) = effective_layout(
+        &cache,
+        page.section.as_deref(),
+        page.layout,
+        &page.design,
+        viewer.0.is_none(),
+    );
+    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &shown).await?;
+    let (submenu, header) = if splash.is_some() {
+        (page.submenu, None)
+    } else {
+        resolve_header(&state, &cache, &viewer, query.platform, &page)
+    };
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
-        layout: page.layout,
+        layout,
         title: page.title,
         title_key: page.title_key,
         params,
         cells,
         splash,
         section,
-        submenu: page.submenu,
-        design: page.design,
+        submenu,
+        header,
+        design,
         version: String::new(),
     };
     let body = Bytes::from(
@@ -652,6 +806,8 @@ pub struct MenuLink {
     pub label_key: Option<String>,
     pub icon: Option<String>,
     pub target: Target,
+    /// Presentation priority in page action bars (`default`, `primary`, `icon`, `overflow`).
+    pub emphasis: MenuItemEmphasis,
     /// Screens the item is hidden on (UNA's "Hidden on"); clients leave it out there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_on: Vec<crate::model::Screen>,
@@ -715,6 +871,7 @@ pub(crate) fn load_menu(
             label_key: r.label_key.clone(),
             icon: r.icon.clone(),
             target,
+            emphasis: r.emphasis,
             hidden_on: crate::model::screens_from(&r.hidden_on),
             owner: String::new(),
             locales: Vec::new(),
@@ -906,19 +1063,238 @@ async fn preview(
         asked: &asked,
         platform: request.platform,
     };
-    let cells = fill_cells(&state, &api, &filling, page.layout, &rows).await?;
+    let cache = state.ext::<LayoutCache>();
+    let stored_design = page.design.clone().unwrap_or_default().normalized();
+    let (layout, design) = effective_layout(
+        &cache,
+        page.section.as_deref(),
+        page.layout,
+        &stored_design,
+        viewer.0.is_none(),
+    );
+    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &rows).await?;
+    let preview_row = PageRow {
+        id: Id::from_raw(0),
+        uri: page.uri.clone(),
+        layout,
+        title: page.title.clone(),
+        title_key: page.title_key.clone(),
+        visible_to: page.visible_to.clone(),
+        section: page.section.clone(),
+        submenu: page.submenu.clone(),
+        actions_menu: page.actions_menu.clone(),
+        icon: page.icon.clone(),
+        cover_media_id: page.cover_media_id,
+        design: stored_design,
+    };
+    let (submenu, header) = resolve_header(&state, &cache, &viewer, request.platform, &preview_row);
     Ok(Json(ResolvedPage {
         id: Id::from_raw(0),
         uri: page.uri.clone(),
-        layout: page.layout,
+        layout,
         title: page.title.clone(),
         title_key: page.title_key.clone(),
         params,
         cells,
         splash: None,
         section: None,
-        submenu: None,
-        design: page.design.clone().unwrap_or_default().normalized(),
+        submenu,
+        header,
+        design,
         version: String::new(),
     }))
+}
+
+/// Fallback icon from the `main` site menu matching this page's URI or its
+/// section's first submenu route, mirroring UNA/NEO's section icon lookup.
+fn main_menu_icon(cache: &LayoutCache, uri: &str, tabs: &[MenuItem]) -> Option<String> {
+    let items = cache.menu("main")?;
+    let first_tab = tabs.first().and_then(|item| match &item.link.target {
+        Target::Route { path } => Some(path.as_str()),
+        _ => None,
+    });
+    items.iter().find_map(|r| {
+        let icon = r.icon.as_ref()?;
+        let Target::Route { path } = serde_json::from_value(r.target.clone()).ok()? else {
+            return None;
+        };
+        (path == uri || first_tab == Some(path.as_str())).then(|| icon.clone())
+    })
+}
+
+/// Effective header design after overlaying per-page fields on section defaults.
+fn merge_header_design(ph: &HeaderDesign, sh: Option<&HeaderDesign>) -> HeaderDesign {
+    HeaderDesign {
+        cover: ph.cover.or_else(|| sh.and_then(|d| d.cover)),
+        cover_hidden_on: ph
+            .cover_hidden_on
+            .clone()
+            .or_else(|| sh.and_then(|d| d.cover_hidden_on.clone())),
+        title_show: ph.title_show.or_else(|| sh.and_then(|d| d.title_show)),
+        title_hidden_on: ph
+            .title_hidden_on
+            .clone()
+            .or_else(|| sh.and_then(|d| d.title_hidden_on.clone())),
+        cover_title: ph.cover_title.clone(),
+        cover_title_key: ph.cover_title_key.clone(),
+        icon_show: ph.icon_show.or_else(|| sh.and_then(|d| d.icon_show)),
+        submenu_disabled: ph.submenu_disabled,
+        actions_disabled: ph.actions_disabled,
+        tabs_variant: ph.tabs_variant.or_else(|| sh.and_then(|d| d.tabs_variant)),
+        tabs_size: ph.tabs_size.or_else(|| sh.and_then(|d| d.tabs_size)),
+        actions_max_visible: ph
+            .actions_max_visible
+            .or_else(|| sh.and_then(|d| d.actions_max_visible)),
+        search_scope: ph
+            .search_scope
+            .clone()
+            .or_else(|| sh.and_then(|d| d.search_scope.clone())),
+        breadcrumbs: ph.breadcrumbs,
+    }
+}
+
+/// Merges section defaults with per-page header overrides and resolves the
+/// submenu tabs and header actions for this viewer and platform.
+fn resolve_header(
+    state: &AppState,
+    cache: &LayoutCache,
+    viewer: &MaybeViewer,
+    platform: Platform,
+    page: &PageRow,
+) -> (Option<String>, Option<ResolvedPageHeader>) {
+    let sec = page.section.as_deref().and_then(|s| cache.section(s));
+    let ph = &page.design.header;
+    let effective_submenu = (!ph.submenu_disabled)
+        .then(|| {
+            page.submenu
+                .clone()
+                .or_else(|| sec.as_ref().and_then(|s| s.submenu.clone()))
+        })
+        .flatten();
+    let configured = sec.is_some()
+        || effective_submenu.is_some()
+        || page.actions_menu.is_some()
+        || page.icon.is_some()
+        || page.cover_media_id.is_some()
+        || !ph.is_default();
+    if !configured {
+        return (effective_submenu, None);
+    }
+    let merged = merge_header_design(ph, sec.as_ref().map(|s| &s.design));
+    let signed_in = viewer.0.is_some();
+    let cover_aud = merged.cover.unwrap_or(HeaderAudience::Off);
+    let cover_visible = cover_aud.matches(signed_in);
+    let title_aud = merged.title_show.unwrap_or(if sec.is_some() {
+        HeaderAudience::All
+    } else {
+        cover_aud
+    });
+    let title_visible = title_aud.matches(signed_in);
+    let tabs = effective_submenu
+        .as_deref()
+        .and_then(|n| load_menu(state, viewer, n, platform).ok())
+        .unwrap_or_default();
+    let actions = (!merged.actions_disabled)
+        .then(|| {
+            page.actions_menu
+                .as_deref()
+                .or_else(|| sec.as_ref().and_then(|s| s.actions_menu.as_deref()))
+        })
+        .flatten()
+        .and_then(|n| load_menu(state, viewer, n, platform).ok())
+        .unwrap_or_default();
+    if !cover_visible
+        && !title_visible
+        && tabs.is_empty()
+        && actions.is_empty()
+        && merged.search_scope.is_none()
+    {
+        return (effective_submenu, None);
+    }
+    let icon = merged
+        .icon_show
+        .unwrap_or(true)
+        .then(|| {
+            page.icon
+                .clone()
+                .or_else(|| sec.as_ref().and_then(|s| s.icon.clone()))
+                .or_else(|| main_menu_icon(cache, &page.uri, &tabs))
+        })
+        .flatten();
+    let (title, title_key, breadcrumbs) = header_title_and_crumbs(page, sec.as_ref(), ph, &tabs);
+    let cover_image = page
+        .cover_media_id
+        .or_else(|| sec.as_ref().and_then(|s| s.cover_media_id))
+        .map(una_identity::ImagePath);
+    let header = ResolvedPageHeader {
+        section: page.section.clone(),
+        title,
+        title_key,
+        title_visible,
+        title_hidden_on: merged.title_hidden_on.unwrap_or_default(),
+        icon,
+        cover_visible,
+        cover_image,
+        cover_hidden_on: merged.cover_hidden_on.unwrap_or_default(),
+        breadcrumbs,
+        tabs,
+        tabs_variant: merged.tabs_variant.unwrap_or_default(),
+        tabs_size: merged.tabs_size.unwrap_or_default(),
+        actions,
+        actions_max_visible: merged
+            .actions_max_visible
+            .unwrap_or(DEFAULT_VISIBLE_ACTIONS)
+            .min(MAX_VISIBLE_ACTIONS),
+        search_scope: merged.search_scope,
+    };
+    (effective_submenu, Some(header))
+}
+
+fn header_title_and_crumbs(
+    page: &PageRow,
+    sec: Option<&crate::cache::PageSectionRow>,
+    ph: &HeaderDesign,
+    tabs: &[MenuItem],
+) -> (String, Option<String>, Vec<HeaderBreadcrumb>) {
+    if ph.cover_title.is_some() || ph.cover_title_key.is_some() {
+        return (
+            ph.cover_title.clone().unwrap_or_default(),
+            ph.cover_title_key.clone(),
+            Vec::new(),
+        );
+    }
+    let sec_named = sec.filter(|s| !s.title.is_empty() || s.title_key.is_some());
+    if ph.breadcrumbs
+        && let Some(s) = sec_named
+    {
+        let root_path = tabs.first().and_then(|item| match &item.link.target {
+            Target::Route { path } => Some(path.clone()),
+            _ => None,
+        });
+        let crumbs = vec![
+            HeaderBreadcrumb {
+                label: s.title.clone(),
+                label_key: s.title_key.clone(),
+                path: root_path,
+            },
+            HeaderBreadcrumb {
+                label: page.title.clone(),
+                label_key: page.title_key.clone(),
+                path: None,
+            },
+        ];
+        return (page.title.clone(), page.title_key.clone(), crumbs);
+    }
+    if let Some(s) = sec_named
+        && !tabs.is_empty()
+    {
+        return (s.title.clone(), s.title_key.clone(), Vec::new());
+    }
+    if !page.title.is_empty() || page.title_key.is_some() {
+        (page.title.clone(), page.title_key.clone(), Vec::new())
+    } else if let Some(s) = sec_named {
+        (s.title.clone(), s.title_key.clone(), Vec::new())
+    } else {
+        (String::new(), None, Vec::new())
+    }
 }

@@ -8,6 +8,42 @@
 .layout-picture { display: flex; gap: 3px; inline-size: 64px; block-size: 40px; }
 .layout-cell { flex: 1; border-radius: 3px; background: var(--line-strong, var(--line)); }
 .layout-cell.main { flex: 2.2; background: var(--accent); opacity: 0.55; }
+.layout-selector { gap: var(--space-3); }
+.layout-selector-top, .layout-field-head, .layout-wire-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.layout-override-toggle { display: inline-flex; align-items: center; gap: var(--space-2); }
+.layout-inherit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-row); background: var(--well-bg); border: 1px solid var(--well-border); }
+.layout-inherit-copy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.layout-selector[data-inherited='true'] .ui-radio-cards,
+.layout-selector[data-inherited='true'] .layout-switch-card,
+.layout-selector[data-inherited='true'] .ui-chip-toggle-group { opacity: 0.72; }
+.layout-audience-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-row); background: var(--well-bg); border: 1px solid var(--well-border); }
+.layout-picture-v2 { display: grid; gap: 3px; inline-size: 64px; block-size: 42px; grid-template-rows: 7px 1fr; }
+.layout-picture-head { border-radius: 2px; background: var(--line-strong, var(--line)); opacity: 0.65; }
+.layout-picture-cols { display: flex; gap: 3px; }
+.layout-switch-card { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-row); background: var(--well-bg); border: 1px solid var(--well-border); }
+.layout-switch-copy { display: grid; gap: 2px; }
+.layout-wire-preview { display: grid; gap: var(--space-3); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.layout-wire-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-width: 760px) { .layout-wire-grid { grid-template-columns: minmax(0, 1fr); } }
+.layout-wire-col { display: grid; gap: var(--space-2); align-content: start; }
+.wire-stage { display: flex; justify-content: center; padding: var(--space-3); border-radius: var(--radius-row); background: var(--bg); border: 1px solid var(--line); min-block-size: 92px; }
+.wire-frame { display: grid; gap: 6px; align-content: start; inline-size: 82%; transition: inline-size var(--dur-fast) var(--ease); }
+.wire-frame[data-width='phone'] { inline-size: 42%; }
+.wire-frame[data-width='narrow'] { inline-size: 62%; }
+.wire-frame[data-width='standard'] { inline-size: 82%; }
+.wire-frame[data-width='wide'] { inline-size: 94%; }
+.wire-frame[data-width='full'] { inline-size: 100%; }
+.wire-frame[data-gap-off='true'] { gap: 1px; }
+.wire-header { block-size: 14px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); }
+.wire-stack { display: grid; gap: 6px; }
+.wire-frame[data-gap-off='true'] .wire-stack, .wire-frame[data-gap-off='true'] .wire-cols { gap: 1px; }
+.wire-cols { display: grid; gap: 6px; }
+.wire-cols.sidebar_left { grid-template-columns: 1fr 2.2fr; }
+.wire-cols.sidebar_right { grid-template-columns: 2.2fr 1fr; }
+.wire-cols.three_columns { grid-template-columns: 1fr 2fr 1fr; }
+.wire-block { block-size: 38px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); }
+.wire-block.main { background: var(--accent-soft); border-color: var(--accent); }
+.wire-block.side[data-sticky='true'] { border-style: solid; }
 .checks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .check { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-s); }
 .cells { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }

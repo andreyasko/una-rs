@@ -219,7 +219,6 @@ function PageMenu(props: MenuProps): JSX.Element {
                 align="end"
                 ref={(el: HTMLElement) => {
                     detach?.();
-                    el.classList.add('ui-menu-glider-active');
                     detach = attachGlider(el, '.ui-menu-item');
                 }}
             >

@@ -804,7 +804,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 63);
+    assert_eq!(pages.as_array().unwrap().len(), 65);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1650,7 +1650,17 @@ async fn pages_say_how_they_sit_on_each_screen(pool: PgPool) {
     let boss = admin(&app).await;
     // The starting site's feeds run to the screen's edges on phones.
     let home = resolve(&app, &Auth::None, "/explore").await.body;
-    assert_eq!(home["design"], json!({ "padding_hidden_on": ["phone"] }));
+    assert_eq!(
+        home["design"],
+        json!({
+            "inherit_section_layout": true,
+            "width": "auto",
+            "sticky_columns": true,
+            "side_fallback": "above",
+            "padding_hidden_on": ["phone"],
+            "guest_layout": null,
+        })
+    );
     // A page without a design of its own says nothing.
     assert!(
         resolve(&app, &Auth::None, "/about")
@@ -1675,22 +1685,24 @@ async fn pages_say_how_they_sit_on_each_screen(pool: PgPool) {
     definition["design"] = json!({ "gap_hidden_on": ["desktop", "phone", "phone"] });
     let saved = app.put(&path, &boss.auth, definition.clone()).await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
-    assert_eq!(
-        saved.body["design"],
-        json!({ "gap_hidden_on": ["phone", "desktop"] })
-    );
+    let expected_design = json!({
+        "inherit_section_layout": true,
+        "width": "auto",
+        "sticky_columns": true,
+        "side_fallback": "above",
+        "gap_hidden_on": ["phone", "desktop"],
+        "guest_layout": null,
+    });
+    assert_eq!(saved.body["design"], expected_design);
     app.sync().await;
     assert_eq!(
         resolve(&app, &Auth::None, "/about").await.body["design"],
-        json!({ "gap_hidden_on": ["phone", "desktop"] })
+        expected_design
     );
     // A save without it keeps it.
     definition.as_object_mut().unwrap().remove("design");
     let kept = app.put(&path, &boss.auth, definition).await;
-    assert_eq!(
-        kept.body["design"],
-        json!({ "gap_hidden_on": ["phone", "desktop"] })
-    );
+    assert_eq!(kept.body["design"], expected_design);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3225,4 +3237,263 @@ async fn the_bar_falls_back_when_a_phone_shows_none_of_its_items(pool: PgPool) {
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Sign out", "About"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn page_headers_inherit_sections_and_override(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+
+    // Seeded Discussions pages inherit the `discussions` section: underline tabs, primary action for members.
+    let member_disc = app
+        .get(
+            "/api/v1/layout/resolve?path=/discussions/popular",
+            &ana.auth,
+        )
+        .await;
+    assert_eq!(member_disc.status, StatusCode::OK);
+    let h = &member_disc.body["header"];
+    assert_eq!(h["section"], "discussions");
+    assert_eq!(h["title_key"], "page.discussions");
+    assert_eq!(h["icon"], "messages-square");
+    assert_eq!(h["title_visible"], true);
+    assert_eq!(h["cover_visible"], false);
+    assert_eq!(h["tabs_variant"], "underline");
+    assert_eq!(h["tabs_size"], "md");
+    assert_eq!(h["tabs"].as_array().unwrap().len(), 3);
+    assert_eq!(h["actions"].as_array().unwrap().len(), 1);
+    assert_eq!(h["actions"][0]["emphasis"], "primary");
+
+    // Guests see tabs but not member-only primary actions.
+    let guest_disc = app
+        .get("/api/v1/layout/resolve?path=/discussions", &Auth::None)
+        .await;
+    assert_eq!(guest_disc.status, StatusCode::OK);
+    assert!(guest_disc.body["header"]["actions"].is_null());
+
+    // Section update via Studio API switches tabs to capsule/sm and enables cover for all.
+    let saved_sec = app
+        .put(
+            "/api/v1/admin/layout/sections/discussions",
+            &boss.auth,
+            json!({
+                "title": "",
+                "title_key": "page.discussions",
+                "icon": "messages-square",
+                "submenu": "discussions",
+                "actions_menu": "discussions_actions",
+                "design": {
+                    "cover": "all",
+                    "title_show": "all",
+                    "tabs_variant": "capsule",
+                    "tabs_size": "sm",
+                    "actions_max_visible": 2
+                }
+            }),
+        )
+        .await;
+    assert_eq!(saved_sec.status, StatusCode::OK, "{}", saved_sec.body);
+
+    let after = app
+        .get("/api/v1/layout/resolve?path=/discussions", &ana.auth)
+        .await;
+    assert_eq!(after.body["header"]["cover_visible"], true);
+    assert_eq!(after.body["header"]["tabs_variant"], "capsule");
+    assert_eq!(after.body["header"]["tabs_size"], "sm");
+    assert_eq!(after.body["header"]["actions_max_visible"], 2);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn guest_layout_override_and_side_fallback(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let disc_id = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/discussions")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let mut def = app
+        .get(&format!("/api/v1/admin/layout/pages/{disc_id}"), &boss.auth)
+        .await
+        .body;
+    def["design"]["width"] = json!("wide");
+    def["design"]["guest_layout"] = json!({
+        "layout": "single",
+        "width": "narrow",
+        "sticky_columns": false,
+        "side_fallback": "above",
+        "padding_hidden_on": ["phone"]
+    });
+    let saved = app
+        .put(
+            &format!("/api/v1/admin/layout/pages/{disc_id}"),
+            &boss.auth,
+            def.clone(),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+
+    let member_page = app
+        .get("/api/v1/layout/resolve?path=/discussions", &ana.auth)
+        .await
+        .body;
+    assert_eq!(member_page["layout"], "sidebar_left");
+    assert_eq!(member_page["design"]["width"], "wide");
+
+    let guest_page = app
+        .get("/api/v1/layout/resolve?path=/discussions", &Auth::None)
+        .await
+        .body;
+    assert_eq!(guest_page["layout"], "single");
+    assert_eq!(guest_page["design"]["width"], "narrow");
+    assert_eq!(guest_page["design"]["sticky_columns"], false);
+    assert_eq!(
+        blocks(&guest_page),
+        vec!["main/discussions.categories", "main/discussions.list"]
+    );
+
+    def["design"]["guest_layout"]["side_fallback"] = json!("hide");
+    let saved = app
+        .put(
+            &format!("/api/v1/admin/layout/pages/{disc_id}"),
+            &boss.auth,
+            def,
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let guest_hidden = app
+        .get("/api/v1/layout/resolve?path=/discussions", &Auth::None)
+        .await
+        .body;
+    assert_eq!(blocks(&guest_hidden), vec!["main/discussions.list"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pages_inherit_section_layout_and_can_override(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+
+    let sections = app
+        .get("/api/v1/admin/layout/sections", &boss.auth)
+        .await
+        .body;
+    let mut disc_section = sections
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "discussions")
+        .unwrap()
+        .clone();
+    disc_section["layout"] = json!({
+        "layout": "sidebar_right",
+        "width": "wide",
+        "sticky_columns": false,
+        "side_fallback": "below",
+        "guest_layout": {
+            "layout": "single",
+            "width": "narrow",
+            "sticky_columns": false,
+            "side_fallback": "hide",
+        }
+    });
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/sections/discussions",
+            &boss.auth,
+            disc_section,
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(saved.body["layout"]["layout"], "sidebar_right");
+
+    // Every page in the discussions section inherits the section layout for both members and guests.
+    for path in [
+        "/discussions",
+        "/discussions/popular",
+        "/discussions/unanswered",
+    ] {
+        let member = app
+            .get(&format!("/api/v1/layout/resolve?path={path}"), &ana.auth)
+            .await
+            .body;
+        assert_eq!(member["layout"], "sidebar_right", "{path}");
+        assert_eq!(member["design"]["width"], "wide", "{path}");
+        assert_eq!(member["design"]["sticky_columns"], false, "{path}");
+
+        let guest = app
+            .get(&format!("/api/v1/layout/resolve?path={path}"), &Auth::None)
+            .await
+            .body;
+        assert_eq!(guest["layout"], "single", "{path}");
+        assert_eq!(guest["design"]["width"], "narrow", "{path}");
+        assert_eq!(blocks(&guest), vec!["main/discussions.list"], "{path}");
+    }
+
+    // Opting one subpage out of section layout inheritance overrides only that page.
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let popular_id = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/discussions/popular")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut popular_def = app
+        .get(
+            &format!("/api/v1/admin/layout/pages/{popular_id}"),
+            &boss.auth,
+        )
+        .await
+        .body;
+    popular_def["layout"] = json!("sidebar_left");
+    popular_def["design"]["inherit_section_layout"] = json!(false);
+    popular_def["design"]["width"] = json!("standard");
+    popular_def["design"]["guest_layout"] = json!(null);
+    let saved_page = app
+        .put(
+            &format!("/api/v1/admin/layout/pages/{popular_id}"),
+            &boss.auth,
+            popular_def,
+        )
+        .await;
+    assert_eq!(saved_page.status, StatusCode::OK, "{}", saved_page.body);
+
+    let custom_member = app
+        .get(
+            "/api/v1/layout/resolve?path=/discussions/popular",
+            &ana.auth,
+        )
+        .await
+        .body;
+    assert_eq!(custom_member["layout"], "sidebar_left");
+    assert_eq!(custom_member["design"]["width"], "standard");
+    let custom_guest = app
+        .get(
+            "/api/v1/layout/resolve?path=/discussions/popular",
+            &Auth::None,
+        )
+        .await
+        .body;
+    assert_eq!(custom_guest["layout"], "sidebar_left");
+
+    // Sibling pages still inherit the section layout.
+    let sibling_guest = app
+        .get(
+            "/api/v1/layout/resolve?path=/discussions/unanswered",
+            &Auth::None,
+        )
+        .await
+        .body;
+    assert_eq!(sibling_guest["layout"], "single");
+    assert_eq!(sibling_guest["design"]["width"], "narrow");
 }

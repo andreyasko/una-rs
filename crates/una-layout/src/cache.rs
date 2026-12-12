@@ -16,7 +16,21 @@ use una_db::Db;
 use una_identity::row_actions::MenuAction;
 use una_kernel::AppState;
 
-use crate::model::{Layout, MenuKind, Target};
+use crate::model::{
+    HeaderDesign, Layout, MenuItemEmphasis, MenuKind, SectionLayout, Target, unpack_section_design,
+};
+
+#[derive(Clone)]
+pub(crate) struct PageSectionRow {
+    pub(crate) title: String,
+    pub(crate) title_key: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) submenu: Option<String>,
+    pub(crate) actions_menu: Option<String>,
+    pub(crate) cover_media_id: Option<Id>,
+    pub(crate) design: HeaderDesign,
+    pub(crate) layout: Option<SectionLayout>,
+}
 
 #[derive(Clone)]
 pub(crate) struct PageRow {
@@ -26,7 +40,11 @@ pub(crate) struct PageRow {
     pub(crate) title: String,
     pub(crate) title_key: Option<String>,
     pub(crate) visible_to: Option<Vec<String>>,
+    pub(crate) section: Option<String>,
     pub(crate) submenu: Option<String>,
+    pub(crate) actions_menu: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) cover_media_id: Option<Id>,
     pub(crate) design: crate::model::PageDesign,
 }
 
@@ -57,6 +75,7 @@ pub(crate) struct MenuItemRow {
     pub(crate) visible_to: Option<Vec<String>>,
     pub(crate) platforms: Option<Vec<String>>,
     pub(crate) hidden_on: Vec<String>,
+    pub(crate) emphasis: MenuItemEmphasis,
 }
 
 /// Reads the pages, blocks and menus again, and hands the action menus to
@@ -80,6 +99,7 @@ pub(crate) const GUEST_PAGES_STALE: &str = "layout.guests";
 #[derive(Default)]
 pub(crate) struct LayoutCache {
     pages: ArcSwap<Vec<PageRow>>,
+    sections: ArcSwap<HashMap<String, PageSectionRow>>,
     blocks: ArcSwap<HashMap<Id, Vec<BlockRow>>>,
     /// Every menu by name, empty ones included, with its enabled items in
     /// order.
@@ -99,8 +119,35 @@ struct Guests {
 
 impl LayoutCache {
     pub(crate) async fn reload(&self, db: &Db) -> anyhow::Result<()> {
+        let sections: HashMap<String, PageSectionRow> = sqlx::query!(
+            r#"SELECT name, title, title_key, icon, submenu, actions_menu,
+                      cover_media_id AS "cover_media_id: Id", design
+               FROM page_sections"#
+        )
+        .fetch_all(db.rw())
+        .await?
+        .into_iter()
+        .map(|s| {
+            let (design, layout) = unpack_section_design(s.design);
+            (
+                s.name.clone(),
+                PageSectionRow {
+                    title: s.title,
+                    title_key: s.title_key,
+                    icon: s.icon,
+                    submenu: s.submenu,
+                    actions_menu: s.actions_menu,
+                    cover_media_id: s.cover_media_id,
+                    design,
+                    layout,
+                },
+            )
+        })
+        .collect();
         let pages = sqlx::query!(
-            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to, submenu, design FROM pages"#
+            r#"SELECT id AS "id: Id", uri, layout AS "layout: Layout", title, title_key, visible_to,
+                      section, submenu, actions_menu, icon, cover_media_id AS "cover_media_id: Id", design
+               FROM pages"#
         )
         .fetch_all(db.rw())
         .await?
@@ -112,7 +159,11 @@ impl LayoutCache {
             title: p.title,
             title_key: p.title_key,
             visible_to: p.visible_to,
+            section: p.section,
             submenu: p.submenu,
+            actions_menu: p.actions_menu,
+            icon: p.icon,
+            cover_media_id: p.cover_media_id,
             design: crate::model::PageDesign::from_stored(p.design),
         })
         .collect::<Vec<_>>();
@@ -154,7 +205,7 @@ impl LayoutCache {
             named.into_iter().map(|m| (m.name, Vec::new())).collect();
         let items = sqlx::query!(
             r#"SELECT menu, id AS "id: Id", parent_id AS "parent_id: Id", label, label_key, icon, target,
-                      visible_to, platforms, hidden_on
+                      visible_to, platforms, hidden_on, emphasis
                FROM menu_items WHERE enabled ORDER BY menu, position, id"#
         )
         .fetch_all(db.rw())
@@ -170,9 +221,11 @@ impl LayoutCache {
                 visible_to: r.visible_to,
                 platforms: r.platforms,
                 hidden_on: r.hidden_on,
+                emphasis: MenuItemEmphasis::from_stored(&r.emphasis),
             });
         }
         self.pages.store(Arc::new(pages));
+        self.sections.store(Arc::new(sections));
         self.blocks.store(Arc::new(blocks));
         self.menus.store(Arc::new(menus));
         self.kinds.store(Arc::new(kinds));
@@ -206,6 +259,10 @@ impl LayoutCache {
 
     pub(crate) fn pages(&self) -> Arc<Vec<PageRow>> {
         self.pages.load_full()
+    }
+
+    pub(crate) fn section(&self, name: &str) -> Option<PageSectionRow> {
+        self.sections.load().get(name).cloned()
     }
 
     pub(crate) fn blocks(&self, page: Id) -> Vec<BlockRow> {

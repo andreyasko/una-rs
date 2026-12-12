@@ -44,6 +44,8 @@ import { reveal, StandingNotice } from './standing';
 // What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
 const Toasts = lazy(patient(() => import('../ui/toast').then((m) => ({ default: m.Toasts }))));
 const Nav = lazy(patient(() => import('./nav').then((m) => ({ default: m.Nav }))));
+/** Starts loading the navigation chunk before the first frame paints so the rail renders immediately alongside the page. */
+export const preloadNav = (): Promise<unknown> => Nav.preload().catch(() => {});
 const confirmDialog = pressed(() => import('./confirm'));
 const paletteCode = pressed(() => import('./palette'));
 /** Starts loading the palette's code as the search field is pointed at or focused; a failure waits for the press. */

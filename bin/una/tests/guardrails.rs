@@ -792,6 +792,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ("listMessageReactions", "set by admins; at most 20"),
     ("listMyGroups", "capped at 500; to become a page"),
     ("listPages", "set up by admins"),
+    ("listPageSections", "set up by admins"),
     ("listPermissions", "compiled in"),
     ("listPostCategories", "set up by admins"),
     ("listPostRevisions", "capped at 200; to become a page"),

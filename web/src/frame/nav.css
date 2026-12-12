@@ -27,7 +27,8 @@
 @media (min-width: 641px) {
     .rail { display: flex; }
 }
-.rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-y: auto; }
+.rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
 .rail ul { display: grid; gap: 2px; }
 .rail-toggle { margin-block-start: auto; color: var(--muted); }
 /* Icons alone: folded by choice, on tablets, and in Studio, whose own rail of areas sits beside it. Their words stay for screen readers. */

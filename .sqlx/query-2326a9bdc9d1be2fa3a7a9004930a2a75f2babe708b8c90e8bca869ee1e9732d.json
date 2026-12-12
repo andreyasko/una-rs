@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT uri, system FROM pages WHERE id = $1 FOR UPDATE",
+  "query": "SELECT uri, system, cover_media_id AS \"cover_media_id: Id\" FROM pages WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "system"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "cover_media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "cover_media_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "bb6e30dece57cb4e4a072e88274fdd8c51104bafda35f7d74976d7aa46a41800"
+  "hash": "2326a9bdc9d1be2fa3a7a9004930a2a75f2babe708b8c90e8bca869ee1e9732d"
 }

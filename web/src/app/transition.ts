@@ -226,14 +226,17 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
 export function go(update: () => void, from: number, link?: Element): void {
     const to: number = (history.state as { i?: number } | null)?.i ?? 0;
     const nav = navMove(location.pathname + location.search, link);
-    // In-place filter navigators (e.g. Discussions categories) update sibling content reactively without a
-    // full-document view transition so the menu stays live and its indicator glides uninterrupted.
-    if (nav?.nav.hasAttribute('data-vt-skip')) {
+    // In-place filter navigators (e.g. Discussions categories, section header tabs) update sibling content
+    // reactively without a full-document view transition so the menu/header stays live and motionless.
+    if (
+        (typeof nav?.nav.hasAttribute === 'function' && nav.nav.hasAttribute('data-vt-skip')) ||
+        (typeof link?.closest === 'function' && link.closest('[data-vt-skip]'))
+    ) {
         finish();
         intent = null;
         update();
         flush();
-        syncNavIndicator(nav.nav, true);
+        if (nav) syncNavIndicator(nav.nav, true);
         return;
     }
     const fromNav = !nav && link && typeof link.closest === 'function' ? link.closest(NAV_SELECTOR) : null;

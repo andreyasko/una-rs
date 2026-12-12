@@ -10,7 +10,7 @@
  * starts from instead of asking: the server's markup is replaced, not
  * hydrated, by the same tree made here.
  */
-import { createMemo, Errored, For, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, Loading, Show } from 'solid-js';
 import { fromServer, useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
@@ -24,6 +24,7 @@ import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
+import { PageHeader } from '../member/page-header';
 import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
@@ -60,33 +61,77 @@ export function Resolved(): JSX.Element {
 function Layout(): JSX.Element {
     const location = useLocation();
     const at = () => {
-        if (location.pathname === '/discussions' && location.search) {
+        if (
+            (location.pathname === '/discussions' ||
+                location.pathname === '/discussions/popular' ||
+                location.pathname === '/discussions/unanswered') &&
+            location.search
+        ) {
             const category = new URLSearchParams(location.search).get('category');
-            if (category) return `/discussions?category=${encodeURIComponent(category)}`;
+            if (category) return `${location.pathname}?category=${encodeURIComponent(category)}`;
         }
         return location.pathname;
     };
-    const page = createMemo(
-        () => takePage(at(), !!me()) ?? get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(at())}`),
+    const initialPath = at();
+    const initialEmbedded = takePage(initialPath, !!me()) ?? null;
+    const [shown, setShown] = createSignal<ResolvedPage | null>(initialEmbedded);
+    const [err, setErr] = createSignal<unknown>(null);
+    let turn = 0;
+
+    createEffect(
+        () => at(),
+        (path) => {
+            if (initialEmbedded && path === initialPath && shown() === initialEmbedded) {
+                return;
+            }
+            const mine = ++turn;
+            const embedded = takePage(path, !!me());
+            if (embedded) {
+                setErr(null);
+                setShown(embedded);
+                return;
+            }
+            const cur = shown();
+            const targetPath = path.split('?')[0]?.replace(/\/+$/, '') ?? '';
+            const sameSection =
+                cur != null &&
+                ((cur.header?.tabs ?? []).some(
+                    (tab) => tab.target.type === 'route' && tab.target.path.replace(/\/+$/, '') === targetPath,
+                ) ||
+                    cur.uri.replace(/\/+$/, '') === targetPath);
+            if (!sameSection) setShown(null);
+            setErr(null);
+            get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
+                (p) => {
+                    if (mine !== turn) return;
+                    setShown(p);
+                },
+                (e: unknown) => {
+                    if (mine !== turn) return;
+                    setErr(e);
+                },
+            );
+        },
     );
+
     return (
-        <Errored
-            fallback={(e: unknown) => {
-                const err = unwrap(e);
-                const unknown = err instanceof Problem && (err.status === 404 || err.code === 'not_resolvable');
-                // Reached in the page, it may be an address the server answers itself (a redirect, a file).
+        <Show
+            when={err() === null}
+            fallback={(() => {
+                const e = unwrap(err());
+                const unknown = e instanceof Problem && (e.status === 404 || e.code === 'not_resolvable');
                 if (unknown && fromServer()) return <div class="page narrow" aria-busy="true" />;
                 return (
                     <Loading>
-                        {unknown ? <NotFound /> : <Failed error={err} />}
+                        {unknown ? <NotFound /> : <Failed error={e} />}
                     </Loading>
                 );
-            }}
+            })()}
         >
-            <Loading fallback={<div class="page narrow" aria-busy="true" />}>
-                <Page page={page()} />
-            </Loading>
-        </Errored>
+            <Show when={shown()} fallback={<div class="page narrow" aria-busy="true" />}>
+                {(p) => <Page page={p()} />}
+            </Show>
+        </Show>
     );
 }
 
@@ -127,20 +172,94 @@ const headingBlock = (page: ResolvedPage) => {
     return shown.some((b) => OWN_HEADING.has(BLOCKS[b.kind])) ? undefined : (shown.find((b) => words(b.title, b.title_key)) ?? shown[0]);
 };
 
+/** Resolve explicit or automatic container width (`auto` picks by effective column layout). */
+function resolveWidth(design: Schemas['PageDesign'] | undefined, layout: string): 'narrow' | 'standard' | 'wide' | 'full' {
+    const w = (design as { width?: string } | undefined)?.width;
+    if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
+    if (layout === 'single') return 'narrow';
+    if (layout === 'three_columns') return 'wide';
+    return 'standard';
+}
+
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The guest home's splash welcomes to the site, as UNA's home page and the server's <title> do (meta.rs); a page about something, by it.
     const name = () => props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
     useTitle(() => (props.page.splash ? welcome() : heading(props.page) || name()));
     const Splash = BLOCKS[SPLASH];
-    const top = createMemo(() => headingBlock(props.page));
+    const top = createMemo(() => (props.page.header?.title_visible ? undefined : headingBlock(props.page)));
     const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;
     const gapHidden = () => props.page.design?.gap_hidden_on?.join(' ') || undefined;
+    const sticky = () => ((props.page.design as { sticky_columns?: boolean } | undefined)?.sticky_columns === false ? 'false' : 'true');
+
+    const cellBlocks = (match: (name: string) => boolean) =>
+        props.page.cells
+            .filter((c) => match(c.name))
+            .flatMap((c) => c.blocks)
+            .filter((b) => !b.error && b.data != null);
+
+    const leftBlocks = createMemo(() => cellBlocks((n) => n === 'left'));
+    const rightBlocks = createMemo(() => cellBlocks((n) => n === 'right'));
+    const sideBlocks = createMemo(() => cellBlocks((n) => n === 'side' || n === 'left' || n === 'right'));
+    const mainBlocks = createMemo(() => cellBlocks((n) => n !== 'side' && n !== 'left' && n !== 'right'));
+
+    const effectiveLayout = () => {
+        if (props.page.splash) return 'single';
+        if (props.page.layout === 'three_columns' && (leftBlocks().length || rightBlocks().length)) return 'three_columns';
+        if ((props.page.layout === 'sidebar_left' || props.page.layout === 'sidebar_right') && sideBlocks().length) return props.page.layout;
+        if (props.page.layout === 'three_columns' && sideBlocks().length) return 'sidebar_right';
+        return 'single';
+    };
+    const width = () => resolveWidth(props.page.design, effectiveLayout());
+    const fullMain = () => effectiveLayout() === 'single';
+
+    const header = createMemo(() => (!props.page.splash ? (props.page.header ?? null) : null), {
+        equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
+
     return (
-        <div class="page narrow public-page" data-pad-hidden={padHidden()} data-gap-hidden={gapHidden()}>
+        <div
+            class="page layout-page public-page"
+            data-layout={effectiveLayout()}
+            data-width={width()}
+            data-sticky={sticky()}
+            data-pad-hidden={padHidden()}
+            data-gap-hidden={gapHidden()}
+        >
+            <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
-            <Show when={props.page.splash} fallback={<For each={props.page.cells}>{(cell) => <For each={cell.blocks}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} />}</For>}</For>}>
-                {(s) => <Splash block={{ kind: SPLASH, title: '', data: s() }} />}
+            <Show
+                when={props.page.splash}
+                fallback={
+                    <>
+                        <Show when={effectiveLayout() === 'three_columns' && leftBlocks().length}>
+                            <aside class="layout-left">
+                                <For each={leftBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                            </aside>
+                        </Show>
+                        <div class="layout-main">
+                            <For each={effectiveLayout() === 'single' ? props.page.cells.flatMap((c) => c.blocks) : mainBlocks()}>
+                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} full={fullMain()} />}
+                            </For>
+                        </div>
+                        <Show when={(effectiveLayout() === 'sidebar_left' || effectiveLayout() === 'sidebar_right') && sideBlocks().length}>
+                            <aside class="layout-side">
+                                <For each={sideBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                            </aside>
+                        </Show>
+                        <Show when={effectiveLayout() === 'three_columns' && (rightBlocks().length || cellBlocks((n) => n === 'side').length)}>
+                            <aside class="layout-right">
+                                <For each={cellBlocks((n) => n === 'right' || n === 'side')}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                            </aside>
+                        </Show>
+                    </>
+                }
+            >
+                {(s) => (
+                    <div class="layout-main">
+                        <Splash block={{ kind: SPLASH, title: '', data: s() }} />
+                    </div>
+                )}
             </Show>
         </div>
     );
@@ -148,14 +267,14 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
 /** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
-function Shown(props: { block: ResolvedBlock; top?: string }): JSX.Element {
+function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; compact?: boolean }): JSX.Element {
     const location = useLocation();
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
     const design = 'design' in props.block ? props.block.design : undefined;
     const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, full: true }} search={location.search} />;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

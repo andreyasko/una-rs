@@ -37,8 +37,9 @@ import { folded, navigation, reloadNavigation, setFolded, type NavLink } from '.
 import { me } from '../app/session';
 import { remember } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
-import { ALIASES, ICONS } from './icons.gen';
+import { Icon } from './icon';
 import { countOf, hrefOf, isCurrent, isExternal, labelOf, refreshNotices, sameAs, shortCount, usable } from './links';
+export { Icon };
 import { installShortcut } from './shortcut';
 import './nav.css';
 
@@ -57,12 +58,6 @@ addEventListener('click', (e) => stale() && e.target instanceof Element && e.tar
 
 // One attempt per press: a sheet whose code didn't come stays closed, says so, and the next press asks again.
 const moreCode = pressed(() => import('./more'));
-
-/** A Lucide icon by the name a menu item carries; a dot for one this build doesn't have. */
-export function Icon(props: { name?: string | null }): JSX.Element {
-    const inner = () => ICONS[ALIASES[props.name ?? ''] ?? props.name ?? ''] ?? '<circle cx="12" cy="12" r="3"/>';
-    return <svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" innerHTML={inner()} />;
-}
 
 /** Studio, as the last item, for those who may open it. */
 const STUDIO: NavLink = { id: 'studio', label: 'Studio', label_key: 'menu.studio', icon: 'wrench', target: { type: 'action', action: 'studio' } } as NavLink;

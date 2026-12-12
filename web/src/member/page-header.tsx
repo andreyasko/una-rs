@@ -1,0 +1,288 @@
+/**
+ * Consolidated Page Header: optional cover band, Line 1 (icon + title or
+ * breadcrumb + prioritized actions with deterministic More overflow), and
+ * Line 2 (submenu tabs in `underline` or `capsule` variant and `md` or `sm`
+ * size). Driven by `ResolvedPage.header` in one round trip and shared by
+ * member and guest pages.
+ */
+import { createMemo, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import type { Schemas } from '../app/api';
+import { has, t } from '../app/i18n';
+import { navigate, useLocation } from '../app/router';
+import { branding } from '../app/site';
+import { OnIntent } from '../frame/intent';
+import { hrefOf, isExternal, labelOf } from '../frame/links';
+import { Icon } from '../frame/icon';
+import type { MenuEntry } from '../ui/menu';
+
+type Header = Schemas['ResolvedPageHeader'];
+type MenuItem = Schemas['MenuItem'];
+type Emphasis = Schemas['MenuItemEmphasis'];
+
+export type HeaderAction = {
+    id: string;
+    label: string;
+    icon: string | null;
+    href: string;
+    external: boolean;
+    emphasis: Emphasis;
+    ui?: string;
+};
+
+const SearchIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.3-4.3" />
+    </svg>
+);
+
+const labelFor = (text: string, key?: string | null) => text || (key && has(key) ? t(key) : key) || '';
+
+/** Active matching for section submenu tabs: exact pathname match (ignoring query string). */
+function isTabCurrent(pathname: string, href: string): boolean {
+    const clean = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
+    const target = href.split('?')[0] ?? href;
+    return clean(pathname) === clean(target);
+}
+
+/**
+ * Deterministic O(n) partition for page header actions:
+ * - Items marked `overflow` always live in the More menu.
+ * - Items marked `primary` take priority to remain visible outside More (up to `maxVisible`).
+ * - Remaining slots up to `maxVisible` are filled by non-primary items in menu order; extras spill into More.
+ * - Visible render order: non-primary/icon actions first, primary CTA(s) trailing, then More (`...`) if any.
+ */
+export function partitionHeaderActions(items: HeaderAction[], maxVisible: number): { visible: HeaderAction[]; overflow: HeaderAction[] } {
+    const cap = Math.max(0, maxVisible);
+    const explicitOverflow: HeaderAction[] = [];
+    const primaries: HeaderAction[] = [];
+    const regular: HeaderAction[] = [];
+    for (const item of items) {
+        if (item.emphasis === 'overflow') explicitOverflow.push(item);
+        else if (item.emphasis === 'primary') primaries.push(item);
+        else regular.push(item);
+    }
+    const keptPrimary = primaries.slice(0, cap);
+    const spilledPrimary = primaries.slice(cap);
+    const regularSlots = Math.max(0, cap - keptPrimary.length);
+    const keptRegular = regular.slice(0, regularSlots);
+    const spilledRegular = regular.slice(regularSlots);
+    return {
+        visible: [...keptRegular, ...keptPrimary],
+        overflow: [...spilledRegular, ...spilledPrimary, ...explicitOverflow],
+    };
+}
+
+function toHeaderActions(header: Header): HeaderAction[] {
+    const out: HeaderAction[] = [];
+    if (header.search_scope) {
+        out.push({
+            id: '__search',
+            label: t('web.search.submit'),
+            icon: '__search',
+            href: `/search?kind=${encodeURIComponent(header.search_scope)}`,
+            external: false,
+            emphasis: 'icon',
+            ui: 'page-header-search',
+        });
+    }
+    for (const item of header.actions ?? []) {
+        const href = hrefOf(item);
+        if (!href) continue;
+        out.push({
+            id: item.id,
+            label: labelOf(item),
+            icon: item.icon ?? null,
+            href,
+            external: isExternal(item),
+            emphasis: item.emphasis ?? 'default',
+            ui: href === '/groups/new' ? 'group-create' : undefined,
+        });
+    }
+    return out;
+}
+
+export function PageHeader(props: { header: Header }): JSX.Element {
+    const location = useLocation();
+    const title = () => labelFor(props.header.title, props.header.title_key);
+    const coverSrc = () => props.header.cover_image ?? branding()?.images?.cover ?? null;
+    const coverHidden = () => props.header.cover_hidden_on?.join(' ') || undefined;
+    const titleHidden = () => props.header.title_hidden_on?.join(' ') || undefined;
+    const crumbs = () => props.header.breadcrumbs ?? [];
+    const tabs = () => props.header.tabs ?? [];
+    const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(props.header), props.header.actions_max_visible ?? 3));
+
+    const overflowEntries = (): MenuEntry[] =>
+        partitioned().overflow.map((a) => ({
+            kind: 'action',
+            value: a.id,
+            label: a.label,
+            icon: a.icon && a.icon !== '__search' ? () => <Icon name={a.icon} /> : undefined,
+        }));
+
+    const onOverflowSelect = (value: string) => {
+        const action = partitioned().overflow.find((a) => a.id === value);
+        if (!action) return;
+        if (action.external) window.open(action.href, '_blank', 'noopener,noreferrer');
+        else navigate(action.href);
+    };
+
+    const showRow = () => props.header.title_visible || partitioned().visible.length > 0 || partitioned().overflow.length > 0;
+
+    return (
+        <header class="page-head" data-ui="page-header" data-section={props.header.section ?? undefined} data-vt-skip="">
+            <Show when={props.header.cover_visible}>
+                <div class="page-cover" data-ui="page-cover" data-hidden-on={coverHidden()} aria-hidden="true">
+                    <Show when={coverSrc()}>{(src) => <img src={src()} alt="" />}</Show>
+                </div>
+            </Show>
+
+            <Show when={showRow()}>
+                <div class="page-head-row" data-hidden-on={!partitioned().visible.length && !partitioned().overflow.length ? titleHidden() : undefined}>
+                    <Show when={props.header.title_visible}>
+                        <div class="page-head-lead" data-hidden-on={titleHidden()}>
+                            <Show when={props.header.icon}>
+                                {(name) => (
+                                    <span class="page-head-icon" aria-hidden="true">
+                                        <Icon name={name()} />
+                                    </span>
+                                )}
+                            </Show>
+                            <Show
+                                when={crumbs().length > 0}
+                                fallback={<h1 class="page-head-title">{title()}</h1>}
+                            >
+                                <nav class="page-head-crumbs" aria-label={t('web.page.breadcrumbs')}>
+                                    <For each={crumbs()}>
+                                        {(crumb, i) => {
+                                            const text = () => labelFor(crumb.label, crumb.label_key);
+                                            const last = () => i() === crumbs().length - 1;
+                                            return (
+                                                <>
+                                                    <Show when={i() > 0}>
+                                                        <span class="page-head-crumb-sep" aria-hidden="true">/</span>
+                                                    </Show>
+                                                    <Show
+                                                        when={!last() && crumb.path}
+                                                        fallback={<h1 class="page-head-title">{text()}</h1>}
+                                                    >
+                                                        {(path) => (
+                                                            <a class="page-head-crumb" href={path()}>
+                                                                {text()}
+                                                            </a>
+                                                        )}
+                                                    </Show>
+                                                </>
+                                            );
+                                        }}
+                                    </For>
+                                </nav>
+                            </Show>
+                        </div>
+                    </Show>
+
+                    <Show when={partitioned().visible.length > 0 || partitioned().overflow.length > 0}>
+                        <div class="page-head-actions" data-ui="page-header-actions">
+                            <For each={partitioned().visible}>
+                                {(action) => {
+                                    const cls = () =>
+                                        action.emphasis === 'primary'
+                                            ? 'button primary small'
+                                            : action.emphasis === 'icon'
+                                              ? 'button small icon'
+                                              : 'button small';
+                                    return (
+                                        <a
+                                            href={action.href}
+                                            class={cls()}
+                                            aria-label={action.emphasis === 'icon' ? action.label : undefined}
+                                            data-ui={action.ui ?? 'page-header-action'}
+                                            data-emphasis={action.emphasis}
+                                            target={action.external ? '_blank' : undefined}
+                                            rel={action.external ? 'noopener noreferrer' : undefined}
+                                        >
+                                            <Show when={action.icon === '__search'}>
+                                                <SearchIcon />
+                                            </Show>
+                                            <Show when={action.icon && action.icon !== '__search' ? action.icon : null}>
+                                                {(name) => <Icon name={name()} />}
+                                            </Show>
+                                            <Show when={action.emphasis !== 'icon'}>
+                                                <span>{action.label}</span>
+                                            </Show>
+                                        </a>
+                                    );
+                                }}
+                            </For>
+                            <Show when={partitioned().overflow.length > 0}>
+                                <OnIntent
+                                    load={() => import('../ui/menu')}
+                                    arrows
+                                    button={(on) => (
+                                        <button
+                                            type="button"
+                                            class="button small icon"
+                                            aria-label={t('web.nav.more')}
+                                            aria-haspopup="menu"
+                                            aria-expanded="false"
+                                            data-ui="page-header-more"
+                                            {...on}
+                                        >
+                                            <Icon name="ellipsis" />
+                                        </button>
+                                    )}
+                                >
+                                    {(m, focus) => (
+                                        <m.Menu
+                                            label={t('web.nav.more')}
+                                            pendingLabel={t('web.working')}
+                                            triggerClass="button small icon"
+                                            trigger={<Icon name="ellipsis" />}
+                                            entries={overflowEntries()}
+                                            onAction={onOverflowSelect}
+                                            openOnMount={focus}
+                                        />
+                                    )}
+                                </OnIntent>
+                            </Show>
+                        </div>
+                    </Show>
+                </div>
+            </Show>
+
+            <Show when={tabs().length > 0}>
+                <nav
+                    class="page-head-tabs"
+                    data-ui="page-header-tabs"
+                    data-vt-skip=""
+                    data-variant={props.header.tabs_variant}
+                    data-size={props.header.tabs_size}
+                    aria-label={title() || t('web.page.sections')}
+                >
+                    <div class="u-tabs" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
+                        <For each={tabs()}>
+                            {(item: MenuItem) => {
+                                const href = () => hrefOf(item) ?? '/';
+                                const ext = () => isExternal(item);
+                                return (
+                                    <a
+                                        href={href()}
+                                        class="u-tab"
+                                        aria-current={isTabCurrent(location.pathname, href()) ? 'page' : undefined}
+                                        data-ui="page-tab"
+                                        target={ext() ? '_blank' : undefined}
+                                        rel={ext() ? 'noopener noreferrer' : undefined}
+                                    >
+                                        <Show when={item.icon}>{(name) => <Icon name={name()} />}</Show>
+                                        <span>{labelOf(item)}</span>
+                                    </a>
+                                );
+                            }}
+                        </For>
+                    </div>
+                </nav>
+            </Show>
+        </header>
+    );
+}

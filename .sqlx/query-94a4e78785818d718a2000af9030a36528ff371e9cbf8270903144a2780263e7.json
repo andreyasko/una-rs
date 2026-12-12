@@ -1,27 +1,27 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", uri, layout AS \"layout: Layout\", title, title_key, visible_to, submenu, design FROM pages",
+  "query": "SELECT uri, system, layout AS \"layout: Layout\", title, title_key, visible_to,\n                  section, submenu, actions_menu, icon, cover_media_id AS \"cover_media_id: Id\", design\n           FROM pages WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "pages",
-            "name": "id"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
         "name": "uri",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "pages",
             "name": "uri"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "system"
           }
         }
       },
@@ -83,6 +83,17 @@
       },
       {
         "ordinal": 6,
+        "name": "section",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "submenu",
         "type_info": "Text",
         "origin": {
@@ -93,7 +104,40 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
+        "name": "actions_menu",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "actions_menu"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "icon",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "cover_media_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pages",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "design",
         "type_info": "Jsonb",
         "origin": {
@@ -105,7 +149,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -115,8 +161,12 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
+      true,
       false
     ]
   },
-  "hash": "6dd8250001625d5c87540a97f8cc73eee2c369d7276c2c0f50c516dbcc4c4b28"
+  "hash": "94a4e78785818d718a2000af9030a36528ff371e9cbf8270903144a2780263e7"
 }

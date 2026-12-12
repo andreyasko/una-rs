@@ -76,7 +76,8 @@ impl ViewerMarks {
             }
             Ok::<_, una_core::Error>((favorites, votes))
         };
-        let (reactions, (favorites, votes)) = futures::try_join!(reactions_of(state, me, ids), marks)?;
+        let (reactions, (favorites, votes)) =
+            futures::try_join!(reactions_of(state, me, ids), marks)?;
         Ok(Self::from_parts(state, ctx, reactions, favorites, votes))
     }
 

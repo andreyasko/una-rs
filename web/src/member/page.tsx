@@ -59,6 +59,7 @@ import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown
 import { arrive, drawsLater, settled } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
+import { PageHeader } from './page-header';
 import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
@@ -80,11 +81,14 @@ const GroupSection = lazy(patient(() => import('../groups/screen').then((m) => (
  * (`/groups/7/members`) are their page's, which stays as it is between its sections, header and all
  * (docs/web-member-groups.md, "One page per group").
  */
+const isDiscussionsBrowse = (path: string) =>
+    path === '/discussions' || path === '/discussions/popular' || path === '/discussions/unanswered';
+
 const pageFor = (at: string): string => {
     const [path, query] = at.split('?');
-    if (path === '/discussions' && query) {
+    if (path && isDiscussionsBrowse(path) && query) {
         const category = new URLSearchParams(query).get('category');
-        if (category) return `/discussions?category=${encodeURIComponent(category)}`;
+        if (category) return `${path}?category=${encodeURIComponent(category)}`;
     }
     return groupSectionAt(path!)?.page ?? (sectionAt(path!, '')?.page ?? path!);
 };
@@ -274,7 +278,7 @@ const sameSlots = (a: ResolvedPage, b: ResolvedPage) =>
             ca.blocks.length === cb.blocks.length &&
             ca.blocks.every((ba, bi) => {
                 const bb = cb.blocks[bi]!;
-                return ba.id === bb.id && ba.kind === bb.kind && (ba.error ?? null) === (bb.error ?? null);
+                return ba.kind === bb.kind && (ba.error ?? null) === (bb.error ?? null);
             })
         );
     });
@@ -309,9 +313,13 @@ function Answered(props: { me: Me }): JSX.Element {
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
             const cur = state();
-            // When switching categories on /discussions with the same block layout, keep <View> mounted so
-            // both Categories and DiscussionList (including its sort bar) stay mounted and only the rows update.
-            if (cur.page && cur.page.uri === '/discussions' && next.page!.uri === '/discussions' && sameSlots(cur.page, next.page!)) {
+            // When switching tabs or categories within the same section and matching block slots, keep <View>
+            // mounted so the page header, categories sidebar, and sort controls stay motionless while rows update.
+            const sameSection =
+                cur.page &&
+                ((cur.page.uri === next.page!.uri && isDiscussionsBrowse(cur.page.uri)) ||
+                    (!!cur.page.header?.section && cur.page.header.section === next.page!.header?.section));
+            if (sameSection && sameSlots(cur.page!, next.page!)) {
                 setLatest(next.page);
                 setState({ ...cur, path: next.path, held: next.held });
             } else {
@@ -415,8 +423,14 @@ function Answered(props: { me: Me }): JSX.Element {
             if (held) setState(next);
             // After the feed's copy's transition: drawn sooner, the page would skip it for one of its own.
             if (!fromStore(next.path, held ? settled() : undefined)) {
-                const sameDiscussions = state().page?.uri === '/discussions' && next.path.split('?')[0] === '/discussions';
-                if (!held && !sameDiscussions) setState(next);
+                const targetPath = next.path.split('?')[0] ?? '';
+                const curPage = state().page;
+                const inSectionTabs = (curPage?.header?.tabs ?? []).some(
+                    (tab) => tab.target.type === 'route' && tab.target.path.replace(/\/+$/, '') === targetPath.replace(/\/+$/, ''),
+                );
+                const sameSectionBrowse =
+                    inSectionTabs || (isDiscussionsBrowse(curPage?.uri ?? '') && isDiscussionsBrowse(targetPath));
+                if (!held && !sameSectionBrowse) setState(next);
                 ask(next.path);
             }
         }
@@ -580,7 +594,16 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return (block !== about.block && !block.error && block.data != null && fromBlock(block.kind, block.data)) || about.shown;
     });
     const missing = () => (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
-    const named = props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : '');
+    const currentPage = () => props.latest() ?? props.page;
+    const named = () => {
+        const p = currentPage();
+        return p.title || (p.title_key && has(p.title_key) ? t(p.title_key) : '');
+    };
+    const header = createMemo(() => currentPage().header ?? null, {
+        equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
+    const hasHeaderCreate = () =>
+        (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
     const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
@@ -589,10 +612,14 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return groupOf(g.id) ?? g;
     };
     // A section names the tab itself (groups/screen.tsx).
-    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : named);
+    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : named());
     // The home is named by who is signed in (member-home.tsx), as before.
     if (!home) useTitle(title);
-    const headed = !!about || home || props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
+    const headed = () =>
+        !!about ||
+        home ||
+        !!header()?.title_visible ||
+        props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
     const hasSide = side.length > 0 || home;
     // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
@@ -609,7 +636,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -646,32 +673,59 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         // The timeline stays as it was left while a section is shown, so coming back to it finds the same place.
         return <div class="profile-timeline" hidden={!!section()}>{blockView(b, main)}</div>;
     };
-    const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;
-    const gapHidden = () => props.page.design?.gap_hidden_on?.join(' ') || undefined;
+    const padHidden = () => currentPage().design?.padding_hidden_on?.join(' ') || undefined;
+    const gapHidden = () => currentPage().design?.gap_hidden_on?.join(' ') || undefined;
+    const leftBlocks = props.page.cells.filter((c) => c.name === 'left').flatMap((c) => c.blocks as Block[]).filter((b) => !b.error && b.data != null);
+    const rightBlocks = props.page.cells.filter((c) => c.name === 'right').flatMap((c) => c.blocks as Block[]).filter((b) => !b.error && b.data != null);
+    const effectiveLayout = () => {
+        if (props.page.layout === 'three_columns' && (leftBlocks.length || rightBlocks.length)) return 'three_columns';
+        if (hasSide) return props.page.layout === 'sidebar_left' ? 'sidebar_left' : 'sidebar_right';
+        return 'single';
+    };
+    const effectiveWidth = () => {
+        const w = (currentPage().design as { width?: string } | undefined)?.width;
+        if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
+        const l = effectiveLayout();
+        return l === 'single' ? 'narrow' : l === 'three_columns' ? 'wide' : 'standard';
+    };
+    const sticky = () => ((currentPage().design as { sticky_columns?: boolean } | undefined)?.sticky_columns === false ? 'false' : 'true');
     return (
         <Show when={!missing()} fallback={<Missing known={itemGone(id) || itemKnown(id) || !!about?.shown} />}>
             <div
-                class={`page member-page${hasSide ? '' : ' narrow'}`}
+                class="page layout-page member-page"
                 data-ui="member-page"
                 data-uri={props.page.uri}
-                data-layout={hasSide ? (props.page.layout === 'sidebar_left' ? 'sidebar_left' : 'sidebar_right') : 'single'}
+                data-layout={effectiveLayout()}
+                data-width={effectiveWidth()}
+                data-sticky={sticky()}
                 data-pad-hidden={padHidden()}
                 data-gap-hidden={gapHidden()}
             >
-                <Show when={!headed}>
-                    <h1 class="visually-hidden">{named}</h1>
+                <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
+                <Show when={!headed()}>
+                    <h1 class="visually-hidden">{named()}</h1>
                 </Show>
                 <Show when={home}>
                     <div class="member-top">
                         <MemberHome me={props.me} />
                     </div>
                 </Show>
-                <div class="member-main">
+                <Show when={effectiveLayout() === 'three_columns' && leftBlocks.length}>
+                    <aside class="layout-left member-side">
+                        <For each={leftBlocks}>{(b) => render(b, false)}</For>
+                    </aside>
+                </Show>
+                <div class="layout-main member-main">
                     <For each={blocksOf(props.page, false)}>{(b) => render(b, true)}</For>
                 </div>
-                <Show when={side.length}>
-                    <aside class="member-side">
+                <Show when={effectiveLayout() !== 'three_columns' && side.length}>
+                    <aside class="layout-side member-side">
                         <For each={side}>{(b) => render(b, false)}</For>
+                    </aside>
+                </Show>
+                <Show when={effectiveLayout() === 'three_columns' && rightBlocks.length}>
+                    <aside class="layout-right member-side">
+                        <For each={rightBlocks}>{(b) => render(b, false)}</For>
                     </aside>
                 </Show>
             </div>
@@ -695,6 +749,7 @@ function BlockView(props: {
     newest: () => Block;
     main: boolean;
     hasSide: boolean;
+    hasHeaderCreate?: boolean;
     item: string;
     shown: Shown | null;
     about: Shown | null;
@@ -721,7 +776,7 @@ function BlockView(props: {
     if (b.kind === 'groups.list' && props.main) {
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact }} /> : null}>
-                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} />
+                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} hasHeaderCreate={props.hasHeaderCreate} />
             </Loading>
         );
     }
@@ -770,5 +825,5 @@ function BlockView(props: {
         );
     }
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} basePath={location.pathname} /> : null;
 }

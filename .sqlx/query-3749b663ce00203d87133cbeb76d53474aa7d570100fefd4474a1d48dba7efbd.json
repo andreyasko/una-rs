@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO page_sections (name, title, title_key, icon, submenu, actions_menu, cover_media_id, design)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         ON CONFLICT (name) DO UPDATE SET\n            title = EXCLUDED.title,\n            title_key = EXCLUDED.title_key,\n            icon = EXCLUDED.icon,\n            submenu = EXCLUDED.submenu,\n            actions_menu = EXCLUDED.actions_menu,\n            cover_media_id = EXCLUDED.cover_media_id,\n            design = EXCLUDED.design,\n            updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3749b663ce00203d87133cbeb76d53474aa7d570100fefd4474a1d48dba7efbd"
+}

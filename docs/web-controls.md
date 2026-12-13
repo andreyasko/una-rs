@@ -164,6 +164,8 @@ Ask what the choice changes (UI SDK's
   every tab. `capsule` is the default everywhere: a page's sections (the page
   header's tabs, a group's), a card's panels, Studio's, search's kinds. The
   chosen capsule is the accent's soft fill and its strong text, with no edge.
+  A pressed toggle button or chip (Like, a filter) keeps its accent edge: the
+  edge says it's on and can be turned off, which a chosen tab never is.
   `underline` stays for a section an admin sets to it in Studio.
   `sm` is for tabs inside a card or a panel. A tab may have an icon before its
   label and a count after it (`.u-tab-count`).

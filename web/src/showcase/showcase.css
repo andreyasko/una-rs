@@ -317,7 +317,6 @@
 @media (hover: hover) {
     .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); }
 }
-.tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'] .u-tab:active { background: var(--chip-press); }
 .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule']:not([data-has-indicator]) .u-tab[aria-selected='true'] { background: var(--accent-soft); }
 .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'][data-has-indicator] .u-tab[aria-selected='true'] { background: transparent; }
 .tab-lab-stage[data-shape='rounded'] .u-tabs[data-variant='capsule'] .u-tab { border-radius: var(--radius-control-sm); }
@@ -339,7 +338,6 @@
 @media (hover: hover) {
     .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:hover::before { background: var(--chip-hover); }
 }
-.tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:active::before { background: var(--chip-press); }
 
 @media (prefers-reduced-motion: reduce) {
     .tab-lab-stage .nav-indicator[data-ready], .tab-lab-stage .u-tab, .tab-lab-stage .u-tab::before { transition: none; }

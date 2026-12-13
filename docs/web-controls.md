@@ -173,17 +173,18 @@ Ask what the choice changes (UI SDK's
   open first, so they stay plain links that the router follows, and the
   current one is `aria-current="page"`. UI SDK's route tabs would load its
   tabs on those pages and make the whole page a tab panel.
-- **Only the mark moves.** When the choice changes, the sliding mark is the
-  one thing that changes. The chosen capsule keeps its own fill under the
-  mark, and the mark is drawn between a tab's fill and its words. The words
+- **Only the mark moves.** When the choice changes, the tab chosen drops its
+  grey at once and the sliding mark fills it: the mark is the chosen tab's
+  only colour, never laid over a grey of its own. The mark is drawn between a
+  tab's fill and its words. Without a slide, the chosen tab fades from its
+  hover grey to the accent. The words
   change colour on the mark's clock: 300 ms, `cubic-bezier(0.2, 0, 0, 1)`,
   which eases in, so the first frames don't jump. Before this, each tab's fill
   faded while the mark slid under it, and a quick curve moved most of the way
   in two frames; the two read as a flicker. A press keeps the hover fill (no
-  darker step) and shrinks the tab a little, as a button does; the tab keeps
-  that fill until the mark has covered it. The capsule mark is solid, the soft
-  accent laid on the surface, so the chosen tab reads as the accent badge does
-  and never as the accent over a grey tab, also while it slides over others.
+  darker step) and shrinks the tab a little, as a button does. The capsule
+  mark is solid, the soft accent laid on the surface, so it reads as the
+  accent badge does, also while it slides over other tabs.
 - **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in

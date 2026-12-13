@@ -586,15 +586,15 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 
 /*
  * With a sliding mark (app/indicator.ts: `line` under underline tabs, `side-line` beside vertical ones, `chip` over
- * capsules), the mark alone changes when the choice does: the chosen capsule keeps its fill under the mark, and a
- * tab is no layer of its own, so the mark is drawn between its fill and its words.
+ * capsules), the mark marks the choice: a tab is no layer of its own, so the mark is drawn between its fill and its
+ * words.
  */
 .u-tabs[data-has-indicator] > .u-tab { z-index: auto; }
 .u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { border-color: transparent; }
-.u-tabs[data-variant='capsule'][data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
-/* The tab just chosen keeps its hover fill until the mark has covered it: dropping to the resting fill on release,
- * before the mark arrives, reads as a flicker. */
-.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { transition-delay: 0s, var(--ind-dur), var(--ind-dur), 0s; }
+.u-tabs[data-variant='capsule'][data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { background: transparent; }
+/* The tab chosen drops its grey at once, and the mark slides in to fill it: the mark is the chosen tab's only colour,
+ * never laid over a grey of its own. */
+.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { transition: color var(--ind-dur) var(--ind-ease), scale var(--dur-fast) ease-out; }
 
 /* Vertical tabs: a column, the line beside the tabs rather than under them. */
 .u-tabs[data-orientation='vertical'] { flex-direction: column; align-items: stretch; overflow: visible; }

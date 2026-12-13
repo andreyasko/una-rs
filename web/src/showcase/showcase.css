@@ -283,7 +283,6 @@
 .tab-lab-stage[data-motion='before'] .u-tabs[data-has-indicator] > .u-tab { z-index: 1; }
 .tab-lab-stage[data-motion='before'] .u-tabs[data-variant='capsule'][data-has-indicator] .u-tab[aria-selected='true'] { background: transparent; }
 .tab-lab-stage[data-motion='before'] .u-tab { transition: color 150ms var(--ease), background 150ms var(--ease), border-color 150ms var(--ease); }
-.tab-lab-stage[data-motion='before'] .u-tabs[data-has-indicator] .u-tab[aria-selected='true'] { transition-delay: 0s; }
 .tab-lab-stage[data-motion='before'] .u-tabs[data-variant='capsule'] .u-tab:active { background: var(--chip-press); scale: none; }
 .tab-lab-stage[data-motion='spring'] .u-tabs {
     --ind-dur: 450ms;

@@ -257,3 +257,6 @@
 .ui-ref-summary td:first-child { white-space: nowrap; }
 .ui-ref-heading { margin: var(--space-2) 0 0; font-size: var(--text-s); }
 .ui-ref-open { margin: 0; padding-inline-start: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }
+
+/* /ui/tabs: every tab bar in the app, read row by row. */
+.ui-inventory :is(th, td) { text-align: start; vertical-align: top; }

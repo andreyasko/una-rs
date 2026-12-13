@@ -6,14 +6,31 @@
  *
  * `data-ui` marks the parts for tests: `tabs`, `tab` with `data-value`,
  * `tab-panel`.
+ *
+ * Tabs are for content: each tab has a panel of its own (Settings and
+ * Revisions). To pick one value for the same content (a sort, a view, a
+ * setting) use `Segmented`, a radio group. Tabs that are pages are links in a
+ * `<nav>` with the same classes (`.u-tabs`, controls.css) and no UI SDK
+ * (docs/web-controls.md, "Tabs and segmented controls").
  */
-import { createEffect, createSignal, For, onCleanup } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Tabs as Root, TabsList, TabsPanel, TabsTab } from '@ui-sdk/solid/tabs';
 import { attachIndicator, type IndicatorHandle } from '../app/indicator';
 import './ui.css';
 
-export type Tab = { value: string; label: string; panel: () => JSX.Element };
+export type Tab = {
+    value: string;
+    label: string;
+    panel: () => JSX.Element;
+    /** A decorative icon before the label. */
+    icon?: () => JSX.Element;
+    /** A number after the label, as a profile's Followers. */
+    count?: number;
+};
+
+/** `underline` for a page's sections and a card's panels; `capsule` where tabs sit among other controls. */
+export type TabsVariant = 'underline' | 'capsule';
 
 export function Tabs(props: {
     /** The list's accessible name. */
@@ -22,12 +39,16 @@ export function Tabs(props: {
     value?: string;
     defaultValue?: string;
     onChange?: (value: string) => void;
+    variant?: TabsVariant;
+    /** `sm` for tabs inside a card or a panel. */
+    size?: 'md' | 'sm';
 }): JSX.Element {
     const initial = props.value ?? props.defaultValue ?? props.tabs[0]?.value ?? '';
     const [active, setActive] = createSignal(initial);
     const [dir, setDir] = createSignal<'forward' | 'back' | undefined>(undefined);
     let indicator: IndicatorHandle | undefined;
 
+    const variant = (): TabsVariant => props.variant ?? 'underline';
     const indexOf = (v: string) => props.tabs.findIndex((t) => t.value === v);
 
     const switchTo = (next: string) => {
@@ -55,7 +76,7 @@ export function Tabs(props: {
 
     const mountList = (el: HTMLElement) => {
         indicator?.destroy();
-        indicator = attachIndicator(el, 'line');
+        indicator = attachIndicator(el, variant() === 'capsule' ? 'chip' : 'line');
     };
 
     return (
@@ -71,11 +92,19 @@ export function Tabs(props: {
                 props.onChange?.(next);
             }}
         >
-            <TabsList class="ui-tab-list" aria-label={props.label} ref={mountList}>
+            <TabsList class="u-tabs" data-variant={variant()} data-size={props.size === 'sm' ? 'sm' : undefined} aria-label={props.label} ref={mountList}>
                 <For each={props.tabs}>
                     {(tab) => (
-                        <TabsTab class="ui-tab" data-ui="tab" data-value={tab.value} value={tab.value}>
-                            {tab.label}
+                        <TabsTab class="u-tab" data-ui="tab" data-value={tab.value} value={tab.value}>
+                            {tab.icon?.()}
+                            <span>{tab.label}</span>
+                            <Show when={tab.count !== undefined}>
+                                <span class="u-tab-count">
+                                    <span class="visually-hidden"> (</span>
+                                    {tab.count}
+                                    <span class="visually-hidden">)</span>
+                                </span>
+                            </Show>
                         </TabsTab>
                     )}
                 </For>

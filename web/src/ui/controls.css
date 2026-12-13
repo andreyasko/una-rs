@@ -520,6 +520,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .u-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A tab is a <button> (panels, ui/tabs.tsx) or an <a> (pages): neither brings its own box. */
+.u-tab { margin: 0; padding-block: 0; }
+.u-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .u-tab > svg { flex: none; inline-size: var(--tab-icon, 18px); block-size: var(--tab-icon, 18px); }
 
 /* Variant 1: Underline tabs (default for section subpages). */
@@ -574,6 +577,10 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
     background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
 }
+
+/* With a sliding indicator (app/indicator.ts: `line` under underline tabs, `chip` behind capsules), it marks the current tab. */
+.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { border-color: transparent; }
+.u-tabs[data-variant='capsule'][data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { background: transparent; }
 
 /* Consolidated Page Header: optional cover band, line 1 (icon + title/breadcrumb + actions), line 2 (submenu tabs). */
 .page-head { display: grid; gap: var(--space-3); min-inline-size: 0; }

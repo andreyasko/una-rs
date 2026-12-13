@@ -108,21 +108,8 @@
     background: var(--surface); border-block-start: 1px solid var(--line);
 }
 
-/* Tabs. */
-.ui-tab-list { display: flex; flex-wrap: nowrap; gap: var(--space-1); border-block-end: 1px solid var(--line); margin-block-end: var(--space-4); overflow-x: auto; scrollbar-width: none; max-inline-size: 100%; contain: inline-size; }
-.ui-tab-list::-webkit-scrollbar { display: none; }
-.ui-tab-list.ui-tab-bar { margin-block-end: 0; }
-.ui-tab {
-    position: relative; flex: none; text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap;
-    font: inherit; font-size: var(--text-s); font-weight: 500; color: var(--muted); background: none; border: 0; padding: var(--space-2) var(--space-3); cursor: pointer;
-    border-block-end: 2px solid transparent; margin-block-end: -1px; border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-    transition: color var(--dur-fast), border-color var(--dur-fast);
-}
-.ui-tab:hover { color: var(--fg); }
-/* Current, as UNA's: accent words over a 2 px step-500 line. */
-.ui-tab:is([data-selected], [aria-current='page']) { color: var(--accent-strong); border-block-end-color: var(--accent-500); }
-.ui-tab-list[data-has-indicator] .ui-tab:is([data-selected], [aria-current='page']) { border-block-end-color: transparent; }
-.ui-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Tabs (tabs.tsx): the list is `.u-tabs` (controls.css); its panels sit under it. */
+.ui-tabs > .u-tabs { margin-block-end: var(--space-4); }
 .ui-tab-panel:focus-visible { outline-offset: 4px; }
 
 /* Toolbar & icon toggle groups. */
@@ -191,10 +178,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast { transition: none; }
+    .ui-popup, .ui-backdrop, .ui-dialog, .ui-toast { transition: none; }
     .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
 }
-:root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-tab, .ui-toast) { transition: none; }
+:root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-toast) { transition: none; }
 :root[data-motion='reduce'] .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
 
 /* The grid (grid.tsx): a table that scrolls sideways inside its box, the first column held at the start. */

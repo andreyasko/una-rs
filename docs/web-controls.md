@@ -138,6 +138,46 @@ social bar's buttons are muted until pressed; the bar's search button is as
 wide as it has room for). Its border, corners, padding, height and type size
 don't.
 
+## Tabs and segmented controls
+
+Both are a row where one item is chosen, and they are not interchangeable.
+Ask what the choice changes (UI SDK's
+[Tabs](https://ui-sdk.dev/docs/solid/components/tabs) and
+[Segmented Control](https://ui-sdk.dev/docs/solid/components/segmented-control)):
+
+- **Tabs** switch between content that shares one place. Each tab has its own
+  content: a panel (Studio's Settings and Revisions) or a page (a profile's
+  Timeline, About and Followers). Screen readers hear tabs and a panel, or a
+  navigation with the current page.
+- **A segmented control** sets one value for the same content: a sort
+  (Created or Commented), a view (Full or Compact), a filter (All or Mine), a
+  setting. It is a radio group with a few options and one tab stop, and it
+  can be part of a form.
+
+| | Tabs, panels | Tabs, pages | Segmented control |
+| --- | --- | --- | --- |
+| Use | `Tabs` (`ui/tabs.tsx`, `@ui-sdk/solid/tabs`) | `<nav>` of `<a class="u-tab">`, the current one `aria-current="page"` | `Segmented` (`ui/segmented.tsx`) |
+| Looks | `variant`: `underline` (default) or `capsule`; `size="sm"` | `class="u-tabs" data-variant data-size` | A track with a thumb that slides |
+| Marks the choice | A line (`underline`) or a soft accent capsule (`capsule`) that slides to it | The same, with `data-vt-nav data-vt-indicator="line"` or `"chip"` | The thumb |
+
+- **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
+  every tab. `underline` is the default, for a page's sections and a card's
+  panels. `capsule` is for tabs among other controls or on a busy surface.
+  `sm` is for tabs inside a card or a panel. A tab may have an icon before its
+  label and a count after it (`.u-tab-count`).
+- **Pages use links, not UI SDK.** Tabs that are pages are on pages guests
+  open first, so they stay plain links that the router follows, and the
+  current one is `aria-current="page"`. UI SDK's route tabs would load its
+  tabs on those pages and make the whole page a tab panel.
+- **A segmented control never looks like capsule tabs.** It's one track with
+  a thumb, never separate pills.
+- `/ui/tabs` shows both variants in both sizes, as panels and as pages, a
+  segmented control beside them, and every tab bar in the app against this
+  rule with what it becomes. Profile and group sections, search kinds, a
+  profile's content kinds, conversation details and the reactions list still
+  draw their own; Groups' All or Mine and the inbox's filters are segmented
+  controls drawn as chips.
+
 ## The guardrail
 
 `web/scripts/controls.mjs`, run by `npm run check-build` and over fixtures by

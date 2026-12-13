@@ -1,6 +1,6 @@
 /**
  * Sliding active-item indicator for navigators (`[data-vt-nav]`) and in-page
- * tabs (`.ui-tab-list`). Draws one absolutely positioned `<span class="nav-indicator">`
+ * tabs (`.u-tabs`, ui/tabs.tsx). Draws one absolutely positioned `<span class="nav-indicator">`
  * behind the active link or tab and moves it along the navigator's axis
  * whenever the active item changes, while snapping without travel on first
  * mount, resize, density change or sidebar fold.
@@ -42,7 +42,7 @@ function activeIn(host: HTMLElement): HTMLElement | null {
 
 /**
  * Attaches a sliding indicator to `nav` (idempotent: returns the existing handle
- * if already attached). Pass `kindOverride` for non-route tabs (`.ui-tab-list`)
+ * if already attached). Pass `kindOverride` for in-page tabs (ui/tabs.tsx)
  * that don't carry `data-vt-indicator`.
  */
 export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind): IndicatorHandle {

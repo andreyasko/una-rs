@@ -42,6 +42,10 @@ export function Tabs(props: {
     variant?: TabsVariant;
     /** `sm` for tabs inside a card or a panel. */
     size?: 'md' | 'sm';
+    /** `vertical` stacks the tabs (Up and Down move between them) with the line beside them. */
+    orientation?: 'horizontal' | 'vertical';
+    /** `false` marks the chosen tab in place, with no mark sliding to it. */
+    slide?: boolean;
 }): JSX.Element {
     const initial = props.value ?? props.defaultValue ?? props.tabs[0]?.value ?? '';
     const [active, setActive] = createSignal(initial);
@@ -49,6 +53,7 @@ export function Tabs(props: {
     let indicator: IndicatorHandle | undefined;
 
     const variant = (): TabsVariant => props.variant ?? 'underline';
+    const vertical = () => props.orientation === 'vertical';
     const indexOf = (v: string) => props.tabs.findIndex((t) => t.value === v);
 
     const switchTo = (next: string) => {
@@ -76,7 +81,7 @@ export function Tabs(props: {
 
     const mountList = (el: HTMLElement) => {
         indicator?.destroy();
-        indicator = attachIndicator(el, variant() === 'capsule' ? 'chip' : 'line');
+        indicator = attachIndicator(el, props.slide === false ? 'none' : variant() === 'capsule' ? 'chip' : vertical() ? 'side-line' : 'line');
     };
 
     return (
@@ -84,6 +89,7 @@ export function Tabs(props: {
             class="ui-tabs"
             data-ui="tabs"
             data-dir={dir()}
+            orientation={vertical() ? 'vertical' : 'horizontal'}
             value={props.value}
             defaultValue={props.defaultValue ?? props.tabs[0]?.value}
             onValueChange={(v: unknown) => {
@@ -92,7 +98,12 @@ export function Tabs(props: {
                 props.onChange?.(next);
             }}
         >
-            <TabsList class="u-tabs" data-variant={variant()} data-size={props.size === 'sm' ? 'sm' : undefined} aria-label={props.label} ref={mountList}>
+            <TabsList
+                class="u-tabs"
+                data-variant={variant()}
+                data-size={props.size === 'sm' ? 'sm' : undefined}
+                data-orientation={vertical() ? 'vertical' : undefined}
+                aria-label={props.label} ref={mountList}>
                 <For each={props.tabs}>
                     {(tab) => (
                         <TabsTab class="u-tab" data-ui="tab" data-value={tab.value} value={tab.value}>

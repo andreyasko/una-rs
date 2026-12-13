@@ -10,7 +10,7 @@
  * Reduced motion disables transitions in CSS (`app.css`, `ui.css`).
  */
 
-export type IndicatorKind = 'pill' | 'line' | 'top-line' | 'chip';
+export type IndicatorKind = 'pill' | 'line' | 'top-line' | 'side-line' | 'chip';
 
 export type IndicatorHandle = {
     /** Measures the current active item and updates the indicator (`animate` glides from the previous position). */
@@ -45,7 +45,7 @@ function activeIn(host: HTMLElement): HTMLElement | null {
  * if already attached). Pass `kindOverride` for in-page tabs (ui/tabs.tsx)
  * that don't carry `data-vt-indicator`.
  */
-export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind): IndicatorHandle {
+export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind | 'none'): IndicatorHandle {
     const existing = attached.get(nav);
     if (existing) return existing;
 
@@ -67,6 +67,8 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind):
 
     let hadActive = false;
     let ready = false;
+    let lastX = 0;
+    let lastY = 0;
     let readyFrame = 0;
 
     const arm = () => {
@@ -110,6 +112,16 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind):
         pill.style.setProperty('--ind-y', `${y}px`);
         pill.style.setProperty('--ind-w', `${iRect.width}px`);
         pill.style.setProperty('--ind-h', `${iRect.height}px`);
+        // Edges, for a mark that stretches (its leading edge first): `data-dir` says which way it moves.
+        pill.style.setProperty('--ind-s', `${x}px`);
+        pill.style.setProperty('--ind-e', `${x + iRect.width}px`);
+        pill.style.setProperty('--ind-t', `${y}px`);
+        pill.style.setProperty('--ind-b', `${y + iRect.height}px`);
+        if (shouldMove) pill.setAttribute('data-dir', x > lastX || (x === lastX && y > lastY) ? 'fwd' : 'back');
+        lastX = x;
+        lastY = y;
+        // The bundler turns `:dir()` into language selectors, so the side the line sits on is read here.
+        if (kind === 'side-line') pill.toggleAttribute('data-rtl', getComputedStyle(host).direction === 'rtl');
         if (kind === 'pill' || kind === 'chip') {
             pill.style.setProperty('--ind-r', getComputedStyle(active).borderRadius);
         }

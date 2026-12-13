@@ -169,6 +169,21 @@ Ask what the choice changes (UI SDK's
   open first, so they stay plain links that the router follows, and the
   current one is `aria-current="page"`. UI SDK's route tabs would load its
   tabs on those pages and make the whole page a tab panel.
+- **Only the mark moves.** When the choice changes, the sliding mark is the
+  one thing that changes. The chosen capsule keeps its own fill under the
+  mark, and the mark is drawn between a tab's fill and its words. The words
+  change colour on the mark's clock: 300 ms, `cubic-bezier(0.2, 0, 0, 1)`,
+  which eases in, so the first frames don't jump. Before this, each tab's fill
+  faded while the mark slid under it, and a quick curve moved most of the way
+  in two frames; the two read as a flicker.
+- **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
+  move between them). Underline tabs then have their line beside them on the
+  inline-start side (`side-line`). `slide={false}` marks the chosen tab in
+  place, with no sliding mark.
+- **The lab.** `/ui/tabs` has a tab lab for trying motions (spring, bounce,
+  stretch, crossfade), unfilled capsules, rounded corners, hover fills on
+  underline tabs, and vertical tabs before one becomes the default. Its
+  styles are in `showcase.css` until then.
 - **A segmented control never looks like capsule tabs.** It's one track with
   a thumb, never separate pills.
 - `/ui/tabs` shows both variants in both sizes, as panels and as pages, a

@@ -2,7 +2,7 @@
  * Tabs and segmented controls: which is which (docs/web-controls.md, "Tabs and segmented controls"), the two
  * looks tabs come in, and where each bar in the app stands.
  */
-import { createSignal, For } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Segmented } from '../../ui/segmented';
 import { Tabs, type Tab, type TabsVariant } from '../../ui/tabs';
@@ -169,6 +169,103 @@ function Bars(): JSX.Element {
     );
 }
 
+type Lab = {
+    variant: TabsVariant;
+    motion: 'before' | 'glide' | 'spring' | 'bounce' | 'stretch' | 'fade';
+    chrome: 'filled' | 'text';
+    shape: 'capsule' | 'rounded';
+    hover: 'none' | 'outside' | 'inside';
+    orientation: 'horizontal' | 'vertical';
+    size: 'md' | 'sm';
+};
+
+const GLIDE: Lab = { variant: 'capsule', motion: 'glide', chrome: 'filled', shape: 'capsule', hover: 'none', orientation: 'horizontal', size: 'md' };
+
+/** Named starting points: each changes one thing per choice (the mark, or the tab's own fill). */
+const PRESETS: { name: string; lab: Lab }[] = [
+    { name: 'Glide (new default)', lab: GLIDE },
+    { name: 'As it was', lab: { ...GLIDE, motion: 'before' } },
+    { name: 'Spring', lab: { ...GLIDE, motion: 'spring' } },
+    { name: 'Bounce', lab: { ...GLIDE, motion: 'bounce' } },
+    { name: 'Stretch', lab: { ...GLIDE, motion: 'stretch' } },
+    { name: 'Crossfade, no slide', lab: { ...GLIDE, motion: 'fade' } },
+    { name: 'Text pills', lab: { ...GLIDE, chrome: 'text' } },
+    { name: 'Sidebar', lab: { ...GLIDE, chrome: 'text', shape: 'rounded', orientation: 'vertical' } },
+    { name: 'Underline, padded hover', lab: { ...GLIDE, variant: 'underline', hover: 'inside' } },
+    { name: 'Underline, hover past the line', lab: { ...GLIDE, variant: 'underline', hover: 'outside' } },
+    { name: 'Underline, stretch', lab: { ...GLIDE, variant: 'underline', motion: 'stretch' } },
+    { name: 'Side line (side nav)', lab: { ...GLIDE, variant: 'underline', hover: 'inside', orientation: 'vertical' } },
+];
+
+const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
+
+/** Tries each motion, fill, shape and hover on live tabs before one becomes the default. */
+function TabLab(): JSX.Element {
+    const [lab, setLab] = createSignal<Lab>(GLIDE);
+    const set = <K extends keyof Lab>(key: K) => (v: string) => setLab({ ...lab(), [key]: v as Lab[K] });
+    const same = (a: Lab, b: Lab) => (Object.keys(a) as (keyof Lab)[]).every((k) => a[k] === b[k]);
+    const capsule = () => lab().variant === 'capsule';
+    return (
+        <div class="tab-lab">
+            <div class="tab-lab-presets" role="group" aria-label="Presets">
+                <For each={PRESETS}>
+                    {(p) => (
+                        <button type="button" class="button small ghost" aria-pressed={same(p.lab, lab()) ? "true" : "false"} onClick={() => void setLab(p.lab)}>
+                            {p.name}
+                        </button>
+                    )}
+                </For>
+            </div>
+            <div class="tab-lab-controls">
+                <Segmented label="Look" value={lab().variant} onValueChange={set('variant')} options={opts([['underline', 'Underline'], ['capsule', 'Capsule']])} />
+                <Segmented
+                    label="Motion"
+                    value={lab().motion}
+                    onValueChange={set('motion')}
+                    options={opts([['before', 'As it was'], ['glide', 'Glide'], ['spring', 'Spring'], ['bounce', 'Bounce'], ['stretch', 'Stretch'], ['fade', 'Crossfade']])}
+                />
+                <Show when={capsule()}>
+                    <Segmented label="Tabs not chosen" value={lab().chrome} onValueChange={set('chrome')} options={opts([['filled', 'Filled'], ['text', 'Text only']])} />
+                    <Segmented label="Shape" value={lab().shape} onValueChange={set('shape')} options={opts([['capsule', 'Capsule'], ['rounded', 'Rounded']])} />
+                </Show>
+                <Show when={!capsule()}>
+                    <Segmented label="Hover" value={lab().hover} onValueChange={set('hover')} options={opts([['none', 'None'], ['outside', 'Past the line'], ['inside', 'Padded tabs']])} />
+                </Show>
+                <Segmented label="Direction" value={lab().orientation} onValueChange={set('orientation')} options={opts([['horizontal', 'Horizontal'], ['vertical', 'Vertical']])} />
+                <Segmented label="Size" value={lab().size} onValueChange={set('size')} options={opts([['md', 'Regular'], ['sm', 'Small']])} />
+            </div>
+            {/* A new key mounts new tabs, so the mark starts over in the new look. */}
+            <For each={[JSON.stringify(lab())]}>
+                {() => (
+                    <div
+                        class="tab-lab-stage"
+                        data-motion={lab().motion}
+                        data-chrome={lab().chrome}
+                        data-shape={lab().shape}
+                        data-hover={lab().hover}
+                        data-orientation={lab().orientation}
+                    >
+                        <Tabs
+                            label="Tab lab"
+                            variant={lab().variant}
+                            size={lab().size === 'sm' ? 'sm' : undefined}
+                            orientation={lab().orientation}
+                            slide={lab().motion !== 'fade'}
+                            tabs={lab().size === 'sm' ? PANELS : LAB_TABS}
+                        />
+                    </div>
+                )}
+            </For>
+        </div>
+    );
+}
+
+const LAB_TABS: Tab[] = [
+    ...PLAIN,
+    { value: 'events', label: 'Upcoming events', panel: note('A longer label: the mark changes width as it moves.') },
+    { value: 'about', label: 'About', panel: note('A short one again.') },
+];
+
 export const TAB_SPECIMENS: SpecimenMeta[] = [
     {
         id: 'tabs-or-segmented',
@@ -178,6 +275,25 @@ export const TAB_SPECIMENS: SpecimenMeta[] = [
         source: '@ui-sdk/solid/tabs + segmented-control',
         tags: ['tabs', 'segmented', 'radio', 'filter', 'sort'],
         render: () => <WhichOne />,
+    },
+    {
+        id: 'tabs-lab',
+        section: 'tabs',
+        title: 'Tab lab',
+        description: 'Try each motion, fill, shape, hover and direction on live tabs. Presets set a few to start from.',
+        source: '@ui-sdk/solid/tabs',
+        tags: ['tabs', 'motion', 'vertical', 'sidebar', 'hover', 'stretch', 'spring'],
+        render: () => (
+            <Specimen
+                id="tabs-lab"
+                title="Tab lab"
+                description="Try each motion, fill, shape, hover and direction on live tabs, with the mouse and with the arrow keys. Presets set a few to start from; As it was is the look before this change."
+                source="@ui-sdk/solid/tabs"
+                tags={['tabs', 'motion', 'lab']}
+            >
+                <TabLab />
+            </Specimen>
+        ),
     },
     {
         id: 'tabs-underline',

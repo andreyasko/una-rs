@@ -591,6 +591,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-has-indicator] > .u-tab { z-index: auto; }
 .u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { border-color: transparent; }
 .u-tabs[data-variant='capsule'][data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
+/* The tab just pressed keeps its pressed fill while the mark travels to it, then settles under the mark: dropping to
+ * the resting fill on release, before the mark arrives, reads as a flicker. */
+.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { transition-delay: 0s, var(--ind-dur), var(--ind-dur); }
 
 /* Vertical tabs: a column, the line beside the tabs rather than under them. */
 .u-tabs[data-orientation='vertical'] { flex-direction: column; align-items: stretch; overflow: visible; }

@@ -13,14 +13,6 @@
 .group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .group-invitation { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-m); background: var(--accent-soft); }
 .group-invitation p { margin: 0; }
-/* The sections: links in a row, the current one marked, scrolled sideways on a narrow screen rather than wrapped. */
-.group-sections, .group-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--line); padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
-.group-sections::-webkit-scrollbar, .group-tabs::-webkit-scrollbar { display: none; }
-.group-sections a { flex: none; display: inline-flex; align-items: center; min-block-size: var(--control-md); padding: var(--space-1) var(--space-3); color: var(--muted); font-weight: 500; text-decoration: none; border-block-end: 2px solid transparent; margin-block-end: -5px; white-space: nowrap; transition: color var(--dur-fast); }
-.group-sections a:hover:not([aria-current='page']) { color: var(--fg); }
-.group-sections a[aria-current='page'], .group-sections a[aria-current='page']:hover { color: var(--accent-strong); font-weight: 500; border-block-end-color: var(--accent); }
-.group-sections[data-has-indicator] a[aria-current='page'], .group-sections[data-has-indicator] a[aria-current='page']:hover { border-block-end-color: transparent; color: var(--accent-strong); }
-.group-tabs { border-block-end: 0; flex-wrap: wrap; }
 .group-page { display: grid; gap: var(--space-4); }
 .group-section { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .group-about-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }

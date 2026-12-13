@@ -29,7 +29,7 @@ export type Tab = {
     count?: number;
 };
 
-/** `underline` for a page's sections and a card's panels; `capsule` where tabs sit among other controls. */
+/** `capsule` (the default): pills, the chosen one under a sliding accent fill; `underline`: words over a line. */
 export type TabsVariant = 'underline' | 'capsule';
 
 export function Tabs(props: {
@@ -52,7 +52,7 @@ export function Tabs(props: {
     const [dir, setDir] = createSignal<'forward' | 'back' | undefined>(undefined);
     let indicator: IndicatorHandle | undefined;
 
-    const variant = (): TabsVariant => props.variant ?? 'underline';
+    const variant = (): TabsVariant => props.variant ?? 'capsule';
     const vertical = () => props.orientation === 'vertical';
     const indexOf = (v: string) => props.tabs.findIndex((t) => t.value === v);
 

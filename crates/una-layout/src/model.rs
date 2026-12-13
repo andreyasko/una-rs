@@ -102,10 +102,10 @@ impl HeaderAudience {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TabVariant {
-    /// Bottom-indicator underline tabs over a full-width rule (section subpages).
-    #[default]
+    /// Words over a full-width rule, the current one over a line.
     Underline,
-    /// Soft rounded pill tabs (NEO-style / list-filter subpages).
+    /// Pills, the current one under an accent fill (the default).
+    #[default]
     Capsule,
 }
 

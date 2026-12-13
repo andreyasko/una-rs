@@ -256,11 +256,13 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                     class="page-head-tabs"
                     data-ui="page-header-tabs"
                     data-vt-skip=""
+                    data-vt-tabs=""
+                    data-vt-indicator={props.header.tabs_variant === 'underline' ? 'line' : 'chip'}
                     data-variant={props.header.tabs_variant}
                     data-size={props.header.tabs_size}
                     aria-label={title() || t('web.page.sections')}
                 >
-                    <div class="u-tabs" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
+                    <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
                         <For each={tabs()}>
                             {(item: MenuItem) => {
                                 const href = () => hrefOf(item) ?? '/';

@@ -3259,7 +3259,7 @@ async fn page_headers_inherit_sections_and_override(pool: PgPool) {
     assert_eq!(h["icon"], "messages-square");
     assert_eq!(h["title_visible"], true);
     assert_eq!(h["cover_visible"], false);
-    assert_eq!(h["tabs_variant"], "underline");
+    assert_eq!(h["tabs_variant"], "capsule");
     assert_eq!(h["tabs_size"], "md");
     assert_eq!(h["tabs"].as_array().unwrap().len(), 3);
     assert_eq!(h["actions"].as_array().unwrap().len(), 1);

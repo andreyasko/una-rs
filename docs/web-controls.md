@@ -157,12 +157,14 @@ Ask what the choice changes (UI SDK's
 | | Tabs, panels | Tabs, pages | Segmented control |
 | --- | --- | --- | --- |
 | Use | `Tabs` (`ui/tabs.tsx`, `@ui-sdk/solid/tabs`) | `<nav>` of `<a class="u-tab">`, the current one `aria-current="page"` | `Segmented` (`ui/segmented.tsx`) |
-| Looks | `variant`: `underline` (default) or `capsule`; `size="sm"` | `class="u-tabs" data-variant data-size` | A track with a thumb that slides |
-| Marks the choice | A line (`underline`) or a soft accent capsule (`capsule`) that slides to it | The same, with `data-vt-nav data-vt-indicator="line"` or `"chip"` | The thumb |
+| Looks | `variant`: `capsule` (default) or `underline`; `size="sm"` | `class="u-tabs" data-variant data-size` | A track with a thumb that slides |
+| Marks the choice | A soft accent capsule (`capsule`) or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="chip"` or `"line"` | The thumb |
 
 - **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
-  every tab. `underline` is the default, for a page's sections and a card's
-  panels. `capsule` is for tabs among other controls or on a busy surface.
+  every tab. `capsule` is the default everywhere: a page's sections (the page
+  header's tabs, a group's), a card's panels, Studio's, search's kinds. The
+  chosen capsule is the accent's soft fill and its strong text, with no edge.
+  `underline` stays for a section an admin sets to it in Studio.
   `sm` is for tabs inside a card or a panel. A tab may have an icon before its
   label and a count after it (`.u-tab-count`).
 - **Pages use links, not UI SDK.** Tabs that are pages are on pages guests
@@ -175,15 +177,17 @@ Ask what the choice changes (UI SDK's
   change colour on the mark's clock: 300 ms, `cubic-bezier(0.2, 0, 0, 1)`,
   which eases in, so the first frames don't jump. Before this, each tab's fill
   faded while the mark slid under it, and a quick curve moved most of the way
-  in two frames; the two read as a flicker.
+  in two frames; the two read as a flicker. A tab just pressed keeps its
+  pressed fill until the mark reaches it, then settles under it: dropping to
+  the resting fill on release, before the mark arrives, read as a flicker too.
 - **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in
   place, with no sliding mark.
 - **The lab.** `/ui/tabs` has a tab lab for trying motions (spring, bounce,
   stretch, crossfade), unfilled capsules, rounded corners, hover fills on
-  underline tabs, and vertical tabs before one becomes the default. Its
-  styles are in `showcase.css` until then.
+  underline tabs, and vertical tabs. Glide, the capsule's own motion, is the
+  default; the lab's other styles are in `showcase.css`.
 - **A segmented control never looks like capsule tabs.** It's one track with
   a thumb, never separate pills.
 - `/ui/tabs` shows both variants in both sizes, as panels and as pages, a

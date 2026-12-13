@@ -580,7 +580,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 .u-tabs[data-variant='capsule'] .u-tab:active { background: var(--chip-press); }
 .u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
-    background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
+    background: var(--accent-soft); color: var(--accent-strong);
 }
 
 /*

@@ -160,12 +160,12 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean })
                         </a>
                     </Show>
                 </div>
-                <nav class="group-tabs" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
-                    <a class="button chip" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
-                        {t('web.groups.list.all')}
+                <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
+                    <a class="u-tab" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
+                        <span>{t('web.groups.list.all')}</span>
                     </a>
-                    <a class="button chip" href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
-                        {t('web.groups.list.mine')}
+                    <a class="u-tab" href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
+                        <span>{t('web.groups.list.mine')}</span>
                     </a>
                 </nav>
             </section>

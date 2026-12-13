@@ -79,11 +79,13 @@ export function RowActions(props: {
     /** `a` shown as `after`: in its new state, or taken off the row. */
     const put = (a: RowAction, after: After) =>
         setActions((all) => (after === null || after === 'gone' ? all.filter((x) => x.action !== a.action) : all.map((x) => (x.action === a.action ? shown(x, after) : x))));
-    const nameLink = () => root?.closest('li')?.querySelector<HTMLElement>('a');
+    // The row's name: its first link a person can reach (a card's picture links too, kept out of the tab order).
+    const NAME = 'a:not([tabindex="-1"]):not([aria-hidden="true"])';
+    const nameLink = () => root?.closest('li')?.querySelector<HTMLElement>(NAME);
     /** The name of the row after this one, or before it: where focus goes when this one leaves. */
     const neighbour = () => {
         const li = root?.closest('li');
-        return (li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>('a') ?? null;
+        return (li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>(NAME) ?? null;
     };
 
     async function press(a: RowAction, fromMenu: boolean, asked = false) {

@@ -557,7 +557,7 @@ export async function outboxChecks(t) {
             for (let i = 0; i < 60 && !held; i++) await sleep(100);
             // The account menu's profiles: the organization, then "Switch anyway" (a change waits).
             await theirs.js(`${ui('menu-trigger')}.click()`);
-            const option = `[...document.querySelectorAll('[role="menuitemradio"]')].find((e) => e.textContent.includes(${JSON.stringify(`Outbox Co ${tag}`)}))`;
+            const option = `[...document.querySelectorAll('[role^="menuitem"]')].find((e) => e.textContent.includes(${JSON.stringify(`Outbox Co ${tag}`)}))`;
             await theirs.until(option, 5000);
             await theirs.js(`${option}.click()`);
             const asked = await theirs.until(`!!${ui('unsent-go')}`, 5000);

@@ -94,6 +94,9 @@ const routes: Route[] = [
     { path: '*path', component: Anywhere },
 ];
 
+/** How long the first paint waits for the navigation's code. */
+const NAV_WAIT_MS = 1000;
+
 function boot(app: HTMLElement) {
     let shown = false;
     const show = () => {
@@ -159,7 +162,9 @@ function boot(app: HTMLElement) {
         }
         return patiently(loadNavigation, failed);
     });
-    const navChunk = preloadNav();
+    // The rail comes with the page when its code is quick, but the page never waits on it longer than a moment:
+    // the chunk is asked for until it comes, and during a deploy that can be minutes (the frame draws the rail then).
+    const navChunk = Promise.race([preloadNav(), new Promise((done) => setTimeout(done, NAV_WAIT_MS))]);
     void Promise.all([words, nav, navChunk, page, own, member]).then(show);
 }
 

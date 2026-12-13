@@ -164,21 +164,19 @@ export function Settings(props: { group?: string }): JSX.Element {
         </Waiting>
     );
 
-    const tabs = () => [
-        { value: 'settings', label: t('web.studio.settings.tab_settings'), panel: settingsPanel },
-        ...(may(me(), 'listConfigRevisions')
-            ? [
-                  {
-                      value: 'revisions',
-                      label: t('web.studio.settings.tab_revisions'),
-                      panel: () => <Revisions refreshToken={revRefresh()} onApplied={() => void groups.reload()} />,
-                  },
-              ]
-            : []),
-    ];
+    // The tabs are made once and kept: `me()` is asked again after a confirmation, and new tab objects would draw the
+    // open group's form again, losing what was typed and the error una-rs answered for it.
+    const settingsTab = { value: 'settings', label: t('web.studio.settings.tab_settings'), panel: settingsPanel };
+    const revisionsTab = {
+        value: 'revisions',
+        label: t('web.studio.settings.tab_revisions'),
+        panel: () => <Revisions refreshToken={revRefresh()} onApplied={() => void groups.reload()} />,
+    };
+    const showsRevisions = createMemo(() => may(me(), 'listConfigRevisions'));
+    const tabs = createMemo(() => (showsRevisions() ? [settingsTab, revisionsTab] : [settingsTab]));
 
     return (
-        <Show when={tabs().length > 1} fallback={settingsPanel()}>
+        <Show when={showsRevisions()} fallback={settingsPanel()}>
             <Tabs label={t('web.studio.area.settings')} tabs={tabs()} value={tab()} onChange={setTab} />
         </Show>
     );

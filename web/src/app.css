@@ -292,6 +292,12 @@ main:focus, main h1:focus { outline: none; }
 /* The capsule mark is solid (the soft accent laid on the surface), so it reads as the badge does, never as the accent
  * over a grey tab, whether it rests on the chosen tab or slides over others. */
 .nav-indicator[data-indicator='chip'] { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); }
+/* Capsules waiting for their mark (a guest's page before the script runs): the chosen one wears the mark's fill, so
+ * nothing changes when the mark takes over. */
+:is(.u-tabs[data-vt-indicator='chip'], [data-vt-indicator='chip'] .u-tabs)[data-variant='capsule']:not([data-has-indicator])
+    .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface);
+}
 .nav-indicator[data-indicator='line'] {
     z-index: 2; height: 2px; border-radius: 1px; background: var(--accent-500);
     transform: translate3d(var(--ind-x, 0px), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 2px), 0);

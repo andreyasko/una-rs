@@ -287,6 +287,22 @@ async fn the_guest_home_welcomes_to_the_site_and_describes_it(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_page_tabs_are_the_apps_capsules_with_a_sliding_mark(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/discussions").await;
+    assert_eq!(page.status, StatusCode::OK);
+    // The same tabs the app draws, so nothing changes when it takes over: capsules, the chosen one marked by the mark
+    // that slides between them, and the labels in their own element above it.
+    for part in [
+        r#"data-vt-tabs="" data-vt-indicator="chip" data-variant="capsule""#,
+        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule""#,
+        r#"<a href="/discussions" class="u-tab" aria-current="page" data-ui="page-tab"><span>"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_tag_answers_304_until_the_page_changes(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;

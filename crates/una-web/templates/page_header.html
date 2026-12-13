@@ -41,10 +41,10 @@
 </div>
 {%- endif -%}
 {%- if header.tabs -%}
-<nav class="page-head-tabs" data-ui="page-header-tabs" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}" aria-label="{{ header.title }}">
-<div class="u-tabs" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}">
+<nav class="page-head-tabs" data-ui="page-header-tabs" data-vt-skip="" data-vt-tabs="" data-vt-indicator="{% if header.tabs_variant == "underline" %}line{% else %}chip{% endif %}" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}" aria-label="{{ header.title or t('web.page.sections') }}">
+<div class="u-tabs" data-vt-indicator-host="" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}">
 {%- for tab in header.tabs -%}
-<a href="{{ tab.href }}" class="u-tab"{% if tab.current %} aria-current="page"{% endif %}{% if tab.external %} target="_blank" rel="noopener noreferrer"{% endif %}><span>{{ tab.label }}</span></a>
+<a href="{{ tab.href }}" class="u-tab"{% if tab.current %} aria-current="page"{% endif %} data-ui="page-tab"{% if tab.external %} target="_blank" rel="noopener noreferrer"{% endif %}><span>{{ tab.label }}</span></a>
 {%- endfor -%}
 </div>
 </nav>

@@ -19,9 +19,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val initialUrl = intent?.getStringExtra("server_url")
-        val initialFixture = if (intent?.hasExtra("fixture") == true) {
-            intent.getBooleanExtra("fixture", false)
+        // The launch extras that pick a server or the fixture are for development tools (`adb shell am start`).
+        // Any app may start this exported activity with extras, so a release build takes the server only from
+        // the viewer's own settings.
+        val launch = intent?.takeIf { BuildConfig.DEBUG }
+        val initialUrl = launch?.getStringExtra("server_url")
+        val initialFixture = if (launch?.hasExtra("fixture") == true) {
+            launch.getBooleanExtra("fixture", false)
         } else {
             null
         }

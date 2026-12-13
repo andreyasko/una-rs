@@ -91,7 +91,13 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind |
             return;
         }
         const cRect = host.getBoundingClientRect();
-        const iRect = active.getBoundingClientRect();
+        // The tab's own box, not as drawn: a tab chosen by a press is still shrunk by it (scale about its centre),
+        // and a mark sized to that would stay small once the tab springs back.
+        const drawn = active.getBoundingClientRect();
+        const shrunk = Number.parseFloat(getComputedStyle(active).scale) || 1;
+        const w = drawn.width / shrunk;
+        const h = drawn.height / shrunk;
+        const iRect = { left: drawn.left + (drawn.width - w) / 2, top: drawn.top + (drawn.height - h) / 2, width: w, height: h };
         if (iRect.width === 0 || iRect.height === 0 || cRect.width === 0 || cRect.height === 0) {
             hadActive = false;
             pill.removeAttribute('data-visible');

@@ -44,7 +44,7 @@
     /* Labels at 500, as UNA's .bx-btn and NEO's buttons (unacms/UNA#6689); a count on a button stays semibold. */
     font: inherit; font-size: var(--text-m); font-weight: 500; line-height: 1.2; text-decoration: none;
     color: var(--control-text); background: var(--tint); border: 1px solid transparent; border-radius: var(--radius-control);
-    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), scale var(--dur-fast) ease-out;
+    cursor: pointer; transition: background 100ms ease, border-color 100ms ease, color 100ms ease, scale var(--dur-fast) ease-out;
     -webkit-tap-highlight-color: transparent;
 }
 .button svg { inline-size: var(--icon); block-size: var(--icon); flex: none; }
@@ -134,7 +134,7 @@
     box-shadow: var(--floating-shadow);
     -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
     backdrop-filter: blur(var(--floating-blur)) saturate(180%);
-    transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast), scale var(--dur-fast) ease-out;
+    transition: background 100ms ease, border-color 100ms ease, color 100ms ease, box-shadow 100ms ease, scale var(--dur-fast) ease-out;
 }
 @media (hover: hover) {
     .button.floating:not(.link, .primary, .danger, .ghost):hover { background: var(--floating-bg-hover); color: var(--fg); }
@@ -294,6 +294,17 @@
 [data-has-indicator='chip'] .button.chip:is([aria-current='page'], [aria-current='true']) { background: transparent; border-color: transparent; }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
+
+/* Hover waits for the pointer to rest 50 ms and fades in 100 ms (out at once), so a pointer crossing a button or chip
+ * on its way elsewhere doesn't flash it. A press answers at once, and the press's give comes back without waiting. */
+@media (hover: hover) {
+    .button:hover:not(:active) { transition-delay: 50ms, 50ms, 50ms, 0s; }
+    .button.floating:not(.link):hover:not(:active) { transition-delay: 50ms, 50ms, 50ms, 50ms, 0s; }
+}
+/* The taller hit area of a small control is for fingers: under a mouse, the pointer next to one doesn't hover it. */
+@media not (any-pointer: coarse) {
+    .button.mini::after, .button.small::after, .button.chip::after { content: none; }
+}
 .chip-x {
     display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px; padding: 0; flex: none;
     border: 0; border-radius: var(--radius-full); background: transparent; color: var(--muted); font: inherit; cursor: pointer;

@@ -185,6 +185,10 @@ Ask what the choice changes (UI SDK's
   darker step) and shrinks the tab a little, as a button does. The capsule
   mark is solid, the soft accent laid on the surface, so it reads as the
   accent badge does, also while it slides over other tabs.
+- **Hover is one step up.** A tab's hover adds one layer to what it has:
+  a filled capsule goes from the resting fill (`--chip-rest`) to the hover
+  fill (`--chip-hover`), and a tab of words alone goes from nothing to the
+  resting fill, never straight to the hover fill. A press adds nothing more.
 - **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in

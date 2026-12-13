@@ -312,10 +312,11 @@
         --ind-e var(--ind-dur) var(--ind-ease), --ind-b var(--ind-dur) var(--ind-ease), opacity var(--dur-fast) ease-out;
 }
 
-/* Capsules: tabs not chosen as words only, and corners as a button's of the same height. */
+/* Capsules: tabs not chosen as words only, and corners as a button's of the same height. Hover is one step up from
+ * what a tab has: words alone take the resting fill, as a filled capsule's resting fill takes the hover one. */
 .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'] .u-tab { background: transparent; }
 @media (hover: hover) {
-    .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); }
+    .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-rest); }
 }
 .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule']:not([data-has-indicator]) .u-tab[aria-selected='true'] { background: var(--accent-soft); }
 .tab-lab-stage[data-chrome='text'] .u-tabs[data-variant='capsule'][data-has-indicator] .u-tab[aria-selected='true'] { background: transparent; }
@@ -336,7 +337,7 @@
 .tab-lab-stage[data-hover='outside'] .u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab::before { inset-block: 2px; inset-inline: calc(-1 * var(--space-2)) 0; }
 .tab-lab-stage[data-hover='inside'] .u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab::before { inset-block: 2px; inset-inline: var(--space-2) 0; }
 @media (hover: hover) {
-    .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:hover::before { background: var(--chip-hover); }
+    .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:hover::before { background: var(--chip-rest); }
 }
 
 @media (prefers-reduced-motion: reduce) {

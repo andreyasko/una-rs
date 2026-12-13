@@ -179,9 +179,11 @@ Ask what the choice changes (UI SDK's
   change colour on the mark's clock: 300 ms, `cubic-bezier(0.2, 0, 0, 1)`,
   which eases in, so the first frames don't jump. Before this, each tab's fill
   faded while the mark slid under it, and a quick curve moved most of the way
-  in two frames; the two read as a flicker. A tab just pressed keeps its
-  pressed fill until the mark reaches it, then settles under it: dropping to
-  the resting fill on release, before the mark arrives, read as a flicker too.
+  in two frames; the two read as a flicker. A press keeps the hover fill (no
+  darker step) and shrinks the tab a little, as a button does; the tab keeps
+  that fill until the mark has covered it. The capsule mark is solid, the soft
+  accent laid on the surface, so the chosen tab reads as the accent badge does
+  and never as the accent over a grey tab, also while it slides over others.
 - **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in

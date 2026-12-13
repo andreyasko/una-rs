@@ -289,7 +289,9 @@ main:focus, main h1:focus { outline: none; }
         border-radius var(--ind-dur, var(--dur-slow)) var(--ind-ease, var(--ease)),
         opacity var(--dur-fast) ease-out;
 }
-.nav-indicator[data-indicator='chip'] { background: var(--accent-soft); }
+/* The capsule mark is solid (the soft accent laid on the surface), so it reads as the badge does, never as the accent
+ * over a grey tab, whether it rests on the chosen tab or slides over others. */
+.nav-indicator[data-indicator='chip'] { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); }
 .nav-indicator[data-indicator='line'] {
     z-index: 2; height: 2px; border-radius: 1px; background: var(--accent-500);
     transform: translate3d(var(--ind-x, 0px), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 2px), 0);

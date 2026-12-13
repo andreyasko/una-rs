@@ -520,7 +520,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px;
     white-space: nowrap; text-decoration: none; font: inherit; font-weight: 500; cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: color var(--ind-dur) var(--ind-ease), background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), scale var(--dur-fast) ease-out;
+    transition: color var(--ind-dur) var(--ind-ease), background 100ms ease, border-color 100ms ease, scale var(--dur-fast) ease-out;
 }
 /* A tab's words and icon sit above the mark, its fill below it. */
 .u-tab > * { position: relative; z-index: 2; }
@@ -576,7 +576,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     inset-block: calc(var(--hit-xs) * -1);
 }
 @media (hover: hover) {
-    .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); }
+    /* The pointer rests 50 ms before the hover fill comes (100 ms in, 100 ms out at once), so a pointer that crosses a
+     * tab's edge on its way elsewhere doesn't flash it. */
+    .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); transition-delay: 50ms, 50ms, 0s, 0s; }
+}
+/* The taller hit area is for fingers: under a mouse, the pointer above or below a capsule doesn't hover it. */
+@media not (any-pointer: coarse) {
+    .u-tabs[data-variant] .u-tab::after, .u-tabs[data-variant][data-size] .u-tab::after { content: none; }
 }
 /* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does. */
 :root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }

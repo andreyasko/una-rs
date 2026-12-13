@@ -189,6 +189,11 @@ Ask what the choice changes (UI SDK's
   a filled capsule goes from the resting fill (`--chip-rest`) to the hover
   fill (`--chip-hover`), and a tab of words alone goes from nothing to the
   resting fill, never straight to the hover fill. A press adds nothing more.
+- **Hover waits for the pointer to rest.** The hover fill comes 50 ms after
+  the pointer arrives and takes 100 ms; it leaves at once, in 100 ms, so a
+  pointer crossing a tab's edge on its way elsewhere doesn't flash it. The
+  hit area past a small tab's edges is for fingers: under a mouse
+  (`not (any-pointer: coarse)`) a tab hovers only over itself.
 - **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in

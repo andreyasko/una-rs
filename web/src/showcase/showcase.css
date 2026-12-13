@@ -327,7 +327,7 @@
 .tab-lab-stage[data-hover='outside'] .u-tabs[data-variant='underline'] { padding-inline: var(--space-2); margin-inline: calc(-1 * var(--space-2)); }
 .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab::before {
     content: ''; position: absolute; border-radius: var(--radius-control-xs); background: transparent;
-    transition: background var(--dur-fast);
+    transition: background 100ms ease;
 }
 .tab-lab-stage[data-hover='outside'] .u-tabs[data-variant='underline'] .u-tab::before { inset-block: 6px; inset-inline: calc(-1 * var(--space-2)); }
 .tab-lab-stage[data-hover='inside'] .u-tabs[data-variant='underline'] { gap: var(--space-1); }
@@ -337,7 +337,7 @@
 .tab-lab-stage[data-hover='outside'] .u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab::before { inset-block: 2px; inset-inline: calc(-1 * var(--space-2)) 0; }
 .tab-lab-stage[data-hover='inside'] .u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab::before { inset-block: 2px; inset-inline: var(--space-2) 0; }
 @media (hover: hover) {
-    .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:hover::before { background: var(--chip-rest); }
+    .tab-lab-stage[data-hover]:not([data-hover='none']) .u-tabs[data-variant='underline'] .u-tab:hover::before { background: var(--chip-rest); transition-delay: 50ms; }
 }
 
 @media (prefers-reduced-motion: reduce) {

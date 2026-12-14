@@ -149,10 +149,6 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
     const patch = (name: string, key: number, change: Partial<Attachment>) =>
         setFiles((all) => ({ ...all, [name]: (all[name] ?? []).map((a) => (a.key === key ? { ...a, ...change } : a)) }));
     const media = (field: Field) => files()[field.name] ?? [];
-    const syncValue = (field: Field) => {
-        const ids = media(field).flatMap((a) => (a.media ? [a.media.id] : []));
-        setValues((v) => ({ ...v, [field.name]: field.many ? ids : (ids[0] ?? '') }));
-    };
     const begin = (field: Field, a: Attachment) => {
         const task = upload(a.file, (fraction) => gone || patch(field.name, a.key, { progress: fraction }));
         patch(field.name, a.key, { task, error: null, progress: 0 });
@@ -160,7 +156,6 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
             (m) => {
                 if (gone) return;
                 patch(field.name, a.key, { media: m, task: null, progress: 1 });
-                syncValue(field);
             },
             (e) => gone || patch(field.name, a.key, { error: e, task: null }),
         );
@@ -180,7 +175,6 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         a.task?.abort();
         if (a.preview) URL.revokeObjectURL(a.preview);
         setFiles((all) => ({ ...all, [field.name]: (all[field.name] ?? []).filter((x) => x.key !== a.key) }));
-        syncValue(field);
         if (focus) queueMicrotask(() => root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`)?.focus());
     };
     const all = () => Object.values(files()).flat();
@@ -201,6 +195,11 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         const now: Record<string, unknown> = { ...values() };
         for (const f of fields) {
             if (f.widget === 'rich_text') now[f.name] = editors.get(f.name)?.value() ?? '';
+            else if (f.widget === 'media' && files()[f.name]) {
+                // What has gone up, in the order it was picked; a field nothing was picked for keeps where it started.
+                const ids = media(f).flatMap((a) => (a.media ? [a.media.id] : []));
+                now[f.name] = f.many ? ids : (ids[0] ?? '');
+            }
             else if (['text', 'textarea', 'email', 'number', 'date', 'date_time'].includes(f.widget) && data.has(f.name)) now[f.name] = String(data.get(f.name) ?? '');
         }
         setBusy(true);

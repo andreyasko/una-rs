@@ -331,6 +331,33 @@ export async function memberApp(ctx) {
         check(I, 'the bar counts its comments in words, once, and the comments are under it in their thread', (await text(`[data-ui="item-view"] [data-ui="comments-link"]`)) === plural('web.social.comments', 1) && (await count(`[data-ui="item-view"] [data-count="comments"]`)) === 0 && (await until(`document.querySelector('#comments [data-ui="thread"]')?.textContent.includes('A comment of the check')`, 8000)), await text(`[data-ui="item-view"] [data-ui="item-bar"]`));
         await shot('member-item-1280');
 
+        // The bar's count follows the thread, without a reload: another's comment and its deletion arriving by the
+        // stream on a page that holds the item's activity, and the reader's own on each kind's page.
+        const said = () => text(`[data-ui="item-view"] [data-ui="comments-link"]`);
+        const counts = (n) => until(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')?.textContent.trim() === ${JSON.stringify(plural('web.social.comments', n))}`, 10000);
+        await js(`window.e2eNoReload = true`);
+        const another = await api('POST', `/content/${poll.object.id}/comments`, { body: 'Another comment of the check' }, author.token);
+        check(I, 'another’s comment arriving by the stream: the bar counts one more, without a reload', (await counts(2)) && (await js(`window.e2eNoReload === true`)), await said());
+        await api('DELETE', `/comments/${another.id}`, undefined, author.token);
+        check(I, 'and one less when it is deleted', (await counts(1)) && (await js(`window.e2eNoReload === true`)), await said());
+        for (const [path, kind, id] of [[`/posts/${article.id}`, 'post', article.id], [`/discussions/${discussion.id}`, 'discussion', discussion.id], [`/events/${event.id}`, 'event', event.id]]) {
+            await go(path);
+            await until(`document.querySelector('[data-ui="comment-box"] textarea') && document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')`, 8000);
+            const before = (await api('GET', `/content/${id}/social`, undefined, reader.token)).stats.comments;
+            await js(`window.e2eNoReload = true`);
+            const body = `The reader’s comment on the ${kind}`;
+            await js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(body)}`);
+            await js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+            check(I, `${kind}: commenting, the bar counts one more, without a reload`, (await counts(before + 1)) && (await js(`window.e2eNoReload === true`)), await said());
+            const mine = (await api('GET', `/content/${id}/comments`, undefined, reader.token)).items.find((c) => c.body === body);
+            await clickOn(`#comment-${mine.id} [data-ui="menu-trigger"]`);
+            await until(`document.querySelector('[data-ui="menu-item"][data-value="delete"]')`, 4000);
+            await clickOn('[data-ui="menu-item"][data-value="delete"]');
+            await until(ui('delete-confirm'), 6000);
+            await clickOn('[data-ui="delete-confirm"]');
+            check(I, `${kind}: deleting it, one less`, (await counts(before)) && (await js(`window.e2eNoReload === true`)), await said());
+        }
+
         // What isn't there.
         await go('/feed-posts/1');
         await until(ui('not-found'));

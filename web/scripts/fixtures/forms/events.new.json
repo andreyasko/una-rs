@@ -1,0 +1,343 @@
+{
+ "name": "events.new",
+ "description": "Create an event.",
+ "method": "POST",
+ "action": "/api/v1/events",
+ "schema": {
+  "type": "object",
+  "required": [
+   "title",
+   "starts_at",
+   "timezone"
+  ],
+  "properties": {
+   "title": {
+    "type": "string"
+   },
+   "summary": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "description": "Plain text. Taken from the description when absent."
+   },
+   "body_html": {
+    "type": "string",
+    "description": "Rich text; sanitized to an allowlist of formatting tags. May be empty."
+   },
+   "starts_at": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "ends_at": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "format": "date-time",
+    "description": "At or after `starts_at`."
+   },
+   "all_day": {
+    "type": "boolean"
+   },
+   "timezone": {
+    "type": "string",
+    "description": "An IANA zone name, such as `Europe/Berlin`."
+   },
+   "location": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "description": "Where it happens, as free text."
+   },
+   "online_url": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "description": "An `https://` link for joining online."
+   },
+   "capacity": {
+    "type": [
+     "integer",
+     "null"
+    ],
+    "format": "int32",
+    "description": "How many may say they're going, 1 to 1000000; absent for no limit."
+   },
+   "audience": {
+    "oneOf": [
+     {
+      "$ref": "#/$defs/Audience",
+      "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "selected_profiles": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/Id"
+    },
+    "description": "With the audience `selected`: friends of the author to show it to."
+   },
+   "selected_roles": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+   },
+   "context_id": {
+    "oneOf": [
+     {
+      "$ref": "#/$defs/Id",
+      "description": "A group to post into; the author must be allowed to post there."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "cover_media_id": {
+    "oneOf": [
+     {
+      "$ref": "#/$defs/Id",
+      "description": "An uploaded image; attached along with `media_ids`."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "media_ids": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/Id"
+    },
+    "description": "Uploads to attach, in display order."
+   },
+   "comments_enabled": {
+    "type": "boolean",
+    "default": true
+   },
+   "status": {
+    "$ref": "#/$defs/EventStatus",
+    "default": "published"
+   }
+  },
+  "$defs": {
+   "Audience": {
+    "type": "string",
+    "enum": [
+     "public",
+     "members",
+     "followers",
+     "friends",
+     "context",
+     "private",
+     "selected"
+    ]
+   },
+   "Id": {
+    "type": "string",
+    "description": "Time-ordered identifier, encoded in JSON as a decimal string.",
+    "example": "1203897410298712064"
+   },
+   "EventStatus": {
+    "type": "string",
+    "description": "Whether an event is visible beyond its author.",
+    "enum": [
+     "draft",
+     "published"
+    ]
+   }
+  }
+ },
+ "fields": [
+  {
+   "field": "title",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "summary",
+   "widget": "textarea",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "body_html",
+   "widget": "rich_text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "cover_media_id",
+   "widget": "media",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "media_ids",
+   "widget": "media",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "starts_at",
+   "widget": "date_time",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "ends_at",
+   "widget": "date_time",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "all_day",
+   "widget": "toggle",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "timezone",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "location",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "online_url",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "capacity",
+   "widget": "number",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "context_id",
+   "widget": "context",
+   "options": "/me/groups",
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "audience",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "status",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "comments_enabled",
+   "widget": "toggle",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  }
+ ],
+ "allowed": true,
+ "values": null,
+ "label_style": "regular",
+ "notice": null,
+ "switch": null
+}

@@ -2158,6 +2158,7 @@
     "web.studio.oversight.guidance_label": "Рекомендация оператору",
     "web.studio.oversight.guidance_help": "Добавляется в системный промпт как необязательное указание.",
     "web.block.see_all": "Смотреть все",
+    "web.block.empty": "Здесь пока ничего нет.",
     "web.cards.min_read": "{minutes} мин чтения",
     "web.cards.file": "Файл",
     "web.cards.album_items": "{count, plural, one {# элемент} few {# элемента} many {# элементов} other {# элемента}}",

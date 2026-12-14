@@ -13,6 +13,7 @@ import type { Me } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { navigate } from '../app/router';
+import { Icon } from '../frame/icon';
 import { lastBy, type Conversation } from './model';
 import { ContextChip, ConversationFace, nameOf, shortTime } from './parts';
 import { conversationPath, FILTERS, inboxPath, type Filter, type Screen } from './routes';
@@ -41,19 +42,26 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
     const me = () => props.me.active_profile_id;
     return (
         <div class="inbox" data-ui="inbox" data-filter={filter()}>
-            <div class="inbox-head">
-                {/* The page's heading while the inbox is the page; beside a conversation, that one's name is. */}
-                <Show when={props.screen.kind === 'inbox'} fallback={<h2 id="messages-heading">{t('web.messages.title')}</h2>}>
-                    <h1 id="messages-heading">{t('web.messages.title')}</h1>
-                </Show>
-                <span class="inbox-actions">
+            {/* The sections' header (member/page-header.tsx) at the column's width: icon and title, then the actions. */}
+            <div class="inbox-head page-head-row">
+                <div class="page-head-lead">
+                    <span class="page-head-icon" aria-hidden="true">
+                        <Icon name="message-circle" />
+                    </span>
+                    {/* The page's heading while the inbox is the page; beside a conversation, that one's name is. */}
+                    <Show when={props.screen.kind === 'inbox'} fallback={<h2 id="messages-heading" class="page-head-title">{t('web.messages.title')}</h2>}>
+                        <h1 id="messages-heading" class="page-head-title">{t('web.messages.title')}</h1>
+                    </Show>
+                </div>
+                <span class="inbox-actions page-head-actions">
                     <a class="button ghost icon small" href="/messages/saved" data-ui="messages-saved" aria-label={t('web.messages.saved_title')} title={t('web.messages.saved_title')} aria-current={props.screen.kind === 'saved' ? 'page' : undefined}>
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                         </svg>
                     </a>
-                    <a class="button primary small" href="/messages/new" data-ui="messages-new">
-                        {t('web.messages.new')}
+                    {/* Compose as an icon, as messengers draw it: the column leaves the title no room beside the words. */}
+                    <a class="button primary small icon" href="/messages/new" data-ui="messages-new" aria-label={t('web.messages.new')} title={t('web.messages.new')}>
+                        <Icon name="square-pen" />
                     </a>
                 </span>
             </div>
@@ -64,10 +72,10 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
                 <input id="messages-search" class="ui-input" type="search" data-ui="messages-search" placeholder={t('web.messages.search')} value={typed()} onInput={(e) => search(e.currentTarget.value)} maxlength="100" />
             </div>
             <Show when={!q()}>
-                <nav class="inbox-filters" aria-label={t('web.messages.filters')} data-ui="inbox-filters">
+                <nav class="u-tabs inbox-filters" data-variant="capsule" data-size="sm" aria-label={t('web.messages.filters')} data-ui="inbox-filters">
                     <For each={FILTERS}>
                         {(f) => (
-                            <a class="button chip inbox-filter" href={inboxPath(f)} data-filter={f} aria-current={filter() === f ? 'page' : undefined}>
+                            <a class="u-tab inbox-filter" href={inboxPath(f)} data-filter={f} aria-current={filter() === f ? 'page' : undefined}>
                                 {t(`web.messages.filter.${f}`)}
                             </a>
                         )}

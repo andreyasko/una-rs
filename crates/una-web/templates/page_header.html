@@ -33,7 +33,7 @@
 {%- endif -%}
 {%- for action in header.actions -%}
 <a href="{{ action.href }}" class="{{ action.class }}"{% if action.icon_only %} aria-label="{{ action.label }}"{% endif %}{% if action.external %} target="_blank" rel="noopener noreferrer"{% endif %}>
-{%- if not action.icon_only %}<span>{{ action.label }}</span>{% endif -%}
+{%- if not action.icon_only %}<span class="page-head-label">{{ action.label }}</span>{% endif -%}
 </a>
 {%- endfor -%}
 </div>

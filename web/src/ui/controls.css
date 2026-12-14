@@ -674,6 +674,12 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-crumb:hover { color: var(--fg); }
 .page-head-crumb-sep { color: var(--muted); opacity: 0.65; }
 .page-head-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: nowrap; }
+/* On a phone a header action with an icon is the icon (an icon button's size), its words left to screen readers, so
+   the actions stay on the title's line. */
+@media (max-width: 640px) {
+    .page-head-actions .button:has(> .icon + .page-head-label) { inline-size: var(--control-sm); padding: 0; border-radius: var(--radius-full); }
+    .page-head-actions .page-head-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .page-head-tabs {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
 }

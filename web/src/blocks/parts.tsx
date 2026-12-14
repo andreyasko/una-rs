@@ -83,8 +83,12 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
     return variant(size);
 }
 
+/** The renderers that draw a list, which say so when it has nothing (as templates/macros.html's frame does). */
+const LISTS = new Set(['post_list', 'album_list', 'event_list', 'media_list', 'discussion_list', 'profiles']);
+
 export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; children: JSX.Element }): JSX.Element {
     const d = () => props.block.design;
+    const empty = () => LISTS.has(props.renderer) && (props.block.data as { items?: unknown[] } | null)?.items?.length === 0;
     const isCanvas = () => {
         if (props.block.compact) return false;
         const design = d();
@@ -121,6 +125,11 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
                 </Show>
             </Show>
             {props.children}
+            <Show when={empty()}>
+                <p class="block-empty muted" data-ui="block-empty">
+                    {t('web.block.empty')}
+                </p>
+            </Show>
         </section>
     );
 }

@@ -2158,6 +2158,7 @@
     "web.studio.oversight.guidance_label": "Advisory guidance",
     "web.studio.oversight.guidance_help": "Added to system prompts as non-enforced operator guidance.",
     "web.block.see_all": "See all",
+    "web.block.empty": "Nothing here yet.",
     "web.cards.min_read": "{minutes} min read",
     "web.cards.file": "File",
     "web.cards.album_items": "{count, plural, one {# item} other {# items}}",

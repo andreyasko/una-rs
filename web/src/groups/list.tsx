@@ -32,7 +32,7 @@ import './groups.css';
 
 type Block = { kind: string; title: string; data: unknown; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; full?: boolean };
 
-export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean }): JSX.Element {
+export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean; hasHeaderTabs?: boolean }): JSX.Element {
     const [params] = useSearchParams();
     const location = useLocation();
     const mineShown = () => params.show === 'mine';
@@ -160,14 +160,17 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean })
                         </a>
                     </Show>
                 </div>
-                <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
-                    <a class="u-tab" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
-                        <span>{t('web.groups.list.all')}</span>
-                    </a>
-                    <a class="u-tab" href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
-                        <span>{t('web.groups.list.mine')}</span>
-                    </a>
-                </nav>
+                {/* A site whose Groups section has no tabs of its own: All and Yours here instead. */}
+                <Show when={!props.hasHeaderTabs}>
+                    <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
+                        <a class="u-tab" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
+                            <span>{t('web.groups.list.all')}</span>
+                        </a>
+                        <a class="u-tab" href="/groups?show=mine" data-show="mine" aria-current={mineShown() ? 'page' : undefined}>
+                            <span>{t('web.groups.list.mine')}</span>
+                        </a>
+                    </nav>
+                </Show>
             </section>
             <section class="block group-browser-body" data-surface="canvas">
                 <p class="visually-hidden" role="status" aria-live="polite">

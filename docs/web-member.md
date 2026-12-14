@@ -67,7 +67,10 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
 - **Defaults.** `member_routes`: what this slice builds, `/`, `/updates`,
   `/trends`, `/people/{id}` (4d's `/profiles/{id}` until 4g), `/groups/{id}`, `/feed-posts/{id}`,
   `/posts/{id}`, `/discussions/{id}`, `/photos/{id}`, `/videos/{id}`,
-  `/files/{id}`, `/albums/{id}`, `/events/{id}`, 4b's `/notifications`
+  `/files/{id}`, `/albums/{id}`, `/events/{id}`, each kind's list
+  (`/posts`, `/discussions`, `/photos`, `/videos`, `/files`, `/albums`,
+  `/events`; its header's tabs, `/posts/popular`, are one segment deeper,
+  as an item is), 4b's `/notifications`
   and `/settings/notifications`, 4d's `/people`
   ([web-member-profiles.md](web-member-profiles.md)), and 4e's `/groups`,
   `/groups/new` and a group's `/about`, `/members`, `/content`, `/edit` and

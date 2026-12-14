@@ -176,7 +176,7 @@ type Lab = {
     shape: 'capsule' | 'rounded';
     hover: 'none' | 'outside' | 'inside';
     orientation: 'horizontal' | 'vertical';
-    size: 'md' | 'sm';
+    size: 'lg' | 'md' | 'sm';
 };
 
 const GLIDE: Lab = { variant: 'capsule', motion: 'glide', chrome: 'filled', shape: 'capsule', hover: 'none', orientation: 'horizontal', size: 'md' };
@@ -188,6 +188,7 @@ const PRESETS: { name: string; lab: Lab }[] = [
     { name: 'Spring', lab: { ...GLIDE, motion: 'spring' } },
     { name: 'Bounce', lab: { ...GLIDE, motion: 'bounce' } },
     { name: 'Stretch', lab: { ...GLIDE, motion: 'stretch' } },
+    { name: 'Sidebar', lab: { ...GLIDE, chrome: 'text', shape: 'rounded', orientation: 'vertical', size: 'lg' } },
     { name: 'Crossfade, no slide', lab: { ...GLIDE, motion: 'fade' } },
     { name: 'Text pills', lab: { ...GLIDE, chrome: 'text' } },
     { name: 'Sidebar', lab: { ...GLIDE, chrome: 'text', shape: 'rounded', orientation: 'vertical' } },
@@ -232,7 +233,7 @@ function TabLab(): JSX.Element {
                     <Segmented label="Hover" value={lab().hover} onValueChange={set('hover')} options={opts([['none', 'None'], ['outside', 'Past the line'], ['inside', 'Padded tabs']])} />
                 </Show>
                 <Segmented label="Direction" value={lab().orientation} onValueChange={set('orientation')} options={opts([['horizontal', 'Horizontal'], ['vertical', 'Vertical']])} />
-                <Segmented label="Size" value={lab().size} onValueChange={set('size')} options={opts([['md', 'Regular'], ['sm', 'Small']])} />
+                <Segmented label="Size" value={lab().size} onValueChange={set('size')} options={opts(capsule() ? [['lg', 'Large'], ['md', 'Regular'], ['sm', 'Small']] : [['md', 'Regular'], ['sm', 'Small']])} />
             </div>
             {/* A new key mounts new tabs, so the mark starts over in the new look. */}
             <For each={[JSON.stringify(lab())]}>
@@ -240,15 +241,15 @@ function TabLab(): JSX.Element {
                     <div
                         class="tab-lab-stage"
                         data-motion={lab().motion}
-                        data-chrome={lab().chrome}
-                        data-shape={lab().shape}
                         data-hover={lab().hover}
                         data-orientation={lab().orientation}
                     >
                         <Tabs
                             label="Tab lab"
                             variant={lab().variant}
-                            size={lab().size === 'sm' ? 'sm' : undefined}
+                            size={lab().size === 'sm' ? 'sm' : lab().size === 'lg' && capsule() ? 'lg' : undefined}
+                            chrome={lab().chrome === 'text' ? 'text' : undefined}
+                            shape={lab().shape === 'rounded' ? 'rounded' : undefined}
                             orientation={lab().orientation}
                             slide={lab().motion !== 'fade'}
                             tabs={lab().size === 'sm' ? PANELS : LAB_TABS}

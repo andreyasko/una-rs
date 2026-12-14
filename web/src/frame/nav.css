@@ -3,19 +3,17 @@
  * app.css's, so the page doesn't move when this arrives. Logical
  * properties only; durations are the tokens.
  */
-:is(.rail, .tabbar) > ul, .more-list { list-style: none; margin: 0; padding: 0; }
-:is(.rail, .tabbar, .more-list) .nav-item {
+.tabbar > ul, .more-list { list-style: none; margin: 0; padding: 0; }
+:is(.tabbar, .more-list) .nav-item {
     display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--row-menu-height); padding: 6px var(--space-3);
     border: 0; border-radius: var(--radius-row); background: transparent; color: var(--text); font: inherit; font-weight: 500;
     text-align: start; text-decoration: none; cursor: pointer;
     transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* Canonical MenuRow hover & active preservation (never flash gray on active+hover). */
-:is(.rail:not([data-glider]), .tabbar, .more-list:not([data-glider])) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
-:is(.rail, .more-list) .nav-item[aria-current='page'],
-:is(.rail, .more-list) .nav-item[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
-.rail[data-has-indicator] .nav-item[aria-current='page'],
-.rail[data-has-indicator] .nav-item[aria-current='page']:hover { background: transparent; color: var(--accent-strong); }
+:is(.tabbar, .more-list:not([data-glider])) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
+.more-list .nav-item[aria-current='page'],
+.more-list .nav-item[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
 .nav-icon { position: relative; display: inline-grid; place-items: center; flex: none; }
 .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { position: absolute; inset-block-start: -7px; inset-inline-end: -11px; min-inline-size: 17px; block-size: 17px; padding: 0 4px; font-size: 10px; }
@@ -29,17 +27,23 @@
 }
 .rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
-.rail ul { display: grid; gap: 2px; }
-.rail-toggle { margin-block-start: auto; color: var(--muted); }
+/* The rail's rows are vertical capsule tabs (controls.css, `.u-tabs`); the fold's row stays at the rail's foot. */
+.rail-items { flex: none; }
+/* After the capsules' own margins, which would otherwise win. */
+.rail .rail-foot.u-tabs { margin-block-start: auto; }
+.rail .rail-foot .u-tab.rail-toggle { color: var(--muted); }
+@media (hover: hover) {
+    .rail .rail-foot .u-tab.rail-toggle:hover { color: var(--control-text-hover); }
+}
 /* Icons alone: folded by choice, on tablets, and in Studio, whose own rail of areas sits beside it. Their words stay for screen readers. */
-.shell:is([data-folded], [data-studio]) .rail .nav-item { justify-content: center; padding-inline: 0; }
+.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
 .shell:is([data-folded], [data-studio]) .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .shell[data-studio] .rail-toggle { display: none; }
 @media (max-width: 1023px) {
-    .rail .nav-item { justify-content: center; padding-inline: 0; }
+    .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
     .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-    /* As specific as the items' display above, and later: the rail is icons alone here, nothing to fold. */
-    .rail .nav-item.rail-toggle { display: none; }
+    /* The rail is icons alone here, nothing to fold. */
+    .rail .u-tab.rail-toggle { display: none; }
 }
 /* The fold's arrow points at the rail, which right-to-left puts on the right. */
 [dir='rtl'] .rail-toggle .icon { scale: -1 1; }

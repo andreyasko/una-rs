@@ -40,8 +40,12 @@ export function Tabs(props: {
     defaultValue?: string;
     onChange?: (value: string) => void;
     variant?: TabsVariant;
-    /** `sm` for tabs inside a card or a panel. */
-    size?: 'md' | 'sm';
+    /** `sm` for tabs inside a card or a panel; `lg` (capsules) for a sidebar's rows. */
+    size?: 'md' | 'sm' | 'lg';
+    /** Capsules: `text` leaves the tabs not chosen as words alone, with no resting fill. */
+    chrome?: 'filled' | 'text';
+    /** Capsules: `rounded` gives them a control's corners rather than a pill's. */
+    shape?: 'pill' | 'rounded';
     /** `vertical` stacks the tabs (Up and Down move between them) with the line beside them. */
     orientation?: 'horizontal' | 'vertical';
     /** `false` marks the chosen tab in place, with no mark sliding to it. */
@@ -101,7 +105,9 @@ export function Tabs(props: {
             <TabsList
                 class="u-tabs"
                 data-variant={variant()}
-                data-size={props.size === 'sm' ? 'sm' : undefined}
+                data-size={props.size === 'md' ? undefined : props.size}
+                data-chrome={props.chrome === 'text' ? 'text' : undefined}
+                data-shape={props.shape === 'rounded' ? 'rounded' : undefined}
                 data-orientation={vertical() ? 'vertical' : undefined}
                 aria-label={props.label} ref={mountList}>
                 <For each={props.tabs}>

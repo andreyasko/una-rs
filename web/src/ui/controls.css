@@ -586,10 +586,24 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-variant='capsule'][data-size='sm'] .u-tab::after {
     inset-block: calc(var(--hit-xs) * -1);
 }
+/* Large capsules, a sidebar's rows: a regular control's height, so a finger needs no taller hit area. */
+.u-tabs[data-variant='capsule'][data-size='lg'] .u-tab {
+    --tab-icon: 20px;
+    block-size: var(--control-md); padding: 0 var(--control-pad-sm); font-size: var(--text-m); gap: var(--space-3);
+}
+.u-tabs[data-variant='capsule'][data-size='lg'] .u-tab::after { content: none; }
+/* Rounded: a control's corners of the same height rather than a pill's (long labels, a sidebar). */
+.u-tabs[data-variant='capsule'][data-shape='rounded'] .u-tab { border-radius: var(--radius-control-sm); }
+.u-tabs[data-variant='capsule'][data-shape='rounded'][data-size='sm'] .u-tab { border-radius: var(--radius-control-xs); }
+.u-tabs[data-variant='capsule'][data-shape='rounded'][data-size='lg'] .u-tab { border-radius: var(--radius-control); }
+/* Words alone: no fill at rest, so hover is one step up from nothing (the resting fill), as a filled capsule's
+ * resting fill steps up to the hover one. */
+.u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab { background: transparent; }
 @media (hover: hover) {
     /* The pointer rests 50 ms before the hover fill comes (100 ms in, 100 ms out at once), so a pointer that crosses a
      * tab's edge on its way elsewhere doesn't flash it. */
     .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); transition-delay: 50ms, 50ms, 0s, 0s; }
+    .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:hover:not([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
 }
 /* The taller hit area is for fingers: under a mouse, the pointer above or below a capsule doesn't hover it. */
 @media not (any-pointer: coarse) {
@@ -597,7 +611,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 /* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does. */
 :root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }
-.u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
+.u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]),
+.u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
     background: var(--accent-soft); color: var(--accent-strong);
 }
 
@@ -628,7 +643,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     border-inline-start-color: var(--accent-500);
 }
 .u-tabs[data-variant='underline'][data-orientation='vertical'][data-has-indicator] .u-tab { border-inline-start-color: transparent; }
-.u-tabs[data-variant='capsule'][data-orientation='vertical'] { gap: var(--space-1); }
+/* The capsules' inset margins reach past the column on both sides, so the list isn't held to 100% of it. */
+.u-tabs[data-variant='capsule'][data-orientation='vertical'] { gap: var(--space-1); max-inline-size: none; }
 
 /* Consolidated Page Header: optional cover band, line 1 (icon + title/breadcrumb + actions), line 2 (submenu tabs). */
 .page-head { display: grid; gap: var(--space-3); min-inline-size: 0; }

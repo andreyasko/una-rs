@@ -157,7 +157,7 @@ Ask what the choice changes (UI SDK's
 | | Tabs, panels | Tabs, pages | Segmented control |
 | --- | --- | --- | --- |
 | Use | `Tabs` (`ui/tabs.tsx`, `@ui-sdk/solid/tabs`) | `<nav>` of `<a class="u-tab">`, the current one `aria-current="page"` | `Segmented` (`ui/segmented.tsx`) |
-| Looks | `variant`: `capsule` (default) or `underline`; `size="sm"` | `class="u-tabs" data-variant data-size` | A track with a thumb that slides |
+| Looks | `variant`: `capsule` (default) or `underline`; `size`: `sm`, `lg`; `chrome="text"`; `shape="rounded"` | `class="u-tabs" data-variant data-size data-chrome data-shape` | A track with a thumb that slides |
 | Marks the choice | A soft accent capsule (`capsule`) or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="chip"` or `"line"` | The thumb |
 
 - **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
@@ -199,10 +199,20 @@ Ask what the choice changes (UI SDK's
   move between them). Underline tabs then have their line beside them on the
   inline-start side (`side-line`). `slide={false}` marks the chosen tab in
   place, with no sliding mark.
+- **Capsules for a sidebar.** `chrome="text"` (`data-chrome="text"`) leaves
+  the tabs not chosen as words alone; `shape="rounded"` gives them a
+  control's corners rather than a pill's; `size="lg"` makes them as tall as a
+  regular control (44 px, 20 px icons, 16 px words), so a finger needs no
+  taller hit area. The app's sidebar (`frame/nav.tsx`, the rail) is vertical
+  capsule links with all three, under the sliding mark: a page's sections and
+  the site's sections are one component. The sidebar's logo, search,
+  notifications, account and fold toggle open dialogs and menus, so they are
+  buttons around the tabs, not tabs.
 - **The lab.** `/ui/tabs` has a tab lab for trying motions (spring, bounce,
-  stretch, crossfade), unfilled capsules, rounded corners, hover fills on
-  underline tabs, and vertical tabs. Glide, the capsule's own motion, is the
-  default; the lab's other styles are in `showcase.css`.
+  stretch, crossfade), unfilled capsules, rounded corners, the large size,
+  hover fills on underline tabs, and vertical tabs; its Sidebar preset is the
+  rail's look. Glide, the capsule's own motion, is the default; the lab's
+  other motions and hovers are in `showcase.css`.
 - **A segmented control never looks like capsule tabs.** It's one track with
   a thumb, never separate pills.
 - `/ui/tabs` shows both variants in both sizes, as panels and as pages, a

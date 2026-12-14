@@ -27,8 +27,7 @@
  * place, words, the copyright line). A lazy chunk: the frame reserves its
  * room until it comes.
  */
-import { createEffect, createSignal, For, Loading, onCleanup, Show } from 'solid-js';
-import { attachGlider } from '../app/glider';
+import { createEffect, createSignal, For, Loading, Show } from 'solid-js';
 import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { failed, pressed, stale } from '../app/chunks';
@@ -67,7 +66,7 @@ function withStudio(items: NavLink[]): NavLink[] {
 }
 
 /** A link of the navigation: its icon, its words, its count (in the badge, and in words for screen readers). */
-export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; onClick?: () => void }): JSX.Element {
+export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; tab?: boolean; onClick?: () => void }): JSX.Element {
     const location = useLocation();
     const href = () => hrefOf(props.link) ?? '/';
     const count = () => countOf(props.link);
@@ -75,7 +74,7 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
     return (
         <a
             href={href()}
-            class="nav-item"
+            class={props.tab ? 'u-tab nav-item' : 'nav-item'}
             aria-current={isCurrent(location.pathname, href()) ? 'page' : undefined}
             data-ui={sameAs(props.link, STUDIO) ? 'nav-studio' : 'nav-item'}
             data-href={href()}
@@ -107,51 +106,38 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
     );
 }
 
+/** The rail's rows: vertical capsule tabs, words alone until hovered, under the mark that slides to the page shown. */
+const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
+
 function Rail(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     const location = useLocation();
     const iconOnly = () => folded() || location.pathname.startsWith('/studio');
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     return (
-        <nav
-            class="rail"
-            id="rail"
-            data-ui="rail"
-            data-vt-nav
-            aria-label={t('web.nav.sections')}
-            ref={(el: HTMLElement) => {
-                detach?.();
-                detach = attachGlider(el, '.nav-item');
-            }}
-        >
-            <ul>
-                <For each={items()}>
-                    {(link) => (
-                        <li>
-                            <Item link={link} tooltip={iconOnly()} />
-                        </li>
-                    )}
-                </For>
-            </ul>
-            <button
-                type="button"
-                class="nav-item rail-toggle"
-                data-ui="rail-toggle"
-                aria-controls="rail"
-                aria-expanded={folded() ? 'false' : 'true'}
-                title={folded() ? t('web.nav.expand') : undefined}
-                onClick={() => {
-                    const next = !folded();
-                    setFolded(next);
-                    remember('una.rail', next ? 'icons' : null);
-                }}
-            >
-                <span class="nav-icon">
-                    <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
-                </span>
-                <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
-            </button>
+        <nav class="rail" id="rail" data-ui="rail" data-vt-nav data-vt-indicator="chip" aria-label={t('web.nav.sections')}>
+            <div class="u-tabs rail-items" data-vt-indicator-host="" {...RAIL_TABS}>
+                <For each={items()}>{(link) => <Item link={link} tooltip={iconOnly()} tab />}</For>
+            </div>
+            <div class="u-tabs rail-foot" {...RAIL_TABS}>
+                <button
+                    type="button"
+                    class="u-tab nav-item rail-toggle"
+                    data-ui="rail-toggle"
+                    aria-controls="rail"
+                    aria-expanded={folded() ? 'false' : 'true'}
+                    title={folded() ? t('web.nav.expand') : undefined}
+                    onClick={() => {
+                        const next = !folded();
+                        setFolded(next);
+                        remember('una.rail', next ? 'icons' : null);
+                    }}
+                >
+                    <span class="nav-icon">
+                        <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
+                    </span>
+                    <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
+                </button>
+            </div>
         </nav>
     );
 }

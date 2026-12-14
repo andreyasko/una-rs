@@ -56,14 +56,15 @@
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
 .ui-menu { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
 .ui-menu > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
-.ui-menu-account { inline-size: 288px; max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
+.ui-menu-account { inline-size: var(--menu-width); max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
 .ui-menu-profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-row); color: var(--fg); text-decoration: none; font-weight: 600; font-size: var(--text-s); }
 .ui-menu-profile:hover { background: var(--row-hover); }
 .ui-menu-profile[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
 .ui-menu-profile-name { display: grid; min-inline-size: 0; flex: 1 1 auto; }
 .ui-menu-profile-name > strong { font-weight: 600; font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-profile-name > small { font-weight: 400; font-size: var(--text-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-menu-switch-icon { flex: none; inline-size: 16px; block-size: 16px; color: var(--muted); display: inline-grid; place-items: center; margin-inline-start: auto; }
+.ui-menu-switch-icon { flex: none; inline-size: var(--icon-xs); block-size: var(--icon-xs); color: var(--muted); display: inline-grid; place-items: center; margin-inline-start: auto; }
+.ui-menu-switch-icon > svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
 .ui-menu-manage { padding: var(--space-2) var(--space-2); }
 .ui-menu-manage .button { inline-size: 100%; justify-content: center; }
 .ui-menu-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-1); color: var(--muted); font-size: var(--text-xs); }
@@ -72,11 +73,10 @@
 .ui-menu-foot-links a:hover { color: var(--fg); background: var(--row-hover); }
 .ui-menu-foot-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .ui-avatar-sm {
-    inline-size: 32px; block-size: 32px; border-radius: var(--radius-full); flex: none; overflow: hidden;
+    inline-size: var(--avatar-sm); block-size: var(--avatar-sm); border-radius: var(--radius-full); flex: none; overflow: hidden;
     display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong);
     font-size: var(--text-xs); font-weight: 700;
 }
-[data-density='compact'] .ui-avatar-sm { inline-size: 28px; block-size: 28px; }
 .ui-avatar-sm img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
 /* Room for a list (the bell's quick view): taller, and it scrolls inside. */
@@ -209,7 +209,7 @@
 .manage-check { inline-size: 16px; block-size: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
 .manage-cell-main { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
 .manage-thumb { inline-size: 36px; block-size: 36px; border-radius: var(--radius-s); font-size: var(--text-s); font-weight: 700; flex: none; display: inline-grid; place-items: center; overflow: hidden; }
-.manage-thumb.avatar { inline-size: 32px; block-size: 32px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); }
+.manage-thumb.avatar { inline-size: var(--avatar-sm); block-size: var(--avatar-sm); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-strong); }
 .manage-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
 .manage-copy { display: grid; gap: 2px; min-inline-size: 0; flex: 1 1 auto; }
 .manage-title { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
@@ -376,7 +376,7 @@
     padding: 0 var(--control-pad-sm); block-size: calc(var(--control-sm) - 8px); border-radius: calc(6px * var(--radius-scale, 1)); cursor: pointer;
     transition: color var(--dur-fast);
 }
-.ui-segmented-item svg { inline-size: 16px; block-size: 16px; flex: none; }
+.ui-segmented-item svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); flex: none; }
 .ui-segmented-item[data-checked] { color: var(--fg); }
 /* Inside the ring's 3px of padding, which clips what overflows: the focus ring is drawn inside the item. */
 .ui-segmented-item:focus-visible { outline-offset: -2px; }

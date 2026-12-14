@@ -1,3 +1,7 @@
 .send { margin-inline-start: auto; color: var(--muted); }
 /* control-exception: a fixture's reason. */
 .wide-names .button { block-size: auto; }
+.menu-row > svg { inline-size: var(--icon-sm); block-size: var(--icon-sm); }
+.profile-avatar { inline-size: var(--avatar-sm); max-inline-size: 100%; }
+/* size-exception: a fixture's reason. */
+.tiny-x svg { inline-size: 12px; }

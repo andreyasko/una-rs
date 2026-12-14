@@ -239,7 +239,14 @@ Ask what the choice changes (UI SDK's
 3. a stylesheet rule whose subject is a control (the elements, the
    primitives' classes, or any class the sources put on a control) sets
    `border*`, `border-radius`, `padding*`, `height`, `block-size`,
-   `min-block-size`, `font` or `font-size`.
+   `min-block-size`, `font` or `font-size`;
+4. anywhere in `src/` (`src/ui/` too, outside `tokens.css` and the
+   showcase), a rule whose subject is an `svg`, an `.icon` or a class naming
+   an avatar sets `width`, `height`, `inline-size` or `block-size` (or their
+   `min-`/`max-`) to a number rather than a token, or a rule sets
+   `--tab-icon` to a number;
+5. a source other than `frame/icon.tsx` imports `icons.gen` to draw icons
+   itself.
 
 Exceptions are explicit: a JSX control in `ALLOW` in the script, with why (a
 picture that opens a viewer, Studio's permission grid, the navigation's rows,
@@ -247,6 +254,36 @@ settings' list rows), and a CSS rule right after a comment starting
 `control-exception:` that says why (a provider's long name wraps on the
 sign-in page; the bar's search field folds into an icon button below
 desktops; the page builder's radio hides behind its picture).
+A size outside the ladder needs a comment starting `size-exception:` (a
+chip's ×, 12 px).
+
+## Sizes come from tokens
+
+Every icon, avatar, row and popup width is a token from `tokens.css`, never
+a number typed where it is used, so one change moves every place and compact
+density follows by itself:
+
+- **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
+  slot that holds it sizes it. A button sizes its icon by the button's size
+  (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab take
+  `--icon-sm` (20 px, 18 compact) at 44 px and `--icon-xs` (16, 14) at 36
+  and 28; a chip-framed row icon takes `--menu-chip-icon`; a page header's
+  `--icon-xl`. The ladder is 16 · 20 · 24 · 24 · 28 (14 · 18 · 20 · 20 · 24
+  compact); 18 px is a compact size only. The account menu drew 18 px icons
+  in standard density beside the sidebar's 20 because it passed `size={18}`
+  to a copy of `Icon`; rules 4 and 5 above now refuse both.
+- **Avatars** take `--avatar-*` (a menu's, a comment's: `--avatar-sm`).
+- **Menus**: rows `--row-menu-height` (44, 40 compact), labels `--text-s`
+  at 500, width `--menu-width` for the account menu (256, NEO's; other menus
+  224, UNA's).
+- **The proof.** `/ui/overlays` draws the app's own account menu
+  (`frame/account-menu.tsx`, with the signed-in account and the server's
+  account menu), standard and compact side by side, and measures each open
+  menu against the tokens its parts take; an agent's snapshot and `act`
+  drive the same menus over WebMCP. `E2E_ONLY=layout` fails when a part
+  measures other than its token in either density. A new shared component
+  (a menu, a popover, a row) gets the same: its own code in `/ui`, both
+  densities, measured.
 
 ## The audit (24 November 2026)
 

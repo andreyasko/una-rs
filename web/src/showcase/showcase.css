@@ -333,3 +333,9 @@
     .tab-lab-stage .nav-indicator[data-ready], .tab-lab-stage .u-tab, .tab-lab-stage .u-tab::before { transition: none; }
 }
 :root[data-motion='reduce'] .tab-lab-stage :is(.nav-indicator[data-ready], .u-tab, .u-tab::before) { transition: none; }
+
+/* The account menu specimen (sections/account-menu.tsx): two columns, standard and compact, each with its measurements. */
+.ui-account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); }
+.ui-account-measure { inline-size: 100%; font-size: var(--text-xs); }
+.ui-account-measure tr[data-ok='false'] td:last-child { color: var(--danger-text); font-weight: 600; }
+.ui-account-measure tr[data-ok='true'] td:last-child { color: var(--ok); }

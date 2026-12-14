@@ -807,7 +807,7 @@ if (process.env.E2E_ONLY === 'search') {
     await finish();
 }
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other: me === other ? member : other });
+const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
 if (process.env.E2E_ONLY === 'layout') {
     await signInAs(member);
     await layoutScenarios(member);

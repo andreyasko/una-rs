@@ -242,6 +242,8 @@
     --menu-row-pe: 12px;
     --menu-chip: 32px;
     --menu-chip-icon: 20px;
+    /* The account menu, with its profile row and its footer's links and tools: NEO's 256 (other menus UNA's 224, /ui/reference). */
+    --menu-width: 256px;
     /* Touch hit-target expansion on mini (28+16=44) and small (36+8=44) controls. */
     --hit-xs: 8px;
     --hit-sm: 4px;
@@ -408,7 +410,7 @@
         --radius-control: 10px;
         --radius-control-lg: 10px;
         --radius-control-xl: 12px;
-        --row-menu-height: 36px;
+        --row-menu-height: var(--control-md);
         --hit-xs: 0px;
         --hit-sm: 0px;
 

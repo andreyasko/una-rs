@@ -16,7 +16,7 @@
 export const BUDGET = 0.02;
 
 export async function layoutChecks(ctx) {
-    const { api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other } = ctx;
+    const { api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other } = ctx;
     const S = 'layout';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;
@@ -102,4 +102,30 @@ export async function layoutChecks(ctx) {
         const asked = sent.slice(mark).filter((r) => /\/layout\/resolve/.test(r.url)).length;
         check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
+
+    // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
+    // measures each open menu against the tokens it takes; every part must match in both.
+    await viewport(1280, 800);
+    await go('/ui/overlays');
+    const columns = await until(`document.querySelectorAll('[data-ui="account-menu-specimen"] [data-ui="menu-trigger"]').length === 2`, 10000);
+    const measured = {};
+    for (const density of ['standard', 'compact']) {
+        const col = `document.querySelector('[data-ui="account-menu-specimen"][data-density="${density}"]')`;
+        await clickOn(`[data-ui="account-menu-specimen"][data-density="${density}"] [data-ui="menu-trigger"]`);
+        await until(`${col}.querySelectorAll('tbody tr[data-ok]').length > 0`, 5000);
+        await sleep(300);
+        measured[density] = await js(`[...${col}.querySelectorAll('tbody tr')].map((tr) => ({ part: tr.children[0].textContent, want: tr.children[2].textContent, got: tr.children[3].textContent, ok: tr.dataset.ok }))`);
+        await key('Escape');
+        await sleep(300);
+    }
+    const all = [...measured.standard, ...measured.compact];
+    const differ = measured.standard.some((r, i) => r.want !== measured.compact[i]?.want);
+    check(S, 'the account menu in /ui measures to its tokens, standard and compact, and the two differ', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ, measured);
+    // The same menus through WebMCP (docs/web-ui-sdk.md): the agent's snapshot names both, and its act opens one.
+    await clickOn('[data-ui="account-agent-snapshot"]');
+    const snap = await until(`(${ui('account-agent-output')}?.textContent ?? '').includes('Account menu, standard') && ${ui('account-agent-output')}.textContent.includes('Account menu, compact')`, 5000);
+    await clickOn('[data-ui="account-agent-open"]');
+    const opened = await until(`!!document.querySelector('[data-ui="account-menu-specimen"][data-density="compact"] .ui-menu-account:popover-open')`, 5000);
+    check(S, 'an agent sees both account menus in its snapshot and opens one with act', snap && opened, { output: (await js(`${ui('account-agent-output')}?.textContent ?? ''`)).slice(0, 600) });
+    await key('Escape');
 }

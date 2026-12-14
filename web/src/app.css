@@ -99,7 +99,7 @@ main:focus, main h1:focus { outline: none; }
 .access { display: contents; }
 .access-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 0 var(--space-4); cursor: pointer; }
 .access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-s); color: var(--fg); }
-.access-switch-label svg { inline-size: 16px; block-size: 16px; color: var(--muted); flex: none; }
+.access-switch-label svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); color: var(--muted); flex: none; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
 /* Buttons are src/ui/controls.css. */

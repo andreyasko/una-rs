@@ -9,6 +9,7 @@ import { Menu, type MenuEntry } from '../../ui/menu';
 import { Popover } from '../../ui/popover';
 import { Tip } from '../../ui/tooltip';
 import { Specimen, type SpecimenMeta } from '../specimen';
+import { ACCOUNT_MENU_SPECIMEN } from './account-menu';
 
 const PALETTE_SECTIONS: CommandSection[] = [
     {
@@ -294,6 +295,7 @@ function OverlaysDemo(): JSX.Element {
 }
 
 export const OVERLAY_SPECIMENS: SpecimenMeta[] = [
+    ACCOUNT_MENU_SPECIMEN,
     {
         id: 'overlays-dialogs',
         section: 'overlays',

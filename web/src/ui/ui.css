@@ -263,6 +263,16 @@
 }
 .ui-sheet:is([data-starting-style], [data-ending-style]) { translate: 0 100%; }
 .ui-sheet .ui-dialog-title { padding-inline: var(--space-2); }
+/* The drawer (dialog.tsx's Drawer): the navigation from the start edge on phones, over the notch's inset. */
+.ui-drawer {
+    position: fixed; inset-block: 0; inset-inline-start: 0; inline-size: min(320px, 86vw); overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; background: var(--surface); color: var(--fg); border-inline-end: 1px solid var(--line);
+    padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-2) calc(var(--space-3) + env(safe-area-inset-bottom));
+    box-shadow: var(--shadow-2); transition: translate var(--dur-slow) var(--ease);
+}
+.ui-drawer:is([data-starting-style], [data-ending-style]) { translate: -100% 0; }
+.ui-drawer:dir(rtl):is([data-starting-style], [data-ending-style]) { translate: 100% 0; }
+.ui-drawer .ui-dialog-x { inset-block-start: calc(var(--space-3) + env(safe-area-inset-top)); }
 
 /* The command palette (command.tsx). */
 .ui-palette { inline-size: min(640px, calc(100vw - 32px)); margin-block-start: min(12vh, 96px); padding: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr); max-block-size: min(560px, calc(100dvh - 32px)); }
@@ -292,9 +302,9 @@
     .ui-palette { margin-block-start: var(--space-3); inline-size: calc(100vw - 16px); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ui-sheet { transition: none; }
+    .ui-sheet, .ui-drawer { transition: none; }
 }
-:root[data-motion='reduce'] .ui-sheet { transition: none; }
+:root[data-motion='reduce'] :is(.ui-sheet, .ui-drawer) { transition: none; }
 
 /* Candidate wrappers (select, switch, otp-input, segmented, tooltip, accordion, input-group). */
 /* A button that is a field: drawn as .ui-input (controls.css), 52 px with its inset ring. */

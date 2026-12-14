@@ -27,8 +27,24 @@
 }
 .rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
+/* The sidebar's head: the site, where the top bar would have it; its mark alone when the sidebar is icons alone. */
+.rail-head { display: flex; align-items: center; min-block-size: var(--control-md); padding-inline: var(--space-2); flex: none; }
+.rail-head .brand { margin: 0; min-inline-size: 0; }
+.shell:is([data-folded], [data-studio]) .rail .rail-head { justify-content: center; padding-inline: 0; }
+.shell:is([data-folded], [data-studio]) .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-brand-logo] .shell:is([data-folded], [data-studio]) .rail .brand-mark { inline-size: 40px; }
+/* The tools at its foot (search, display, notifications, the account): rows like the menu's, the account's face as its icon. */
+.rail-foot .avatar { inline-size: var(--avatar-2xs); block-size: var(--avatar-2xs); font-size: 10px; }
+.rail-foot .live-dot { position: absolute; inset-block-end: -2px; inset-inline-end: -2px; }
+.rail-foot .account-name { max-inline-size: none; }
 /* The rail's rows are vertical capsule tabs (controls.css, `.u-tabs`); the fold's row stays at the rail's foot. */
-.rail-items { flex: none; }
+/* The menu scrolls between the head and the foot, which stay in view however long it is. */
+.rail { overflow-y: hidden; }
+.rail .rail-items { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.rail .rail-items::-webkit-scrollbar { display: none; }
+/* The foot under a line: what is the viewer's own (search, display, notifications, the account), apart from the site's sections. */
+.rail-foot { flex: none; }
+.rail .rail-head ~ .rail-foot { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
 /* After the capsules' own margins, which would otherwise win. */
 .rail .rail-foot.u-tabs { margin-block-start: auto; }
 .rail .rail-foot .u-tab.rail-toggle { color: var(--muted); }
@@ -40,6 +56,9 @@
 .shell:is([data-folded], [data-studio]) .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .shell[data-studio] .rail-toggle { display: none; }
 @media (max-width: 1023px) {
+    .rail .rail-head { justify-content: center; padding-inline: 0; }
+    .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+    :root[data-brand-logo] .rail .brand-mark { inline-size: 40px; }
     .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
     .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
     /* The rail is icons alone here, nothing to fold. */
@@ -68,6 +87,10 @@
     /* Toasts above it. */
     .ui-toasts { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
 }
+
+/* The drawer's menu (drawer.tsx): the sidebar's rows, the site above them. */
+.ui-drawer .rail-head { padding-inline-end: calc(var(--control-sm) + var(--space-3)); margin-block-end: var(--space-2); }
+.drawer-nav { display: flex; flex-direction: column; }
 
 /* More's list. */
 .more-list { display: grid; gap: 2px; margin-block-start: var(--space-2); }

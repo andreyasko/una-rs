@@ -19,7 +19,7 @@ const AccessChoices = lazy(() => import('./access').then((m) => ({ default: m.Ac
 
 const THEMES: Theme[] = ['system', 'light', 'dark'];
 
-export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.Element {
+export function Display(props: { trigger: JSX.Element; opened: boolean; label?: string; triggerClass?: string; side?: 'bottom' | 'top'; align?: 'start' | 'end' }): JSX.Element {
     const changeLanguage = async (locale: string) => {
         try {
             if (me()) {
@@ -32,7 +32,7 @@ export function Display(props: { trigger: JSX.Element; opened: boolean }): JSX.E
         }
     };
     return (
-        <Popover trigger={props.trigger} label={t('web.display.title')} title={t('web.display.title')} openOnMount={props.opened} triggerClass="button ghost icon">
+        <Popover trigger={props.trigger} label={t('web.display.title')} title={t('web.display.title')} openOnMount={props.opened} triggerClass={props.triggerClass ?? 'button ghost icon'} side={props.side} align={props.align}>
             <fieldset class="choices">
                 <legend>{t('web.display.theme')}</legend>
                 <For each={THEMES}>

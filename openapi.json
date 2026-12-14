@@ -23973,7 +23973,7 @@
         "tags": [
           "layout"
         ],
-        "summary": "The frame's navigation for the viewer on this platform: which layout,\nand the rail's, the phone bar's and the account's menus with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
+        "summary": "The frame's navigation for the viewer on this platform: how each screen\nsize lays it out, and the main menu's, the phone bar's and the account's\nmenus (the members' or the guests' main menu, as the viewer is) with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
         "operationId": "getNavigation",
         "parameters": [
           {
@@ -44256,11 +44256,45 @@
           "next_request_at"
         ]
       },
+      "NavArrangement": {
+        "type": "object",
+        "description": "How the frame lays out the navigation for one audience, per screen\nsize: desktops (1024 px and wider), tablets (641 to 1023 px, where a\nsidebar shows its icons alone) and phones. UNA sets one page type each\nfor visitors and members (`sys_pt_default_visitor`,\n`sys_pt_default_member`); here each screen size has its own.",
+        "required": [
+          "desktop",
+          "tablet",
+          "phone",
+          "phone_bar"
+        ],
+        "properties": {
+          "desktop": {
+            "$ref": "#/components/schemas/NavOrientation"
+          },
+          "tablet": {
+            "$ref": "#/components/schemas/NavOrientation"
+          },
+          "phone": {
+            "$ref": "#/components/schemas/NavOrientation"
+          },
+          "phone_bar": {
+            "type": "boolean",
+            "description": "The bar at the bottom of phones, for switching between a few\nsections quickly, whichever way the navigation runs."
+          }
+        }
+      },
+      "NavOrientation": {
+        "type": "string",
+        "description": "Which way the main navigation runs on one screen size.",
+        "enum": [
+          "vertical",
+          "horizontal"
+        ]
+      },
       "Navigation": {
         "type": "object",
-        "description": "The frame's navigation for this viewer: the settings and the three\nmenus they name.",
+        "description": "The frame's navigation for this viewer: the settings and the three\nmenus they name, the members' or the guests' as the viewer is.",
         "required": [
           "layout",
+          "arrangement",
           "bar_items",
           "rail",
           "bar",
@@ -44268,7 +44302,12 @@
         ],
         "properties": {
           "layout": {
-            "$ref": "#/components/schemas/NavigationLayout"
+            "$ref": "#/components/schemas/NavigationLayout",
+            "description": "The viewer's desktop layout, for clients that have one choice for\nevery screen; `arrangement` has each screen size's."
+          },
+          "arrangement": {
+            "$ref": "#/components/schemas/NavArrangement",
+            "description": "How the viewer's screens lay out the navigation: the members' or the\nguests' arrangement."
           },
           "bar_items": {
             "type": "integer",
@@ -44278,11 +44317,11 @@
           },
           "rail": {
             "$ref": "#/components/schemas/Menu",
-            "description": "The rail's menu; empty when the menu it names is gone."
+            "description": "The viewer's main menu, in the sidebar or the top bar: the members'\n(`rail_menu`) or the guests' (`guest_menu`); empty when the menu it\nnames is gone."
           },
           "bar": {
             "$ref": "#/components/schemas/Menu",
-            "description": "The phone bar's menu: the rail's when the one it names is missing\nor has no item a phone shows this viewer, one not hidden on phones\nthat leads somewhere (`name` says which it is)."
+            "description": "The phone bar's menu: the main menu when the one it names is\nmissing or has no item a phone shows this viewer, one not hidden on\nphones that leads somewhere (`name` says which it is)."
           },
           "account": {
             "$ref": "#/components/schemas/Menu",
@@ -44292,7 +44331,7 @@
       },
       "NavigationLayout": {
         "type": "string",
-        "description": "How the frame lays out the main navigation.",
+        "description": "How the frame lays out the main navigation on a viewer's wide screen,\nas clients before the per-screen choice read it: the viewer's desktop\norientation (`NavArrangement::desktop`).",
         "enum": [
           "rail",
           "top"

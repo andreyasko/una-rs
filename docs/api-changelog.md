@@ -15,6 +15,16 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: the navigation per audience and screen size. `getNavigation` answers
+  `arrangement` (`NavArrangement`): for the viewer's audience, whether the
+  navigation is `vertical` (a sidebar; a drawer on phones) or `horizontal`
+  (the top bar) on `desktop`, `tablet` and `phone`, and whether phones have
+  the bar at the bottom (`phone_bar`). `layout` stays, as the viewer's
+  desktop's. Guests' `rail` is now the guests' main menu, `visitor` by
+  default (Home, About, as UNA's `sys_site_visitor`). The settings group
+  `navigation` takes `guest_menu`, `member` and `guest`, and no longer
+  `layout`, which is ignored when sent (a site that had `top` was moved to
+  horizontal for both audiences).
 - New: payments and paid member roles, first slice (docs/payments.md,
   PAY1). `listRoleOffers` (`GET /payments/role-prices`, guests too) lists
   the roles on sale with their prices (`amount` in the currency's minor

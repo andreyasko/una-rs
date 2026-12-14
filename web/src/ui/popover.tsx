@@ -27,6 +27,9 @@ export function Popover(props: {
     wide?: boolean;
     onOpenChange?: (open: boolean) => void;
     api?: (api: { close: () => void }) => void;
+    /** Where it opens: under its button (the default), or above it, as from the sidebar's foot. */
+    side?: 'bottom' | 'top';
+    align?: 'start' | 'end';
 }): JSX.Element {
     const controller = createPopoverController();
     props.api?.({ close: () => void controller.close() });
@@ -38,7 +41,7 @@ export function Popover(props: {
             <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui={`${props.ui ?? 'popover'}-trigger`} aria-label={props.label}>
                 {props.trigger}
             </PopoverTrigger>
-            <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={6} align="end">
+            <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={6} side={props.side ?? 'bottom'} align={props.align ?? 'end'}>
                 <PopoverTitle class="ui-popover-title">{props.title}</PopoverTitle>
                 {props.children}
             </PopoverContent>

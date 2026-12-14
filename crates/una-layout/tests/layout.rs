@@ -2908,7 +2908,7 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
 async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
     let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(item_labels(&nav["rail"])[..2], ["Home", "People"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
 
     let ana = app.member("ana").await;
@@ -2945,17 +2945,24 @@ fn item_labels(menu: &Value) -> Vec<String> {
 
 /// The frame's navigation is three menus the `navigation` settings name,
 /// each answered for the viewer, with UNA's application menu in the phone
-/// bar, and counts where an item's target carries one.
+/// bar, and counts where an item's target carries one. Members and guests
+/// have a main menu and a layout per screen size each, as UNA's Designer
+/// sets a page type and a header menu for visitors and for members.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_navigation_follows_its_settings(pool: PgPool) {
     let app = app(&pool).await;
     let guest = app.get("/api/v1/layout/navigation", &Auth::None).await;
     assert_eq!(guest.status, StatusCode::OK, "{}", guest.body);
     let nav = guest.body;
-    assert_eq!(nav["layout"], "rail");
+    // Guests: UNA's visitors' site menu, in the top bar on every screen.
+    assert_eq!(nav["layout"], "top");
+    assert_eq!(
+        nav["arrangement"],
+        json!({ "desktop": "horizontal", "tablet": "horizontal", "phone": "horizontal", "phone_bar": false })
+    );
     assert_eq!(nav["bar_items"], 4);
-    assert_eq!(nav["rail"]["name"], "main");
-    assert_eq!(item_labels(&nav["rail"])[..3], ["Home", "People", "Posts"]);
+    assert_eq!(nav["rail"]["name"], "visitor");
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
     // UNA's sys_application: Home and About; More is the client's.
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
@@ -2966,6 +2973,15 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
 
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    // Members: the site menu in a sidebar, a drawer on phones, and the phone bar.
+    assert_eq!(nav["layout"], "rail");
+    assert_eq!(
+        nav["arrangement"],
+        json!({ "desktop": "vertical", "tablet": "vertical", "phone": "vertical", "phone_bar": true })
+    );
+    assert_eq!(nav["rail"]["name"], "main");
+    let main = item_labels(&nav["rail"]);
+    assert!(main.iter().any(|l| l == "People"), "{main:?}");
     let account = nav["account"]["items"].as_array().unwrap();
     let notifications = account
         .iter()
@@ -3038,7 +3054,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         ])
     );
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(nav["rail"]["name"], "main");
+    assert_eq!(nav["rail"]["name"], "visitor");
 
     // A bar menu deleted since it was named shows the rail's items, and
     // the rest of the group still changes with its name kept.
@@ -3066,12 +3082,21 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &boss.auth,
-            json!({ "bar_menu": "spare", "bar_items": 3, "layout": "top" }),
+            json!({
+                "bar_menu": "spare",
+                "bar_items": 3,
+                "guest_menu": "main",
+                "member": { "desktop": "horizontal", "tablet": "vertical", "phone": "horizontal", "phone_bar": false },
+            }),
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
-    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(nav["layout"], "top");
+    assert_eq!(nav["arrangement"]["tablet"], "vertical");
+    assert_eq!(nav["arrangement"]["phone_bar"], false);
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["rail"]["name"], "main");
     assert_eq!(nav["bar_items"], 3);
     assert_eq!(nav["bar"]["name"], "main");
     assert_eq!(item_labels(&nav["bar"]), item_labels(&nav["rail"]));
@@ -3091,8 +3116,9 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .await
         .unwrap();
     app.sync().await;
+    // The PUT left the guests' menu at its default: the bar falls back to it.
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(nav["bar"]["name"], "main");
+    assert_eq!(nav["bar"]["name"], "visitor");
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "Activity", "Chats"]);
@@ -3110,7 +3136,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &boss.auth,
-            json!({ "rail_menu": "Main menu", "bar_items": 9 }),
+            json!({ "rail_menu": "Main menu", "guest_menu": "", "bar_items": 9 }),
         )
         .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
@@ -3120,7 +3146,17 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .iter()
         .map(|e| e["field"].as_str().unwrap())
         .collect();
-    assert_eq!(fields, ["rail_menu", "bar_items"]);
+    assert_eq!(fields, ["rail_menu", "guest_menu", "bar_items"]);
+
+    // A layout names a way for each screen size.
+    let bad = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "guest": { "desktop": "diagonal", "tablet": "vertical", "phone": "vertical", "phone_bar": true } }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
 
     // Members and guests change nothing.
     for who in [&ana.auth, &Auth::None] {
@@ -3128,7 +3164,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
             .put(
                 "/api/v1/admin/settings/navigation",
                 who,
-                json!({ "layout": "rail" }),
+                json!({ "guest_menu": "main" }),
             )
             .await;
         assert!(
@@ -3178,7 +3214,7 @@ async fn the_navigation_is_the_structure_parts(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &builder.auth,
-            json!({ "layout": "top" }),
+            json!({ "guest_menu": "main" }),
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);

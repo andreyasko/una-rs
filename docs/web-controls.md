@@ -205,9 +205,14 @@ Ask what the choice changes (UI SDK's
   regular control (44 px, 20 px icons, 16 px words), so a finger needs no
   taller hit area. The app's sidebar (`frame/nav.tsx`, the rail) is vertical
   capsule links with all three, under the sliding mark: a page's sections and
-  the site's sections are one component. The sidebar's logo, search,
-  notifications, account and fold toggle open dialogs and menus, so they are
-  buttons around the tabs, not tabs.
+  the site's sections are one component, styled alike, but they are links in
+  a `nav`, not `ui/tabs.tsx`'s tablist (which switches panels in place, and
+  imports UI SDK). The site's mark heads the sidebar; at its foot search,
+  display, notifications, the account and the fold toggle open dialogs and
+  menus, so they are buttons drawn as the same rows (`u-tab nav-item`, their
+  menus opening upward), apart from the links under a line. The phone's
+  drawer (`frame/drawer.tsx`) is the same rows. See
+  [web-frame.md](web-frame.md), "The layout per screen".
 - **The lab.** `/ui/tabs` has a tab lab for trying motions (spring, bounce,
   stretch, crossfade), unfilled capsules, rounded corners, the large size,
   hover fills on underline tabs, and vertical tabs; its Sidebar preset is the

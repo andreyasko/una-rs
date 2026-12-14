@@ -482,7 +482,7 @@ export async function composeChecks(t) {
     await typeText('Something half written');
     await sleep(700);
     const draftThere = await js(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
-    await clickOn('.bar [data-ui="menu-trigger"]');
+    await clickOn(':is(.bar, .rail-foot) [data-ui="menu-trigger"]');
     await until(q('[data-ui="menu-item"][data-value="sign-out"]'), 4000);
     await clickOn('[data-ui="menu-item"][data-value="sign-out"]');
     await until(`!document.cookie.includes('una_csrf=')`, 8000);

@@ -63,7 +63,7 @@ function SmallAvatar(props: { name: string; avatar: string | null }): JSX.Elemen
     );
 }
 
-export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Element; label: string; opened: Opened }): JSX.Element {
+export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Element; label: string; opened: Opened; triggerClass?: string; side?: 'bottom' | 'top'; align?: 'start' | 'end' }): JSX.Element {
     const location = useLocation();
     const navigate = useNavigate();
     const active = () => props.me.profiles.find((p) => p.id === props.me.active_profile_id) ?? props.me.profiles[0] ?? null;
@@ -212,7 +212,9 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
         <Menu
             trigger={props.trigger}
             label={props.label}
-            triggerClass="button ghost account-button"
+            triggerClass={props.triggerClass ?? 'button ghost account-button'}
+            side={props.side}
+            align={props.align}
             popupClass="ui-menu-account"
             header={header}
             footer={footer}

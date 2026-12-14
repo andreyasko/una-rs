@@ -30,7 +30,7 @@ export const ALLOW = [
     // Studio's permission grids (permissions, roles): a mark in a table cell and a part's name, sized by the grid.
     { token: 'perm-cell' },
     { token: 'perm-name' },
-    // The navigation's rows: its links and the buttons among them (More, the rail's toggle) look alike (frame/nav.css).
+    // The navigation's rows: its links and the buttons among them (More, the rail's toggle, the sidebar's tools and their menus' triggers) look alike (frame/nav.css).
     { token: 'nav-item' },
     // Settings' list of sections: links and the account switcher's buttons as rows of one list (settings/settings.css).
     { token: 'settings-link' },
@@ -133,6 +133,7 @@ function checkSources(src, failures) {
         for (const m of text.matchAll(/\striggerClass=/g)) {
             const value = attribute(text.slice(m.index, m.index + 400), 'triggerClass');
             const classes = tokens(value);
+            if (ALLOW.some((a) => (a.file === undefined || a.file === rel) && classes.includes(a.token))) continue;
             for (const c of classes) if (own(c)) controlClasses.add(c);
             if (!classes.includes('button')) failures.push(`${rel}:${line(text, m.index)}: a trigger without the button class`);
         }

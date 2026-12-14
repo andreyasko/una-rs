@@ -128,6 +128,9 @@ type MenuProps = {
     footer?: (close: () => void) => JSX.Element;
     /** False keeps it the page's own in the desktop app, where menus are the system's (`nativeMenus`). */
     native?: boolean;
+    /** Where it opens: under its button (the default), or above it, as from the sidebar's foot. */
+    side?: 'bottom' | 'top';
+    align?: 'start' | 'end';
 };
 
 export function Menu(props: MenuProps): JSX.Element {
@@ -216,7 +219,8 @@ function PageMenu(props: MenuProps): JSX.Element {
                 class={props.popupClass ? `ui-popup ui-menu ${props.popupClass}` : 'ui-popup ui-menu'}
                 data-ui="menu"
                 sideOffset={6}
-                align="end"
+                side={props.side ?? 'bottom'}
+                align={props.align ?? 'end'}
                 ref={(el: HTMLElement) => {
                     detach?.();
                     detach = attachGlider(el, '.ui-menu-item');

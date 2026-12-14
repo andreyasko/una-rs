@@ -42,7 +42,7 @@
 /* Phones: in a conversation the composer takes the phone bar's place. */
 @media (max-width: 640px) {
     body:has([data-ui='thread']) .tabbar { display: none; }
-    body:has([data-ui='thread']) .shell[data-layout='rail'] { padding-block-end: 0; }
+    body:has([data-ui='thread']) .shell[data-phone-bar] { padding-block-end: 0; }
 }
 
 /* Pictures. */

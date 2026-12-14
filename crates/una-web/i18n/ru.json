@@ -955,6 +955,7 @@
     "web.nav.collapse": "Только значки",
     "web.nav.count": "{count, plural, one {# новое} few {# новых} many {# новых} other {# нового}}",
     "web.nav.expand": "Показать подписи",
+    "web.nav.menu": "Меню",
     "web.nav.more": "Ещё",
     "web.nav.more_current": "здесь открытая страница",
     "web.palette.actions": "Действия",

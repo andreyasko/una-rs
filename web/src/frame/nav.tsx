@@ -61,7 +61,7 @@ const moreCode = pressed(() => import('./more'));
 /** Studio, as the last item, for those who may open it. */
 const STUDIO: NavLink = { id: 'studio', label: 'Studio', label_key: 'menu.studio', icon: 'wrench', target: { type: 'action', action: 'studio' } } as NavLink;
 
-function withStudio(items: NavLink[]): NavLink[] {
+export function withStudio(items: NavLink[]): NavLink[] {
     return canOpenStudio(me()) && !items.some((i) => sameAs(i, STUDIO)) ? [...items, STUDIO] : items;
 }
 
@@ -107,18 +107,27 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
 }
 
 /** The rail's rows: vertical capsule tabs, words alone until hovered, under the mark that slides to the page shown. */
-const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
+export const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
 
-function Rail(): JSX.Element {
+/**
+ * The sidebar: the site at its head (`head`), the menu as vertical capsule tabs, and at its foot the tools the frame
+ * hands it (`tools`: search, display, notifications, the account) above the fold's row. Its head and tools are given
+ * only where the sidebar stands in for the top bar; Studio keeps its bar, and the rail beside it is the menu alone.
+ */
+function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     const location = useLocation();
     const iconOnly = () => folded() || location.pathname.startsWith('/studio');
     return (
         <nav class="rail" id="rail" data-ui="rail" data-vt-nav data-vt-indicator="chip" aria-label={t('web.nav.sections')}>
+            <Show when={props.head}>
+                <div class="rail-head">{props.head}</div>
+            </Show>
             <div class="u-tabs rail-items" data-vt-indicator-host="" {...RAIL_TABS}>
                 <For each={items()}>{(link) => <Item link={link} tooltip={iconOnly()} tab />}</For>
             </div>
             <div class="u-tabs rail-foot" {...RAIL_TABS}>
+                {props.tools}
                 <button
                     type="button"
                     class="u-tab nav-item rail-toggle"
@@ -237,8 +246,8 @@ function Sections(): JSX.Element {
  * after the page; `sections`: the top layout's. Studio's count is asked
  * for whoever is signed in once the navigation shows (links.ts).
  */
-export function Nav(props: { slot: 'rail' | 'bar' | 'sections' }): JSX.Element {
+export function Nav(props: { slot: 'rail' | 'bar' | 'sections'; head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     installShortcut();
     if (props.slot !== 'bar') createEffect(() => (canOpenStudio(me()) ? me()!.account.id : null), () => refreshNotices());
-    return props.slot === 'rail' ? <Rail /> : props.slot === 'bar' ? <Bar /> : <Sections />;
+    return props.slot === 'rail' ? <Rail head={props.head} tools={props.tools} /> : props.slot === 'bar' ? <Bar /> : <Sections />;
 }

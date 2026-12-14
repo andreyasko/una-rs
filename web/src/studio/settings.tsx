@@ -32,6 +32,7 @@ import { load, ProblemNote, Waiting } from './load';
 import { Revisions } from './revisions';
 import { aboutOf, fieldsOf, titleOf } from './words';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
+import { NavArrangementEditor } from './nav-arrangement';
 import { useUnsaved } from './unsaved';
 import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
@@ -251,6 +252,14 @@ function GroupForm(props: {
         setGeneration(generation() + 1);
     };
     const undo = () => restart(stored());
+    // The navigation's layouts per audience and screen are a grid of their own (nav-arrangement.tsx), not fieldsets.
+    const arranged = () => props.group.key === 'navigation';
+    const formSchema = (): JsonSchema => {
+        const schema = (props.group.schema ?? {}) as JsonSchema;
+        if (!arranged() || !schema.properties) return schema;
+        const { member: _m, guest: _g, ...rest } = schema.properties;
+        return { ...schema, properties: rest };
+    };
     const stageDraft = async (form: FormData) => {
         if (busy() || !changed()) return;
         const title = String(form.get('title') ?? '').trim();
@@ -295,8 +304,11 @@ function GroupForm(props: {
             </Show>
             <form class="stack" onSubmit={save} novalidate>
                 <For each={[generation()]}>
-                    {() => <SchemaForm group={props.group.key} schema={(props.group.schema ?? {}) as JsonSchema} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
+                    {() => <SchemaForm group={props.group.key} schema={formSchema()} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
                 </For>
+                <Show when={arranged()}>
+                    <NavArrangementEditor value={draft()} onChange={setDraft} />
+                </Show>
                 <ProblemNote error={error()} ui="settings-error" />
                 <div class="actions start sticky-actions">
                     <button type="submit" class="button primary" aria-disabled={busy() || !changed() ? 'true' : undefined} data-ui="settings-save">

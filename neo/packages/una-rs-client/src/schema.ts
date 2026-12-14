@@ -4190,8 +4190,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The frame's navigation for the viewer on this platform: which layout,
-         *     and the rail's, the phone bar's and the account's menus with the
+         * The frame's navigation for the viewer on this platform: how each screen
+         *     size lays it out, and the main menu's, the phone bar's and the account's
+         *     menus (the members' or the guests' main menu, as the viewer is) with the
          *     viewer's roles, the platform and the switches applied, as `GET
          *     /layout/menus/{name}` answers each. Read from memory: no query.
          */
@@ -9833,29 +9834,66 @@ export interface components {
             next_request_at: string | null;
         };
         /**
+         * @description How the frame lays out the navigation for one audience, per screen
+         *     size: desktops (1024 px and wider), tablets (641 to 1023 px, where a
+         *     sidebar shows its icons alone) and phones. UNA sets one page type each
+         *     for visitors and members (`sys_pt_default_visitor`,
+         *     `sys_pt_default_member`); here each screen size has its own.
+         */
+        NavArrangement: {
+            desktop: components["schemas"]["NavOrientation"];
+            tablet: components["schemas"]["NavOrientation"];
+            phone: components["schemas"]["NavOrientation"];
+            /**
+             * @description The bar at the bottom of phones, for switching between a few
+             *     sections quickly, whichever way the navigation runs.
+             */
+            phone_bar: boolean;
+        };
+        /**
+         * @description Which way the main navigation runs on one screen size.
+         * @enum {string}
+         */
+        NavOrientation: "vertical" | "horizontal";
+        /**
          * @description The frame's navigation for this viewer: the settings and the three
-         *     menus they name.
+         *     menus they name, the members' or the guests' as the viewer is.
          */
         Navigation: {
+            /**
+             * @description The viewer's desktop layout, for clients that have one choice for
+             *     every screen; `arrangement` has each screen size's.
+             */
             layout: components["schemas"]["NavigationLayout"];
+            /**
+             * @description How the viewer's screens lay out the navigation: the members' or the
+             *     guests' arrangement.
+             */
+            arrangement: components["schemas"]["NavArrangement"];
             /**
              * Format: int32
              * @description Items the phone bar shows before More.
              */
             bar_items: number;
-            /** @description The rail's menu; empty when the menu it names is gone. */
+            /**
+             * @description The viewer's main menu, in the sidebar or the top bar: the members'
+             *     (`rail_menu`) or the guests' (`guest_menu`); empty when the menu it
+             *     names is gone.
+             */
             rail: components["schemas"]["Menu"];
             /**
-             * @description The phone bar's menu: the rail's when the one it names is missing
-             *     or has no item a phone shows this viewer, one not hidden on phones
-             *     that leads somewhere (`name` says which it is).
+             * @description The phone bar's menu: the main menu when the one it names is
+             *     missing or has no item a phone shows this viewer, one not hidden on
+             *     phones that leads somewhere (`name` says which it is).
              */
             bar: components["schemas"]["Menu"];
             /** @description The account menu; empty when the menu it names is gone. */
             account: components["schemas"]["Menu"];
         };
         /**
-         * @description How the frame lays out the main navigation.
+         * @description How the frame lays out the main navigation on a viewer's wide screen,
+         *     as clients before the per-screen choice read it: the viewer's desktop
+         *     orientation (`NavArrangement::desktop`).
          * @enum {string}
          */
         NavigationLayout: "rail" | "top";

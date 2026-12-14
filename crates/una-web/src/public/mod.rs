@@ -178,15 +178,11 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         Some((StatusCode::OK, nav)) => nav,
         _ => Value::Null,
     };
-    let nav_layout = if navigation["layout"].as_str() == Some("top") {
-        "top"
-    } else {
-        "rail"
-    };
+    let (nav, phone_bar) = nav_arrangement(&navigation);
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
-    let frame = frame_layout(&resolved, &shown, nav_layout);
+    let frame = frame_layout(&resolved, &shown, nav, phone_bar);
     let mut blocks = render_header(pages, &resolved, &branding, asked.path)?;
     blocks.push_str(&render_columns(pages, &shown, frame.layout)?);
     let public_url = &pages.state.config().http.public_url;
@@ -238,10 +234,31 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     Some(answer(pages, asked, html, &resolved))
 }
 
+/// How guests' navigation runs on desktops, tablets and phones, and whether
+/// phones have the bar at the bottom, from `GET /layout/navigation`'s answer.
+fn nav_arrangement(navigation: &Value) -> ([&'static str; 3], bool) {
+    let arrangement = &navigation["arrangement"];
+    // An answer without arrangements: its one layout everywhere.
+    let rail = navigation["layout"].as_str() == Some("rail");
+    let orientation = |screen: &str| match arrangement[screen].as_str() {
+        Some("vertical") => "vertical",
+        Some(_) => "horizontal",
+        None if rail => "vertical",
+        None => "horizontal",
+    };
+    let nav = [
+        orientation("desktop"),
+        orientation("tablet"),
+        orientation("phone"),
+    ];
+    (nav, arrangement["phone_bar"].as_bool().unwrap_or(rail))
+}
+
 fn frame_layout(
     resolved: &Value,
     shown: &[(&str, &'static str, BlockView<'_>)],
-    nav_layout: &'static str,
+    nav: [&'static str; 3],
+    phone_bar: bool,
 ) -> FrameLayout {
     let has_side = shown
         .iter()
@@ -285,7 +302,9 @@ fn frame_layout(
             .unwrap_or_default()
     };
     FrameLayout {
-        nav_layout,
+        nav_layout: if nav[0] == "vertical" { "rail" } else { "top" },
+        nav,
+        phone_bar,
         layout,
         width,
         sticky,

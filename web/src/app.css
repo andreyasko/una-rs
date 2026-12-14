@@ -218,14 +218,39 @@ main:focus, main h1:focus { outline: none; }
 ::view-transition-old(vt-standing) { animation-name: vt-standing-leave; }
 @keyframes vt-standing-leave { to { opacity: 0; translate: 0 -8px; } }
 
-/* The main navigation's room, kept before its chunk (frame/nav.tsx) comes: the rail's column beside the page,
-   icons alone when folded, on tablets and in Studio; on phones the bar's height under it. */
+/* The main navigation's room, kept before its chunk (frame/nav.tsx) comes: the sidebar's column beside the page,
+   icons alone when folded, on tablets and in Studio; on phones the phone bar's height under it (`data-phone-bar`). */
 .shell[data-layout='rail'] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); --rail-now: var(--rail-width); }
 .shell[data-layout='rail'] > .rail { grid-column: 1; }
 .shell[data-layout='rail'] > main { grid-column: 2; min-inline-size: 0; }
 .shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
 .rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); border-inline-end: 1px solid var(--line); }
+/* The sidebar stands in for the top bar (frame.tsx): no bar above it, so it reaches the window's top. */
+:root:has(#app > .shell[data-layout='rail']:not([data-skeleton])) { --bar-visible-height: 0px; --sticky-top: var(--space-4); }
+/* A guest page before the app takes over (una-web's frame.html) carries how each screen size lays out the guests'
+   navigation; a signed-in browser's own (index.html's first script copies it from what the app remembered, app/navigation.ts)
+   wins on <html>, so a member's reload keeps their sidebar while the cached guest page shows. Where it is the sidebar
+   the bar steps aside and the sidebar's room is kept; elsewhere the page has the width, as the app will draw it. */
+.shell[data-skeleton] { --rail-now: var(--rail-width); }
 :root[data-rail='icons'] .shell[data-skeleton] { --rail-now: var(--rail-icons); }
+.shell[data-skeleton] > .rail { grid-column: 1; }
+.shell[data-skeleton] > main { grid-column: 2; min-inline-size: 0; }
+@media (min-width: 1024px) {
+    :root:is([data-nav-desktop='vertical'], :not([data-nav-desktop]):has(#app > .shell[data-skeleton][data-nav-desktop='vertical'])):has(#app > .shell[data-skeleton]) { --bar-visible-height: 0px; }
+    :root:is([data-nav-desktop='vertical'], :not([data-nav-desktop]):has(#app > .shell[data-skeleton][data-nav-desktop='vertical'])) #app:has(> .shell[data-skeleton]) > .bar { display: none; }
+    :is(:root[data-nav-desktop='vertical'] .shell, :root:not([data-nav-desktop]) .shell[data-nav-desktop='vertical'])[data-skeleton] { display: grid; grid-template-columns: var(--rail-now) minmax(0, 1fr); }
+    :is(:root[data-nav-desktop='vertical'] .shell, :root:not([data-nav-desktop]) .shell[data-nav-desktop='vertical'])[data-skeleton] > .rail { display: block; }
+    :is(:root[data-nav-desktop='horizontal'] .shell, :root:not([data-nav-desktop]) .shell[data-nav-desktop='horizontal'])[data-skeleton] { display: block; }
+    :is(:root[data-nav-desktop='horizontal'] .shell, :root:not([data-nav-desktop]) .shell[data-nav-desktop='horizontal'])[data-skeleton] > .rail { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1023px) {
+    :root:is([data-nav-tablet='vertical'], :not([data-nav-tablet]):has(#app > .shell[data-skeleton][data-nav-tablet='vertical'])):has(#app > .shell[data-skeleton]) { --bar-visible-height: 0px; }
+    :root:is([data-nav-tablet='vertical'], :not([data-nav-tablet]):has(#app > .shell[data-skeleton][data-nav-tablet='vertical'])) #app:has(> .shell[data-skeleton]) > .bar { display: none; }
+    :is(:root[data-nav-tablet='vertical'] .shell, :root:not([data-nav-tablet]) .shell[data-nav-tablet='vertical'])[data-skeleton] { display: grid; grid-template-columns: var(--rail-icons) minmax(0, 1fr); --rail-now: var(--rail-icons); }
+    :is(:root[data-nav-tablet='vertical'] .shell, :root:not([data-nav-tablet]) .shell[data-nav-tablet='vertical'])[data-skeleton] > .rail { display: block; }
+    :is(:root[data-nav-tablet='horizontal'] .shell, :root:not([data-nav-tablet]) .shell[data-nav-tablet='horizontal'])[data-skeleton] { display: block; }
+    :is(:root[data-nav-tablet='horizontal'] .shell, :root:not([data-nav-tablet]) .shell[data-nav-tablet='horizontal'])[data-skeleton] > .rail { display: none; }
+}
 @media (max-width: 1023px) {
     .shell[data-layout='rail'] { --rail-now: var(--rail-icons); }
     /* Below desktops the top layout's sections take a row of their own under the bar, as on phones. */
@@ -238,14 +263,15 @@ main:focus, main h1:focus { outline: none; }
 
 /* Phones: the sections move under the bar as a row of their own; the account shows its face only. */
 @media (max-width: 640px) {
-    .shell[data-layout='rail'] { display: block; padding-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); }
+    .shell[data-layout='rail'] { display: block; }
+    .shell[data-phone-bar], :root[data-nav-phone-bar] .shell[data-skeleton] { padding-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); }
     .rail { display: none; }
-    .new-build:has(+ .shell[data-layout='rail']) { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
+    .new-build:has(+ .shell[data-phone-bar]) { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
     .bar { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
     .sections { order: 10; inline-size: 100%; overflow-x: auto; }
     .account-name { display: none; }
-    /* Phones: the count is on the bar's item and the account button, and the page itself is one press away. */
-    .bell-button { display: none; }
+    /* Phones with the phone bar: the count is on its item and the account button, and the page itself is one press away. */
+    #app:has(> .shell[data-phone-bar]) .bell-button { display: none; }
     .brand-name { max-inline-size: 14ch; }
     .hero { padding-block: var(--space-6); }
 }

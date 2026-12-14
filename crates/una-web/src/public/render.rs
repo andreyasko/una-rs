@@ -149,6 +149,11 @@ pub(crate) type Translate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FrameLayout {
     pub(crate) nav_layout: &'static str,
+    /// How guests' navigation runs on desktops, tablets and phones
+    /// (`vertical` or `horizontal`), and whether phones have the bar at the
+    /// bottom: the first frame lays itself out as the app will.
+    pub(crate) nav: [&'static str; 3],
+    pub(crate) phone_bar: bool,
     pub(crate) layout: &'static str,
     pub(crate) width: &'static str,
     pub(crate) sticky: &'static str,

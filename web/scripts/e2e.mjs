@@ -2713,7 +2713,7 @@ await signUpScenarios();
     await signInAs(admin, { code: true });
 }
 
-// ---------- The main navigation: the rail, the phone bar and More, counts, the layout setting ----------
+// ---------- The main navigation: the sidebar, the drawer, the phone bar and More, counts, the layout per screen ----------
 // The palette's shortcut as this platform has it: ⌘K on a Mac (modifier 4), Ctrl+K elsewhere (2).
 const MAC = await js(`/Mac|iP(hone|ad)/.test(navigator.platform)`);
 const chord = async (k, code, vk, modifiers) => {
@@ -2736,19 +2736,32 @@ const PALETTE_CHUNK = chunkOf('src/frame/palette.tsx');
 const rulesOf = (selector) => `(() => { const out = []; const walk = (rules) => { for (const r of rules) { if (r.cssRules) walk(r.cssRules); if (r.selectorText === ${JSON.stringify(selector)}) out.push(r); } }; for (const s of document.styleSheets) { try { walk(s.cssRules); } catch {} } return out; })()`;
 const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => e.querySelector('.nav-label')?.textContent ?? e.textContent.trim())`);
 const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
+const VERTICAL = { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true };
+const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizontal', phone_bar: false };
 {
     const s = 'navigation';
+    // Guests start with UNA's visitors' menu in the top bar: the sidebar's checks below give them the members' layout.
     await clearSession();
     await viewport(1280, 800);
     await go('/');
+    await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
+    const visitor = await visibleLabels('header.bar [data-ui="sections"] a');
+    const guestNav = await navMenu();
+    check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
+    await confirmed(admin);
+    await api('PUT', '/admin/settings/navigation', { guest_menu: 'main', guest: VERTICAL }, admin.token);
+    await go('/');
     await until(`${ui('rail')}?.querySelector('a')`, 5000);
     const guestMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('desktop')).map((i) => words[i.label_key] ?? i.label);
-    const rail = await visibleLabels('[data-ui="rail"] .nav-item[href]');
+    const rail = await visibleLabels('[data-ui="rail"] .rail-items .nav-item[href]');
     check(s, "1280: the rail shows the site's rail menu (main), in its order, with icons", rail.join() === guestMain.join() && (await js(`document.querySelectorAll('[data-ui="rail"] svg.icon').length`)) >= rail.length, rail);
     const marked = await js(`[...document.querySelectorAll('[data-ui="rail"] [aria-current=page]')].map((a) => a.getAttribute('href'))`);
     check(s, 'the current item is marked aria-current=page', marked.join() === '/', marked);
     const bar = await js(`!!${ui('tabbar')}?.offsetParent`);
     check(s, 'no phone bar at 1280', !bar, bar);
+    // The sidebar holds the site and the tools: no top bar, the site's mark at its head, search and display at its foot.
+    const sidebar = await js(`[!document.querySelector('header.bar'), !!document.querySelector('[data-ui="rail"] .rail-head .brand'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="palette-open"]'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="sign-in-link"]'), Math.round(${ui('rail')}.getBoundingClientRect().top)]`);
+    check(s, "1280 vertical: the sidebar replaces the top bar, with the site at its head and search, display and sign-in at its foot, from the window's top", sidebar.slice(0, 4).every(Boolean) && sidebar[4] === 0, sidebar);
     const first = await loadedChunks();
     check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
     // ⌘ or Ctrl alone, and ⌘C or Ctrl+C, load nothing of the palette: only its K, or the search field, does.
@@ -2812,6 +2825,25 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const moreCurrent = await js(`[${ui('nav-more')}?.hasAttribute('data-current'), ${ui('nav-more-current')}?.textContent.trim(), ${ui('nav-more')}?.textContent]`);
     check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page, in words too', followed && moreCurrent[0] && moreCurrent[1] === words['web.nav.more_current'], { path: await js('location.pathname'), moreCurrent });
 
+    // Vertical on phones: the top bar's menu button opens the sidebar's menu in a drawer from the start edge.
+    await go('/');
+    await until(`${ui('drawer-open')}`, 5000);
+    await js(`${ui('drawer-open')}.focus()`);
+    await key('Enter');
+    const drawer = await until(`${ui('drawer')} && document.activeElement?.closest('[data-ui="drawer"]')`, 5000);
+    await until(`Math.abs(${ui('drawer')}.getBoundingClientRect().left) <= 1`, 2000);
+    const drawerItems = await visibleLabels('[data-ui="drawer-nav"] .nav-item');
+    const phoneMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('phone')).map((i) => words[i.label_key] ?? i.label);
+    check(s, "390 vertical: the menu button opens a drawer with the main menu (as phones show it), focus inside", drawer && drawerItems.join() === phoneMain.join(), { drawerItems, phoneMain });
+    await key('Escape');
+    await until(`!${ui('drawer')}`, 3000);
+    check(s, 'Escape closes the drawer and gives focus back to the menu button', await js(`document.activeElement === ${ui('drawer-open')}`), await focused());
+    await clickOn('[data-ui="drawer-open"]');
+    await until(`${ui('drawer-nav')}`, 5000);
+    await sleep(400);
+    await clickOn('[data-ui="drawer-nav"] a[href="/people"]');
+    check(s, 'a press on an item in the drawer goes there and closes it', await until(`location.pathname === '/people' && !${ui('drawer')}`, 5000), await js('location.pathname'));
+
     // A member: Activity in the bar, with the unread notification Yuri's follow made, said in words too.
     await signInAs(member);
     await until(`${ui('tabbar')}?.offsetParent`, 5000);
@@ -2838,9 +2870,9 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
     await key('Escape');
 
-    // The layout setting: top puts the rail's items in the bar, as before; no rail, no phone bar.
+    // Horizontal on every screen, without the phone bar: the main menu's items in the top bar; no sidebar, no phone bar.
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { layout: 'top' }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member: HORIZONTAL, guest: HORIZONTAL }, admin.token);
     await go('/');
     const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
     const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
@@ -2859,9 +2891,10 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await viewport(390, 844, true);
     await go('/');
     const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
-    check(s, "layout `top` (the navigation settings): the rail menu's items as sections in the top bar, no rail and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
+    check(s, "horizontal everywhere (the navigation settings): the main menu's items as sections in the top bar, no sidebar and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
     await viewport(1280, 800);
-    await api('PUT', '/admin/settings/navigation', { layout: 'rail' }, admin.token);
+    await confirmed(admin);
+    await api('PUT', '/admin/settings/navigation', { member: VERTICAL, guest: HORIZONTAL, guest_menu: 'visitor' }, admin.token);
 }
 
 // ---------- The command palette, by keyboard ----------
@@ -3251,7 +3284,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     for (const id of held) void send('Fetch.failRequest', { requestId: id, errorReason: 'TimedOut' });
     await js(`${ui('offline-retry')}?.focus()`);
     await clickOn('[data-ui="offline-retry"]');
-    const back = await until(`!${ui('offline')} && document.querySelector('header.bar [data-ui="palette-open"]')`, 10000);
+    const back = await until(`!${ui('offline')} && document.querySelector('[data-ui="palette-open"]')`, 10000);
     await sleep(300);
     const after = await js(`[document.activeElement?.id ?? null, !!document.querySelector('[data-ui="palette"]')]`);
     check(s, 'once it answers, Try again (or the next retry) shows the app, focus goes to the page, and the shortcut pressed while offline opens nothing', back && after[0] === 'main' && !after[1], { h1: await js(`document.querySelector('h1')?.textContent ?? null`), focus: after[0], palette: after[1] });

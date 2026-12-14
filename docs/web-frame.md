@@ -14,7 +14,7 @@ is a skeleton that lists the admin areas.
 |---|---|
 | `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie), the navigation and the last catalog, all at once, each with a time limit and retries (`app/boot.ts`); then the router. Routes are lazy but `/`. |
 | `web/src/app/boot.ts` | The boot's time limit (6 s an attempt), backoff (1 s doubling to 30 s, for as long as it takes; Retry and `online` ask at once), and the only prose in the bundle: the error screen's words in English and Russian. |
-| `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout, the rail's, the phone bar's and the account's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. |
+| `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout per screen size, the main menu's, the phone bar's and the account's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. `app/screen.ts`: which screen size the window is. |
 | `web/src/app/router.tsx` | The router, the app's own since stage 3's review, round 2 (in place of Solid Router, [web-public.md](web-public.md), "Budgets and measurements"): the address as a signal (`useLocation`), `navigate`, `useSearchParams`, links on this origin followed in the page (but the server's own paths: the API, the docs, health checks, robots.txt, the sitemaps, `/og/`, `.php`), a route's lazy component loaded on a link's hover, focus or touch, and `fromServer`, which loads from the server a path reached in the page that the layout doesn't know (UNA's old links, which una-rs redirects; [web-public.md](web-public.md), "Decisions made here"). |
 | `web/src/app/transition.ts` | View transitions ([web-transitions.md](web-transitions.md)): `swap`, which every navigation (through the router's `moves`) and in-page swap goes through, `arrive` for a draw that waits, `tag` for the parts that morph. A chunk of its own, asked for once the page is up. |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
@@ -177,6 +177,7 @@ tests (never UI SDK's `data-slot`), every word from the catalog, motion in CSS.
 | `toast.tsx` | `notify()` anywhere | the region mounts with the first toast; announced through UI SDK's polite and assertive live regions; F6 in and back. |
 | `popover.tsx` | display settings | theme and language; focus in on open, back to the button on Escape. |
 | `dialog.tsx`: `Sheet` | the phone bar's More | UI SDK's dialog presented as a sheet: from the bottom, over the home indicator's inset; Escape, a press outside, the close icon or a swipe close it, focus back to More. |
+| `dialog.tsx`: `Drawer` | the navigation on phones, where it is vertical | UI SDK's dialog from the inline-start edge, over the notch's inset; Escape, a press outside or the close icon close it, focus back to the menu button; a press on an item follows it and closes the drawer. |
 | `command.tsx` | the ⌘K palette | UI SDK's command in a dialog: the field is a combobox over a listbox (`aria-activedescendant`), a polite status line, an empty line; local commands filtered and ranked by words (each word in the label, best at a word's start), found ones kept as the server ranked them; each opening starts empty; focus back to what had it. |
 
 **Lazy.** Nothing of UI SDK is in the first load. The account menu and the
@@ -423,7 +424,7 @@ run on the new Studio screens, and Studio's own scenarios are in
 | russian | Russian from the display popover; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
-| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. `layout: top` puts the rail menu's items in the top bar, with no rail and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
+| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. horizontal on every screen without the phone bar puts the main menu's items in the top bar, with no sidebar and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since 14 December: a guest's navigation is the visitors' menu (Home, About) in the top bar with no sidebar and no phone bar; given the members' layout, at 1280 the sidebar replaces the top bar from the window's top, with the site at its head and search, display and sign-in at its foot; at 390 the menu button opens the drawer with the main menu as phones show it, focus inside, Escape gives focus back to the button, and an item followed closes it. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
 | palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
 | chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't. Since round 3 the second ⌘K waits for the toast (the failed attempt has settled), and nothing says a new version is out, as the server still has the page's entry script. Since round 4: the navigation's chunk and its stylesheet answered 503 (CDP's Fetch domain, as a server being deployed) through five attempts, `online` cutting each wait short, both come once the server has them, and the rail has the stylesheet's rules |
 | stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; since round 4 the stylesheet is asked for again once and, a HEAD for it answered 404, not before the chunks after |
@@ -540,7 +541,74 @@ settings rather than code:
 - Counts on items (notifications, messages) come from the item's target, not
   from a list in the app.
 - The layout itself becomes an appearance setting later, as Designer's
-  header layout is in UNA. B is the default; A stays available.
+  header layout is in UNA. B is the default; A stays available. (Done 14
+  December, per audience and screen size: "The layout per screen" below.)
+
+#### The layout per screen (14 December)
+
+UNA splits its navigators by audience: Designer gives visitors one page type
+and members another (`sys_pt_default_visitor`, `sys_pt_default_member`).
+Standard is the header with the site menu (`sys_site`, or the visitors'
+`sys_site_visitor`); Application is Artificer's sidebar
+(`pt_application.html`): the logo and the search at its head, the menu
+(`sys_site_panel`), the account at its foot, a drawer below 1280 px. una-rs
+keeps the split and makes it per screen size, since a sidebar that suits a
+desktop is often wrong for a phone:
+
+- **The settings.** `member` and `guest` in the `navigation` group each say,
+  for desktops (1024 px and wider), tablets (641 to 1023 px) and phones,
+  whether the navigation is **vertical** or **horizontal**, and whether
+  phones have the bar at the bottom (`phone_bar`). Studio > Settings >
+  Navigation draws them as a grid: a row per screen size, a column per
+  audience, a segmented control in each cell (`studio/nav-arrangement.tsx`).
+  `GET /layout/navigation` answers the viewer's `arrangement`, and `layout`
+  (their desktop's, `rail` or `top`) for clients with one choice.
+- **Vertical** on a desktop or a tablet is the sidebar, and there is no top
+  bar: the site's mark at its head, the menu, and at its foot what was in
+  the bar (search, display, notifications, the account, sign-in for guests)
+  above the fold's row. The tools are rows like the menu's, their words
+  hidden where the sidebar is icons alone (folded, tablets), and their
+  popups open upward. **Vertical on a phone** is a drawer: the top bar keeps
+  the tools and gains a menu button that opens the main menu from the start
+  edge (`frame/drawer.tsx`, UI SDK's dialog behind `ui/dialog.tsx`'s
+  `Drawer`, loaded with the first press).
+- **Horizontal** is the top bar with the menu as its sections (the stage 2a
+  bar), on phones as a row under it.
+- **The phone bar** is its own setting, whichever way the navigation runs:
+  it is for switching between a few sections quickly, and the drawer or
+  the sections are for everything.
+- **The first frame.** The app chooses by the window's width
+  (`app/screen.ts`, the same breakpoints as UNA's "Hidden on"). A guest page
+  rendered by una-rs carries the guests' arrangement on its shell
+  (`data-nav-desktop`, `-tablet`, `-phone`, `data-phone-bar`), and app.css
+  lays out each screen size as the app will, the bar stepping aside where
+  the sidebar holds the site; the app's own skeleton (index.html) is the
+  members' default.
+- **Defaults.** Members keep what they had: a sidebar on desktops and
+  tablets, a drawer and the phone bar on phones. Guests get UNA's visitor
+  navigation: the `visitor` menu (Home, About, seeded as UNA installs
+  `sys_site_visitor`) in the top bar, no phone bar. A site that had chosen
+  `layout: top` gets horizontal for both audiences, its main menu for
+  guests too (`migrations/*_layout_visitor_menu.sql`).
+
+**A member's reload.** Content pages answer a signed-in browser with the
+cached guest page first, then the app asks for the member's view. That page
+carries the guests' layout, so on its own a member would see the guests'
+top bar flash where their sidebar is about to be. The frame remembers a
+member's layout in `localStorage` (`una.nav`: desktop, tablet, phone, phone
+bar), and `index.html`'s first script copies it onto `<html>` while the
+`una_csrf` cookie says a session is there. The skeleton rules in `app.css`
+read `<html>`'s layout before the page's, and `frame.html` always draws the
+empty sidebar placeholder so either layout has its room.
+
+**Why the sidebar is links, not the Tabs component.** The sidebar uses the
+tabs' look (`.u-tabs` vertical capsules, the sliding mark,
+[web-controls.md](web-controls.md)), not `ui/tabs.tsx`: that is a WAI-ARIA
+tablist, whose tabs switch panels in place with the arrow keys and one tab
+stop, while site navigation is links to pages, each its own tab stop, in a
+`nav` landmark. Its tools open dialogs and menus, so they are buttons beside
+the links, drawn as the same rows. And `tabs.tsx` imports UI SDK, which the
+frame's first load must not.
 
 #### Built 21 November (stage 2c)
 
@@ -555,11 +623,12 @@ Navigation's part, as well as Configuration):
 
 | Setting | Default | What | UNA |
 |---|---|---|---|
-| `rail_menu` | `main` | the rail; the top bar's sections in `top` | the site menu, `sys_site` |
+| `rail_menu` | `main` | the members' main menu: the sidebar, or the top bar's sections where the navigation is horizontal | the site menu, `sys_site` |
+| `guest_menu` | `visitor` | the guests' main menu, in the same places | the visitors' header menu, `sys_site_visitor` (Home, About) |
 | `bar_menu` | `application` | the phone bar; when missing, or with no item a phone shows the viewer (one not hidden on phones that leads to a page, another site or an action that opens one), the rail's menu (`bar.name` says which); the client falls back the same way when nothing it can open is left | the application menu, `sys_application`, the Application page type's sidebar |
 | `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
 | `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |
-| `layout` | `rail` | `rail` (B) or `top` (A, the stage 2a bar) | the page type Designer gives pages (Application or Standard, `BxDolTemplate::getHeaderLayout`); `sys_api_menu_top` names NEO's top menu |
+| `member`, `guest` | members: vertical on every screen with the phone bar; guests: horizontal, no phone bar | each audience's layout per screen size: `desktop`, `tablet`, `phone` (`vertical` or `horizontal`) and `phone_bar` (see "The layout per screen" below) | the page type Designer sets for visitors and for members (`sys_pt_default_visitor`, `sys_pt_default_member`: Standard with the header menu, or Application with the sidebar) |
 
 A menu name the group is given anew must be a menu that exists (`422
 unknown_menu` under `errors`), as UNA's `sys_api_menu_top` is a choice of

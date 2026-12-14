@@ -1,0 +1,77 @@
+/**
+ * The `navigation` group's layouts (`member`, `guest`): for each audience,
+ * which way the navigation runs on desktops, tablets and phones, and whether
+ * phones have the bar at the bottom. A grid of segmented controls, one per
+ * screen and audience, rather than six selects, so the whole arrangement
+ * reads at a glance, as UNA's Designer sets a page type for visitors and
+ * one for members. Every word is the catalog's (`form.navigation.*`).
+ */
+import { For } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { t } from '../app/i18n';
+import { Segmented } from '../ui/segmented';
+import { InlineSwitch } from '../ui/switch';
+import type { Json } from './schema-form';
+
+const AUDIENCES = ['member', 'guest'] as const;
+const SCREENS = ['desktop', 'tablet', 'phone'] as const;
+type Audience = (typeof AUDIENCES)[number];
+type Arrangement = { desktop: string; tablet: string; phone: string; phone_bar: boolean };
+
+/** What the group stores for an audience, or its default when it has none (`NavArrangement` in una-layout). */
+function arrangementOf(value: Record<string, Json>, who: Audience): Arrangement {
+    const fallback: Arrangement =
+        who === 'member'
+            ? { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true }
+            : { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizontal', phone_bar: false };
+    const stored = value[who];
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...fallback, ...(stored as Partial<Arrangement>) } : fallback;
+}
+
+export function NavArrangementEditor(props: { value: Record<string, Json>; onChange: (v: Record<string, Json>) => void }): JSX.Element {
+    const set = (who: Audience, patch: Partial<Arrangement>) => props.onChange({ ...props.value, [who]: { ...arrangementOf(props.value, who), ...patch } });
+    const orientations = () => [
+        { value: 'vertical', label: t('form.navigation.vertical') },
+        { value: 'horizontal', label: t('form.navigation.horizontal') },
+    ];
+    return (
+        <fieldset class="nav-arrangement" data-ui="nav-arrangement">
+            <legend>{t('form.navigation.arrangement')}</legend>
+            <p class="muted small">{t('form.navigation.arrangement.help')}</p>
+            <div class="nav-arrangement-grid" role="presentation">
+                <span />
+                <For each={AUDIENCES}>{(who) => <span class="nav-arrangement-head">{t(`form.navigation.${who}`)}</span>}</For>
+                <For each={SCREENS}>
+                    {(screen) => (
+                        <>
+                            <span class="nav-arrangement-screen">{t(`form.navigation.${screen}`)}</span>
+                            <For each={AUDIENCES}>
+                                {(who) => (
+                                    <Segmented
+                                        label={`${t(`form.navigation.${who}`)}: ${t(`form.navigation.${screen}`)}`}
+                                        ui={`nav-arrangement-${who}-${screen}`}
+                                        options={orientations()}
+                                        value={arrangementOf(props.value, who)[screen]}
+                                        onValueChange={(v) => set(who, { [screen]: v })}
+                                    />
+                                )}
+                            </For>
+                        </>
+                    )}
+                </For>
+                <span class="nav-arrangement-screen">{t('form.navigation.phone_bar')}</span>
+                <For each={AUDIENCES}>
+                    {(who) => (
+                        <InlineSwitch
+                            label={`${t(`form.navigation.${who}`)}: ${t('form.navigation.phone_bar')}`}
+                            ui={`nav-arrangement-${who}-phone-bar`}
+                            checked={arrangementOf(props.value, who).phone_bar}
+                            onChange={(on) => set(who, { phone_bar: on })}
+                        />
+                    )}
+                </For>
+            </div>
+            <p class="muted small">{t('form.navigation.phone_bar.help')}</p>
+        </fieldset>
+    );
+}

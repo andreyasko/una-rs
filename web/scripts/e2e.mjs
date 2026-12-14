@@ -3184,10 +3184,11 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     const errorsBefore = errors.length;
     await viewport(1280, 800);
     await go('/');
-    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
-    // A link a guest's rail has too (Messages is a member's), as the guest below follows it.
-    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"]):not([href="/messages"])')?.getAttribute('href')`);
-    const LINK = `[data-ui="rail"] a.nav-item[href="${href}"]`;
+    // About, a link both menus have, as the guest below follows it: a member's sidebar, a guest's top bar (by default
+    // guests have the visitors' menu, Home and About).
+    const href = '/about';
+    const LINK = `:is([data-ui="rail"], header.bar [data-ui="sections"]) a[href="${href}"]`;
+    await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
 
     // A press: the palette's chunk is gone. No toast about the connection; a note that a new version is out, with Reload.
@@ -3215,7 +3216,7 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     const kept = (await send('Network.getCookies')).result.cookies.map(({ name, value, domain, path, httpOnly, secure, sameSite, session, expires }) => ({ name, value, domain, path, httpOnly, secure, ...(sameSite ? { sameSite } : {}), ...(session ? {} : { expires }) }));
     await clearSession();
     await go('/sign-in');
-    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
     const triesFrom = asked.length;
     await clickOn(LINK);

@@ -9,6 +9,7 @@ import { Menu, type MenuEntry } from '../../ui/menu';
 import { Popover } from '../../ui/popover';
 import { Tip } from '../../ui/tooltip';
 import { Specimen, type SpecimenMeta } from '../specimen';
+import { Icon } from '../../frame/icon';
 import { ACCOUNT_MENU_SPECIMEN } from './account-menu';
 
 const PALETTE_SECTIONS: CommandSection[] = [
@@ -37,8 +38,8 @@ function OverlaysDemo(): JSX.Element {
     const [lastEvent, setLastEvent] = createSignal('Try opening any dialog, sheet, menu, popover, palette or toast.');
 
     const menuEntries = (): MenuEntry[] => [
-        { kind: 'link', href: '/people', label: 'People directory', count: 111 },
-        { kind: 'link', href: '/groups', label: 'Groups', count: 28 },
+        { kind: 'link', href: '/people', label: 'People directory', icon: () => <Icon name="users" />, count: 111 },
+        { kind: 'link', href: '/groups', label: 'Groups', icon: () => <Icon name="users-round" />, count: 28 },
         { kind: 'separator' },
         {
             kind: 'choice',
@@ -51,8 +52,8 @@ function OverlaysDemo(): JSX.Element {
             ],
         },
         { kind: 'separator' },
-        { kind: 'action', value: 'mute', label: 'Mute notifications' },
-        { kind: 'action', value: 'leave', label: 'Leave group', destructive: true },
+        { kind: 'action', value: 'mute', label: 'Mute notifications', icon: () => <Icon name="bell" /> },
+        { kind: 'action', value: 'leave', label: 'Leave group', icon: () => <Icon name="log-out" />, destructive: true },
     ];
 
     const gridRows = [
@@ -82,7 +83,7 @@ function OverlaysDemo(): JSX.Element {
                         Open Command Palette
                     </button>
                     <Menu
-                        trigger="Account Menu ▾"
+                        trigger="Menu ▾"
                         triggerClass="button"
                         pendingLabel="Working…"
                         entries={menuEntries()}

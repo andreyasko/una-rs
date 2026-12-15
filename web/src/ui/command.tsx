@@ -108,12 +108,12 @@ export function CommandPalette(props: {
             <DialogBackdrop class="ui-backdrop" />
             <DialogContent class="ui-dialog ui-palette" data-ui="palette" initialFocus="[data-ui='palette-input']" finalFocus={focusBack()}>
                 <DialogTitle class="visually-hidden">{props.text.title}</DialogTitle>
-                <Command query={query()} filter={filter} status={props.status ?? 'idle'} loop autoHighlight pendingAnnouncement={props.text.pending} onQueryChange={(q) => {
+                <Command class="ui-palette-body" query={query()} filter={filter} status={props.status ?? 'idle'} loop autoHighlight pendingAnnouncement={props.text.pending} onQueryChange={(q) => {
                         setQuery(q);
                         props.onQuery?.(q);
                     }} onAction={(v) => props.onRun(v)}>
                     <div class="ui-palette-search">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                             <path d="m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0" />
                         </svg>
                         <CommandInput class="ui-palette-input" data-ui="palette-input" aria-label={props.text.input} placeholder={props.text.placeholder} />

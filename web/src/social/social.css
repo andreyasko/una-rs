@@ -83,7 +83,7 @@
 @media (min-width: 641px) {
     .ui-sheet.reactors-sheet {
         inset-inline: 0; inset-block: 50% auto; margin-inline: auto; translate: 0 -50%; inline-size: min(440px, calc(100vw - 32px));
-        max-block-size: min(70dvh, 560px); border-block-end: 1px solid var(--line); border-radius: var(--radius-l); padding-block-end: var(--space-4);
+        max-block-size: min(70dvh, 560px); border-radius: var(--radius-dialog); padding-block-end: var(--space-4);
         transition: translate var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease);
     }
     .ui-sheet.reactors-sheet:is([data-starting-style], [data-ending-style]) { translate: 0 -46%; opacity: 0; }

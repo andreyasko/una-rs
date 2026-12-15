@@ -43,7 +43,7 @@ const Globe = () => (
 
 /** Whether the page the app booted with has stopped growing: at once for a page una-rs rendered, which is whole. */
 const [settled, setSettled] = createSignal(typeof document !== 'undefined' && !!document.getElementById('una-page'));
-/** Quiet for this long after the page last changed size, the footer comes; it comes after `LATEST` whatever. */
+/** Quiet for this long after the page last changed size, with nothing in it loading, the footer comes; after `LATEST` whatever. */
 const QUIET_MS = 400;
 const LATEST_MS = 4000;
 
@@ -56,10 +56,14 @@ function settle(): (() => void) | undefined {
     }
     let quiet: ReturnType<typeof setTimeout> | undefined;
     const done = () => (setSettled(true), stop());
-    const watch = new ResizeObserver(() => {
+    // Quiet is no change for QUIET_MS with a page drawn and nothing in it still loading (aria-busy: a page asked for,
+    // a section's chunk, a feed's next page).
+    const loading = () => !main.firstElementChild || !!main.querySelector('[aria-busy="true"]');
+    const wait = () => {
         clearTimeout(quiet);
-        quiet = setTimeout(done, QUIET_MS);
-    });
+        quiet = setTimeout(() => (loading() ? wait() : done()), QUIET_MS);
+    };
+    const watch = new ResizeObserver(wait);
     const latest = setTimeout(done, LATEST_MS);
     const stop = () => (watch.disconnect(), clearTimeout(quiet), clearTimeout(latest));
     watch.observe(main);

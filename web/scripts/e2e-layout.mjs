@@ -112,7 +112,7 @@ export async function layoutChecks(ctx) {
     const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); const rail = document.querySelector('.shell > .rail')?.getBoundingClientRect(); return { left: Math.round(f.left), railEnd: rail ? Math.round(rail.right) : 0, bottom: Math.round(f.bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight) }; })()`);
     check(S, "a member sees the compact footer under the page, beside the sidebar, at the window's bottom when the page is shorter", quiet && placed.left >= placed.railEnd && Math.abs(placed.end - placed.bottom) <= 1, placed);
     await go('/');
-    await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 0`, 10000);
+    await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 0 && !${ui('site-footer')}?.hasAttribute('data-settling')`, 10000);
     const home = await js(`({ endless: !!document.querySelector('main [data-endless]'), shown: !!${ui('site-footer')} && getComputedStyle(${ui('site-footer')}).display !== 'none' })`);
     check(S, 'the home feed hides the footer while it loads more as it is scrolled, and shows it once it ends', home.endless !== home.shown, home);
     await go('/messages');

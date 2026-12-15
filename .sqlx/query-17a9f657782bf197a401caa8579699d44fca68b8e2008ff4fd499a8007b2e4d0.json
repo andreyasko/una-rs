@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                           SELECT 1 FROM profile_roles\n                           WHERE profile_id = $1 AND role = $3 AND expires_at > now()\n                       ) OR EXISTS (\n                           SELECT 1 FROM payment_subscriptions\n                           WHERE profile_id = $1 AND item_kind = $4 AND item_group = $3\n                       ) OR EXISTS (\n                           SELECT 1 FROM payment_subscriptions\n                           WHERE account_id = $2 AND item_kind = $4 AND item_group = $3\n                       ) AS \"tried!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tried!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "17a9f657782bf197a401caa8579699d44fca68b8e2008ff4fd499a8007b2e4d0"
+}

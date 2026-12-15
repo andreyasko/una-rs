@@ -1052,7 +1052,8 @@ async fn a_subscription_renews_each_period_once(pool: PgPool) {
     // passed.
     charge(&fake, &sub);
     sqlx::query!(
-        "UPDATE payment_subscriptions SET current_period_end = now() - interval '2 hours'"
+        "UPDATE payment_subscriptions
+         SET current_period_end = now() - interval '2 hours', updated_at = now() - interval '2 hours'"
     )
     .execute(app.state().db().rw())
     .await
@@ -1207,6 +1208,14 @@ async fn a_trial_is_free_and_cancelling_it_ends_the_role_now(pool: PgPool) {
     assert!(near(ended, Utc::now()), "{ended}");
     let me = app.get("/api/v1/me", &ana.auth).await;
     assert!(!me.body.to_string().contains("premium"), "{}", me.body);
+
+    // A trial is given once.
+    let (_, again) = checkout(&app, &ana, premium).await;
+    let form = fake.lock().unwrap().sessions[&again]["form"].clone();
+    assert!(
+        form.get("subscription_data[trial_period_days]").is_none(),
+        "{form}"
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1282,6 +1291,11 @@ async fn what_isnt_ours_or_doesnt_match_is_never_delivered(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(failure.as_deref(), Some("paid_mismatch"));
+    // It charges no more for nothing.
+    assert_eq!(
+        fake.lock().unwrap().subscriptions[&sub]["status"],
+        "canceled"
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1296,29 +1310,19 @@ async fn a_deleted_profiles_subscription_stops(pool: PgPool) {
     event(&app, "evt_1", "checkout.session.completed", &session, None).await;
     app.kernel.run_pending().await.unwrap();
 
-    let mut tx = app.state().db().rw().begin().await.unwrap();
-    una_kernel::publish(
-        &mut tx,
-        app.state().ids(),
-        &una_identity::events::ProfileDeleted {
-            profile_id: ana.profile_id,
-            account_id: ana.account_id,
-            delete_content: false,
-            account_deleted: true,
-        },
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    app.confirm(&ana).await;
+    let deleted = app.post("/api/v1/me/delete", &ana.auth, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
     app.kernel.run_pending().await.unwrap();
     assert_eq!(
         fake.lock().unwrap().subscriptions[&sub]["status"],
         "canceled"
     );
-    assert_eq!(
-        subscriptions(&app, &ana).await["items"][0]["status"],
-        "ended"
-    );
+    let status = sqlx::query_scalar!("SELECT status FROM payment_subscriptions")
+        .fetch_one(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(status, "ended");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1357,4 +1361,103 @@ async fn a_subscription_price_needs_a_period_stripe_renews(pool: PgPool) {
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
     assert_eq!(created.body["recurring"], true);
     assert_eq!(created.body["trial_days"], 14);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_renewal_that_cant_be_delivered_stops_the_subscription(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let ana = app.member("ana").await;
+    let (_, session) = checkout(&app, &ana, premium).await;
+    let sub = subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    let until = held(&app, ana.profile_id, "premium").await;
+
+    // Its price went (by SQL: one that was ordered can't be deleted).
+    sqlx::query!("DELETE FROM role_prices WHERE id = $1", premium.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    let second = charge(&fake, &sub);
+    invoice_paid(&app, &fake, "evt_2", &second).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(held(&app, ana.profile_id, "premium").await, until);
+    let failure = sqlx::query_scalar!(
+        "SELECT failure FROM payment_orders WHERE invoice_ref = $1",
+        second
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(failure.as_deref(), Some("undelivered"));
+    assert_eq!(
+        fake.lock().unwrap().subscriptions[&sub]["status"],
+        "canceled"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_checkouts_paid_at_once_make_one_subscription(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let ana = app.member("ana").await;
+    let (first, one) = checkout(&app, &ana, premium).await;
+    let (second, two) = checkout(&app, &ana, premium).await;
+    let kept = subscribe(&fake, &one);
+    let doubled = subscribe(&fake, &two);
+    event(&app, "evt_1", "checkout.session.completed", &one, None).await;
+    event(&app, "evt_2", "checkout.session.completed", &two, None).await;
+    app.kernel.run_pending().await.unwrap();
+
+    assert_eq!(order(&app, &ana, first).await["status"], "paid");
+    assert_eq!(order(&app, &ana, second).await["status"], "paid");
+    let failure = sqlx::query_scalar!(
+        "SELECT failure FROM payment_orders WHERE id = $1",
+        second.get()
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(failure.as_deref(), Some("duplicate_subscription"));
+    assert_eq!(
+        fake.lock().unwrap().subscriptions[&kept]["status"],
+        "active"
+    );
+    assert_eq!(
+        fake.lock().unwrap().subscriptions[&doubled]["status"],
+        "canceled"
+    );
+    assert_eq!(
+        subscriptions(&app, &ana).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(terms(&app, ana.profile_id).await, 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_invoice_before_its_checkout_settles_the_checkout(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, premium).await;
+    let sub = subscribe(&fake, &session);
+    let first = fake.lock().unwrap().subscriptions[&sub]["latest_invoice"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    invoice_paid(&app, &fake, "evt_1", &first).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(order(&app, &ana, id).await["status"], "paid");
+    assert_eq!(orders_of(&app, ana.profile_id).await, 1);
+    assert!(held(&app, ana.profile_id, "premium").await.is_some());
 }

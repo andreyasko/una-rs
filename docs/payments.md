@@ -121,6 +121,17 @@ with it, so nothing has to be set up in Stripe's dashboard.
   are paid at once. A duplicate's order stays paid with
   `failure = 'duplicate_subscription'`, for a refund (PAY3).
 
+A trial is given once: not to a profile holding the role, nor to a
+profile or account that subscribed to the role before. A renewal that
+charged other than the price (a coupon or a price changed in Stripe's
+dashboard, which una-rs doesn't offer) is recorded, not delivered, and
+the subscription is cancelled, so it charges no more for nothing.
+
+A subscription's period is set, not added: a member who still has time
+left from a one-off purchase and then subscribes pays for days that
+overlap it. The next slice starts the subscription where the paid term
+ends.
+
 A profile holds one paid role at a time, as in UNA: buying another
 starts it when the current paid term ends, or now for a price marked
 `immediate`, which cancels the old subscription. That ladder is the next
@@ -144,3 +155,10 @@ the routes answer `503 payments_off` and nothing is offered. The Stripe
 secret key and the webhook's signing secret are configuration, inline or
 as files, never settings, and never logged. Whether keys are live or test
 follows from the key (`sk_live_…`, `rk_live_…`).
+
+The webhook endpoint in Stripe's dashboard sends
+`checkout.session.completed`, `checkout.session.expired`,
+`checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `invoice.paid`,
+`invoice.payment_failed`, `customer.subscription.updated` and
+`customer.subscription.deleted`.

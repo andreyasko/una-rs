@@ -178,7 +178,7 @@ fn local_status(remote: &str) -> Option<&'static str> {
 }
 
 /// What settling a subscription's checkout found.
-pub(crate) enum Started {
+enum Started {
     /// Recorded; the item is held until `until`.
     Recorded { until: DateTime<Utc> },
     /// The provider hasn't settled it yet; the order stays pending.
@@ -190,7 +190,7 @@ pub(crate) enum Started {
 
 /// Records the subscription a checkout made, in the transaction that
 /// settles the checkout's order (locked, still pending).
-pub(crate) async fn start(
+async fn start(
     state: &AppState,
     tx: &mut PgConnection,
     order: &OrderRow,
@@ -264,6 +264,44 @@ pub(crate) async fn start(
     Ok(Started::Recorded {
         until: period_end + grace(state),
     })
+}
+
+/// Settles a paid subscription checkout's order, locked and pending, on
+/// the caller's transaction: records the subscription and delivers the
+/// order until its first period ends. A refused delivery or a duplicate
+/// subscription is cancelled at the provider; a duplicate's order stays
+/// paid and undelivered, for a refund.
+pub(crate) async fn settle_checkout(
+    state: &AppState,
+    tx: &mut PgConnection,
+    order: &OrderRow,
+    session: &Session,
+    remote: &stripe::Subscription,
+) -> Result<()> {
+    match start(state, tx, order, session, remote).await? {
+        Started::Recorded { until } => {
+            let payment = session.payment_intent.clone();
+            if orders::paid(state, tx, order, payment, Some(until)).await? == Delivery::Refused {
+                cancel_later(tx, state, &remote.id).await?;
+            }
+        }
+        Started::NotYet => {}
+        Started::Duplicate => {
+            tracing::error!(order = %order.id, "a second subscription to the same thing; cancelled");
+            sqlx::query!(
+                "UPDATE payment_orders
+                 SET status = 'paid', paid_at = now(), failure = 'duplicate_subscription',
+                     invoice_ref = $2
+                 WHERE id = $1",
+                order.id.get(),
+                session.invoice,
+            )
+            .execute(&mut *tx)
+            .await?;
+            cancel_later(tx, state, &remote.id).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Copies what the provider says of a subscription onto its row. An ended
@@ -343,9 +381,24 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
     }
     if row.profile_id.is_none() {
         cancel_later(&mut tx, state, &row.provider_ref).await?;
-        tx.commit().await?;
-        return Ok(());
+    } else {
+        record_renewal(state, &mut tx, &row, &invoice, period_end).await?;
     }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Records a renewal's invoice as an order on the caller's transaction and
+/// delivers it. One the seller refuses, or that charged other than the
+/// price (a coupon or a price changed at Stripe, which una-rs doesn't
+/// offer), stops the subscription, so it charges no more for nothing.
+async fn record_renewal(
+    state: &AppState,
+    tx: &mut PgConnection,
+    row: &SubscriptionRow,
+    invoice: &stripe::Invoice,
+    period_end: DateTime<Utc>,
+) -> Result<()> {
     let expected = stripe::to_stripe_amount(row.amount, &row.currency);
     let matches =
         invoice.amount_paid == expected && invoice.currency.eq_ignore_ascii_case(&row.currency);
@@ -374,19 +427,12 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
     .execute(&mut *tx)
     .await?;
     if matches {
-        let order = orders::load(&mut tx, id, true)
+        let order = orders::load(tx, id, true)
             .await?
             .ok_or(Error::not_found("order"))?;
-        let delivery = orders::paid(
-            state,
-            &mut tx,
-            &order,
-            None,
-            Some(period_end + grace(state)),
-        )
-        .await?;
-        if delivery == Delivery::Refused {
-            cancel_later(&mut tx, state, &row.provider_ref).await?;
+        let until = Some(period_end + grace(state));
+        if orders::paid(state, tx, &order, None, until).await? == Delivery::Delivered {
+            return Ok(());
         }
     } else {
         tracing::error!(subscription = %row.id, "a renewal's invoice didn't match its subscription; not delivered");
@@ -397,8 +443,7 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await?;
-    Ok(())
+    cancel_later(tx, state, &row.provider_ref).await
 }
 
 /// Reads a subscription back from the provider: told by its events, a
@@ -491,8 +536,14 @@ pub(crate) async fn cancel(
     let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
     let row = mine(state, account, id).await?;
-    let trial = row.status == "trialing";
-    if row.status == "ended" || (row.cancel_at_period_end && !trial) {
+    if row.status == "ended" {
+        return row.view();
+    }
+    // Whether it is still in its trial is Stripe's to say: one charged a
+    // moment ago ends with its paid period.
+    let remote = stripe.subscription(&row.provider_ref).await?;
+    let trial = remote.status == "trialing";
+    if remote.cancel_at_period_end && !trial {
         return row.view();
     }
     let remote = if trial {

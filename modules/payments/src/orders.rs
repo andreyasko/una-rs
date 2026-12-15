@@ -11,7 +11,7 @@ use una_kernel::AppState;
 use utoipa::ToSchema;
 
 use crate::stripe::{self, NewSession, Renewal, Session};
-use crate::subscriptions::{self, Started};
+use crate::subscriptions;
 use crate::{Buyer, Payments, Sale, Sellers};
 
 /// Where an order stands.
@@ -415,30 +415,7 @@ pub(crate) async fn settle(state: &AppState, id: Id, failed: bool) -> Result<Opt
                 paid(state, &mut tx, &order, payment, None).await?;
             }
             Some(remote) => {
-                match subscriptions::start(state, &mut tx, &order, &session, &remote).await? {
-                    Started::Recorded { until } => {
-                        let delivery = paid(state, &mut tx, &order, payment, Some(until)).await?;
-                        if delivery == Delivery::Refused {
-                            subscriptions::cancel_later(&mut tx, state, &remote.id).await?;
-                        }
-                    }
-                    Started::NotYet => {}
-                    Started::Duplicate => {
-                        // Paid, and not delivered: staff refund it (PAY3).
-                        tracing::error!(order = %id, "a second subscription to the same thing; cancelled");
-                        sqlx::query!(
-                            "UPDATE payment_orders
-                             SET status = 'paid', paid_at = now(), failure = 'duplicate_subscription',
-                                 invoice_ref = $2
-                             WHERE id = $1",
-                            id.get(),
-                            session.invoice,
-                        )
-                        .execute(&mut *tx)
-                        .await?;
-                        subscriptions::cancel_later(&mut tx, state, &remote.id).await?;
-                    }
-                }
+                subscriptions::settle_checkout(state, &mut tx, &order, &session, &remote).await?;
             }
         },
     }

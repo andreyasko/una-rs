@@ -2393,13 +2393,15 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-acl/src/terms.rs",
-        2,
-        "keeps staff roles off sale, and adds a paid term to a profile's hold on the role it bought",
+        3,
+        "keeps staff roles off sale, adds a paid term to a profile's hold on the role it bought, \
+         and holds it until a subscription's paid period ends",
     ),
     (
         "modules/payments/src/roles.rs",
-        2,
-        "refuses to sell a role a buyer already holds for good, on the profile or the account",
+        4,
+        "refuses to sell a role a buyer already holds for good, on the profile or the account; \
+         gives a trial only to a profile not holding the role; and ends what a cancelled trial gave",
     ),
     (
         "modules/payments/src/lib.rs",

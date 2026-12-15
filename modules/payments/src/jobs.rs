@@ -133,10 +133,15 @@ impl Job for Lapse {
             let mut conn = db.acquire().await?;
             Enqueue::send_all(jobs, &mut conn, state.ids()).await?;
         }
+        // Each is asked about at most hourly, longest unasked first, so one
+        // Stripe never ends can't keep the others waiting.
         let overdue = sqlx::query_scalar!(
-            "SELECT provider_ref FROM payment_subscriptions
-             WHERE status <> 'ended' AND current_period_end < now() - interval '1 hour'
-             ORDER BY current_period_end LIMIT $1",
+            "UPDATE payment_subscriptions SET updated_at = now()
+             WHERE id IN (SELECT id FROM payment_subscriptions
+                          WHERE status <> 'ended' AND current_period_end < now() - interval '1 hour'
+                            AND updated_at < now() - interval '1 hour'
+                          ORDER BY updated_at LIMIT $1)
+             RETURNING provider_ref",
             SETTLE_PER_RUN,
         )
         .fetch_all(db)

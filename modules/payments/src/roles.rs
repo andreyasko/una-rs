@@ -491,19 +491,28 @@ impl Seller for RoleSeller {
             if for_good {
                 return Err(Error::conflict("role_held"));
             }
-            // A trial is for a profile that doesn't hold the role now.
+            // A trial is for a first subscription to the role, by a profile
+            // that doesn't hold it now: once per profile and account.
             let trial_days = if row.trial_days > 0 {
-                let holds = sqlx::query_scalar!(
+                let tried = sqlx::query_scalar!(
                     r#"SELECT EXISTS (
                            SELECT 1 FROM profile_roles
-                           WHERE profile_id = $1 AND role = $2 AND expires_at > now()
-                       ) AS "held!""#,
+                           WHERE profile_id = $1 AND role = $3 AND expires_at > now()
+                       ) OR EXISTS (
+                           SELECT 1 FROM payment_subscriptions
+                           WHERE profile_id = $1 AND item_kind = $4 AND item_group = $3
+                       ) OR EXISTS (
+                           SELECT 1 FROM payment_subscriptions
+                           WHERE account_id = $2 AND item_kind = $4 AND item_group = $3
+                       ) AS "tried!""#,
                     buyer.profile.get(),
+                    buyer.account.get(),
                     row.role,
+                    KIND,
                 )
                 .fetch_one(&mut *conn)
                 .await?;
-                if holds { 0 } else { row.trial_days }
+                if tried { 0 } else { row.trial_days }
             } else {
                 0
             };

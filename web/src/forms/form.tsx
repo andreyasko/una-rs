@@ -378,6 +378,8 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                                                     onChange={(e) => {
                                                         const now = values().selected_roles as string[];
                                                         set('selected_roles', e.currentTarget.checked ? [...now, role.key] : now.filter((r) => r !== role.key));
+                                                        // The roles' errors are said under the audience (targetOf).
+                                                        edit('audience');
                                                     }}
                                                 />
                                                 <span>{role.title}</span>

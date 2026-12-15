@@ -546,11 +546,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tab > svg { flex: none; inline-size: var(--tab-icon, var(--icon-sm)); block-size: var(--tab-icon, var(--icon-sm)); }
 
 /* Variant 1: Underline tabs (default for section subpages). */
-.u-tabs[data-variant='underline'] { gap: var(--space-5); border-block-end: 1px solid var(--line); }
+/* The separator under the tabs is an inset shadow, inside the box, not a border: a row that scrolls sideways clips its
+ * tabs to its padding box, which would cut the mark off where it lies over a border. Drawn inside, the mark covers it. */
+.u-tabs[data-variant='underline'] { gap: var(--space-5); box-shadow: inset 0 -1px 0 var(--line); }
 .u-tabs[data-variant='underline'][data-size='sm'] { gap: var(--space-4); }
 .u-tabs[data-variant='underline'] .u-tab {
     --tab-icon: var(--icon-sm);
-    min-block-size: var(--control-md); padding-inline: 0; border: 0; margin-block-end: -1px;
+    min-block-size: var(--control-md); padding-inline: 0; border: 0;
     border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: transparent;
     color: var(--muted); font-size: var(--text-s);
 }
@@ -640,7 +642,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-orientation='vertical'] .u-tab { justify-content: flex-start; }
 .u-tabs[data-orientation='vertical'] .u-tab::after { inset-block: 0; }
 .u-tabs[data-variant='underline'][data-orientation='vertical'] {
-    gap: 0; border-block-end: 0; border-inline-start: 1px solid var(--line);
+    gap: 0; box-shadow: none; border-inline-start: 1px solid var(--line);
 }
 .u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab {
     padding-inline: var(--space-3); border-block-end: 0; margin-block-end: 0;
@@ -690,8 +692,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-tabs {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
 }
-.page-head-tabs[data-variant='underline'] { border-block-end: 1px solid var(--line); }
-.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; flex: 1 1 auto; }
+.page-head-tabs[data-variant='underline'] { box-shadow: inset 0 -1px 0 var(--line); }
+.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { box-shadow: none; flex: 1 1 auto; }
+/* Forced colours drop shadows: the separator is a border there. */
+@media (forced-colors: active) {
+    .u-tabs[data-variant='underline']:not([data-orientation='vertical']), .page-head-tabs[data-variant='underline'] { border-block-end: 1px solid CanvasText; }
+    .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; }
+}
 .page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; padding-block-end: var(--space-1); }
 
 /* Responsive screen-visibility masks matching Screen::Phone / Tablet / Desktop. */

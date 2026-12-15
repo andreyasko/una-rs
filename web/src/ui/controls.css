@@ -550,8 +550,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-variant='underline'][data-size='sm'] { gap: var(--space-4); }
 .u-tabs[data-variant='underline'] .u-tab {
     --tab-icon: var(--icon-sm);
-    min-block-size: var(--control-md); padding-inline: 0; border: 0;
-    border-block-end: 2px solid transparent; margin-block-end: -1px;
+    min-block-size: var(--control-md); padding-inline: 0; border: 0; margin-block-end: -1px;
     border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: transparent;
     color: var(--muted); font-size: var(--text-s);
 }
@@ -565,8 +564,12 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 @media (hover: hover) {
     .u-tabs[data-variant='underline'] .u-tab:hover { color: var(--fg); }
 }
-.u-tabs[data-variant='underline'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
-    color: var(--accent-strong); border-block-end-color: var(--accent-500);
+/* The chosen tab's underline before the sliding mark is drawn (a guest's page before the script runs): the mark's
+ * 3 px with round ends over the separator, so nothing changes when the mark takes over. */
+.u-tabs[data-variant='underline'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { color: var(--accent-strong); }
+.u-tabs[data-variant='underline']:not([data-orientation='vertical'], [data-has-indicator]) .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected])::before {
+    content: ''; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 3px; border-radius: 1.5px;
+    background: var(--accent-500);
 }
 .u-tabs[data-variant='underline'] .u-tab:focus-visible { outline-offset: -2px; }
 

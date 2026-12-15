@@ -302,7 +302,7 @@
     transform: translate3d(var(--ind-s), var(--ind-t), 0);
     width: calc(var(--ind-e) - var(--ind-s)); height: calc(var(--ind-b) - var(--ind-t));
 }
-.tab-lab-stage[data-motion='stretch'] .nav-indicator[data-indicator='line'] { transform: translate3d(var(--ind-s), calc(var(--ind-b) - 2px), 0); height: 2px; }
+.tab-lab-stage[data-motion='stretch'] .nav-indicator[data-indicator='line'] { transform: translate3d(var(--ind-s), calc(var(--ind-b) - 3px), 0); height: 3px; }
 .tab-lab-stage[data-motion='stretch'] .nav-indicator[data-indicator='side-line'] { width: 2px; }
 .tab-lab-stage[data-motion='stretch'] .nav-indicator[data-indicator='side-line'][data-rtl] { transform: translate3d(calc(var(--ind-e) - 2px), var(--ind-t), 0); }
 .tab-lab-stage[data-motion='stretch'] .nav-indicator[data-ready] {

@@ -377,9 +377,11 @@ main:focus, main h1:focus { outline: none; }
     .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
     background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface);
 }
+/* The underline mark: 3 px with round ends, laid over the tabs' 1 px separator (a tab reaches 1 px into it), so its
+ * bottom is the separator's. */
 .nav-indicator[data-indicator='line'] {
-    z-index: 2; height: 2px; border-radius: 1px; background: var(--accent-500);
-    transform: translate3d(var(--ind-x, 0px), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 2px), 0);
+    z-index: 2; height: 3px; border-radius: 1.5px; background: var(--accent-500);
+    transform: translate3d(var(--ind-x, 0px), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 3px), 0);
 }
 .nav-indicator[data-indicator='side-line'] {
     z-index: 2; width: 2px; border-radius: 1px; background: var(--accent-500);

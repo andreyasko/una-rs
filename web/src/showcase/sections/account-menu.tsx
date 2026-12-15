@@ -29,7 +29,7 @@ const PARTS: Part[] = [
     { part: 'Manage profiles button', token: '--control-sm', read: (m) => height(m.querySelector<HTMLElement>('[data-ui="manage-profiles"]')) },
     { part: 'Its icon', token: '--icon-sm', read: (m) => px(m.querySelector('[data-ui="manage-profiles"] svg'), 'inline-size') },
     { part: 'Footer tools', token: '--control-xs', read: (m) => height(m.querySelector<HTMLElement>('.ui-menu-foot-tools > .button')) },
-    { part: 'Their icons', token: '--icon-xs', read: (m) => px(m.querySelector('.ui-menu-foot-tools svg'), 'inline-size') },
+    { part: 'Their icons', token: '--icon-xs', read: (m) => px(m.querySelector('.ui-menu-foot-tools svg:not(.theme-glyph)'), 'inline-size') },
     { part: 'Width', token: '--menu-width', read: (m) => `${m.offsetWidth}px` },
 ];
 

@@ -931,6 +931,7 @@ async function guestScenarios() {
 
     // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
     // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
+    await until(`(${ui('footer-theme')}?.getAttribute('aria-label') ?? '').includes(':')`, 10000);
     await js(`${ui('footer-theme')}.focus()`);
     await key('Enter');
     const themeMenu = await until(`document.activeElement?.closest('[role=menu]')`, 5000);
@@ -2782,9 +2783,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     check(s, 'the current item is marked aria-current=page', marked.join() === '/', marked);
     const bar = await js(`!!${ui('tabbar')}?.offsetParent`);
     check(s, 'no phone bar at 1280', !bar, bar);
-    // The sidebar holds the site and the tools: no top bar, the site's mark at its head, search and display at its foot.
+    // The sidebar holds the site and the tools: no top bar, the site's mark at its head, search and sign-in at its foot.
     const sidebar = await js(`[!document.querySelector('header.bar'), !!document.querySelector('[data-ui="rail"] .rail-head .brand'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="palette-open"]'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="sign-in-link"]'), Math.round(${ui('rail')}.getBoundingClientRect().top)]`);
-    check(s, "1280 vertical: the sidebar replaces the top bar, with the site at its head and search, display and sign-in at its foot, from the window's top", sidebar.slice(0, 4).every(Boolean) && sidebar[4] === 0, sidebar);
+    check(s, "1280 vertical: the sidebar replaces the top bar, with the site at its head and search and sign-in at its foot, from the window's top", sidebar.slice(0, 4).every(Boolean) && sidebar[4] === 0, sidebar);
     const first = await loadedChunks();
     check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
     // ⌘ or Ctrl alone, and ⌘C or Ctrl+C, load nothing of the palette: only its K, or the search field, does.

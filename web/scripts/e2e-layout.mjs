@@ -120,7 +120,9 @@ export async function layoutChecks(ctx) {
     }
     const all = [...measured.standard, ...measured.compact];
     const differ = measured.standard.some((r, i) => r.want !== measured.compact[i]?.want);
-    check(S, 'the account menu in /ui measures to its tokens, standard and compact, and the two differ', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ, measured);
+    // Compact applies only to a fine pointer (a touch screen keeps 44 px targets); a browser without one draws both alike.
+    const fine = await js(`matchMedia('(pointer: fine)').matches`);
+    check(S, 'the account menu in /ui measures to its tokens, standard and compact, which differ only for a fine pointer', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ === fine, { fine, ...measured });
     // The same menus through WebMCP (docs/web-ui-sdk.md): the agent's snapshot names both, and its act opens one.
     await clickOn('[data-ui="account-agent-snapshot"]');
     const snap = await until(`(${ui('account-agent-output')}?.textContent ?? '').includes('Account menu, standard') && ${ui('account-agent-output')}.textContent.includes('Account menu, compact')`, 5000);

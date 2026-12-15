@@ -908,16 +908,6 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
-    // The display popover, by keyboard: focus goes in, Escape gives it back to the button.
-    await js(`${ui('popover-trigger')}.focus()`);
-    await key('Enter');
-    const inPopover = await until(`document.activeElement?.closest('[data-ui="popover"]')`, 5000);
-    const popFocus = await focused();
-    await key('Escape');
-    await until(`!document.querySelector('[data-ui="popover"]')`);
-    const popBack = await js(`document.activeElement === ${ui('popover-trigger')}`);
-    check(s, 'Enter opens the display popover with focus inside; Escape closes it and focus goes back to its button', inPopover && popBack, { inside: popFocus, back: await focused() });
-
     // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
     // app's alike, the one contentinfo landmark, last in the page and at the window's bottom when the page is shorter.
     const served = await (await fetch(BASE + '/about')).text();
@@ -933,9 +923,23 @@ async function guestScenarios() {
             drawn.powered &&
             Math.abs(drawn.end - drawn.bottom) <= 1 &&
             drawn.landmarks === 1 &&
-            served.includes('<footer class="site-footer" data-style="full"'),
+            served.includes('<footer class="site-footer" data-style="full"') &&
+            served.includes('data-ui="footer-theme"') &&
+            served.includes('data-ui="footer-access"'),
         drawn,
     );
+
+    // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
+    // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
+    await js(`${ui('footer-theme')}.focus()`);
+    await key('Enter');
+    const themeMenu = await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const above = await js(`document.querySelector('[role=menu]').getBoundingClientRect().bottom <= document.querySelector('.site-footer-tools').getBoundingClientRect().top + 1`);
+    await clickOn('[role=menu] [data-value="dark"]');
+    const darkened = await until(`document.documentElement.dataset.theme === 'dark' && !document.querySelector('[role=menu]')`, 3000);
+    const back = await js(`!!document.activeElement?.closest('.site-footer-tools')`);
+    check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
+    await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);
 
     await go('/studio');
     await until(ui('studio-sign-in'));
@@ -3966,12 +3970,15 @@ await transitionScenarios(admin);
 {
     const s = 'russian';
     await go('/');
-    await clickOn('[data-ui="popover-trigger"]');
-    await until(`${ui('language')}`, 5000);
-    const opts = await js(`[...${ui('language')}.options].map((o) => o.value)`);
-    await js(`(() => { const s = ${ui('language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // The language is a submenu of the account menu's foot (frame/display-tools.tsx).
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(ui('account-language'), 5000);
+    await clickOn('[data-ui="account-language"]');
+    await until(`document.querySelector('[role=menu] [data-value="ru"]')`, 5000);
+    const opts = await js(`[...document.querySelectorAll('[role=menuitemradio]')].map((o) => o.dataset.value)`);
+    await clickOn('[role=menu] [data-value="ru"]');
     const ru = await until(`document.documentElement.lang === 'ru' && ${ui('member-home')}?.textContent.includes('Обновления в реальном времени')`, 6000);
-    check(s, 'choosing Russian in the display popover shows the app in Russian', ru, { languages: opts, lang: await js('document.documentElement.lang') });
+    check(s, "choosing Russian in the account menu's language shows the app in Russian", ru, { languages: opts, lang: await js('document.documentElement.lang') });
     await key('Escape');
     const unread = await js(`[...document.querySelectorAll('.facts dd')].map((d) => d.textContent).find((t) => t.includes('непрочитан'))`);
     check(s, 'plurals use Russian rules: 0 непрочитанных', unread === '0 непрочитанных', unread);
@@ -3987,9 +3994,11 @@ await transitionScenarios(admin);
     await go('/');
     const bg = await js(`getComputedStyle(document.body).backgroundColor`);
     check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(10, 10, 12)', bg);
-    await clickOn('[data-ui="popover-trigger"]');
-    await until(`document.querySelector('input[name=theme][value=light]')`, 5000);
-    await clickOn('input[name=theme][value=light]');
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(ui('account-theme'), 5000);
+    await clickOn('[data-ui="account-theme"]');
+    await until(`document.querySelector('[role=menu] [data-value="light"]')`, 5000);
+    await clickOn('[role=menu] [data-value="light"]');
     const light = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]`);
     check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(244, 244, 245)', light);
     await go('/');

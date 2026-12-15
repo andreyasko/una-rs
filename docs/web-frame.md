@@ -413,7 +413,7 @@ run on the new Studio screens, and Studio's own scenarios are in
 
 | Scenario | Check |
 |---|---|
-| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; titles (`Welcome to UNA` on the home page, `Sign in · UNA`, `Page not found · UNA`); the skip link is the first Tab, Enter focuses `main` and the next Tab lands inside it; the display popover by keyboard, focus in, Escape back to its button; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials` |
+| guest | the guest home and a sign-in link; no `/me` request; no Studio or UI SDK chunk in the first load; `lang` and `dir` from the catalog; titles (`Welcome to UNA` on the home page, `Sign in · UNA`, `Page not found · UNA`); the skip link is the first Tab, Enter focuses `main` and the next Tab lands inside it; `/studio` asks to sign in with `?next=/studio` and loads no Studio chunk; an unknown path is the not-found page; a wrong password shows `problem.invalid_credentials`; the footer's theme menu by keyboard opens above its button, Dark sets the theme and closes it, focus back on the button |
 | member | sign-in reaches the member home, which names you; script sees `una_csrf` but not the session cookie; the socket says hello and gets a `sync` frame, on the API's own origin; no Studio link; Enter on the account button loads the menu and opens it with focus on the first item; `aria-haspopup=menu`, `aria-expanded=true`; ArrowDown, End, Home; ArrowUp wraps; Escape closes and gives focus back; the profiles as radio items; choosing one switches the session; the home lists both; the home's switch button switches back with focus on the heading; ArrowDown and ArrowUp on the not-yet-loaded account button open the menu at the first and the last item; Sign out ends the session (no CSRF cookie) with a toast, announced through the polite live region; F6 into the toast region and back |
 | studio-denied | a member without access is told so and loads no Studio code |
 | two-tabs | another sign-in replaces the cookies under a signed-in page; its next write is refused `csrf_failed`, the page shows the new account and says why |
@@ -421,7 +421,7 @@ run on the new Studio screens, and Studio's own scenarios are in
 | admin | sign-in with the authenticator code; Studio in the bar; Studio's chunk and its ten areas; a rail link moves focus to the new heading and names the page in the title; the people search: one character sends nothing and says what to type, `ada` lists people with a count, `aria-activedescendant` and ArrowDown with focus in the input, Enter chooses and closes, no match says so, Escape puts back the chosen name; a named tablist; ArrowRight, End, Home, ArrowLeft wrapping; Tab into the panel (focus inside the shown `tabpanel`); one panel; the admin write opens the confirm dialog (`aria-modal`, focus on the password); the bar and `main` inert and the dialog not, waited for (UI SDK sets `inert` a moment after the dialog shows); Tab stays inside and wraps; a press outside doesn't dismiss; Escape gives up with focus back on Save and the edit kept; nothing saved; a wrong password refused inside, in the catalog's words; confirmed, the write goes again and saves; the bar shows the new name |
 | reflow | at 320 px wide, none of twelve pages (the homes, sign-in, not-found, Studio and its areas) scrolls sideways |
 | rtl | Studio's rail at the right; ArrowLeft selects the next tab; the account menu lines up with its button's inline end |
-| russian | Russian from the display popover; `0 непрочитанных` (Russian plural rules); it's the account's language now |
+| russian | Russian from the account menu's language; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
 | navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. horizontal on every screen without the phone bar puts the main menu's items in the top bar, with no sidebar and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since 14 December: a guest's navigation is the visitors' menu (Home, About) in the top bar with no sidebar and no phone bar; given the members' layout, at 1280 the sidebar replaces the top bar from the window's top, with the site at its head and search, display and sign-in at its foot; at 390 the menu button opens the drawer with the main menu as phones show it, focus inside, Escape gives focus back to the button, and an item followed closes it. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
@@ -478,8 +478,10 @@ the rail and the phone bar.
   also a map of the API.
 - **Confirming is a dialog over the work.** The edit stays where it was; the
   dialog asks only for what the session needs and sends the write again.
-- **Display settings in a popover**, not a settings page: theme and language
-  apply at once, so there is nothing to save.
+- **Display settings in menus**, not a settings page: the language, the theme
+  and the accessibility choices apply at once, so there is nothing to save.
+  Since 15 December they are the footer's and the account menu's, as UNA's
+  and NEO's (below, "The footer").
 
 ### The main navigation
 
@@ -612,6 +614,20 @@ frame's first load must not.
 
 #### The footer (15 December)
 
+The display tools live in the footer and the account menu, as UNA's and
+NEO's (since 15 December; the top bar's and the sidebar's Display button
+is gone, and Studio, which has no footer, keeps its popover). After the
+copyright line come the language (while the site serves two or more), the
+theme, its button showing the one in use, and the accessibility choices
+(Increase contrast, Reduce motion and Compact mode, as UNA's
+`getAccessibilityMenu`), each a menu that opens above its button
+(`frame/display-tools.tsx`). The account menu's foot holds the same three
+as submenus, as UNA's account popup repeats its footer, so a member
+reaches them on a feed, where the footer is out of the way; a guest there
+has the palette's theme commands. They are the site's tools, not items of
+the footer menu: a site can't move or remove them yet, as Studio can
+UNA's.
+
 UNA draws one footer from `sys_footer` under every page: About, Terms and
 Privacy, the copyright line, then its tools (the language while there are
 two or more, the template, the colour scheme, accessibility) and the UNA
@@ -625,9 +641,7 @@ the navigation (`footer`), and each audience has its own amount of it
 (`footer_style`): guests the full footer, the site's mark and name over
 the links, the copyright line and Powered by UNA, as a visitor meets the
 site; members a quiet line, as they come every day and the account menu
-repeats the links (it reads the same menu); either can be off. The
-language opens the display settings with the language first, rather than
-a second switcher. una-rs renders the guests' footer in its HTML
+repeats the links (it reads the same menu); either can be off. una-rs renders the guests' footer in its HTML
 (`templates/frame.html`) with the app's markup, and a change to a menu
 purges the site at the CDN.
 

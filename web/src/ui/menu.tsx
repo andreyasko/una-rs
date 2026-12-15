@@ -309,6 +309,25 @@ function Entries(props: { entries: MenuEntry[]; close: () => void; onChoice?: (n
                         </MenuItem>
                     );
                 }
+                if (kind === 'check') {
+                    const e = () => k().entry as Of<'check'>;
+                    return (
+                        <MenuCheckboxItem
+                            class="ui-menu-item"
+                            data-ui="menu-item"
+                            data-value={e().name}
+                            value={e().name}
+                            checked={e().checked}
+                            label={e().label}
+                            onCheckedChange={(on: boolean) => props.onCheck?.(e().name, on)}
+                        >
+                            <MenuItemIndicator class="ui-menu-check" />
+                            <span class="ui-menu-text">
+                                <span>{e().label}</span>
+                            </span>
+                        </MenuCheckboxItem>
+                    );
+                }
                 const e = () => k().entry as Of<'choice'>;
                 return (
                     <MenuRadioGroup value={e().value} onValueChange={(v: string) => props.onChoice?.(e().name, v)}>

@@ -19,8 +19,9 @@
  * (app.css's `.shell`, as UNA's `.bx-main` and NEO's page), so on a short
  * page the footer sits at the window's bottom. On the page the app boots
  * with, the footer waits until the page has stopped growing (`settle`), so
- * blocks that come late don't push a footer in view down; a page una-rs
- * rendered is already whole, and shows it at once.
+ * blocks that come late don't push a footer in view down. A guest's page
+ * una-rs rendered is already whole and shows it at once (the frame says so);
+ * a member's is drawn over the guests' HTML it came in, so it waits too.
  *
  * Plain HTML, the same markup as una-rs's guest pages
  * (`crates/una-web/templates/frame.html`), so nothing changes as the app
@@ -41,8 +42,8 @@ const Globe = () => (
     </svg>
 );
 
-/** Whether the page the app booted with has stopped growing: at once for a page una-rs rendered, which is whole. */
-const [settled, setSettled] = createSignal(typeof document !== 'undefined' && !!document.getElementById('una-page'));
+/** Whether the page the app booted with has stopped growing (`settle`), once per boot. */
+const [settled, setSettled] = createSignal(false);
 /** Quiet for this long after the page last changed size, with nothing in it loading, the footer comes; after `LATEST` whatever. */
 const QUIET_MS = 400;
 const LATEST_MS = 4000;
@@ -121,6 +122,7 @@ function Language(props: { link: NavLink; compact: boolean }): JSX.Element {
 
 /** The footer for `style`, from the footer menu's items (`items`); the frame's waits for its page to settle (`settle`). */
 export function SiteFooter(props: { style: FooterStyle; items: NavItem[]; settle?: boolean }): JSX.Element {
+    // Only the frame's footer waits, and not on a guest's page una-rs rendered; the /ui specimens are drawn at once.
     onSettled(() => (props.settle ? settle() : undefined));
     const items = (): NavLink[] => props.items;
     const kind = (l: NavLink) => (l.target as { type: string; action?: string }).type;

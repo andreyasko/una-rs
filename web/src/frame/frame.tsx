@@ -44,6 +44,7 @@ import { activeProfile, loadMe, me } from '../app/session';
 import { branding } from '../app/site';
 import { recall, remember } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
+import { rendered } from '../app/embedded';
 import { OnIntent } from './intent';
 import { observeStickyBar } from './sticky';
 import { reveal, StandingNotice } from './standing';
@@ -480,7 +481,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <Show when={!inStudio() && footer()}>
                     {(f) => (
                         <Loading>
-                            <Footer style={f().style} items={f().items} settle />
+                            <Footer style={f().style} items={f().items} settle={!!me() || !rendered(location.pathname)} />
                         </Loading>
                     )}
                 </Show>

@@ -1216,10 +1216,12 @@ await signUpScenarios();
     const last = await focused();
     await key('Home');
     const home = await focused();
-    check(s, 'ArrowDown, End and Home move through the items', second !== first && last.includes('Sign out') && home === first, [first, second, last, home]);
+    // The menu ends with its foot's display tools (frame/display-tools.tsx), Accessibility last, as UNA's popup ends with its footer.
+    const lastTool = words['web.display.accessibility'];
+    check(s, 'ArrowDown, End and Home move through the items, the foot last', second !== first && last.includes(lastTool) && home === first, [first, second, last, home]);
     await key('ArrowUp');
     const wrapped = await focused();
-    check(s, 'ArrowUp from the first item wraps to the last', wrapped.includes('Sign out'), wrapped);
+    check(s, 'ArrowUp from the first item wraps to the last', wrapped.includes(lastTool), wrapped);
     await key('Escape');
     await until(`!document.querySelector('[role=menu]')`);
     const back = await js(`document.activeElement === ${ui('menu-trigger')}`);
@@ -1251,7 +1253,7 @@ await signUpScenarios();
     // Before the menu's chunk has loaded, ArrowDown and ArrowUp on its button open it, focus on the first item or the last.
     for (const [arrow, want] of [
         ['ArrowDown', (f, list) => f === list[0]],
-        ['ArrowUp', (f) => f.includes('Sign out')],
+        ['ArrowUp', (f) => f.includes(words['web.display.accessibility'])],
     ]) {
         await go('/');
         await js(`${ui('menu-trigger')}.focus()`);
@@ -1292,6 +1294,9 @@ await signUpScenarios();
     // Sign out from the menu.
     await js(`${ui('menu-trigger')}.focus()`);
     await key('ArrowUp');
+    // Up from the foot's tools to Sign out, just above them.
+    await until(`document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+    for (let i = 0; i < 5 && !(await focused()).includes('Sign out'); i++) await key('ArrowUp');
     await until(`document.activeElement?.textContent.includes('Sign out')`);
     await key('Enter');
     const out = await until(`${ui('guest-home')}`, 5000);
@@ -2890,7 +2895,8 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     await key('Enter');
     await until(`document.querySelector('[role=menu]')`, 5000);
     const notif = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`);
-    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
+    // The menu's own items, without its foot's display tools (frame/display-tools.tsx).
+    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].filter((e) => !e.closest('.ui-menu-foot')).map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
     check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
     await key('Escape');
 

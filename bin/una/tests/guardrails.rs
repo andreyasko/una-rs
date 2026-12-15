@@ -414,6 +414,13 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listMySubscriptions",
+        viewer: As::Ana,
+        path: |_| "/api/v1/payments/subscriptions".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
         operation: "listInviteRequests",
         viewer: As::Boss,
         path: |_| "/api/v1/invites/requests".into(),
@@ -1117,6 +1124,41 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
             "invite",
         )
         .await;
+    }
+    // Subscriptions, ended ones so they don't count as live twice; written
+    // by SQL, the guardrails having no payment provider.
+    for n in 0..3 {
+        let order = app.state().new_id().unwrap().get();
+        sqlx::query(
+            "INSERT INTO payment_orders
+                 (id, account_id, profile_id, item_kind, item_id, title, amount, currency,
+                  period_unit, period_count, provider, live, status, expires_at, recurring,
+                  item_group)
+             VALUES ($1, $2, $3, 'roles.price', $1, 'Premium', 999, 'EUR', 'month', 1, 'stripe',
+                     false, 'paid', now(), true, 'premium')",
+        )
+        .bind(order)
+        .bind(ana.account_id.get())
+        .bind(ana.profile_id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO payment_subscriptions
+                 (id, order_id, account_id, profile_id, item_kind, item_id, item_group, title,
+                  amount, currency, period_unit, period_count, provider, live, provider_ref,
+                  status, current_period_end, ended_at)
+             VALUES ($1, $2, $3, $4, 'roles.price', $2, 'premium', 'Premium', 999, 'EUR',
+                     'month', 1, 'stripe', false, $5, 'ended', now(), now())",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(order)
+        .bind(ana.account_id.get())
+        .bind(ana.profile_id.get())
+        .bind(format!("sub_guardrail_{n}"))
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
     }
 
     // Photos, files, videos and albums.

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders\n                             SET status = 'paid', paid_at = now(), failure = 'duplicate_subscription',\n                                 invoice_ref = $2\n                             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "25aba942fd0e45561783380715eb6861b019a989c8da9909da1e8ac3cd3b6ac5"
+}

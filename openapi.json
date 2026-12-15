@@ -28947,7 +28947,7 @@
             }
           },
           "409": {
-            "description": "`price_off`: no longer offered; `role_held`: the profile holds the role for good.",
+            "description": "`price_off`: no longer offered; `role_held`: the profile holds the role for good; `subscribed`: the profile has a live subscription to it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29229,7 +29229,7 @@
         "tags": [
           "payments"
         ],
-        "summary": "Stripe's webhook. The event must be signed with the endpoint's secret\n(`Stripe-Signature`); a checkout's event queues the settling of its\norder, once per event. Events of other kinds, of the other mode, or of\ncheckouts that aren't this site's are answered and dropped.",
+        "summary": "Stripe's webhook. The event must be signed with the endpoint's secret\n(`Stripe-Signature`). A checkout's event queues the settling of its\norder; a subscription's, or its invoice's, queues reading it back from\nStripe, or delivering a paid renewal; each once per event. Events of\nother kinds, of the other mode, or about what isn't this site's are\nanswered and dropped.",
         "operationId": "receiveStripeEvent",
         "requestBody": {
           "description": "A Stripe event.",
@@ -29278,6 +29278,264 @@
         "security": [
           {
             "stripeSignature": []
+          }
+        ]
+      }
+    },
+    "/payments/subscriptions": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "The viewer's subscriptions, newest first, ended ones too.",
+        "operationId": "listMySubscriptions",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Subscription"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/payments/subscriptions/{id}/cancel": {
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Cancels one of the viewer's subscriptions. In its free trial it ends\nnow, and so does what the trial gave; otherwise it ends with the paid\nperiod, and what was paid for stays until then. Answers it as it now\nis.",
+        "operationId": "cancelSubscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "description": "`payments_off`, `payment_provider_unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/payments/subscriptions/{id}/resume": {
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Undoes the cancellation of one of the viewer's subscriptions before its\nperiod ends: it renews again.",
+        "operationId": "resumeSubscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`subscription_ended`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "description": "`payments_off`, `payment_provider_unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
           }
         ]
       }
@@ -45571,6 +45829,15 @@
                 "type": "null"
               }
             ]
+          },
+          "recurring": {
+            "type": "boolean",
+            "description": "Renew each period until cancelled: a subscription, which needs a\nperiod of at most three years."
+          },
+          "trial_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Free days, 0 to 365, before a subscription's first charge, for a\nprofile that doesn't hold the role already."
           }
         }
       },
@@ -46247,9 +46514,12 @@
           "title",
           "amount",
           "currency",
+          "recurring",
+          "trial_days",
           "created_at",
           "expires_at",
           "period",
+          "subscription_id",
           "profile_id",
           "paid_at"
         ],
@@ -46285,6 +46555,26 @@
               {
                 "$ref": "#/components/schemas/Period",
                 "description": "The term it gives; `null` for good."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recurring": {
+            "type": "boolean",
+            "description": "It renews each period: a subscription's checkout, or one of its\nrenewals."
+          },
+          "trial_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Free days before a subscription's first charge; nothing was charged\non such a checkout's order, and its first charge is a renewal."
+          },
+          "subscription_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The subscription it started or renewed."
               },
               {
                 "type": "null"
@@ -47518,6 +47808,29 @@
           }
         }
       },
+      "Page_Subscription": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subscription"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_TaggedItem": {
         "type": "object",
         "description": "A page of results.",
@@ -48465,6 +48778,8 @@
           "standard_field_list",
           "storage_full",
           "studio_permission",
+          "subscribed",
+          "subscription_ended",
           "system_page",
           "system_page_path",
           "talk_too_large",
@@ -49969,6 +50284,8 @@
           "role_description",
           "amount",
           "currency",
+          "recurring",
+          "trial_days",
           "period"
         ],
         "properties": {
@@ -50004,6 +50321,15 @@
                 "type": "null"
               }
             ]
+          },
+          "recurring": {
+            "type": "boolean",
+            "description": "It renews each period until cancelled."
+          },
+          "trial_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Free days before a subscription's first charge, for a profile that\ndoesn't hold the role already."
           }
         }
       },
@@ -50015,6 +50341,8 @@
           "role",
           "amount",
           "currency",
+          "recurring",
+          "trial_days",
           "active",
           "ordered",
           "created_at",
@@ -50043,6 +50371,15 @@
                 "type": "null"
               }
             ]
+          },
+          "recurring": {
+            "type": "boolean",
+            "description": "It renews each period until cancelled: a subscription."
+          },
+          "trial_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Free days before a subscription's first charge."
           },
           "active": {
             "type": "boolean",
@@ -51147,11 +51484,18 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "`cs_…` for a Checkout Session."
+            "description": "`cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for\na subscription."
           },
           "object": {
             "type": "string",
-            "description": "`checkout.session` for a Checkout Session."
+            "description": "`checkout.session`, `invoice` or `subscription`."
+          },
+          "parent": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "An invoice's parent, read only to tell whether the invoice could be\nthis site's: what it says is fetched from Stripe before acting."
           }
         }
       },
@@ -51248,6 +51592,105 @@
             "description": "Accounts holding it now."
           }
         }
+      },
+      "Subscription": {
+        "type": "object",
+        "description": "A subscription, as its buyer sees it.",
+        "required": [
+          "id",
+          "status",
+          "item_kind",
+          "item_id",
+          "title",
+          "amount",
+          "currency",
+          "period",
+          "cancel_at_period_end",
+          "current_period_end",
+          "created_at",
+          "trial_end",
+          "profile_id",
+          "ended_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubscriptionStatus"
+          },
+          "item_kind": {
+            "type": "string",
+            "description": "The kind of item (`roles.price`) and the item."
+          },
+          "item_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it was sold as."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Each period, in the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "It ends with the paid period rather than renewing."
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Paid, or free on trial, until."
+          },
+          "trial_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "profile_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The profile it holds the item for; `null` once that profile is\ngone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SubscriptionStatus": {
+        "type": "string",
+        "description": "Where a subscription stands.",
+        "enum": [
+          "trialing",
+          "active",
+          "past_due",
+          "ended"
+        ]
       },
       "Summary": {
         "type": "object",

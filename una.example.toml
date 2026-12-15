@@ -262,6 +262,7 @@ max_files_mb = 10240           # the most of the member's uploads one archive ca
 # checkout answers 503 payments_off.
 provider = "none"              # none | stripe
 checkout_minutes = 60          # how long a checkout stays open at the provider, 30 to 1440
+subscription_grace_days = 3    # days a subscription's role is kept past its paid period while a charge is retried, 0 to 30
 # With provider = "stripe" both Stripe secrets are required, or the server
 # refuses to start. They come from here, from files, or from the environment
 # (UNA_PAYMENTS__STRIPE_SECRET_KEY, UNA_PAYMENTS__STRIPE_WEBHOOK_SECRET);

@@ -1,0 +1,245 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", item_group, title, amount, currency,\n                      period_unit, period_count, live, provider_ref, status, cancel_at_period_end,\n                      current_period_end, trial_end, created_at, ended_at\n               FROM payment_subscriptions\n               WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)\n               FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "item_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "item_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "item_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "item_group",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "item_group"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "period_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "period_unit"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "period_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "period_count"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "live",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "live"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "provider_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "provider_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "cancel_at_period_end",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "cancel_at_period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "current_period_end",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "current_period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "trial_end",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "trial_end"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "ended_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "af82e71bbdbe8f2292952c01141072bda50bbce678231ad30027f5e3970ac007"
+}

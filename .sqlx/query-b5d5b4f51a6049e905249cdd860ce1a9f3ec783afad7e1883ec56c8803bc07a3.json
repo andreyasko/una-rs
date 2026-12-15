@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT provider_ref FROM payment_subscriptions\n             WHERE status <> 'ended' AND current_period_end < now() - interval '1 hour'\n             ORDER BY current_period_end LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "provider_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b5d5b4f51a6049e905249cdd860ce1a9f3ec783afad7e1883ec56c8803bc07a3"
+}

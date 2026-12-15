@@ -81,12 +81,58 @@ role, from and until), which is what a refund will take back: never
 what an admin granted. A delivery is audited (`payments.role_delivered`,
 no acting account, `details.by = "payments"`).
 
+## Subscriptions
+
+A price may renew (`recurring`, with a period of at most three years,
+Stripe's limit) and may give free days first (`trial_days`, 0 to 365),
+for a profile that doesn't hold the role at checkout. Its checkout is
+Stripe Checkout in subscription mode; the price, period and trial go
+with it, so nothing has to be set up in Stripe's dashboard.
+
+- **Starting.** When the checkout settles, una-rs reads the subscription
+  back from Stripe, records it in `payment_subscriptions` and holds the
+  role until the subscription's period (or trial) ends, plus
+  `payments.subscription_grace_days` (3 by default, UNA's reserve). A
+  trial's checkout charges nothing and its order is paid at 0.
+- **Renewing.** Each `invoice.paid` for a renewal is an order of its own
+  (`payment_orders.invoice_ref`), delivered once. The role is held until
+  the period that invoice paid for ends, plus the grace: set from the
+  period's end, which Stripe is asked for, never added, so an invoice
+  told twice or late gives nothing more. An invoice that charged less
+  than the price, or in another currency, is recorded and not delivered
+  (`paid_mismatch`).
+- **Failed charges.** `invoice.payment_failed` marks the subscription
+  `past_due`; the role stays until the paid period and its grace end,
+  while Stripe retries. A renewal paid later is delivered then.
+- **Missed webhooks.** The `payments.lapse` cron reads back every live
+  subscription an hour past its period and delivers a paid renewal it
+  hadn't been told of, or marks it ended.
+- **Cancelling.** A member cancels their own subscription
+  (`cancelSubscription`): it ends with the paid period and the role stays
+  until then; `resumeSubscription` undoes that before the period ends. A
+  subscription cancelled in its trial ends now and so does what the trial
+  gave, as in UNA. Cancelling is audited
+  (`payments.subscription_cancelled`).
+- **Stopping what pays for nothing.** A subscription is cancelled at
+  Stripe when its profile is deleted, when the seller refuses a renewal
+  (the role was deleted or can no longer be sold), and when it duplicates
+  another: a profile has one live subscription to a role, refused at
+  checkout (`409 subscribed`) and held by a unique index if two checkouts
+  are paid at once. A duplicate's order stays paid with
+  `failure = 'duplicate_subscription'`, for a refund (PAY3).
+
+A profile holds one paid role at a time, as in UNA: buying another
+starts it when the current paid term ends, or now for a price marked
+`immediate`, which cancels the old subscription. That ladder is the next
+slice of PAY2; until it lands, two paid roles run side by side.
+
 ## Slices
 
 | Slice | What | State |
 |---|---|---|
 | PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
-| PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling; whether a new paid role replaces another or runs beside it | |
+| PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
+| PAY2b | One paid role at a time: a new one queued after the current paid term, or `immediate` | |
 | PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | |
 | PAY4 | Import: UNA's level prices, active subscriptions (kept renewing on the same Stripe account) and order history | |
 | PAY5 | Sellers among members: Stripe Connect accounts, commissions; then paid group roles, market items and donations (M17) | |

@@ -164,3 +164,67 @@ pub async fn prolong_profile_role_in(
         ends_at: row.expires_at,
     })
 }
+
+/// Holds a profile's `role` until at least `until`, on the caller's
+/// transaction: what a subscription's paid period gives, set from the
+/// period's end rather than added, so a renewal told twice or late gives
+/// nothing more. Never shortens a hold, whoever granted it; one for good
+/// stays for good. The answer runs from the hold's old end (or now) to its
+/// end now. The caller checks the role with [`check_sellable`] first.
+pub async fn hold_profile_role_until_in(
+    conn: &mut PgConnection,
+    profile: Id,
+    role: &str,
+    until: DateTime<Utc>,
+) -> Result<Prolonged> {
+    sqlx::query_scalar!(
+        "SELECT 1 AS one FROM profiles
+         WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE",
+        profile.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::not_found("profile"))?;
+    let held = sqlx::query!(
+        "SELECT expires_at FROM profile_roles WHERE profile_id = $1 AND role = $2 FOR UPDATE",
+        profile.get(),
+        role,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let now = Utc::now();
+    let from = match &held {
+        Some(h) => match h.expires_at {
+            None => {
+                return Ok(Prolonged {
+                    starts_at: now,
+                    ends_at: None,
+                });
+            }
+            Some(end) => end.max(now),
+        },
+        None => now,
+    };
+    if held.is_some() && from >= until {
+        return Ok(Prolonged {
+            starts_at: from,
+            ends_at: Some(from),
+        });
+    }
+    let ends_at = until.max(now);
+    sqlx::query!(
+        "INSERT INTO profile_roles (profile_id, role, expires_at, granted_by)
+         VALUES ($1, $2, $3, NULL)
+         ON CONFLICT (profile_id, role) DO UPDATE
+             SET expires_at = EXCLUDED.expires_at, granted_at = now(), reminded_at = NULL",
+        profile.get(),
+        role,
+        ends_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(Prolonged {
+        starts_at: from,
+        ends_at: Some(ends_at),
+    })
+}

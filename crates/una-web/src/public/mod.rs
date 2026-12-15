@@ -40,8 +40,8 @@ use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
 use una_kernel::{AppState, SiteSettings};
 
 use self::render::{
-    BlockView, FrameLayout, HeaderActionView, HeaderCrumbView, HeaderTabView, OWN_HEADING,
-    PageHeaderView, Renderer, SPLASH, SUBJECTS, renderer,
+    BlockView, FooterLinkView, FooterView, FrameLayout, HeaderActionView, HeaderCrumbView,
+    HeaderTabView, OWN_HEADING, PageHeaderView, Renderer, SPLASH, SUBJECTS, renderer,
 };
 use crate::build::{Build, File};
 use crate::embed::json_script;
@@ -199,7 +199,12 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     let rendered = pages.renderer.head(&meta).and_then(|head| {
         Ok((
             head,
-            pages.renderer.frame(&meta.site_name, &frame, &blocks)?,
+            pages.renderer.frame(
+                &meta.site_name,
+                &frame,
+                footer(&pages.renderer, &navigation).as_ref(),
+                &blocks,
+            )?,
         ))
     });
     let (head, markup) = match rendered {
@@ -252,6 +257,65 @@ fn nav_arrangement(navigation: &Value) -> ([&'static str; 3], bool) {
         orientation("phone"),
     ];
     (nav, arrangement["phone_bar"].as_bool().unwrap_or(rail))
+}
+
+/// The footer guests see under the page, from `GET /layout/navigation`'s
+/// `footer` and `footer_style`: its links and words, the copyright line
+/// with this year and the site's name, and the UNA logo's words. The
+/// language switcher needs the app, which adds it as it takes over.
+fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
+    use chrono::Datelike as _;
+    let style = match navigation["footer_style"].as_str()? {
+        "full" => "full",
+        "compact" => "compact",
+        _ => return None,
+    };
+    let label = |item: &Value| match item["label_key"].as_str().map(|k| words.t(k)) {
+        Some(said) if Some(said.as_str()) != item["label_key"].as_str() => said,
+        _ => item["label"].as_str().unwrap_or_default().to_owned(),
+    };
+    let mut view = FooterView {
+        style,
+        label: words.t("web.footer.label"),
+        links: Vec::new(),
+        copyright: None,
+        powered_by: None,
+    };
+    for item in navigation["footer"]["items"].as_array()? {
+        let hidden_on = item["hidden_on"]
+            .as_array()
+            .map(|on| {
+                on.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        let link = |href: Option<String>, external: bool| FooterLinkView {
+            label: label(item),
+            href,
+            external,
+            hidden_on: hidden_on.clone(),
+        };
+        match item["target"]["type"].as_str() {
+            Some("route" | "url") => {
+                if let Some((href, external)) = menu_href(&item["target"]) {
+                    view.links.push(link(Some(href), external));
+                }
+            }
+            Some("text") => view.links.push(link(None, false)),
+            Some("copyright") => {
+                view.copyright = Some(
+                    label(item)
+                        .replace("{year}", &chrono::Utc::now().year().to_string())
+                        .replace("{owner}", item["owner"].as_str().unwrap_or_default()),
+                );
+            }
+            Some("powered_by") => view.powered_by = Some(label(item)),
+            _ => {}
+        }
+    }
+    Some(view)
 }
 
 fn frame_layout(

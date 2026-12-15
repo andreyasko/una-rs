@@ -129,6 +129,8 @@
     --brand-mark-light: url('/brand/mark.svg');
     --brand-mark-dark: url('/brand/mark-dark.svg');
     --brand-mark: var(--brand-mark-light);
+    /* UNA's own mark, whatever the site's is: the footer's Powered by UNA (frame/footer.tsx). */
+    --una-mark: url('/brand/mark.svg');
     --brand-logo: var(--brand-logo-light);
     /* Danger words (UNA's red-600; red-400 in dark, 7.2:1 on --bg) and the danger fill (NEO's rose-600, white on it 4.7:1, in both schemes). */
     --danger: #dc2626;
@@ -488,6 +490,7 @@
         --accent-current: var(--accent-soft);
         --accent-pill-bg: color-mix(in srgb, var(--accent-400) 20%, transparent);
         --brand-mark: var(--brand-mark-dark);
+        --una-mark: url('/brand/mark-dark.svg');
         --brand-logo: var(--brand-logo-dark);
         --danger: #f87171;
         --danger-more: #fca5a5;
@@ -575,6 +578,7 @@
     --accent-current: var(--accent-soft);
     --accent-pill-bg: color-mix(in srgb, var(--accent-400) 20%, transparent);
     --brand-mark: var(--brand-mark-dark);
+    --una-mark: url('/brand/mark-dark.svg');
     --brand-logo: var(--brand-logo-dark);
     --danger: #f87171;
     --danger-more: #fca5a5;

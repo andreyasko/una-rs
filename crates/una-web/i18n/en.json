@@ -2262,5 +2262,6 @@
     "web.studio.pages.layout_inherited_badge": "Inherited from {section}",
     "web.studio.pages.layout_section_unset": "Section {section} has no shared layout yet — configure one once for all its pages.",
     "web.studio.pages.layout_set_section": "Set section layout",
-    "web.studio.pages.layout_inherited_blocks_note": "Active layout is inherited from section {section} ({layout}); blocks in other columns follow the section's unmatched side-block rule."
+    "web.studio.pages.layout_inherited_blocks_note": "Active layout is inherited from section {section} ({layout}); blocks in other columns follow the section's unmatched side-block rule.",
+    "web.footer.label": "Site links"
 }

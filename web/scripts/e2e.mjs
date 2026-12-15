@@ -918,6 +918,25 @@ async function guestScenarios() {
     const popBack = await js(`document.activeElement === ${ui('popover-trigger')}`);
     check(s, 'Enter opens the display popover with focus inside; Escape closes it and focus goes back to its button', inPopover && popBack, { inside: popFocus, back: await focused() });
 
+    // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
+    // app's alike, the one contentinfo landmark, starting below the fold so nothing read moves as it comes.
+    const served = await (await fetch(BASE + '/about')).text();
+    await go('/about');
+    const footer = await until(`${ui('site-footer')}?.dataset.style === 'full' && ${ui('site-footer')}.querySelectorAll('nav a').length > 0`, 10000);
+    const drawn = await js(`(() => { const f = ${ui('site-footer')}; return { links: [...f.querySelectorAll('nav a')].map((a) => a.getAttribute('href')), copyright: f.querySelector('.site-footer-copyright')?.textContent ?? '', powered: !!f.querySelector('.site-footer-powered'), top: Math.round(f.getBoundingClientRect().top + scrollY), fold: innerHeight, landmarks: [...document.querySelectorAll('footer')].filter((e) => !e.closest('article, aside, main, nav, section')).length }; })()`);
+    check(
+        s,
+        "a guest's page ends with the full footer: the footer menu's links, the copyright line and Powered by UNA, below the fold, in the server's HTML too",
+        footer &&
+            ['/about', '/terms', '/privacy'].every((h) => drawn.links.includes(h)) &&
+            drawn.copyright.includes(String(new Date().getFullYear())) &&
+            drawn.powered &&
+            drawn.top >= drawn.fold - 1 &&
+            drawn.landmarks === 1 &&
+            served.includes('<footer class="site-footer" data-style="full"'),
+        drawn,
+    );
+
     await go('/studio');
     await until(ui('studio-sign-in'));
     const gate = await js(`${ui('studio-sign-in')}?.getAttribute('href')`);

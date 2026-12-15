@@ -103,6 +103,22 @@ export async function layoutChecks(ctx) {
         check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
 
+    // The site's footer for members (frame/footer.tsx): a quiet line under the page, beside the sidebar, not over it;
+    // out of the way while the home feed loads more as it is scrolled, and under the messenger, which fills the window.
+    await viewport(1280, 800);
+    await go('/about');
+    const quiet = await until(`${ui('site-footer')}?.dataset.style === 'compact' && getComputedStyle(${ui('site-footer')}).display !== 'none'`, 10000);
+    const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); const rail = document.querySelector('.shell > .rail')?.getBoundingClientRect(); return { left: Math.round(f.left), railEnd: rail ? Math.round(rail.right) : 0, top: Math.round(f.top + scrollY), fold: innerHeight }; })()`);
+    check(S, 'a member sees the compact footer under the page, beside the sidebar and below the fold', quiet && placed.left >= placed.railEnd && placed.top >= placed.fold - 1, placed);
+    await go('/');
+    await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 0`, 10000);
+    const home = await js(`({ endless: !!document.querySelector('main [data-endless]'), shown: !!${ui('site-footer')} && getComputedStyle(${ui('site-footer')}).display !== 'none' })`);
+    check(S, 'the home feed hides the footer while it loads more as it is scrolled, and shows it once it ends', home.endless !== home.shown, home);
+    await go('/messages');
+    await until(ui('messenger'), 10000);
+    const chat = await js(`!${ui('site-footer')} || getComputedStyle(${ui('site-footer')}).display === 'none'`);
+    check(S, 'the messenger, which fills the window, has no footer under it', chat, chat);
+
     // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
     // measures each open menu against the tokens it takes; every part must match in both.
     await viewport(1280, 800);

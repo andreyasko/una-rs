@@ -2943,6 +2943,87 @@ fn item_labels(menu: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The footer is UNA's `sys_footer` under every page: the menu the
+/// `navigation` settings name, answered for the viewer beside the rest of
+/// the navigation, and how much of it each audience sees (guests the full
+/// footer, members a quiet line), which Studio can change or turn off.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_footer_is_answered_for_each_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["footer"]["name"], "footer");
+    // One language served: no switcher.
+    assert_eq!(
+        item_labels(&nav["footer"]),
+        ["About", "Terms", "Privacy", "Copyright", "Powered by UNA"]
+    );
+    assert_eq!(
+        nav["footer"]["items"][3]["target"],
+        json!({ "type": "copyright" })
+    );
+    assert_eq!(nav["footer"]["items"][3]["owner"], "UNA");
+    assert_eq!(nav["footer_style"], "full");
+
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(
+        item_labels(&nav["footer"])[..3],
+        ["About", "Terms", "Privacy"]
+    );
+    assert_eq!(nav["footer_style"], "compact");
+
+    // Members' turned off, guests' made quiet.
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_footer": "none", "guest_footer": "compact" }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    app.sync().await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["footer_style"], "none");
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["footer_style"], "compact");
+    assert_eq!(nav["rail"]["name"], "visitor");
+
+    // A footer menu that isn't there can't be named; a style that isn't
+    // one is refused.
+    let typo = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "footer_menu": "fotter" }),
+        )
+        .await;
+    assert_eq!(
+        typo.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        typo.body
+    );
+    assert_eq!(typo.body["errors"][0]["field"], "footer_menu");
+    let odd = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_footer": "huge" }),
+        )
+        .await;
+    assert_eq!(odd.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", odd.body);
+    // Members can't change it.
+    let refused = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &ana.auth,
+            json!({ "member_footer": "full" }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+}
+
 /// The frame's navigation is three menus the `navigation` settings name,
 /// each answered for the viewer, with UNA's application menu in the phone
 /// bar, and counts where an item's target carries one. Members and guests

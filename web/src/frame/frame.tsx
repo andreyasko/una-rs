@@ -21,6 +21,10 @@
  * popover when pressed (`OnIntent`), the palette when opened, the confirm
  * dialog when a write asks for it, the toast region with the first toast.
  *
+ * Under the page, the site's footer (`footer.tsx`), as the viewer's
+ * navigation says: full for guests, a quiet line for members, none in
+ * Studio, and out of the way while a list loads more as it is scrolled.
+ *
  * Before there is a catalog (the site didn't answer), the frame is the
  * site's mark and the error screen in the bundle's own words
  * (`app/boot.ts`), with a button that asks again at once.
@@ -47,6 +51,8 @@ import { reveal, StandingNotice } from './standing';
 // What the frame shows by itself is asked for until it comes; what a press opens, once per press (app/chunks.ts).
 const Toasts = lazy(patient(() => import('../ui/toast').then((m) => ({ default: m.Toasts }))));
 const Nav = lazy(patient(() => import('./nav').then((m) => ({ default: m.Nav }))));
+// Below the fold (app.css gives the page the window's height), so it comes after the first view.
+const Footer = lazy(patient(() => import('./footer').then((m) => ({ default: m.SiteFooter }))));
 /** Starts loading the navigation chunk before the first frame paints so the rail renders immediately alongside the page. */
 export const preloadNav = (): Promise<unknown> => Nav.preload().catch(() => {});
 const confirmDialog = pressed(() => import('./confirm'));
@@ -423,6 +429,11 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         },
     );
     const phoneBar = () => !inStudio() && arrangement().phone_bar;
+    const footer = () => {
+        const n = navigation();
+        const style = n?.footer_style ?? 'none';
+        return n?.footer && n.footer.items.length > 0 && style !== 'none' ? { style, items: n.footer.items } : null;
+    };
     return (
         <Show when={catalog()} fallback={<Offline />}>
             {/* Focus moves here by hand: the router takes in-page links, and the browser's own fragment focus never happens. */}
@@ -465,6 +476,14 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <main id="main" tabindex="-1">
                     {props.children}
                 </main>
+                {/* The site's footer (frame/footer.tsx), the viewer's: none in Studio, or where the site turned it off. */}
+                <Show when={!inStudio() && footer()}>
+                    {(f) => (
+                        <Loading>
+                            <Footer style={f().style} items={f().items} />
+                        </Loading>
+                    )}
+                </Show>
                 <Show when={phoneBar()}>
                     <Loading>
                         <Nav slot="bar" />

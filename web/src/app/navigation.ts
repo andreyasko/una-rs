@@ -1,8 +1,8 @@
 /**
  * The frame's navigation (`GET /layout/navigation`): how the site lays it
  * out on each screen size for this viewer (members and guests have their
- * own) and the main menu's, the phone bar's and the account's menus for this
- * viewer, all from the `navigation` settings group and the menus Studio's
+ * own) and the main menu's, the phone bar's, the account's and the footer's
+ * menus for this viewer, all from the `navigation` settings group and the menus Studio's
  * Navigation edits, never from a list in the app. Asked at boot with the
  * rest (boot.ts's time limit and retries) and again when who is signed in
  * changes, as `visible_to` makes each menu the viewer's.
@@ -24,7 +24,19 @@ export type NavMenu = { name: string; items: NavItem[] };
 export type NavOrientation = 'vertical' | 'horizontal';
 /** How the viewer's screens lay out the navigation: desktops (1024 px and wider), tablets, phones, and the phone bar. */
 export type NavArrangement = { desktop: NavOrientation; tablet: NavOrientation; phone: NavOrientation; phone_bar: boolean };
-export type Navigation = { layout: 'rail' | 'top'; arrangement?: NavArrangement; bar_items: number; rail: NavMenu; bar: NavMenu; account: NavMenu };
+/** How much of the site's footer the viewer sees (frame/footer.tsx). */
+export type FooterStyle = 'full' | 'compact' | 'none';
+export type Navigation = {
+    layout: 'rail' | 'top';
+    arrangement?: NavArrangement;
+    bar_items: number;
+    rail: NavMenu;
+    bar: NavMenu;
+    account: NavMenu;
+    /** The footer's menu and how much of it this viewer sees; absent from a server before the footer. */
+    footer?: NavMenu;
+    footer_style?: FooterStyle;
+};
 
 /** The members' arrangement when the site's isn't known: a sidebar everywhere, a drawer on phones, and the phone bar. */
 const MEMBERS: NavArrangement = { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true };

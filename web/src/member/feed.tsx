@@ -428,7 +428,8 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                         {problemText(feed.failed())}
                     </p>
                 </Show>
-                <div class="feed-more" ref={(el) => (more = el)}>
+                {/* While the main feed loads more as it is scrolled, the site's footer steps aside (frame/footer.tsx). */}
+                <div class="feed-more" ref={(el) => (more = el)} data-endless={props.main && feed.state().next ? '' : undefined}>
                     <Show
                         when={feed.state().next}
                         fallback={

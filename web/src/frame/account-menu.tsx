@@ -15,15 +15,15 @@
  * - Inset 1px separator
  * - Account menu items from `GET /layout/navigation` with icons, active highlight & unread badges
  * - Destructive "Sign out"
- * - Inset 1px separator + compact mini-footer (About/Terms/Privacy + theme & preferences tools)
+ * - Inset 1px separator + compact mini-footer (the site footer menu's pages, frame/footer.tsx, + theme & preferences tools)
  */
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { signOut, switchProfile } from '../app/auth';
 import { profilePath } from '../app/embedded';
 import { t } from '../app/i18n';
-import type { NavLink } from '../app/navigation';
+import { navigation, type NavLink } from '../app/navigation';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { useLocation, useNavigate } from '../app/router';
@@ -33,6 +33,9 @@ import { Menu, type MenuEntry } from '../ui/menu';
 import { Icon } from './icon';
 import type { Opened } from './intent';
 import { countOf, hrefOf, isCurrent, labelOf, sameAs, shownHere } from './links';
+
+const page = (id: string, path: string, key: string): NavLink => ({ id, label: '', label_key: key, icon: null, target: { type: 'route', path }, emphasis: 'default', count: null }) as NavLink;
+const FOOT_FALLBACK: NavLink[] = [page('about', '/about', 'menu.about'), page('terms', '/terms', 'menu.terms'), page('privacy', '/privacy', 'menu.privacy')];
 
 const STUDIO = { target: { type: 'action', action: 'studio' } } as NavLink;
 const isSignOut = (l: NavLink) => l.target.type === 'action' && (l.target as { action: string }).action === 'sign_out';
@@ -152,20 +155,25 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
         );
     };
 
+    // The site footer's pages (its menu, frame/footer.tsx), as UNA's account popup repeats `sys_footer`; this site's
+    // three before the navigation says (a server from before the footer).
+    const footLinks = (): NavLink[] => {
+        const items = navigation()?.footer?.items;
+        if (!items) return FOOT_FALLBACK;
+        return items.filter((l) => l.target.type === 'route' && shownHere(l) && hrefOf(l) !== null);
+    };
     const footer = (close: () => void): JSX.Element => (
         <>
             <div class="ui-separator" role="separator" />
             <div class="ui-menu-foot" data-no-glider role="group" aria-label={t('web.account.footer_label')}>
                 <div class="ui-menu-foot-links">
-                    <a href="/about" onClick={close}>
-                        {t('menu.about')}
-                    </a>
-                    <a href="/terms" onClick={close}>
-                        {t('menu.terms')}
-                    </a>
-                    <a href="/privacy" onClick={close}>
-                        {t('menu.privacy')}
-                    </a>
+                    <For each={footLinks()}>
+                        {(link) => (
+                            <a href={hrefOf(link)!} onClick={close}>
+                                {labelOf(link)}
+                            </a>
+                        )}
+                    </For>
                 </div>
                 <div class="ui-menu-foot-tools">
                     <button

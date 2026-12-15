@@ -91,6 +91,23 @@ impl NavArrangement {
     };
 }
 
+/// How much of the site's footer a viewer sees under each page, as UNA's
+/// `sys_footer` is drawn: the footer menu's links, the copyright line and
+/// its tools (the language, the UNA logo). A page that loads more as it
+/// is scrolled leaves it out until its list ends, whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FooterStyle {
+    /// The site's mark and name over the links, the copyright line and
+    /// the tools, as a visitor meets the site.
+    Full,
+    /// One quiet line: the links, the copyright line and the tools, for
+    /// those who come every day (the account menu repeats the links).
+    Compact,
+    /// No footer: the account menu and the pages still carry the links.
+    None,
+}
+
 /// Which menus fill the frame's navigation, and how it is laid out for
 /// members and for guests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -115,6 +132,13 @@ pub struct NavigationSettings {
     pub member: NavArrangement,
     /// How guests' screens lay out the navigation.
     pub guest: NavArrangement,
+    /// The menu under every page (UNA's `sys_footer`): About, Terms,
+    /// Privacy, the copyright line, the language and the UNA logo.
+    pub footer_menu: String,
+    /// How much of the footer members see.
+    pub member_footer: FooterStyle,
+    /// How much of the footer guests see.
+    pub guest_footer: FooterStyle,
 }
 
 impl Default for NavigationSettings {
@@ -127,6 +151,9 @@ impl Default for NavigationSettings {
             bar_items: 4,
             member: NavArrangement::MEMBER,
             guest: NavArrangement::GUEST,
+            footer_menu: "footer".to_owned(),
+            member_footer: FooterStyle::Compact,
+            guest_footer: FooterStyle::Full,
         }
     }
 }
@@ -154,6 +181,7 @@ impl SettingsGroup for NavigationSettings {
             ("guest_menu", &self.guest_menu),
             ("bar_menu", &self.bar_menu),
             ("account_menu", &self.account_menu),
+            ("footer_menu", &self.footer_menu),
         ] {
             if !valid_menu_name(name) {
                 errors.push(FieldError::new(
@@ -196,6 +224,7 @@ pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, R
             ("guest_menu", &given.guest_menu, &stored.guest_menu),
             ("bar_menu", &given.bar_menu, &stored.bar_menu),
             ("account_menu", &given.account_menu, &stored.account_menu),
+            ("footer_menu", &given.footer_menu, &stored.footer_menu),
         ]
         .into_iter()
         .filter(|(_, name, before)| name != before && valid_menu_name(name))
@@ -299,6 +328,11 @@ pub struct Navigation {
     pub bar: Menu,
     /// The account menu; empty when the menu it names is gone.
     pub account: Menu,
+    /// The footer's menu (`footer_menu`); empty when it is gone.
+    pub footer: Menu,
+    /// How much of the footer this viewer sees: the members' or the
+    /// guests' choice.
+    pub footer_style: FooterStyle,
 }
 
 /// Whether a phone's bar can show the item: not hidden on phones, and
@@ -325,8 +359,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 }
 
 /// The frame's navigation for the viewer on this platform: how each screen
-/// size lays it out, and the main menu's, the phone bar's and the account's
-/// menus (the members' or the guests' main menu, as the viewer is) with the
+/// size lays it out, and the main menu's, the phone bar's, the account's
+/// and the footer's menus (the members' or the guests' main menu, as the viewer is) with the
 /// viewer's roles, the platform and the switches applied, as `GET
 /// /layout/menus/{name}` answers each. Read from memory: no query.
 #[utoipa::path(
@@ -344,9 +378,9 @@ async fn navigation(
         // A menu Studio deleted leaves its slot empty rather than the frame broken.
         items: load_menu(&state, &viewer, name, query.platform).unwrap_or_default(),
     };
-    let (main_menu, arrangement) = match viewer.0 {
-        Some(_) => (&settings.rail_menu, settings.member),
-        None => (&settings.guest_menu, settings.guest),
+    let (main_menu, arrangement, footer_style) = match viewer.0 {
+        Some(_) => (&settings.rail_menu, settings.member, settings.member_footer),
+        None => (&settings.guest_menu, settings.guest, settings.guest_footer),
     };
     let rail = menu(main_menu);
     let mut bar = menu(&settings.bar_menu);
@@ -366,5 +400,7 @@ async fn navigation(
         rail,
         bar,
         account: menu(&settings.account_menu),
+        footer: menu(&settings.footer_menu),
+        footer_style,
     }))
 }

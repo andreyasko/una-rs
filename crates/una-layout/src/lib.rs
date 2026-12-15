@@ -26,8 +26,8 @@ use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup
 
 pub use forms::{FormBlock, FormsSettings, LabelStyle};
 pub use navigation::{
-    ItemCount, MAX_BAR_ITEMS, NavArrangement, NavOrientation, Navigation, NavigationLayout,
-    NavigationSettings,
+    FooterStyle, ItemCount, MAX_BAR_ITEMS, NavArrangement, NavOrientation, Navigation,
+    NavigationLayout, NavigationSettings,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;

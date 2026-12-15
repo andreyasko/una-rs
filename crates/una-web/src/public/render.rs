@@ -161,6 +161,29 @@ pub(crate) struct FrameLayout {
     pub(crate) gap_hidden: String,
 }
 
+/// The site's footer under a guest's page (UNA's `sys_footer`), as the
+/// app's frame draws it (`web/src/frame/footer.tsx`): `None` when guests
+/// see none.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterView {
+    /// `full` or `compact`.
+    pub(crate) style: &'static str,
+    pub(crate) label: String,
+    pub(crate) links: Vec<FooterLinkView>,
+    pub(crate) copyright: Option<String>,
+    pub(crate) powered_by: Option<String>,
+}
+
+/// A footer item: a link, or words when `href` is `None`.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterLinkView {
+    pub(crate) label: String,
+    pub(crate) href: Option<String>,
+    pub(crate) external: bool,
+    /// The screens it is hidden on, space-separated (`data-hidden-on`).
+    pub(crate) hidden_on: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct HeaderCrumbView {
     pub(crate) label: String,
@@ -298,17 +321,20 @@ impl Renderer {
         )?)
     }
 
-    /// The page's markup: the frame's place around the blocks' HTML.
+    /// The page's markup: the frame's place around the blocks' HTML, and
+    /// the footer under it.
     pub(crate) fn frame(
         &self,
         site_name: &str,
         frame: &FrameLayout,
+        footer: Option<&FooterView>,
         blocks_html: &str,
     ) -> anyhow::Result<String> {
         let template = self.env.get_template("frame.html")?;
         Ok(template.render(minijinja::context! {
             site_name => site_name,
             frame => JValue::from(minijinja::value::Serde(frame)),
+            footer => footer.map(|f| JValue::from(minijinja::value::Serde(f))),
             blocks_html => JValue::from_safe_string(blocks_html.to_owned()),
         })?)
     }

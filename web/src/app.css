@@ -226,6 +226,33 @@ main:focus, main h1:focus { outline: none; }
 .shell[data-layout='rail']:is([data-folded], [data-studio]) { --rail-now: var(--rail-icons); }
 .rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: start; inline-size: var(--rail-now); block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); border-inline-end: 1px solid var(--line); }
 /* The sidebar stands in for the top bar (frame.tsx): no bar above it, so it reaches the window's top. */
+/* The site's footer (frame/footer.tsx, and una-web's frame.html on guests' pages), as UNA's sys_footer: the links at
+   the start, the copyright line and the tools at the end. The page above fills the window, so the footer starts below
+   the fold and nothing read moves as it comes. A list that loads more as it is scrolled (data-endless) or a screen
+   that fills the window (data-footer="off") puts it out of the way. */
+.shell:has(> .site-footer) > main { min-block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); }
+.shell:is([data-layout='rail'], [data-skeleton]) > .site-footer { grid-column: 2; }
+.shell:has(> main :is([data-endless], [data-footer='off'])) > .site-footer { display: none; }
+.site-footer { color: var(--muted); font-size: var(--text-s); line-height: 1.5; }
+.site-footer-inner { max-inline-size: 1200px; margin-inline: auto; padding: var(--space-5) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.site-footer-links, .site-footer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.site-footer-meta { margin-inline-start: auto; }
+.site-footer a:not(.button) { color: inherit; text-decoration: none; }
+.site-footer a:not(.button):hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.site-footer-copyright { font-size: inherit; }
+.site-footer-powered { display: inline-flex; align-items: center; gap: var(--space-2); }
+.site-footer-una { inline-size: 20px; block-size: 20px; flex: none; background: var(--una-mark) center / contain no-repeat; }
+/* Full, for visitors: a band of its own, the site's mark and name over the links. */
+.site-footer[data-style='full'] { border-block-start: 1px solid var(--line); }
+.site-footer[data-style='full'] .site-footer-inner { padding-block: var(--space-6) var(--space-5); }
+.site-footer[data-style='full'] .site-footer-brand { flex-basis: 100%; }
+.site-footer[data-style='full'] .site-footer-links { font-size: var(--text-m); color: var(--fg); }
+/* Compact, for members: one quiet line. */
+.site-footer[data-style='compact'] { font-size: var(--text-xs); }
+.site-footer[data-style='compact'] .site-footer-inner { padding-block: var(--space-4); }
+@media (min-width: 641px) and (max-width: 1023px) { .site-footer [data-hidden-on~='tablet'] { display: none; } }
+@media (min-width: 1024px) { .site-footer [data-hidden-on~='desktop'] { display: none; } }
+
 :root:has(#app > .shell[data-layout='rail']:not([data-skeleton])) { --bar-visible-height: 0px; --sticky-top: var(--space-4); }
 /* A guest page before the app takes over (una-web's frame.html) carries how each screen size lays out the guests'
    navigation; a signed-in browser's own (index.html's first script copies it from what the app remembered, app/navigation.ts)
@@ -273,6 +300,12 @@ main:focus, main h1:focus { outline: none; }
     /* Phones with the phone bar: the count is on its item and the account button, and the page itself is one press away. */
     #app:has(> .shell[data-phone-bar]) .bell-button { display: none; }
     .brand-name { max-inline-size: 14ch; }
+    /* The footer centres its rows on phones, and leaves out what UNA's "Hidden on" says. */
+    .site-footer-inner { justify-content: center; text-align: center; }
+    .site-footer-links, .site-footer-meta { justify-content: center; }
+    .site-footer-meta { margin-inline-start: 0; }
+    .site-footer[data-style='full'] .site-footer-brand { display: flex; justify-content: center; }
+    .site-footer [data-hidden-on~='phone'] { display: none; }
     .hero { padding-block: var(--space-6); }
 }
 

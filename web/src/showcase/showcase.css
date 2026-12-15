@@ -341,3 +341,8 @@
 .ui-account-measure { inline-size: 100%; font-size: var(--text-xs); }
 .ui-account-measure tr[data-ok='false'] td:last-child { color: var(--danger-text); font-weight: 600; }
 .ui-account-measure tr[data-ok='true'] td:last-child { color: var(--ok); }
+
+/* The site footer's specimens (sections/frame.tsx): each in a framed box the size of a page's foot. */
+.ui-footer-specimens { max-inline-size: none; }
+.ui-footer-case { display: grid; gap: var(--space-2); }
+.ui-footer-frame { border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; background: var(--bg); }

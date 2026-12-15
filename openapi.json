@@ -23973,7 +23973,7 @@
         "tags": [
           "layout"
         ],
-        "summary": "The frame's navigation for the viewer on this platform: how each screen\nsize lays it out, and the main menu's, the phone bar's and the account's\nmenus (the members' or the guests' main menu, as the viewer is) with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
+        "summary": "The frame's navigation for the viewer on this platform: how each screen\nsize lays it out, and the main menu's, the phone bar's, the account's\nand the footer's menus (the members' or the guests' main menu, as the viewer is) with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
         "operationId": "getNavigation",
         "parameters": [
           {
@@ -41672,6 +41672,15 @@
           }
         }
       },
+      "FooterStyle": {
+        "type": "string",
+        "description": "How much of the site's footer a viewer sees under each page, as UNA's\n`sys_footer` is drawn: the footer menu's links, the copyright line and\nits tools (the language, the UNA logo). A page that loads more as it\nis scrolled leaves it out until its list ends, whatever this says.",
+        "enum": [
+          "full",
+          "compact",
+          "none"
+        ]
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": [
@@ -44298,7 +44307,9 @@
           "bar_items",
           "rail",
           "bar",
-          "account"
+          "account",
+          "footer",
+          "footer_style"
         ],
         "properties": {
           "layout": {
@@ -44326,6 +44337,14 @@
           "account": {
             "$ref": "#/components/schemas/Menu",
             "description": "The account menu; empty when the menu it names is gone."
+          },
+          "footer": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "The footer's menu (`footer_menu`); empty when it is gone."
+          },
+          "footer_style": {
+            "$ref": "#/components/schemas/FooterStyle",
+            "description": "How much of the footer this viewer sees: the members' or the\nguests' choice."
           }
         }
       },

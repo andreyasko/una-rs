@@ -15,6 +15,13 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: the site's footer. `getNavigation` answers `footer`, the footer
+  menu for the viewer (UNA's `sys_footer`: About, Terms, Privacy, the
+  copyright line, the language and Powered by UNA), and `footer_style`
+  (`FooterStyle`: `full`, `compact` or `none`), how much of it the
+  viewer's audience sees. The settings group `navigation` takes
+  `footer_menu` (`footer`), `member_footer` (`compact`) and
+  `guest_footer` (`full`).
 - New: the navigation per audience and screen size. `getNavigation` answers
   `arrangement` (`NavArrangement`): for the viewer's audience, whether the
   navigation is `vertical` (a sidebar; a drawer on phones) or `horizontal`

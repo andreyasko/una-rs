@@ -286,6 +286,53 @@ async fn the_guest_home_welcomes_to_the_site_and_describes_it(pool: PgPool) {
     );
 }
 
+/// Every guest page ends with the site's footer (UNA's `sys_footer`), as
+/// the app draws it: the full one by default, the footer menu's links,
+/// the copyright line with this year and the site's name, and the UNA
+/// logo; none when guests' footer is off. A change to the menu purges
+/// the site.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_page_ends_with_the_sites_footer(pool: PgPool) {
+    use chrono::Datelike as _;
+    let app = app(&pool).await;
+    let page = guest(&app, "/about").await;
+    assert_eq!(page.status, StatusCode::OK);
+    let year = chrono::Utc::now().year();
+    for part in [
+        r#"</main><footer class="site-footer" data-style="full" data-ui="site-footer">"#.to_owned(),
+        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>"#.to_owned(),
+        format!(r#"<small class="site-footer-copyright">© {year} UNA. All rights reserved.</small>"#),
+        r#"<a class="site-footer-powered" href="https://unacms.com" target="_blank" rel="noopener noreferrer"><span class="site-footer-una" aria-hidden="true"></span>Powered by UNA</a>"#.to_owned(),
+    ] {
+        assert!(page.body.contains(&part), "{part}: {}", page.body);
+    }
+    assert_eq!(page.body.matches("<footer").count(), 1);
+
+    let cdn = with_cdn(&app).await;
+    sqlx::query(
+        "DELETE FROM menu_items WHERE menu = 'footer' AND target @> '{\"type\": \"powered_by\"}'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued(&pool).await, ["site"]);
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::NavigationSettings {
+                guest_footer: una_layout::FooterStyle::None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/about").await;
+    assert!(!page.body.contains("<footer"), "{}", page.body);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_guests_page_tabs_are_the_apps_capsules_with_a_sliding_mark(pool: PgPool) {
     let app = app(&pool).await;

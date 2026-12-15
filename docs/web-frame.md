@@ -14,7 +14,7 @@ is a skeleton that lists the admin areas.
 |---|---|
 | `web/src/main.tsx` | Boot: languages, branding, `/me` (only with a session cookie), the navigation and the last catalog, all at once, each with a time limit and retries (`app/boot.ts`); then the router. Routes are lazy but `/`. |
 | `web/src/app/boot.ts` | The boot's time limit (6 s an attempt), backoff (1 s doubling to 30 s, for as long as it takes; Retry and `online` ask at once), and the only prose in the bundle: the error screen's words in English and Russian. |
-| `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout per screen size, the main menu's, the phone bar's and the account's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. `app/screen.ts`: which screen size the window is. |
+| `web/src/app/navigation.ts` | `GET /layout/navigation`: the layout per screen size, the main menu's, the phone bar's, the account's and the footer's menus for this viewer; asked again when who is signed in, or as whom, changes. Whether this browser folded the rail. `app/screen.ts`: which screen size the window is. |
 | `web/src/app/router.tsx` | The router, the app's own since stage 3's review, round 2 (in place of Solid Router, [web-public.md](web-public.md), "Budgets and measurements"): the address as a signal (`useLocation`), `navigate`, `useSearchParams`, links on this origin followed in the page (but the server's own paths: the API, the docs, health checks, robots.txt, the sitemaps, `/og/`, `.php`), a route's lazy component loaded on a link's hover, focus or touch, and `fromServer`, which loads from the server a path reached in the page that the layout doesn't know (UNA's old links, which una-rs redirects; [web-public.md](web-public.md), "Decisions made here"). |
 | `web/src/app/transition.ts` | View transitions ([web-transitions.md](web-transitions.md)): `swap`, which every navigation (through the router's `moves`) and in-page swap goes through, `arrive` for a draw that waits, `tag` for the parts that morph. A chunk of its own, asked for once the page is up. |
 | `web/src/app/api.ts` | The typed client: types from `neo/packages/una-rs-client/src/schema.ts` by path, type-only. CSRF, `Idempotency-Key`, retries, problems, the confirm hook. |
@@ -610,6 +610,41 @@ stop, while site navigation is links to pages, each its own tab stop, in a
 the links, drawn as the same rows. And `tabs.tsx` imports UI SDK, which the
 frame's first load must not.
 
+#### The footer (15 December)
+
+UNA draws one footer from `sys_footer` under every page: About, Terms and
+Privacy, the copyright line, then its tools (the language while there are
+two or more, the template, the colour scheme, accessibility) and the UNA
+logo last (`BxBaseMenuFooter`, `template/menu_footer.html`). Guests and
+members get the same items; members also find a compact copy in the
+account popup. NEO's web layout draws the same menu (`MenuFooter`) on
+every page, feeds included, and its native apps leave it out.
+
+Here the footer is the menu `footer_menu` names, answered with the rest of
+the navigation (`footer`), and each audience has its own amount of it
+(`footer_style`): guests the full footer, the site's mark and name over
+the links, the copyright line and Powered by UNA, as a visitor meets the
+site; members a quiet line, as they come every day and the account menu
+repeats the links (it reads the same menu); either can be off. The
+language opens the display settings with the language first, rather than
+a second switcher. una-rs renders the guests' footer in its HTML
+(`templates/frame.html`) with the app's markup, and a change to a menu
+purges the site at the CDN.
+
+The page above it is at least the window's height, so the footer starts
+below the fold and never moves what is read as it comes. A page that
+loads more as it is scrolled can't have a footer under it that runs away:
+the main feed marks its More while there is more (`data-endless`), as do
+the notifications, and the footer steps aside until the list ends; the
+messenger fills the window and marks itself `data-footer="off"`. Studio
+has none. `/ui/frame` shows the three, with the language a second
+language brings.
+
+Alternatives: the links in the sidebar's foot for members, as X does
+beside an endless feed (kept for later: the account menu already has
+them); a footer per page in the layout (UNA's page type without header
+and footer), for a page that wants none on its own.
+
 #### Built 21 November (stage 2c)
 
 **What fills it.** `GET /layout/navigation` answers, for the viewer and
@@ -629,6 +664,8 @@ Navigation's part, as well as Configuration):
 | `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
 | `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |
 | `member`, `guest` | members: vertical on every screen with the phone bar; guests: horizontal, no phone bar | each audience's layout per screen size: `desktop`, `tablet`, `phone` (`vertical` or `horizontal`) and `phone_bar` (see "The layout per screen" below) | the page type Designer sets for visitors and for members (`sys_pt_default_visitor`, `sys_pt_default_member`: Standard with the header menu, or Application with the sidebar) |
+| `footer_menu` | `footer` | the menu under every page (see "The footer" below) | the footer menu, `sys_footer` |
+| `member_footer`, `guest_footer` | members `compact`, guests `full` | how much of the footer each audience sees: `full`, `compact` or `none` | the footer's width per audience and page type (`sys_footer_width_*`), and the page type without header and footer |
 
 A menu name the group is given anew must be a menu that exists (`422
 unknown_menu` under `errors`), as UNA's `sys_api_menu_top` is a choice of

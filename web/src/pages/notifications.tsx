@@ -122,7 +122,8 @@ function Page(): JSX.Element {
                     </section>
                 </Match>
             </Switch>
-            <div ref={sentinel} aria-hidden="true" />
+            {/* Older rows load as this comes near; the site's footer steps aside until there are none (frame/footer.tsx). */}
+            <div ref={sentinel} aria-hidden="true" data-endless={phase() === 'ready' && held().more ? '' : undefined} />
             <Show when={phase() === 'ready' && held().more}>
                 <Show when={older() === 'failed'}>
                     <p class="form-error" role="alert">

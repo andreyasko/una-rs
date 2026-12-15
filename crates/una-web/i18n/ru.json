@@ -2262,5 +2262,6 @@
     "web.studio.pages.layout_inherited_badge": "Из раздела «{section}»",
     "web.studio.pages.layout_section_unset": "У раздела «{section}» пока нет общего макета — задайте его один раз для всех страниц раздела.",
     "web.studio.pages.layout_set_section": "Задать макет раздела",
-    "web.studio.pages.layout_inherited_blocks_note": "Активный макет наследуется от раздела «{section}» ({layout}); блоки из других колонок размещаются по правилу раздела."
+    "web.studio.pages.layout_inherited_blocks_note": "Активный макет наследуется от раздела «{section}» ({layout}); блоки из других колонок размещаются по правилу раздела.",
+    "web.footer.label": "О сайте"
 }

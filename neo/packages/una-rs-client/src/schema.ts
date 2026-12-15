@@ -4191,8 +4191,8 @@ export interface paths {
         };
         /**
          * The frame's navigation for the viewer on this platform: how each screen
-         *     size lays it out, and the main menu's, the phone bar's and the account's
-         *     menus (the members' or the guests' main menu, as the viewer is) with the
+         *     size lays it out, and the main menu's, the phone bar's, the account's
+         *     and the footer's menus (the members' or the guests' main menu, as the viewer is) with the
          *     viewer's roles, the platform and the switches applied, as `GET
          *     /layout/menus/{name}` answers each. Read from memory: no query.
          */
@@ -8877,6 +8877,14 @@ export interface components {
             /** Format: int64 */
             views: number;
         };
+        /**
+         * @description How much of the site's footer a viewer sees under each page, as UNA's
+         *     `sys_footer` is drawn: the footer menu's links, the copyright line and
+         *     its tools (the language, the UNA logo). A page that loads more as it
+         *     is scrolled leaves it out until its list ends, whatever this says.
+         * @enum {string}
+         */
+        FooterStyle: "full" | "compact" | "none";
         ForgotPasswordRequest: {
             email: string;
         };
@@ -9889,6 +9897,13 @@ export interface components {
             bar: components["schemas"]["Menu"];
             /** @description The account menu; empty when the menu it names is gone. */
             account: components["schemas"]["Menu"];
+            /** @description The footer's menu (`footer_menu`); empty when it is gone. */
+            footer: components["schemas"]["Menu"];
+            /**
+             * @description How much of the footer this viewer sees: the members' or the
+             *     guests' choice.
+             */
+            footer_style: components["schemas"]["FooterStyle"];
         };
         /**
          * @description How the frame lays out the main navigation on a viewer's wide screen,

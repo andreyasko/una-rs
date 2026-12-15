@@ -480,7 +480,7 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <Show when={!inStudio() && footer()}>
                     {(f) => (
                         <Loading>
-                            <Footer style={f().style} items={f().items} />
+                            <Footer style={f().style} items={f().items} settle />
                         </Loading>
                     )}
                 </Show>

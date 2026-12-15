@@ -15,15 +15,19 @@
  * while there is more to load), and a screen that fills the window (the
  * messenger) marks itself `data-footer="off"`: app.css hides the footer
  * then, so it is never a target that runs away; it shows once the list
- * ends. The page above it fills the window (app.css), so the footer starts
- * below the fold and never moves what is read.
+ * ends. The page and the footer fill the window below the top bar
+ * (app.css's `.shell`, as UNA's `.bx-main` and NEO's page), so on a short
+ * page the footer sits at the window's bottom. On the page the app boots
+ * with, the footer waits until the page has stopped growing (`settle`), so
+ * blocks that come late don't push a footer in view down; a page una-rs
+ * rendered is already whole, and shows it at once.
  *
  * Plain HTML, the same markup as una-rs's guest pages
  * (`crates/una-web/templates/frame.html`), so nothing changes as the app
  * takes over. The language opens the display settings (`display.tsx`),
  * whose code loads on intent.
  */
-import { For, Show } from 'solid-js';
+import { createSignal, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { has, languages, catalog, t } from '../app/i18n';
 import type { FooterStyle, NavItem, NavLink } from '../app/navigation';
@@ -36,6 +40,31 @@ const Globe = () => (
         <path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10" />
     </svg>
 );
+
+/** Whether the page the app booted with has stopped growing: at once for a page una-rs rendered, which is whole. */
+const [settled, setSettled] = createSignal(typeof document !== 'undefined' && !!document.getElementById('una-page'));
+/** Quiet for this long after the page last changed size, the footer comes; it comes after `LATEST` whatever. */
+const QUIET_MS = 400;
+const LATEST_MS = 4000;
+
+/** Watches `#main` until it stops changing size, once per boot. */
+function settle(): (() => void) | undefined {
+    const main = document.getElementById('main');
+    if (settled() || !main || typeof ResizeObserver === 'undefined') {
+        setSettled(true);
+        return undefined;
+    }
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const done = () => (setSettled(true), stop());
+    const watch = new ResizeObserver(() => {
+        clearTimeout(quiet);
+        quiet = setTimeout(done, QUIET_MS);
+    });
+    const latest = setTimeout(done, LATEST_MS);
+    const stop = () => (watch.disconnect(), clearTimeout(quiet), clearTimeout(latest));
+    watch.observe(main);
+    return stop;
+}
 
 /** The copyright line: the item's words with this year and the site's name. */
 export function copyrightOf(link: NavLink & { owner?: string }): string {
@@ -86,8 +115,9 @@ function Language(props: { link: NavLink; compact: boolean }): JSX.Element {
     );
 }
 
-/** The footer for `style`, from the footer menu's items (`items`). */
-export function SiteFooter(props: { style: FooterStyle; items: NavItem[] }): JSX.Element {
+/** The footer for `style`, from the footer menu's items (`items`); the frame's waits for its page to settle (`settle`). */
+export function SiteFooter(props: { style: FooterStyle; items: NavItem[]; settle?: boolean }): JSX.Element {
+    onSettled(() => (props.settle ? settle() : undefined));
     const items = (): NavLink[] => props.items;
     const kind = (l: NavLink) => (l.target as { type: string; action?: string }).type;
     const action = (l: NavLink) => (l.target as { action?: string }).action;
@@ -97,7 +127,7 @@ export function SiteFooter(props: { style: FooterStyle; items: NavItem[] }): JSX
     const powered = () => items().find((l) => kind(l) === 'powered_by');
     return (
         <Show when={props.style !== 'none' && items().length > 0}>
-            <footer class="site-footer" data-style={props.style} data-ui="site-footer">
+            <footer class="site-footer" data-style={props.style} data-ui="site-footer" data-settling={props.settle && !settled() ? '' : undefined}>
                 <div class="site-footer-inner">
                     <Show when={props.style === 'full'}>
                         <a class="brand site-footer-brand" href="/">

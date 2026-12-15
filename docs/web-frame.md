@@ -631,8 +631,17 @@ a second switcher. una-rs renders the guests' footer in its HTML
 (`templates/frame.html`) with the app's markup, and a change to a menu
 purges the site at the CDN.
 
-The page above it is at least the window's height, so the footer starts
-below the fold and never moves what is read as it comes. A page that
+The app is a column the window's height, the top bar, the page and the
+footer, as UNA's `.bx-main` (a column of `min-height: 100vh` whose content
+grows) and NEO's page (a `flex-1` spacer before `PageFooter`): on a page
+shorter than the window the footer sits at the window's bottom, whatever
+the bar or a notice above the page takes; on a longer one it comes after
+the page. The sidebar fills the room beside the page, at most the window,
+and asks for none itself, so a notice above it pushes nothing past the
+bottom. On the page the app boots with, the footer waits until the page
+has stopped growing (400 ms with no change, 4 s at most), so blocks that
+come late never push a footer in view down; a page una-rs rendered is
+whole and shows it at once. A page that
 loads more as it is scrolled can't have a footer under it that runs away:
 the main feed marks its More while there is more (`data-endless`), as do
 the notifications, and the footer steps aside until the list ends; the

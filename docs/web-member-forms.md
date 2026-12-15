@@ -64,6 +64,8 @@ decide what is drawn.
   - a discussion, a post (from the palette, at 1280 px) and an event (at
     375 px, at the time and in the zone written) are each made once and
     opened.
+- By hand, at 1280 and 375 px, each of the seven pages made its item,
+  including photo and PDF uploads, a select's popup and the role list.
 
 ## Not done
 
@@ -75,7 +77,7 @@ decide what is drawn.
   addresses.
 - Edit pages (`/posts/{id}/edit`, `/discussions/{id}/edit`) hold the same
   block, and the renderer handles an edit form's `values` (sending only what
-  changed, with Save). But the member app doesn't route these addresses to
+  changed, with Save), though only unit tests cover that so far. But the member app doesn't route these addresses to
   their layout page yet, so they show "Not here yet".
 - The `range`, `multi_select`, `checkboxes` and `password` widgets aren't
   drawn. None of the seven forms uses them.

@@ -64,7 +64,6 @@ function Item(props: { link: NavLink }): JSX.Element {
 /** The language, while the site serves two or more: the display settings, where it is chosen with the theme. */
 function Language(props: { link: NavLink; compact: boolean }): JSX.Element {
     // The quiet line's own size: a mini button beside 12 px words, a small one in the full footer.
-    const size = () => (props.compact ? 'button ghost mini' : 'button ghost small');
     const name = () => languages()?.languages.find((l) => l.locale === catalog()?.locale)?.title ?? labelOf(props.link);
     const face = () => (
         <>
@@ -77,12 +76,12 @@ function Language(props: { link: NavLink; compact: boolean }): JSX.Element {
         <OnIntent
             load={() => import('./display')}
             button={(on) => (
-                <button type="button" class={size()} data-ui="footer-language" aria-label={label()} aria-haspopup="dialog" aria-expanded="false" {...on}>
+                <button type="button" class={props.compact ? 'button ghost mini' : 'button ghost small'} data-ui="footer-language" aria-label={label()} aria-haspopup="dialog" aria-expanded="false" {...on}>
                     {face()}
                 </button>
             )}
         >
-            {(m) => <m.Display trigger={face()} label={label()} opened triggerClass={size()} side="top" align="end" languageFirst />}
+            {(m) => <m.Display trigger={face()} label={label()} opened triggerClass={props.compact ? 'button ghost mini' : 'button ghost small'} side="top" align="end" languageFirst />}
         </OnIntent>
     );
 }

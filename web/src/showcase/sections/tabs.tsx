@@ -300,11 +300,11 @@ export const TAB_SPECIMENS: SpecimenMeta[] = [
         id: 'tabs-underline',
         section: 'tabs',
         title: 'Underline tabs',
-        description: "The default: a page's sections and a card's panels. Words over a line, the current tab in the accent over a 3 px line with round ends, laid over the separator, that slides.",
+        description: "The default: a page's sections and a card's panels. Words over a line, the current tab in the accent over a 2 px line with round ends, laid over the separator, that slides.",
         source: '@ui-sdk/solid/tabs',
         tags: ['tabs', 'underline', 'panels'],
         render: () => (
-            <Specimen id="tabs-underline" title="Underline tabs" description="The default: a page's sections and a card's panels. Words over a line; the current tab in the accent over a 3 px line with round ends, laid over the separator, that slides to it." source="@ui-sdk/solid/tabs" tags={['tabs', 'underline']}>
+            <Specimen id="tabs-underline" title="Underline tabs" description="The default: a page's sections and a card's panels. Words over a line; the current tab in the accent over a 2 px line with round ends, laid over the separator, that slides to it." source="@ui-sdk/solid/tabs" tags={['tabs', 'underline']}>
                 <TabsPair variant="underline" />
             </Specimen>
         ),

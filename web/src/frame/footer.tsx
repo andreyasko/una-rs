@@ -23,24 +23,26 @@
  * una-rs rendered is already whole and shows it at once (the frame says so);
  * a member's is drawn over the guests' HTML it came in, so it waits too.
  *
+ * After the copyright line come the display tools, as UNA's footer and
+ * NEO's have them: the language (while the site serves two or more), the
+ * theme and the accessibility choices (contrast, motion, compact mode),
+ * each a menu whose code loads on intent (`display-tools.tsx`). The account
+ * menu's foot holds the same three, so a member reaches them on pages
+ * without a footer.
+ *
  * Plain HTML, the same markup as una-rs's guest pages
  * (`crates/una-web/templates/frame.html`), so nothing changes as the app
- * takes over. The language opens the display settings (`display.tsx`),
- * whose code loads on intent.
+ * takes over.
  */
 import { createSignal, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { has, languages, catalog, t } from '../app/i18n';
+import { theme } from '../app/theme';
 import type { FooterStyle, NavItem, NavLink } from '../app/navigation';
 import { branding } from '../app/site';
+import { AccessIcon, GlobeIcon, ThemeIcon } from './display-icons';
 import { OnIntent } from './intent';
 import { hrefOf, isExternal, labelOf } from './links';
-
-const Globe = () => (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10" />
-    </svg>
-);
 
 /** Whether the page the app booted with has stopped growing (`settle`), once per boot. */
 const [settled, setSettled] = createSignal(false);
@@ -95,28 +97,52 @@ function Item(props: { link: NavLink }): JSX.Element {
     );
 }
 
-/** The language, while the site serves two or more: the display settings, where it is chosen with the theme. */
-function Language(props: { link: NavLink; compact: boolean }): JSX.Element {
-    // The quiet line's own size: a mini button beside 12 px words, a small one in the full footer.
-    const name = () => languages()?.languages.find((l) => l.locale === catalog()?.locale)?.title ?? labelOf(props.link);
-    const face = () => (
-        <>
-            <Globe />
-            <span>{name()}</span>
-        </>
-    );
-    const label = () => `${labelOf(props.link)}: ${name()}`;
+/**
+ * A display tool (frame/display-tools.tsx), whose menu opens above it and whose code comes on intent: the language
+ * by its name while the site serves two or more, the theme by the one in use, and the accessibility choices.
+ */
+function Tool(props: { tool: 'language' | 'theme' | 'access'; label: string; face: () => JSX.Element; compact: boolean }): JSX.Element {
+    // The quiet line's own size: mini controls beside 12 px words, small ones in the full footer. Literal classes,
+    // as check-build reads them.
+    const words = props.tool === 'language';
     return (
         <OnIntent
-            load={() => import('./display')}
+            load={() => import('./display-tools')}
+            arrows
             button={(on) => (
-                <button type="button" class={props.compact ? 'button ghost mini' : 'button ghost small'} data-ui="footer-language" aria-label={label()} aria-haspopup="dialog" aria-expanded="false" {...on}>
-                    {face()}
+                <button type="button" class={(words ? (props.compact ? 'button ghost mini' : 'button ghost small') : props.compact ? 'button ghost icon mini' : 'button ghost icon small')} data-ui={`footer-${props.tool}`} aria-label={props.label} title={words ? undefined : props.label} aria-haspopup="menu" aria-expanded="false" {...on}>
+                    {props.face()}
                 </button>
             )}
         >
-            {(m) => <m.Display trigger={face()} label={label()} opened triggerClass={props.compact ? 'button ghost mini' : 'button ghost small'} side="top" align="end" languageFirst />}
+            {(m, focus) => <m.ToolMenu tool={props.tool} trigger={props.face()} label={props.label} triggerClass={(words ? (props.compact ? 'button ghost mini' : 'button ghost small') : props.compact ? 'button ghost icon mini' : 'button ghost icon small')} opened={focus} />}
         </OnIntent>
+    );
+}
+
+/** The tools, after the copyright line and before the UNA logo, as UNA's footer orders them. */
+function Tools(props: { language?: NavLink; compact: boolean }): JSX.Element {
+    const name = () => languages()?.languages.find((l) => l.locale === catalog()?.locale)?.title ?? '';
+    return (
+        <span class="site-footer-tools">
+            <Show when={props.language}>
+                {(l) => (
+                    <Tool
+                        tool="language"
+                        compact={props.compact}
+                        label={`${labelOf(l())}: ${name() || labelOf(l())}`}
+                        face={() => (
+                            <>
+                                <GlobeIcon />
+                                <span>{name() || labelOf(l())}</span>
+                            </>
+                        )}
+                    />
+                )}
+            </Show>
+            <Tool tool="theme" compact={props.compact} label={`${t('web.display.theme')}: ${t(`web.display.theme.${theme()}`)}`} face={() => <ThemeIcon />} />
+            <Tool tool="access" compact={props.compact} label={t('web.display.accessibility')} face={() => <AccessIcon />} />
+        </span>
     );
 }
 
@@ -146,7 +172,7 @@ export function SiteFooter(props: { style: FooterStyle; items: NavItem[]; settle
                     </nav>
                     <div class="site-footer-meta">
                         <Show when={copyright()}>{(c) => <small class="site-footer-copyright">{copyrightOf(c())}</small>}</Show>
-                        <Show when={language()}>{(l) => <Language link={l()} compact={props.style === 'compact'} />}</Show>
+                        <Tools language={language()} compact={props.style === 'compact'} />
                         <Show when={powered()}>
                             {(p) => (
                                 <a class="site-footer-powered" href="https://unacms.com" target="_blank" rel="noopener noreferrer">

@@ -171,6 +171,10 @@ pub(crate) struct FooterView {
     pub(crate) label: String,
     pub(crate) links: Vec<FooterLinkView>,
     pub(crate) copyright: Option<String>,
+    /// The names of the theme and accessibility tools, drawn as the app
+    /// draws them (`web/src/frame/footer.tsx`); their menus need the app.
+    pub(crate) theme: String,
+    pub(crate) accessibility: String,
     pub(crate) powered_by: Option<String>,
 }
 

@@ -261,8 +261,9 @@ fn nav_arrangement(navigation: &Value) -> ([&'static str; 3], bool) {
 
 /// The footer guests see under the page, from `GET /layout/navigation`'s
 /// `footer` and `footer_style`: its links and words, the copyright line
-/// with this year and the site's name, and the UNA logo's words. The
-/// language switcher needs the app, which adds it as it takes over.
+/// with this year and the site's name, the theme and accessibility
+/// tools, and the UNA logo's words. The language switcher needs the app,
+/// which adds it as it takes over, as it adds the tools' menus.
 fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
     use chrono::Datelike as _;
     let style = match navigation["footer_style"].as_str()? {
@@ -279,6 +280,8 @@ fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
         label: words.t("web.footer.label"),
         links: Vec::new(),
         copyright: None,
+        theme: words.t("web.display.theme"),
+        accessibility: words.t("web.display.accessibility"),
         powered_by: None,
     };
     for item in navigation["footer"]["items"].as_array()? {

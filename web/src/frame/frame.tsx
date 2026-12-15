@@ -1,6 +1,6 @@
 /**
  * The frame every page sits in: a skip link, the top bar (the site, the
- * search that opens the command palette, display settings, the account),
+ * search that opens the command palette, the account),
  * the main navigation, the page, and the hosts the app shows things in from
  * anywhere: the confirm dialog, the palette and toasts. Above the page, while
  * the account's standing limits it, a notice says why and what to do
@@ -17,8 +17,8 @@
  * moves when it comes.
  *
  * Everything that comes from UI SDK here loads on intent or when first
- * needed, never with the first load: the account menu and the display
- * popover when pressed (`OnIntent`), the palette when opened, the confirm
+ * needed, never with the first load: the account menu and the footer's
+ * display tools when pressed (`OnIntent`), the palette when opened, the confirm
  * dialog when a write asks for it, the toast region with the first toast.
  *
  * Under the page, the site's footer (`footer.tsx`), as the viewer's
@@ -77,8 +77,6 @@ const icon = (d: string) => () => (
         <path d={d} />
     </svg>
 );
-/** Display settings: sliders. */
-const Gear = icon('M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0');
 const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
 const Bell = icon('M10.3 21a2 2 0 0 0 3.4 0M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.4 6-2.7 7.3');
 
@@ -115,9 +113,10 @@ const drawerCode = pressed(() => import('./drawer'));
 const [drawer, setDrawer] = createSignal<boolean | null>(null);
 
 /**
- * Search, the display settings, the notifications and the account: in the top bar as icon buttons, or at the
- * sidebar's foot as its rows (`place="rail"`), with their words, opening upward. One place at a time, so each
- * control is in the page once.
+ * Search, the notifications and the account: in the top bar as icon buttons, or at the sidebar's foot as its rows
+ * (`place="rail"`), with their words, opening upward. One place at a time, so each control is in the page once.
+ * The display settings (language, theme, accessibility) are the footer's and the account menu's, as UNA's and
+ * NEO's (frame/display-tools.tsx).
  */
 function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
     const rail = props.place === 'rail';
@@ -162,16 +161,6 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                     </kbd>
                 </Show>
             </button>
-            <OnIntent
-                load={() => import('./display')}
-                button={(on) => (
-                    <button type="button" class={rail ? row : 'button ghost icon'} aria-label={t('web.display.title')} title={rail ? t('web.display.title') : undefined} aria-haspopup="dialog" aria-expanded="false" data-ui="popover-trigger" {...on}>
-                        {rail ? labelled(<Gear />, t('web.display.title')) : <Gear />}
-                    </button>
-                )}
-            >
-                {(m) => <m.Display trigger={rail ? labelled(<Gear />, t('web.display.title')) : <Gear />} opened triggerClass={rail ? 'u-tab nav-item' : 'button ghost icon'} side={side} align={align} />}
-            </OnIntent>
             <Show
                 when={me()}
                 fallback={

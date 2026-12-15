@@ -255,6 +255,12 @@ main:focus, main h1:focus { outline: none; }
 .site-footer a:not(.button):hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 .site-footer-copyright { font-size: inherit; }
 .site-footer-powered { display: inline-flex; align-items: center; gap: var(--space-2); }
+.site-footer-tools { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* The theme tool's face is the theme in use (frame/display-icons.tsx), which <html data-theme> names before paint. */
+.theme-glyph { display: none; }
+:root:not([data-theme]) .theme-glyph[data-for='system'],
+:root[data-theme='light'] .theme-glyph[data-for='light'],
+:root[data-theme='dark'] .theme-glyph[data-for='dark'] { display: block; }
 .site-footer-una { inline-size: 20px; block-size: 20px; flex: none; background: var(--una-mark) center / contain no-repeat; }
 /* Full, for visitors: a band of its own, the site's mark and name over the links. */
 .site-footer[data-style='full'] { border-block-start: 1px solid var(--line); }

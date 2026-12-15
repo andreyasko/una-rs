@@ -15,7 +15,9 @@
  * - Inset 1px separator
  * - Account menu items from `GET /layout/navigation` with icons, active highlight & unread badges
  * - Destructive "Sign out"
- * - Inset 1px separator + compact mini-footer (the site footer menu's pages, frame/footer.tsx, + theme & preferences tools)
+ * - Inset 1px separator + compact mini-footer, as UNA's account popup repeats its footer: the site footer menu's
+ *   pages (frame/footer.tsx), then the display tools as submenus (the language, the theme, the accessibility
+ *   choices; frame/display-tools.tsx) and a link to the account's settings
  */
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -28,8 +30,8 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { useLocation, useNavigate } from '../app/router';
 import { canOpenStudio } from '../app/studio-access';
-import { setTheme, theme, withoutTransitions } from '../app/theme';
 import { Menu, type MenuEntry } from '../ui/menu';
+import { AccountTools } from './display-tools';
 import { Icon } from './icon';
 import type { Opened } from './intent';
 import { countOf, hrefOf, isCurrent, labelOf, sameAs, shownHere } from './links';
@@ -55,9 +57,6 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
     const location = useLocation();
     const navigate = useNavigate();
     const active = () => props.me.profiles.find((p) => p.id === props.me.active_profile_id) ?? props.me.profiles[0] ?? null;
-
-    const isDark = () => theme() === 'dark' || (theme() === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
-    const toggleTheme = () => withoutTransitions(() => setTheme(isDark() ? 'light' : 'dark'));
 
     const entries = (): MenuEntry[] => {
         const list: MenuEntry[] = [];
@@ -176,16 +175,7 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
                     </For>
                 </div>
                 <div class="ui-menu-foot-tools">
-                    <button
-                        type="button"
-                        class="button ghost icon mini"
-                        data-ui="account-theme-toggle"
-                        aria-label={t(isDark() ? 'web.display.theme.light' : 'web.display.theme.dark')}
-                        title={t(isDark() ? 'web.display.theme.light' : 'web.display.theme.dark')}
-                        onClick={toggleTheme}
-                    >
-                        <Icon name="sun-moon" />
-                    </button>
+                    <AccountTools close={close} />
                     <a
                         href="/settings/account"
                         class="button ghost icon mini"

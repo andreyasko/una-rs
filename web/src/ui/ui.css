@@ -69,7 +69,7 @@
 .ui-menu-manage .button { inline-size: 100%; justify-content: center; }
 /* The links on their line, the tools after them, on the next line when both don't fit. */
 .ui-menu-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3) var(--space-1); color: var(--muted); font-size: var(--text-xs); }
-.ui-menu-foot-links { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px var(--space-2); min-inline-size: 0; }
+.ui-menu-foot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); min-inline-size: 0; }
 .ui-menu-foot-links a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 2px 4px; border-radius: var(--radius-xs); }
 .ui-menu-foot-links a:hover { color: var(--fg); background: var(--row-hover); }
 .ui-menu-foot-tools { display: flex; align-items: center; gap: 2px; flex: none; margin-inline-start: auto; }

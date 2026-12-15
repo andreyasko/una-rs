@@ -34,7 +34,7 @@ import { Menu, type MenuEntry } from '../ui/menu';
 import { AccountTools } from './display-tools';
 import { Icon } from './icon';
 import type { Opened } from './intent';
-import { countOf, hrefOf, isCurrent, labelOf, sameAs, shownHere } from './links';
+import { countOf, hrefOf, isCurrent, isExternal, labelOf, sameAs, shownHere } from './links';
 
 const page = (id: string, path: string, key: string): NavLink => ({ id, label: '', label_key: key, icon: null, target: { type: 'route', path }, emphasis: 'default', count: null }) as NavLink;
 const FOOT_FALLBACK: NavLink[] = [page('about', '/about', 'menu.about'), page('terms', '/terms', 'menu.terms'), page('privacy', '/privacy', 'menu.privacy')];
@@ -154,12 +154,13 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
         );
     };
 
-    // The site footer's pages (its menu, frame/footer.tsx), as UNA's account popup repeats `sys_footer`; this site's
-    // three before the navigation says (a server from before the footer).
+    // The site footer's links (its menu, frame/footer.tsx), as UNA's account popup repeats `sys_footer`: all of them,
+    // as a member whose navigation runs vertically has no footer; this site's three before the navigation says (a
+    // server from before the footer).
     const footLinks = (): NavLink[] => {
         const items = navigation()?.footer?.items;
         if (!items) return FOOT_FALLBACK;
-        return items.filter((l) => l.target.type === 'route' && shownHere(l) && hrefOf(l) !== null);
+        return items.filter((l) => ['route', 'url'].includes(l.target.type) && shownHere(l) && hrefOf(l) !== null);
     };
     const footer = (close: () => void): JSX.Element => (
         <>
@@ -168,7 +169,7 @@ export function AccountMenu(props: { me: Me; items: NavLink[]; trigger: JSX.Elem
                 <div class="ui-menu-foot-links">
                     <For each={footLinks()}>
                         {(link) => (
-                            <a href={hrefOf(link)!} onClick={close}>
+                            <a href={hrefOf(link)!} target={isExternal(link) ? '_blank' : undefined} rel={isExternal(link) ? 'noopener noreferrer' : undefined} onClick={close}>
                                 {labelOf(link)}
                             </a>
                         )}

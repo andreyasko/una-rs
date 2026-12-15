@@ -2923,6 +2923,12 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
     check(s, "horizontal everywhere (the navigation settings): the main menu's items as sections in the top bar, no sidebar and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
     await viewport(1280, 800);
+    // A member's footer (frame/footer.tsx) is the top layout's alone: a quiet line under a short page, at the window's
+    // bottom; with the sidebar (vertical) there is none, as the account menu holds its links and tools.
+    await go('/about');
+    const quiet = await until(`${ui('site-footer')}?.dataset.style === 'compact' && getComputedStyle(${ui('site-footer')}).display !== 'none'`, 10000);
+    const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); return { bottom: Math.round(f.bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight) }; })()`);
+    check(s, "horizontal: a member sees the compact footer under the page, at the window's bottom when the page is shorter", quiet && Math.abs(placed.end - placed.bottom) <= 1, placed);
     await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { member: VERTICAL, guest: HORIZONTAL, guest_menu: 'visitor' }, admin.token);
 }

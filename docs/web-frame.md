@@ -624,7 +624,10 @@ theme, its button showing the one in use, and the accessibility choices
 (`frame/display-tools.tsx`). The account menu's foot holds the same three
 as submenus, as UNA's account popup repeats its footer, so a member
 reaches them on a feed, where the footer is out of the way; a guest there
-has the palette's theme commands. They are the site's tools, not items of
+has the palette's theme commands. A member whose navigation runs
+vertically (the sidebar, or the drawer on phones) has no footer at all:
+the account menu's foot holds all of the footer's links and the tools, so
+the page ends with its content; the top layout keeps the quiet line. They are the site's tools, not items of
 the footer menu: a site can't move or remove them yet, as Studio can
 UNA's.
 

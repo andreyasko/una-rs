@@ -23,7 +23,9 @@
  *
  * Under the page, the site's footer (`footer.tsx`), as the viewer's
  * navigation says: full for guests, a quiet line for members, none in
- * Studio, and out of the way while a list loads more as it is scrolled.
+ * Studio, and out of the way while a list loads more as it is scrolled. A
+ * member whose navigation runs vertically has no footer: the account menu's
+ * foot holds its links and tools.
  *
  * Before there is a catalog (the site didn't answer), the frame is the
  * site's mark and the error screen in the bundle's own words
@@ -466,8 +468,9 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
                 <main id="main" tabindex="-1">
                     {props.children}
                 </main>
-                {/* The site's footer (frame/footer.tsx), the viewer's: none in Studio, or where the site turned it off. */}
-                <Show when={!inStudio() && footer()}>
+                {/* The site's footer (frame/footer.tsx), the viewer's: none in Studio, or where the site turned it off. A
+                    member whose navigation runs vertically has none: the account menu holds its links and tools. */}
+                <Show when={!inStudio() && !(me() && vertical()) && footer()}>
                     {(f) => (
                         <Loading>
                             <Footer style={f().style} items={f().items} settle={!!me() || !rendered(location.pathname)} />

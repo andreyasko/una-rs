@@ -103,18 +103,18 @@ export async function layoutChecks(ctx) {
         check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
 
-    // The site's footer for members (frame/footer.tsx): a quiet line under the page (at the window's bottom when the page
-    // is shorter, as UNA's and NEO's), beside the sidebar, not over it;
-    // out of the way while the home feed loads more as it is scrolled, and under the messenger, which fills the window.
+    // A member whose navigation runs vertically (the sidebar) has no footer (frame/footer.tsx): the account menu's foot
+    // holds the footer's links and its display tools, as UNA's account popup repeats its footer.
     await viewport(1280, 800);
     await go('/about');
-    const quiet = await until(`${ui('site-footer')}?.dataset.style === 'compact' && getComputedStyle(${ui('site-footer')}).display !== 'none'`, 10000);
-    const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); const rail = document.querySelector('.shell > .rail')?.getBoundingClientRect(); return { left: Math.round(f.left), railEnd: rail ? Math.round(rail.right) : 0, bottom: Math.round(f.bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight) }; })()`);
-    check(S, "a member sees the compact footer under the page, beside the sidebar, at the window's bottom when the page is shorter", quiet && placed.left >= placed.railEnd && Math.abs(placed.end - placed.bottom) <= 1, placed);
-    await go('/');
-    await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 0 && !${ui('site-footer')}?.hasAttribute('data-settling')`, 10000);
-    const home = await js(`({ endless: !!document.querySelector('main [data-endless]'), shown: !!${ui('site-footer')} && getComputedStyle(${ui('site-footer')}).display !== 'none' })`);
-    check(S, 'the home feed hides the footer while it loads more as it is scrolled, and shows it once it ends', home.endless !== home.shown, home);
+    await until(`document.querySelector('.shell')?.dataset.layout === 'rail' && ${ui('menu-trigger')}`, 10000);
+    await sleep(500);
+    const none = await js(`!${ui('site-footer')}`);
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(`document.querySelector('.ui-menu-foot')`, 5000);
+    const foot = await js(`({ links: [...document.querySelectorAll('.ui-menu-foot-links a')].map((a) => a.getAttribute('href')), tools: [...document.querySelectorAll('.ui-menu-foot-tools [data-ui^="account-"]')].map((e) => e.dataset.ui) })`);
+    check(S, "a member with the sidebar has no footer; the account menu's foot has its links and the display tools", none && ['/about', '/terms', '/privacy'].every((h) => foot.links.includes(h)) && foot.tools.includes('account-theme') && foot.tools.includes('account-access'), { none, ...foot });
+    await key('Escape');
     await go('/messages');
     await until(ui('messenger'), 10000);
     const chat = await js(`!${ui('site-footer')} || getComputedStyle(${ui('site-footer')}).display === 'none'`);

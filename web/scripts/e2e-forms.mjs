@@ -1,14 +1,14 @@
 // The member pages that hold a form una-rs describes (`layout.form`: /posts/new, /events/new, /discussions/new…),
 // drawn by web/src/forms/form.tsx; run by scripts/e2e.mjs with its tools (`t`), and alone with `E2E_ONLY=forms`.
 // A guest is refused the page and the write; a member starts a discussion from its section header's action, is
-// shown what an empty form lacks, writes a post from the palette at 1280 px and creates an event at 375 px, each
-// opening the item made.
+// shown what an empty form lacks, writes a post at 1280 px and creates an event at 375 px from theirs, each opening
+// the item made.
 //
 // No accounts of its own: the run's writer (Wanda) signs in once, and the session the scenario found is put back
 // at the end.
 
 export async function formChecks(t) {
-    const { API, api, go, js, until, typeText, clickOn, key, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer } = t;
+    const { API, api, go, js, until, typeText, clickOn, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer } = t;
     const s = 'forms';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const ready = (name) => q(`[data-ui="layout-form"][data-form="${name}"] [data-ui="form-submit"]`);
@@ -63,15 +63,13 @@ export async function formChecks(t) {
     const made = discussion ? await api('GET', `/discussions/${discussion}`, undefined, writer.token) : null;
     check(s, "its error goes as the title is written; the discussion is made and opened", cleared && made?.title === topic && /Friday or Saturday\?/.test(made?.body_html ?? ''), { discussion, title: made?.title });
 
-    // ---------- A post, from the palette ----------
-    await go('/');
-    await js(`${ui('palette-open')}.focus()`);
-    await key('Enter');
-    await until(q('[data-ui="palette-item"][data-value="go:/posts/new"]'), 6000);
-    await clickOn('[data-ui="palette-item"][data-value="go:/posts/new"]');
-    // The palette has closed (it animates out, and the page under it is inert meanwhile) before the form is used.
-    const write = await until(`location.pathname === '/posts/new' && ${ready('posts.new')} && !${ui('palette')}`, 10000);
-    check(s, "the palette's new post opens /posts/new with the post's form", write, await js('location.pathname'));
+    // ---------- A post, from the Posts header's action ----------
+    await go('/posts');
+    const postAction = '[data-ui="page-header-action"][href="/posts/new"]';
+    await until(q(postAction), 8000);
+    await clickOn(postAction);
+    const write = await until(`location.pathname === '/posts/new' && ${ready('posts.new')}`, 10000);
+    check(s, "the Posts header's action opens /posts/new with the post's form", write, await js('location.pathname'));
     const title = `Notes from the meeting ${tag}`;
     await typeInto('[data-ui="layout-form"] input[name="title"]', title);
     await typeInto('[data-ui="layout-form"] textarea[name="summary"]', 'What we agreed.');
@@ -84,12 +82,15 @@ export async function formChecks(t) {
 
     // ---------- An event, on a phone ----------
     await viewport(375, 812);
-    await go('/events/new');
-    await until(ready('events.new'), 10000);
+    await go('/events');
+    const eventAction = '[data-ui="page-header-action"][href="/events/new"]';
+    await until(q(eventAction), 8000);
+    await clickOn(eventAction);
+    await until(`location.pathname === '/events/new' && ${ready('events.new')}`, 10000);
     const wide = await js(`document.documentElement.scrollWidth > innerWidth`);
     const zone = await js('Intl.DateTimeFormat().resolvedOptions().timeZone');
     const startZone = await js(`${q('[data-ui="layout-form"] input[name="timezone"]')}?.value ?? null`);
-    check(s, "at 375 px /events/new fits the screen, its time zone the browser's", !wide && startZone === zone, { wide, startZone, zone });
+    check(s, "at 375 px the Events header's action opens /events/new, which fits the screen, its time zone the browser's", !wide && startZone === zone, { wide, startZone, zone });
     const name = `Friday meeting ${tag}`;
     await typeInto('[data-ui="layout-form"] input[name="title"]', name);
     await setValue('[data-ui="layout-form"] input[name="starts_at"]', '2027-03-05T18:30');

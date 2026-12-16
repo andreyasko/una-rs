@@ -58,23 +58,16 @@ decide what is drawn.
   run, checks:
   - a guest at `/posts/new` gets no form, and una-rs refuses a guest's post
     with 401;
-  - the Discussions header's action opens the form;
+  - the Discussions, Posts and Events headers' actions open their forms;
   - an empty submit shows its errors under the fields, with focus on the
     title;
-  - a discussion, a post (from the palette, at 1280 px) and an event (at
-    375 px, at the time and in the zone written) are each made once and
-    opened.
+  - a discussion, a post (at 1280 px) and an event (at 375 px, at the time
+    and in the zone written) are each made once and opened.
 - By hand, at 1280 and 375 px, each of the seven pages made its item,
   including photo and PDF uploads, a select's popup and the role list.
 
 ## Not done
 
-- `/posts`, `/events`, `/photos`, `/videos`, `/files` and `/albums` aren't
-  member routes (`crates/una-web/src/lib.rs`, `MEMBER_ROUTES`). Their
-  section headers, which hold the actions to these forms, are shown to
-  members as "Not here yet". The forms themselves are reachable through the
-  palette, the rail's links once those pages are drawn, and direct
-  addresses.
 - Edit pages (`/posts/{id}/edit`, `/discussions/{id}/edit`) hold the same
   block, and the renderer handles an edit form's `values` (sending only what
   changed, with Save), though only unit tests cover that so far. But the member app doesn't route these addresses to

@@ -1,6 +1,6 @@
 /**
  * Sliding active-item indicator for navigators (`[data-vt-nav]`) and in-page
- * tabs (`.ui-tab-list`). Draws one absolutely positioned `<span class="nav-indicator">`
+ * tabs (`.u-tabs`, ui/tabs.tsx). Draws one absolutely positioned `<span class="nav-indicator">`
  * behind the active link or tab and moves it along the navigator's axis
  * whenever the active item changes, while snapping without travel on first
  * mount, resize, density change or sidebar fold.
@@ -10,7 +10,7 @@
  * Reduced motion disables transitions in CSS (`app.css`, `ui.css`).
  */
 
-export type IndicatorKind = 'pill' | 'line' | 'top-line' | 'chip';
+export type IndicatorKind = 'pill' | 'line' | 'top-line' | 'side-line' | 'chip';
 
 export type IndicatorHandle = {
     /** Measures the current active item and updates the indicator (`animate` glides from the previous position). */
@@ -42,10 +42,10 @@ function activeIn(host: HTMLElement): HTMLElement | null {
 
 /**
  * Attaches a sliding indicator to `nav` (idempotent: returns the existing handle
- * if already attached). Pass `kindOverride` for non-route tabs (`.ui-tab-list`)
+ * if already attached). Pass `kindOverride` for in-page tabs (ui/tabs.tsx)
  * that don't carry `data-vt-indicator`.
  */
-export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind): IndicatorHandle {
+export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind | 'none'): IndicatorHandle {
     const existing = attached.get(nav);
     if (existing) return existing;
 
@@ -67,6 +67,8 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind):
 
     let hadActive = false;
     let ready = false;
+    let lastX = 0;
+    let lastY = 0;
     let readyFrame = 0;
 
     const arm = () => {
@@ -89,7 +91,13 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind):
             return;
         }
         const cRect = host.getBoundingClientRect();
-        const iRect = active.getBoundingClientRect();
+        // The tab's own box, not as drawn: a tab chosen by a press is still shrunk by it (scale about its centre),
+        // and a mark sized to that would stay small once the tab springs back.
+        const drawn = active.getBoundingClientRect();
+        const shrunk = Number.parseFloat(getComputedStyle(active).scale) || 1;
+        const w = drawn.width / shrunk;
+        const h = drawn.height / shrunk;
+        const iRect = { left: drawn.left + (drawn.width - w) / 2, top: drawn.top + (drawn.height - h) / 2, width: w, height: h };
         if (iRect.width === 0 || iRect.height === 0 || cRect.width === 0 || cRect.height === 0) {
             hadActive = false;
             pill.removeAttribute('data-visible');
@@ -110,6 +118,16 @@ export function attachIndicator(nav: HTMLElement, kindOverride?: IndicatorKind):
         pill.style.setProperty('--ind-y', `${y}px`);
         pill.style.setProperty('--ind-w', `${iRect.width}px`);
         pill.style.setProperty('--ind-h', `${iRect.height}px`);
+        // Edges, for a mark that stretches (its leading edge first): `data-dir` says which way it moves.
+        pill.style.setProperty('--ind-s', `${x}px`);
+        pill.style.setProperty('--ind-e', `${x + iRect.width}px`);
+        pill.style.setProperty('--ind-t', `${y}px`);
+        pill.style.setProperty('--ind-b', `${y + iRect.height}px`);
+        if (shouldMove) pill.setAttribute('data-dir', x > lastX || (x === lastX && y > lastY) ? 'fwd' : 'back');
+        lastX = x;
+        lastY = y;
+        // The bundler turns `:dir()` into language selectors, so the side the line sits on is read here.
+        if (kind === 'side-line') pill.toggleAttribute('data-rtl', getComputedStyle(host).direction === 'rtl');
         if (kind === 'pill' || kind === 'chip') {
             pill.style.setProperty('--ind-r', getComputedStyle(active).borderRadius);
         }

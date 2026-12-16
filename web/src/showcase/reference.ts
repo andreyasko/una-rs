@@ -205,7 +205,7 @@ export const SEGMENTS: Segment[] = [
         title: 'Menus, dialogs, tooltips, toasts',
         summary: 'Menus match; dialogs differ in width; tooltips and toasts take UNA’s look.',
         rows: [
-            { item: 'Menu', una: '20 corners, 8 inset, 44px rows (12 corners), 224 wide', neo: 'the same, 256 wide', before: '10 corners, 4 inset, about 36px rows, a 1px line', default: '20 corners, 8 inset, 44px rows (40 compact), 224 wide (UNA)', change: 'neo' },
+            { item: 'Menu', una: '20 corners, 8 inset, 44px rows (12 corners), 224 wide', neo: 'the same, 256 wide', before: '10 corners, 4 inset, about 36px rows, a 1px line', default: '20 corners, 8 inset, 44px rows (40 compact), 224 wide (UNA); the account menu 256 (NEO), 20px icons (18 compact)', change: 'neo' },
             { item: 'Current menu row', una: '#dbeafe + #1d4ed8 / #1e3a8a + #93c5fd', neo: 'the same (bg-accent)', before: 'accent at 12%', default: 'the same', change: 'none' },
             { item: 'Dialog', una: '512 wide, 16 padding', neo: '768 wide, 16 padding', before: '420 wide, 24 padding', default: '512 wide, 16 padding (UNA)', change: 'neo' },
             { item: 'Backdrop', una: '#52525b at .75 / #0a0a0c at .75', neo: 'page at .95', before: 'rgb(10 12 20 / .4) / black .6', default: '#52525b at .75 / #0a0a0c at .75 (UNA)', change: 'neo' },

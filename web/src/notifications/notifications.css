@@ -1,7 +1,5 @@
 /* Notifications: the page's list, the bell's quick view and the settings' table. Tokens and logical properties only. */
-.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.page-head h1 { margin: 0; }
-.page-head .actions { margin: 0; }
+/* The page's head is the sections' (ui/controls.css .page-head); nothing of its own here, since this sheet loads with the bell on every page. */
 .note-card { padding: var(--space-2); }
 .notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .note { border-radius: var(--radius-m); outline-offset: -2px; }

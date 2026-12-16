@@ -607,6 +607,8 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     });
     const hasHeaderCreate = () =>
         (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
+    // The section's tabs in the header stand for a block's own (the group browser's All and Yours).
+    const hasHeaderTabs = () => (header()?.tabs?.length ?? 0) > 0;
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
     const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
@@ -625,6 +627,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         !!header()?.title_visible ||
         props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
+    // A list that is the page's one block is where a member browses (searches, filters, creates); among others, as on
+    // Explore, it is a shelf of what it lists.
+    const browsing = blocksOf(props.page, false).length === 1;
     const hasSide = side.length > 0 || home;
     // A form's page: the form draws the page's name as its heading.
     const hasForm = !header() && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && !b.error && b.data != null);
@@ -642,7 +647,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -756,6 +761,8 @@ function BlockView(props: {
     main: boolean;
     hasSide: boolean;
     hasHeaderCreate?: boolean;
+    hasHeaderTabs?: boolean;
+    browsing: boolean;
     /** The page's name, which a form's page shows as the form's heading. */
     heading?: string;
     item: string;
@@ -780,11 +787,11 @@ function BlockView(props: {
             </Loading>
         );
     }
-    // The list of groups in a page's main column is where a member finds groups and their own.
-    if (b.kind === 'groups.list' && props.main) {
+    // The list of groups that is a page's one block is where a member finds groups and their own.
+    if (b.kind === 'groups.list' && props.main && props.browsing) {
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact }} /> : null}>
-                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} hasHeaderCreate={props.hasHeaderCreate} />
+                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} hasHeaderCreate={props.hasHeaderCreate} hasHeaderTabs={props.hasHeaderTabs} />
             </Loading>
         );
     }
@@ -804,7 +811,7 @@ function BlockView(props: {
         const shown = { kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact };
         return (
             <Loading fallback={<Profiles block={shown} />}>
-                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main} compact={compact} design={b.design} />
+                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main && props.browsing} compact={compact} design={b.design} />
             </Loading>
         );
     }

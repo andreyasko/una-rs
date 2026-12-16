@@ -104,7 +104,9 @@ pub struct WebConfig {
 }
 
 /// The pages the app answers for members when the configuration doesn't
-/// say: the feeds and the item views (web client stage 4a),
+/// say: the feeds, the item views and each kind's list with its header's
+/// tabs (web client stage 4a; a tab, `/posts/popular`, is one segment
+/// deeper, as an item is),
 /// notifications with their settings (4b), People and a person's or an
 /// organization's page with its sections (4d, at their types' paths since
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
@@ -143,13 +145,19 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/groups/{id}/edit",
     "/groups/{id}/join",
     "/feed-posts/{id}",
+    "/posts",
     "/posts/{id}",
     "/discussions",
     "/discussions/{id}",
+    "/photos",
     "/photos/{id}",
+    "/videos",
     "/videos/{id}",
+    "/files",
     "/files/{id}",
+    "/albums",
     "/albums/{id}",
+    "/events",
     "/events/{id}",
     "/notifications",
     "/settings",

@@ -173,8 +173,9 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     assert!(page.header("etag").unwrap().starts_with("W/\"p-"));
     // The frame's place, so nothing moves when the app's replaces it.
     assert!(
-        page.body
-            .contains("<header class=\"bar\"><a class=\"brand\" href=\"/\">"),
+        page.body.contains(
+            "<header class=\"bar\" data-width=\"contained\"><a class=\"brand\" href=\"/\">"
+        ),
         "{}",
         page.body
     );
@@ -331,6 +332,39 @@ async fn a_guests_page_ends_with_the_sites_footer(pool: PgPool) {
     app.sync().await;
     let page = guest(&app, "/about").await;
     assert!(!page.body.contains("<footer"), "{}", page.body);
+}
+
+/// A guest's first frame draws the top bar as the app will: its content in
+/// a 1280 px column by default, the whole width once Studio says so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_header_keeps_to_the_sites_column(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/about").await;
+    assert!(
+        page.body
+            .contains(r#"<header class="bar" data-width="contained">"#),
+        "{}",
+        page.body
+    );
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::NavigationSettings {
+                guest_header: una_layout::HeaderWidth::Full,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/about").await;
+    assert!(
+        page.body
+            .contains(r#"<header class="bar" data-width="full">"#),
+        "{}",
+        page.body
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

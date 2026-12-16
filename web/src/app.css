@@ -41,6 +41,10 @@ main:focus, main h1:focus { outline: none; }
 @media (max-width: 1023px) {
     :root[data-bar='hidden'] .bar { transform: translateY(-100%); }
 }
+/* A website's header (the guests' default, `header_width`): the bar's content keeps to a 1280 px column, edge to edge
+ * with a wide page's, while its line and background span the window. Padding, not a wrapper, so the parts stay the
+ * bar's children for frame/fit.ts and the sections' rules. */
+.bar[data-width='contained'] { padding-inline: max(var(--space-4), calc((100% - 1280px) / 2 + var(--space-4))); }
 @media (min-width: 1024px) {
     .bar { position: fixed; inset-inline: 0; }
     #app:has(> .bar) { padding-block-start: var(--bar-visible-height, var(--bar-height)); }

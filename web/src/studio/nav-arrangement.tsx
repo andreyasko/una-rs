@@ -2,7 +2,8 @@
  * The `navigation` group's layouts (`member`, `guest`): for each audience,
  * which way the navigation runs on desktops, tablets and phones, whether
  * phones have the bar at the bottom, and how much of the site's footer it
- * sees (`member_footer`, `guest_footer`: full, compact or off). A grid of segmented controls, one per
+ * sees (`member_footer`, `guest_footer`: full, compact or off) and how wide its header is (`member_header`,
+ * `guest_header`: contained or full). A grid of segmented controls, one per
  * screen and audience, rather than six selects, so the whole arrangement
  * reads at a glance, as UNA's Designer sets a page type for visitors and
  * one for members. Every word is the catalog's (`form.navigation.*`).
@@ -35,9 +36,16 @@ const footerOf = (value: Record<string, Json>, who: Audience): string => {
     return typeof stored === 'string' ? stored : who === 'member' ? 'compact' : 'full';
 };
 
+/** The header each audience has by default (`HeaderWidth` in una-layout): guests a website's column, members full width. */
+const headerOf = (value: Record<string, Json>, who: Audience): string => {
+    const stored = value[`${who}_header`];
+    return typeof stored === 'string' ? stored : who === 'member' ? 'full' : 'contained';
+};
+
 export function NavArrangementEditor(props: { value: Record<string, Json>; onChange: (v: Record<string, Json>) => void }): JSX.Element {
     const set = (who: Audience, patch: Partial<Arrangement>) => props.onChange({ ...props.value, [who]: { ...arrangementOf(props.value, who), ...patch } });
     const footers = () => (['full', 'compact', 'none'] as const).map((value) => ({ value, label: t(`form.navigation.footer.${value}`) }));
+    const headers = () => (['contained', 'full'] as const).map((value) => ({ value, label: t(`form.navigation.header.${value}`) }));
     const orientations = () => [
         { value: 'vertical', label: t('form.navigation.vertical') },
         { value: 'horizontal', label: t('form.navigation.horizontal') },
@@ -78,6 +86,18 @@ export function NavArrangementEditor(props: { value: Record<string, Json>; onCha
                         />
                     )}
                 </For>
+                <span class="nav-arrangement-screen">{t('form.navigation.header')}</span>
+                <For each={AUDIENCES}>
+                    {(who) => (
+                        <Segmented
+                            label={`${t(`form.navigation.${who}`)}: ${t('form.navigation.header')}`}
+                            ui={`nav-arrangement-${who}-header`}
+                            options={headers()}
+                            value={headerOf(props.value, who)}
+                            onValueChange={(v) => props.onChange({ ...props.value, [`${who}_header`]: v })}
+                        />
+                    )}
+                </For>
                 <span class="nav-arrangement-screen">{t('form.navigation.footer')}</span>
                 <For each={AUDIENCES}>
                     {(who) => (
@@ -92,6 +112,7 @@ export function NavArrangementEditor(props: { value: Record<string, Json>; onCha
                 </For>
             </div>
             <p class="muted small">{t('form.navigation.phone_bar.help')}</p>
+            <p class="muted small">{t('form.navigation.header.help')}</p>
             <p class="muted small">{t('form.navigation.footer.help')}</p>
         </fieldset>
     );

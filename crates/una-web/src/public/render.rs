@@ -154,6 +154,9 @@ pub(crate) struct FrameLayout {
     /// bottom: the first frame lays itself out as the app will.
     pub(crate) nav: [&'static str; 3],
     pub(crate) phone_bar: bool,
+    /// How far the top bar's content spreads for guests (`full`, or
+    /// `contained` in a 1280 px column), as the app's bar draws it.
+    pub(crate) header_width: &'static str,
     pub(crate) layout: &'static str,
     pub(crate) width: &'static str,
     pub(crate) sticky: &'static str,

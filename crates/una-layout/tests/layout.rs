@@ -2943,6 +2943,48 @@ fn item_labels(menu: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A guest meets a website: the top bar's content keeps to a 1280 px
+/// column in the middle, while members' bar spans the window as an app's.
+/// Studio can change either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_header_width_is_answered_for_each_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["header_width"], "contained");
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["header_width"], "full");
+
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_header": "contained", "guest_header": "full" }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    app.sync().await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["header_width"], "contained");
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["header_width"], "full");
+
+    let wrong = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "guest_header": "wide" }),
+        )
+        .await;
+    assert_eq!(
+        wrong.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        wrong.body
+    );
+}
+
 /// The footer is UNA's `sys_footer` under every page: the menu the
 /// `navigation` settings name, answered for the viewer beside the rest of
 /// the navigation, and how much of it each audience sees (guests the full

@@ -9105,6 +9105,11 @@ export interface components {
              */
             breadcrumbs?: boolean;
         };
+        /**
+         * @description How far the top bar's content spreads across the window.
+         * @enum {string}
+         */
+        HeaderWidth: "full" | "contained";
         /** @description An entity the client holds. */
         Held: {
             /** @description `activity`, … */
@@ -9904,6 +9909,11 @@ export interface components {
              *     guests' choice.
              */
             footer_style: components["schemas"]["FooterStyle"];
+            /**
+             * @description How far the top bar's content spreads for this viewer: the
+             *     members' or the guests' choice.
+             */
+            header_width: components["schemas"]["HeaderWidth"];
         };
         /**
          * @description How the frame lays out the main navigation on a viewer's wide screen,

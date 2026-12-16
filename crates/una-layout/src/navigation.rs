@@ -108,6 +108,16 @@ pub enum FooterStyle {
     None,
 }
 
+/// How far the top bar's content spreads across the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderWidth {
+    /// The window's whole width, as an app's bar.
+    Full,
+    /// A column of at most 1280 px in the middle, as a website's header.
+    Contained,
+}
+
 /// Which menus fill the frame's navigation, and how it is laid out for
 /// members and for guests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -139,6 +149,10 @@ pub struct NavigationSettings {
     pub member_footer: FooterStyle,
     /// How much of the footer guests see.
     pub guest_footer: FooterStyle,
+    /// How far the top bar's content spreads for members.
+    pub member_header: HeaderWidth,
+    /// How far the top bar's content spreads for guests.
+    pub guest_header: HeaderWidth,
 }
 
 impl Default for NavigationSettings {
@@ -154,6 +168,8 @@ impl Default for NavigationSettings {
             footer_menu: "footer".to_owned(),
             member_footer: FooterStyle::Compact,
             guest_footer: FooterStyle::Full,
+            member_header: HeaderWidth::Full,
+            guest_header: HeaderWidth::Contained,
         }
     }
 }
@@ -333,6 +349,9 @@ pub struct Navigation {
     /// How much of the footer this viewer sees: the members' or the
     /// guests' choice.
     pub footer_style: FooterStyle,
+    /// How far the top bar's content spreads for this viewer: the
+    /// members' or the guests' choice.
+    pub header_width: HeaderWidth,
 }
 
 /// Whether a phone's bar can show the item: not hidden on phones, and
@@ -378,9 +397,19 @@ async fn navigation(
         // A menu Studio deleted leaves its slot empty rather than the frame broken.
         items: load_menu(&state, &viewer, name, query.platform).unwrap_or_default(),
     };
-    let (main_menu, arrangement, footer_style) = match viewer.0 {
-        Some(_) => (&settings.rail_menu, settings.member, settings.member_footer),
-        None => (&settings.guest_menu, settings.guest, settings.guest_footer),
+    let (main_menu, arrangement, footer_style, header_width) = match viewer.0 {
+        Some(_) => (
+            &settings.rail_menu,
+            settings.member,
+            settings.member_footer,
+            settings.member_header,
+        ),
+        None => (
+            &settings.guest_menu,
+            settings.guest,
+            settings.guest_footer,
+            settings.guest_header,
+        ),
     };
     let rail = menu(main_menu);
     let mut bar = menu(&settings.bar_menu);
@@ -402,5 +431,6 @@ async fn navigation(
         account: menu(&settings.account_menu),
         footer: menu(&settings.footer_menu),
         footer_style,
+        header_width,
     }))
 }

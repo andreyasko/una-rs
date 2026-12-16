@@ -182,7 +182,11 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
-    let frame = frame_layout(&resolved, &shown, nav, phone_bar);
+    let mut frame = frame_layout(&resolved, &shown, nav, phone_bar);
+    frame.header_width = match navigation["header_width"].as_str() {
+        Some("contained") => "contained",
+        _ => "full",
+    };
     let mut blocks = render_header(pages, &resolved, &branding, asked.path)?;
     blocks.push_str(&render_columns(pages, &shown, frame.layout)?);
     let public_url = &pages.state.config().http.public_url;
@@ -372,6 +376,7 @@ fn frame_layout(
         nav_layout: if nav[0] == "vertical" { "rail" } else { "top" },
         nav,
         phone_bar,
+        header_width: "full",
         layout,
         width,
         sticky,

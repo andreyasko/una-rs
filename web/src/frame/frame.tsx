@@ -270,6 +270,10 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
  * The top bar: the site, the menu where the navigation runs horizontally (`sections`), and the tools where no
  * sidebar holds them. On phones whose navigation runs vertically it starts with the button of the drawer.
  */
+/** The bar's width: the site's choice for this viewer, or, until the navigation comes, guests' column as their page's
+ * HTML drew it and members' full width. */
+const headerWidth = () => navigation()?.header_width ?? (me() === null ? 'contained' : 'full');
+
 function Bar(props: { sections: boolean; menuButton: boolean; tools: boolean }): JSX.Element {
     const [barEl, setBarEl] = createSignal<HTMLElement | undefined>(undefined);
     let stopSticky: (() => void) | undefined;
@@ -286,7 +290,7 @@ function Bar(props: { sections: boolean; menuButton: boolean; tools: boolean }):
         stopFit?.();
     });
     return (
-        <header class="bar" ref={setBarEl}>
+        <header class="bar" ref={setBarEl} data-width={headerWidth()}>
             <Show when={props.menuButton}>
                 <button
                     ref={menu}

@@ -26,6 +26,8 @@ export type NavOrientation = 'vertical' | 'horizontal';
 export type NavArrangement = { desktop: NavOrientation; tablet: NavOrientation; phone: NavOrientation; phone_bar: boolean };
 /** How much of the site's footer the viewer sees (frame/footer.tsx). */
 export type FooterStyle = 'full' | 'compact' | 'none';
+/** How far the top bar's content spreads: the window's width, or a 1280 px column as a website's header. */
+export type HeaderWidth = 'full' | 'contained';
 export type Navigation = {
     layout: 'rail' | 'top';
     arrangement?: NavArrangement;
@@ -36,6 +38,8 @@ export type Navigation = {
     /** The footer's menu and how much of it this viewer sees; absent from a server before the footer. */
     footer?: NavMenu;
     footer_style?: FooterStyle;
+    /** The bar's width for this viewer; absent from a server before it. */
+    header_width?: HeaderWidth;
 };
 
 /** The members' arrangement when the site's isn't known: a sidebar everywhere, a drawer on phones, and the phone bar. */

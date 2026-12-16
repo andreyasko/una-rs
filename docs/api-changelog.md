@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: the header's width. `getNavigation` answers `header_width`
+  (`HeaderWidth`: `full` or `contained`, a 1280 px column in the middle),
+  as the viewer's audience has it. The settings group `navigation` takes
+  `member_header` (`full`) and `guest_header` (`contained`).
 - New: the site's footer. `getNavigation` answers `footer`, the footer
   menu for the viewer (UNA's `sys_footer`: About, Terms, Privacy, the
   copyright line, the language and Powered by UNA), and `footer_style`

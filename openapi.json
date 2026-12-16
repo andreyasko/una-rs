@@ -42249,6 +42249,14 @@
           }
         }
       },
+      "HeaderWidth": {
+        "type": "string",
+        "description": "How far the top bar's content spreads across the window.",
+        "enum": [
+          "full",
+          "contained"
+        ]
+      },
       "Held": {
         "type": "object",
         "description": "An entity the client holds.",
@@ -44309,7 +44317,8 @@
           "bar",
           "account",
           "footer",
-          "footer_style"
+          "footer_style",
+          "header_width"
         ],
         "properties": {
           "layout": {
@@ -44345,6 +44354,10 @@
           "footer_style": {
             "$ref": "#/components/schemas/FooterStyle",
             "description": "How much of the footer this viewer sees: the members' or the\nguests' choice."
+          },
+          "header_width": {
+            "$ref": "#/components/schemas/HeaderWidth",
+            "description": "How far the top bar's content spreads for this viewer: the\nmembers' or the guests' choice."
           }
         }
       },

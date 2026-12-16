@@ -945,7 +945,7 @@ async function guestScenarios() {
     // The footer stays as the app draws the next pages: a guest's first page came whole from una-rs, so it never waits
     // for it to settle, and the pages after it mustn't wait for a settling that never comes.
     const shown = `(${ui('site-footer')} && !${ui('site-footer')}.hasAttribute('data-settling') && getComputedStyle(${ui('site-footer')}).display !== 'none')`;
-    await clickOn(`${ui('site-footer')} a[href="/terms"]`);
+    await clickOn('[data-ui="site-footer"] a[href="/terms"]');
     const onTerms = await until(`location.pathname === '/terms' && ${shown}`, 5000);
     await clickOn(`header.bar a[href="/"]`);
     const onHome = await until(`location.pathname === '/' && ${shown}`, 5000);

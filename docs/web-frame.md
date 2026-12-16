@@ -465,9 +465,14 @@ the rail and the phone bar.
 - **One bar, two sections** (stage 2a; since 2c the `top` layout, and the
   rail below is the default). A sticky top bar, 64 px (56 compact), translucent over the
   page: the site's mark and name, the sections (Home, and Studio for those who
-  may open it) as quiet text links with the current one filled, then display
-  settings and the account at the inline end. On phones the sections drop to a
-  second row under the bar, scrollable sideways when there are more.
+  may open it) as capsule tabs (UNA's guest menu: Small, Capsule) under a
+  sliding mark, then search and the account at the inline end, small (32 px) in
+  compact as UNA's compact header. The sections stay in the bar while they fit
+  beside the rest and take a row of their own under it once they don't
+  (`frame/fit.ts` measures the parts, at any width). Phones hide them: the
+  palette's button shows Lucide's text-search there and the palette is the
+  menu, its Go to holding the sections beside search and the actions, as UNA's
+  and NEO's menu button.
 - **The account is a menu, not a page.** The avatar and name open the menu:
   the profiles to act as (when there's more than one), Home, Studio, Sign out.
   A dot beside the name is the socket (green live, amber reconnecting), and a

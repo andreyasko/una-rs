@@ -90,6 +90,11 @@
 .button.pill { border-radius: var(--radius-full); }
 /* The top bar's buttons are pills, as UNA's and NEO's header. */
 .bar .button { border-radius: var(--radius-full); }
+/* Compact: the bar's buttons are small (32 px), as UNA's compact header, level with the sections' capsules. */
+@media (pointer: fine) {
+    [data-density='compact'] .bar .button { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); font-size: var(--text-s); }
+    [data-density='compact'] .bar .button.icon { inline-size: var(--control-sm); }
+}
 .button.icon.mini { inline-size: var(--control-xs); }
 .button.icon.mini::after { inset: calc(var(--hit-xs) * -1); }
 .button.icon.small { inline-size: var(--control-sm); }

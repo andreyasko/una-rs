@@ -52,8 +52,15 @@ main:focus, main h1:focus { outline: none; }
 :root[data-brand-logo] .brand-mark:dir(rtl) { background-position: right center; }
 :root[data-brand-logo] .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
-/* The top layout's sections (capsule tabs, controls.css): as many as the bar has room for, the rest scrolled to. */
+/* The top layout's sections (capsule tabs, controls.css): in the bar while they fit beside the site and the tools,
+ * else a row of their own under it (frame/fit.ts measures; never at a set width). Phones hide them (below). */
 .sections { flex: 0 1 auto; }
+@media (min-width: 641px) {
+    .bar[data-sections='below'] { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
+    .bar[data-sections='below'] > .sections { order: 10; inline-size: 100%; }
+}
+/* The palette button's text-search glyph is the phones' (below), where the palette is the menu too. */
+.search-button .glyph-menu { display: none; }
 /* The search field that opens the palette: a button that looks like one. */
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -296,22 +303,21 @@ main:focus, main h1:focus { outline: none; }
 }
 @media (max-width: 1023px) {
     .shell[data-layout='rail'] { --rail-now: var(--rail-icons); }
-    /* Below desktops the top layout's sections take a row of their own under the bar, as on phones. */
-    .bar:has(> .sections) { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
-    .sections { order: 10; inline-size: 100%; }
-    /* control-exception: below desktops the search field folds into an icon button of the bar's size. */
-    .search-button { inline-size: var(--control-md); padding: 0; justify-content: center; }
+    /* control-exception: below desktops the search field folds into a round icon button of the bar's height. */
+    .search-button { inline-size: auto; aspect-ratio: 1; padding: 0; justify-content: center; }
     .search-text, .search-key { display: none; }
 }
 
-/* Phones: the sections move under the bar as a row of their own; the account shows its face only. */
+/* Phones: the sections hide, and the palette's button, as text-search, opens them (its Go to) with search and the
+ * actions, as UNA's and NEO's menu button; the account shows its face only. */
 @media (max-width: 640px) {
     .shell[data-layout='rail'] { display: flex; }
     .shell[data-phone-bar], :root[data-nav-phone-bar] .shell[data-skeleton] { padding-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom)); }
     .rail { display: none; }
     .new-build:has(+ .shell[data-phone-bar]) { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
-    .bar { flex-wrap: wrap; block-size: auto; padding-block: var(--space-2); row-gap: var(--space-1); }
-    .sections { order: 10; inline-size: 100%; overflow-x: auto; }
+    .bar > .sections { display: none; }
+    .bar:has(> .sections) .search-button .glyph-search { display: none; }
+    .bar:has(> .sections) .search-button .glyph-menu { display: block; }
     .account-name { display: none; }
     /* Phones with the phone bar: the count is on its item and the account button, and the page itself is one press away. */
     #app:has(> .shell[data-phone-bar]) .bell-button { display: none; }

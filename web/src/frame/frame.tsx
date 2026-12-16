@@ -48,6 +48,7 @@ import { recall, remember } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
 import { rendered } from '../app/embedded';
 import { OnIntent } from './intent';
+import { fitSections } from './fit';
 import { observeStickyBar } from './sticky';
 import { reveal, StandingNotice } from './standing';
 
@@ -80,6 +81,20 @@ const icon = (d: string) => () => (
     </svg>
 );
 const Search = icon('m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0');
+/**
+ * The bar's palette button: a magnifier, and Lucide's text-search, which phones show in its place where the sections
+ * are hidden (app.css): there the palette is the menu too, its Go to holding them.
+ */
+const SearchOrMenu = () => (
+    <>
+        <svg class="glyph-search" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="m21 21-4.3-4.3M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0" />
+        </svg>
+        <svg class="glyph-menu" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 5H3M10 12H3M10 19H3M14 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0M21 19l-1.9-1.9" />
+        </svg>
+    </>
+);
 const Bell = icon('M10.3 21a2 2 0 0 0 3.4 0M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.4 6-2.7 7.3');
 
 /** The palette: closed (null), or open with what had focus, where focus goes back. */
@@ -154,7 +169,7 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                     when={!rail}
                     fallback={labelled(<Search />, t('web.palette.open'))}
                 >
-                    <Search />
+                    <SearchOrMenu />
                     <span class="search-text" aria-hidden="true">
                         {t('web.palette.open')}
                     </span>
@@ -258,12 +273,18 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
 function Bar(props: { sections: boolean; menuButton: boolean; tools: boolean }): JSX.Element {
     const [barEl, setBarEl] = createSignal<HTMLElement | undefined>(undefined);
     let stopSticky: (() => void) | undefined;
+    let stopFit: (() => void) | undefined;
     let menu: HTMLButtonElement | undefined;
     createEffect(barEl, (el) => {
         stopSticky?.();
+        stopFit?.();
         stopSticky = el ? observeStickyBar(el) : undefined;
+        stopFit = el ? fitSections(el) : undefined;
     });
-    onCleanup(() => stopSticky?.());
+    onCleanup(() => {
+        stopSticky?.();
+        stopFit?.();
+    });
     return (
         <header class="bar" ref={setBarEl}>
             <Show when={props.menuButton}>

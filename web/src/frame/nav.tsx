@@ -13,8 +13,8 @@
  *   says in words when it holds a count or the page shown. 56 px tall,
  *   above the home indicator's inset. After the page in the document, as
  *   it is drawn last.
- * - `sections`: the `top` layout, the rail menu's items in the top bar, as
- *   the frame had them before.
+ * - `sections`: the `top` layout, the rail menu's items in the top bar as
+ *   capsule tabs (`.u-tabs`, controls.css), as UNA's and NEO's header menu.
  *
  * Its chunk also brings the palette's shortcut (shortcut.ts), asks for
  * the navigation again when the tab comes back after a minute or more,
@@ -232,11 +232,17 @@ function Bar(): JSX.Element {
     );
 }
 
+/**
+ * The top bar's sections: capsule tabs, words alone until hovered or chosen, as UNA's and NEO's header menu. Their
+ * height is the bar's buttons' step down (36 px, 32 compact), so the bar's own height holds them in either density.
+ */
+export const BAR_TABS = { 'data-variant': 'capsule', 'data-chrome': 'text', 'data-vt-indicator': 'chip' } as const;
+
 function Sections(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     return (
-        <nav class="sections" aria-label={t('web.nav.sections')} data-ui="sections" data-vt-nav>
-            <For each={items()}>{(link) => <Item link={link} icon={false} />}</For>
+        <nav class="u-tabs sections" aria-label={t('web.nav.sections')} data-ui="sections" data-vt-nav {...BAR_TABS}>
+            <For each={items()}>{(link) => <Item link={link} icon={false} tab />}</For>
         </nav>
     );
 }

@@ -52,12 +52,8 @@ main:focus, main h1:focus { outline: none; }
 :root[data-brand-logo] .brand-mark:dir(rtl) { background-position: right center; }
 :root[data-brand-logo] .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
-/* The top layout's sections: as many as the bar has room for, the rest scrolled to; never wider than the bar. */
-.sections { display: flex; gap: 2px; flex: 0 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: thin; }
-.sections a { flex: none; display: inline-flex; align-items: center; white-space: nowrap; color: var(--muted); text-decoration: none; min-block-size: var(--control-md); padding: 0 var(--space-3); border-radius: var(--radius-control); font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
-.sections a:hover:not([aria-current='page']) { color: var(--control-text-hover); background: var(--row-hover); }
-.sections a[aria-current='page'] { color: var(--accent-strong); background: var(--accent-soft); }
-.sections[data-has-indicator] a[aria-current='page'] { background: transparent; color: var(--accent-strong); }
+/* The top layout's sections (capsule tabs, controls.css): as many as the bar has room for, the rest scrolled to. */
+.sections { flex: 0 1 auto; gap: var(--space-1); }
 /* The search field that opens the palette: a button that looks like one. */
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

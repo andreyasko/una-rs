@@ -18,7 +18,6 @@
 .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { position: absolute; inset-block-start: -7px; inset-inline-end: -11px; min-inline-size: 17px; block-size: 17px; padding: 0 4px; font-size: 10px; }
 .nav-count.dot { min-inline-size: 9px; block-size: 9px; padding: 0; inset-block-start: -2px; inset-inline-end: -3px; }
-.sections .badge { margin-inline-start: var(--space-1); }
 
 /* The rail. */
 .rail { display: none; }

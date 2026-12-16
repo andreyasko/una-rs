@@ -355,7 +355,7 @@
 /*
  * Compact density (desktop / fine pointers only): controls take UNA's compact steps (24 / 32 / 36 / 44 / 52,
  * meeting WCAG 2.2 AA 24 px min), avatars step down with them (16–256 px),
- * tightens gaps to even integers, and drops body text to 14 px while keeping a 12 px floor.
+ * tightens gaps to even integers, and drops body text to 15 px and small text to 13 px while keeping a 12 px floor.
  * Coarse touch devices ignore this rule and always preserve 44 px tap targets.
  */
 @media (pointer: fine) {
@@ -363,7 +363,7 @@
     [data-density='compact'] {
         --text-xs: 12px;
         --text-s: 13px;
-        --text-m: 14px;
+        --text-m: 15px;
         --text-l: 16px;
         --text-xl: 20px;
         --text-2xl: 26px;

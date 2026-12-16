@@ -354,7 +354,7 @@ select.ui-input.mini:not([multiple]):dir(rtl) { background-position-x: left var(
 /* Disabled, as NEO's: the muted fill, muted words, no edge. */
 .ui-input:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; }
 .ui-input.mini { --field-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
-/* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 14px. */
+/* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 15px. */
 .ui-input.small { --field-size: var(--control-sm); padding-inline: var(--control-pad-sm); border-radius: var(--radius-control-sm); font-size: var(--text-m); line-height: 20px; }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
 .ui-input.large { --field-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }

@@ -62,9 +62,9 @@
     --control-text: #3f3f46;
     --control-text-hover: #18181b;
     /* Dividers (NEO's border at 60%) and a stronger line for dashed outlines (UNA's divider). */
-    --line: rgb(212 212 216 / 60%);
+    --line: rgb(0 0 0 / 8%);
     --line-strong: #d4d4d8;
-    --line-more: rgb(0 0 0 / 26%);
+    --line-more: rgb(0 0 0 / 16%);
     --line-strong-more: rgb(0 0 0 / 42%);
     /* Cards and blocks, as UNA's .bx-db-container and NEO's u-block-base: 60% white, the page showing through. */
     --block: rgb(255 255 255 / 60%);
@@ -468,9 +468,9 @@
         --label: #d4d4d8;
         --control-text: #d4d4d8;
         --control-text-hover: #f4f4f5;
-        --line: rgb(63 63 70 / 60%);
+        --line: rgb(255 255 255 / 8%);
         --line-strong: #3f3f46;
-        --line-more: rgb(255 255 255 / 26%);
+        --line-more: rgb(255 255 255 / 16%);
         --line-strong-more: rgb(255 255 255 / 42%);
         /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
         --control-border: #71717a;
@@ -556,9 +556,9 @@
     --label: #d4d4d8;
     --control-text: #d4d4d8;
     --control-text-hover: #f4f4f5;
-    --line: rgb(63 63 70 / 60%);
+    --line: rgb(255 255 255 / 8%);
     --line-strong: #3f3f46;
-    --line-more: rgb(255 255 255 / 26%);
+    --line-more: rgb(255 255 255 / 16%);
     --line-strong-more: rgb(255 255 255 / 42%);
     /* zinc-500 as in light, and the field ring at full strength: 3.1:1 on #27272a, 4.1:1 on --bg. */
     --control-border: #71717a;

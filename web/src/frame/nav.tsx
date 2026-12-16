@@ -233,10 +233,10 @@ function Bar(): JSX.Element {
 }
 
 /**
- * The top bar's sections: capsule tabs, words alone until hovered or chosen, as UNA's header menu with its Capsule
- * shape. They are as tall as the bar's buttons beside them (44 px, 40 compact), as UNA's header tabs are.
+ * The top bar's sections: capsule tabs, words alone until hovered or chosen, as UNA's guest menu (`sys_site_visitor`,
+ * Small, Capsule): 36 px pills (32 compact) with 14 px words, 8 px apart.
  */
-export const BAR_TABS = { 'data-variant': 'capsule', 'data-size': 'lg', 'data-chrome': 'text', 'data-vt-indicator': 'chip' } as const;
+export const BAR_TABS = { 'data-variant': 'capsule', 'data-chrome': 'text', 'data-vt-indicator': 'chip' } as const;
 
 function Sections(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));

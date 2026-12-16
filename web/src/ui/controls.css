@@ -13,7 +13,7 @@
  *   button link       words in the link colour, no box: inline in text
  *   floating          orthogonal surface for overlay chrome (FABs, floating bars, media overlays)
  *   floating-bar      shared floating glass capsule grouping sibling overlay controls
- *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
+ *   mini / small / large / xlarge  28 / 36 / 52 / 64 px tall (44 px with none); compact 24 / 32 / 44 / 52 (36)
  *   icon              round, an icon alone, sized by the button's size; needs a name
  *   pill              fully rounded ends (the top bar's buttons are pills without it)
  *   chip              a static label: a 28 px badge with 8 px corners, as NEO's

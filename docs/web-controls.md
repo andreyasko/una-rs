@@ -17,7 +17,7 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button floating` | Orthogonal **floating surface** for overlay chrome above scrolling content or media (FABs, media overlays, sticky pills). Composes with `primary`, `danger`, `ghost`, `icon`, and sizes; never mix next to flat controls inside in-flow cards. |
 | `floating-bar` | Shared floating glass capsule grouping sibling overlay controls so they share one continuous backdrop without mixed glass/non-glass neighbors. |
 | `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent, primary, or `floating`), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
-| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
+| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 64 px tall (44 px with none); `compact` (`@media (pointer: fine)`) takes UNA's compact steps, 24 / 32 / 44 / 52 px (36 px with none). |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
 | `chip` | On a `<span>`, a static label: NEO's badge, 28 px (`--control-xs`), 8 px corners, 14 px 500 on `--surface-2`. With `button` (`button chip`), a filter or toggle: a 36 px pill (`--control-sm`) on the secondary fill (ink 8%, 12% hovered, 16% pressed). Square corners mark a label, a pill a filter. |
@@ -40,11 +40,11 @@ radius, and the optional `compact` override (`@media (pointer: fine)` only):
 | --- | --- | --- | --- | --- | --- | --- |
 | `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 14 px | 10 / 8 px | 6 / 6 px | 12 / 12 px |
 | `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 18 px | 12 / 10 px | 10 / 8 px | 14 / 13 px |
-| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 14 px |
-| `large` | 52 px (`--control-lg`) | 48 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 14 px |
-| `xlarge` | 60 px (`--control-xl`) | 56 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 16 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 36 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 14 px |
+| `large` | 52 px (`--control-lg`) | 44 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 14 px |
+| `xlarge` | 64 px (`--control-xl`) | 52 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 16 px |
 
-Icons and padding are UNA's and NEO's. UNA's site and NEO make `xlarge` 64 px, not 60; the ladder here stays at 60 until the owner moves it (`/ui/reference`).
+Heights, icons and padding are UNA's and NEO's: the same five steps (`--bx-control-mini` to `--bx-control-xlarge`), and in compact UNA's compact steps. NEO has no compact density.
 
 Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
 stepping cleanly across UNA PHP and NEO:
@@ -54,7 +54,7 @@ stepping cleanly across UNA PHP and NEO:
 | `--avatar-2xs` | 20 px | 16 px | Micro / inline / stacked |
 | `--avatar-xs` | 28 px | 24 px | Topbar / tight row (`mini` button) |
 | `--avatar-sm` | 36 px | 32 px | Comment / reply / menu (`small` button) |
-| `--avatar-md` | 44 px | 40 px | Default: feed, list, card (`regular` button) |
+| `--avatar-md` | 44 px | 36 px | Default: feed, list, card (`regular` button) |
 | `--avatar-lg` | 64 px | 56 px | Card / mobile header / group / preview (geometric bridge `√(44×96)`) |
 | `--avatar-xl` | 96 px | 80 px | Desktop profile / group header (UNA `.bx-def-ava-size`, NEO `2xl`) |
 | `--avatar-2xl` | 160 px | 128 px | Profile hero / cover overlap (NEO `3xl`) |
@@ -336,10 +336,11 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
-   - **Controls:** exact `−4 px` shift onto the pure 8 px grid (`24 / 32 / 40 /
-     48 / 56`, meeting WCAG 2.2 AA 24×24 minimum).
-   - **Avatars:** pure 8 px grid (`16 / 24 / 32 / 40 / 56 / 80 / 128 / 256`),
-     100% stock Tailwind classes.
+   - **Controls:** UNA's compact steps (`24 / 32 / 36 / 44 / 52`, meeting
+     WCAG 2.2 AA 24×24 minimum): the small ones 4 px down, the regular and
+     larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
+   - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
+     locked to the controls.
    - **Typography & spacing:** body `14 px` with a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
      12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,

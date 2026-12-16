@@ -53,7 +53,7 @@ main:focus, main h1:focus { outline: none; }
 :root[data-brand-logo] .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 22ch; }
 /* The top layout's sections (capsule tabs, controls.css): as many as the bar has room for, the rest scrolled to. */
-.sections { flex: 0 1 auto; gap: var(--space-1); }
+.sections { flex: 0 1 auto; }
 /* The search field that opens the palette: a button that looks like one. */
 .search-button { inline-size: min(280px, 30vw); justify-content: flex-start; color: var(--muted); font-weight: 400; }
 .search-text { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

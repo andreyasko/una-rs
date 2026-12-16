@@ -15,8 +15,8 @@ const SearchIcon = () => (
 );
 
 /**
- * Sketch 1: 44 px touch anchor, +8 px cadence, and the exact −4 px shift
- * onto the pure 8 px desktop compact grid.
+ * Sketch 1: 44 px touch anchor, UNA's and NEO's five steps, and UNA's
+ * compact steps for fine pointers.
  */
 function ScaleLadderSketch(): JSX.Element {
     const std = [
@@ -24,14 +24,14 @@ function ScaleLadderSketch(): JSX.Element {
         { name: 'small', px: 36, tw: 'h-9', x: 205, accent: false },
         { name: 'regular', px: 44, tw: 'h-11', x: 345, accent: true },
         { name: 'large', px: 52, tw: 'h-13', x: 490, accent: false },
-        { name: 'xlarge', px: 60, tw: 'h-15', x: 635, accent: false },
+        { name: 'xlarge', px: 64, tw: 'h-16', x: 635, accent: false },
     ];
     const cmp = [
         { name: 'mini', px: 24, tw: 'h-6', x: 70 },
         { name: 'small', px: 32, tw: 'h-8', x: 205 },
-        { name: 'regular', px: 40, tw: 'h-10', x: 345 },
-        { name: 'large', px: 48, tw: 'h-12', x: 490 },
-        { name: 'xlarge', px: 56, tw: 'h-14', x: 635 },
+        { name: 'regular', px: 36, tw: 'h-9', x: 345 },
+        { name: 'large', px: 44, tw: 'h-11', x: 490 },
+        { name: 'xlarge', px: 52, tw: 'h-13', x: 635 },
     ];
     const barW = 104;
     const stdBaseY = 104;
@@ -40,7 +40,7 @@ function ScaleLadderSketch(): JSX.Element {
     return (
         <figure class="ui-sketch-card">
             <div class="ui-sketch-scroll" dir="ltr" tabindex="0" role="region" aria-label="Control scale diagram">
-                <svg viewBox="0 0 800 282" class="ui-sketch-svg" role="img" aria-label="Control scale diagram comparing Standard 28 to 60 px heights with Compact 24 to 56 px heights">
+                <svg viewBox="0 0 800 282" class="ui-sketch-svg" role="img" aria-label="Control scale diagram comparing Standard 28 to 64 px heights with Compact 24 to 52 px heights">
                     <defs>
                         <marker id="sk-arrow" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                             <path d="M1 1.5 L6.5 4 L1 6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
@@ -49,7 +49,7 @@ function ScaleLadderSketch(): JSX.Element {
 
                     {/* Row captions */}
                     <text x="16" y="24" class="sk-kicker">STANDARD · TOUCH-FIRST (4 px GRID · 44 px ANCHOR)</text>
-                    <text x="16" y="160" class="sk-kicker sk-accent">COMPACT · @media (pointer: fine) (PURE 8 px GRID · −4 px SHIFT)</text>
+                    <text x="16" y="160" class="sk-kicker sk-accent">COMPACT · @media (pointer: fine) (UNA’S COMPACT STEPS)</text>
 
                     {/* Baseline guides */}
                     <line x1="48" y1={stdBaseY} x2="764" y2={stdBaseY} class="sk-guide" />
@@ -92,13 +92,13 @@ function ScaleLadderSketch(): JSX.Element {
                     <path d="M 398 50 Q 466 26 534 44" class="sk-arc" />
                     <text x="467" y="30" text-anchor="middle" class="sk-note">+8</text>
                     <path d="M 544 42 Q 612 18 680 36" class="sk-arc" />
-                    <text x="612" y="22" text-anchor="middle" class="sk-note">+8</text>
+                    <text x="612" y="22" text-anchor="middle" class="sk-note">+12</text>
 
                     {/* 44px anchor annotation */}
                     <text x="397" y="20" text-anchor="middle" class="sk-badge-text">Apple HIG 44 pt</text>
                     <path d="M 397 25 L 397 56" class="sk-pointer" marker-end="url(#sk-arrow)" />
 
-                    {/* Vertical -4px shift connectors */}
+                    {/* Vertical shift connectors */}
                     <For each={cmp}>
                         {(b, i) => {
                             const y = cmpBaseY - b.px;
@@ -113,13 +113,13 @@ function ScaleLadderSketch(): JSX.Element {
                                         width={barW}
                                         height={b.px}
                                         rx={b.px <= 32 ? 6 : b.px <= 40 ? 8 : b.px <= 48 ? 10 : 12}
-                                        class={b.px === 40 ? 'sk-box-accent-soft' : 'sk-box-dash'}
+                                        class={b.name === 'regular' ? 'sk-box-accent-soft' : 'sk-box-dash'}
                                     />
-                                    <text x={b.x + barW / 2} y={y + b.px / 2 + 4} text-anchor="middle" class={b.px === 40 ? 'sk-label-accent' : 'sk-label'}>
+                                    <text x={b.x + barW / 2} y={y + b.px / 2 + 4} text-anchor="middle" class={b.name === 'regular' ? 'sk-label-accent' : 'sk-label'}>
                                         {b.px}px
                                     </text>
                                     <text x={b.x + barW / 2} y={cmpBaseY + 16} text-anchor="middle" class="sk-sub">
-                                        {b.px / 8}×8 · {b.tw}
+                                        {b.name} · {b.tw}
                                     </text>
                                 </g>
                             );
@@ -128,13 +128,13 @@ function ScaleLadderSketch(): JSX.Element {
 
                     {/* WCAG 24px note */}
                     <text x="122" y="272" text-anchor="middle" class="sk-ok">WCAG 2.2 AA ≥ 24 px ✓</text>
-                    <text x="397" y="272" text-anchor="middle" class="sk-note">−2 px top / −2 px bottom → zero half-pixel drift</text>
+                    <text x="397" y="272" text-anchor="middle" class="sk-note">UNA’s html[data-density="compact"]</text>
                     <text x="687" y="272" text-anchor="middle" class="sk-note">100% stock Tailwind</text>
                 </svg>
             </div>
             <figcaption>
-                <strong>Sketch 1 — The 44 px anchor &amp; exact −4 px shift.</strong> Standard is a pure <code>+8 px</code> ladder centered on <code>44 px</code> (odd multiples of 4 px: <code>28 / 36 / 44 / 52 / 60</code>).
-                Dropping every step by <code>−4 px</code> under <code>@media (pointer: fine)</code> lands the entire compact scale on the pure <code>8 px</code> grid (<code>24 / 32 / 40 / 48 / 56</code>).
+                <strong>Sketch 1 — The 44 px anchor and UNA’s steps.</strong> Standard is UNA’s and NEO’s five steps around <code>44 px</code>: <code>28 / 36 / 44 / 52 / 64</code>.
+                Compact, under <code>@media (pointer: fine)</code> only, is UNA’s compact mode: <code>24 / 32 / 36 / 44 / 52</code>.
             </figcaption>
         </figure>
     );
@@ -220,7 +220,7 @@ function TouchTargetSketch(): JSX.Element {
                 </svg>
             </div>
             <figcaption>
-                <strong>Sketch 2 — Touch envelope geometry.</strong> Why Standard stays at <code>28 / 36 / 44</code> across touch and default desktop, while <code>24 / 32 / 40</code> is strictly gated behind <code>@media (pointer: fine)</code>.
+                <strong>Sketch 2 — Touch envelope geometry.</strong> Why Standard stays at <code>28 / 36 / 44</code> across touch and default desktop, while <code>24 / 32 / 36</code> is strictly gated behind <code>@media (pointer: fine)</code>.
             </figcaption>
         </figure>
     );
@@ -235,7 +235,7 @@ function AvatarBridgeSketch(): JSX.Element {
         { token: '2xs', std: 20, cmp: 16, r: 10, x: 46, btn: null },
         { token: 'xs', std: 28, cmp: 24, r: 14, x: 112, btn: 'mini' },
         { token: 'sm', std: 36, cmp: 32, r: 18, x: 186, btn: 'small' },
-        { token: 'md', std: 44, cmp: 40, r: 22, x: 268, btn: 'regular' },
+        { token: 'md', std: 44, cmp: 36, r: 22, x: 268, btn: 'regular' },
     ];
     const displaySteps = [
         { token: 'lg', std: 64, cmp: 56, r: 26, x: 396, tw: 'size-16', note: '64 px bridge', highlight: true },
@@ -329,10 +329,10 @@ function AvatarBridgeSketch(): JSX.Element {
 const SCALE_MATRIX = [
     { group: 'Controls', token: '--control-xs (mini)', std: '28 px · h-7', cmp: '24 px · h-6', notes: '+8 px ::after hit → 44 px on touch; WCAG 2.5.8 24 px min on mouse' },
     { group: 'Controls', token: '--control-sm (small)', std: '36 px · h-9', cmp: '32 px · h-8', notes: '+4 px ::after hit → 44 px on touch; chips, toolbars, search' },
-    { group: 'Controls', token: '--control-md (regular)', std: '44 px · h-11', cmp: '40 px · h-10', notes: 'Default button & input; native Apple HIG 44 pt tap target' },
-    { group: 'Controls', token: '--control-lg (large)', std: '52 px · h-13', cmp: '48 px · h-12', notes: 'Primary form CTAs, prominent auth actions' },
-    { group: 'Controls', token: '--control-xl (xlarge)', std: '60 px · h-15', cmp: '56 px · h-14', notes: 'Hero CTAs; pure +8 px progression (60 − 4 = 56 in compact)' },
-    { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 40 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/10 (cmp)' },
+    { group: 'Controls', token: '--control-md (regular)', std: '44 px · h-11', cmp: '36 px · h-9', notes: 'Default button & input; native Apple HIG 44 pt tap target' },
+    { group: 'Controls', token: '--control-lg (large)', std: '52 px · h-13', cmp: '44 px · h-11', notes: 'Primary form CTAs, prominent auth actions' },
+    { group: 'Controls', token: '--control-xl (xlarge)', std: '64 px · h-16', cmp: '52 px · h-13', notes: 'Hero CTAs; UNA’s and NEO’s xlarge (UNA’s compact 52)' },
+    { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 36 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/9 (cmp)' },
     { group: 'Avatars', token: '--avatar-lg / xl / 2xl / 3xl', std: '64 / 96 / 160 / 320 px', cmp: '56 / 80 / 128 / 256 px', notes: 'Display tier · size-16/24/40/80 (std) · size-14/20/32/64 (cmp)' },
     { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 18 / 20 / 24 / 28 px', cmp: '14 / 16 / 18 / 20 / 24 px', notes: 'All even integers for crisp Lucide 24 px stroke alignment' },
     { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 14 / 16 / 20 / 26', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
@@ -383,7 +383,7 @@ function SizingOverviewDemo(): JSX.Element {
             <Specimen
                 id="sizing-rationale"
                 title="Unified cross-platform scale (UNA PHP · una-rs · NEO)"
-                description="una-rs’s geometry for buttons, inputs, avatars, typography and spacing: touch-safe 44 px Standard everywhere, plus an optional −4 px Compact mode strictly for desktop fine pointers. UNA and NEO share 28/36/44/52 but end at 64 px, not 60, and their avatar steps differ (the tables above); those are the owner’s to settle."
+                description="una-rs’s geometry for buttons, inputs, avatars, typography and spacing: touch-safe 44 px Standard everywhere, plus UNA’s Compact mode strictly for desktop fine pointers. The control steps are UNA’s and NEO’s (28/36/44/52/64, compact 24/32/36/44/52); their avatar steps differ (the tables above)."
                 source="tokens.css + controls.css"
                 tags={['scale', 'una-php', 'neo', 'density', 'wcag']}
                 foot={<code>Standard: 28/36/44/52/60 · Compact (pointer: fine): 24/32/40/48/56</code>}
@@ -398,10 +398,10 @@ function SizingOverviewDemo(): JSX.Element {
                         </p>
                     </div>
                     <div class="ui-rationale-card">
-                        <h3>Why −4 px for compact?</h3>
+                        <h3>Why UNA&rsquo;s compact steps?</h3>
                         <p>
-                            Subtracting one <code>4 px</code> unit from every interactive control lands the entire compact ladder on pure <code>8 px</code> multiples
-                            (<code>24 / 32 / 40 / 48 / 56</code>) with even 2 px top/bottom trim and zero subpixel centering drift.
+                            Compact is UNA&rsquo;s own compact mode, so a site moved from UNA keeps its sizes: mini and small give up <code>4 px</code>,
+                            regular, large and xlarge <code>8</code> to <code>12 px</code> (<code>24 / 32 / 36 / 44 / 52</code>). Touch screens never get it.
                         </p>
                     </div>
                     <div class="ui-rationale-card">
@@ -510,7 +510,7 @@ function SizingOverviewDemo(): JSX.Element {
             >
                 <div class="ui-compare">
                     <SampleDensityCard mode="standard" title="Standard (default)" badge="44 px · 16 px body" />
-                    <SampleDensityCard mode="compact" title="Compact (desktop / pointer: fine)" badge="40 px · 14 px body" />
+                    <SampleDensityCard mode="compact" title="Compact (desktop / pointer: fine)" badge="36 px · 14 px body" />
                 </div>
 
                 <div class="ui-matrix-scroll">

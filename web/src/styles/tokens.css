@@ -220,7 +220,7 @@
     --control-sm: 36px;
     --control-md: 44px;
     --control-lg: 52px;
-    --control-xl: 60px;
+    --control-xl: 64px;
     --icon-xs: 16px;
     --icon-sm: 20px;
     --icon-md: 24px;
@@ -309,7 +309,7 @@
     --control-sm: 36px;
     --control-md: 44px;
     --control-lg: 52px;
-    --control-xl: 60px;
+    --control-xl: 64px;
     --icon-xs: 16px;
     --icon-sm: 20px;
     --icon-md: 24px;
@@ -353,8 +353,8 @@
 }
 
 /*
- * Compact density (desktop / fine pointers only): shifts controls −4 px onto the pure 8 px grid
- * (24 / 32 / 40 / 48 / 56, meeting WCAG 2.2 AA 24 px min), steps avatars proportionally (16–256 px),
+ * Compact density (desktop / fine pointers only): controls take UNA's compact steps (24 / 32 / 36 / 44 / 52,
+ * meeting WCAG 2.2 AA 24 px min), avatars step down with them (16–256 px),
  * tightens gaps to even integers, and drops body text to 14 px while keeping a 12 px floor.
  * Coarse touch devices ignore this rule and always preserve 44 px tap targets.
  */
@@ -394,9 +394,9 @@
 
         --control-xs: 24px;
         --control-sm: 32px;
-        --control-md: 40px;
-        --control-lg: 48px;
-        --control-xl: 56px;
+        --control-md: 36px;
+        --control-lg: 44px;
+        --control-xl: 52px;
         --icon-xs: 14px;
         --icon-sm: 18px;
         --icon-md: 20px;
@@ -419,7 +419,7 @@
         --avatar-2xs: 16px;
         --avatar-xs: 24px;
         --avatar-sm: 32px;
-        --avatar-md: 40px;
+        --avatar-md: 36px;
         --avatar-lg: 56px;
         --avatar-xl: 80px;
         --avatar-2xl: 128px;

@@ -466,8 +466,8 @@ the rail and the phone bar.
   rail below is the default). A sticky top bar, 64 px (56 compact), translucent over the
   page: the site's mark and name, the sections (Home, and Studio for those who
   may open it) as capsule tabs (UNA's guest menu: Small, Capsule) under a
-  sliding mark, then search and the account at the inline end, small (32 px) in
-  compact as UNA's compact header. The sections stay in the bar while they fit
+  sliding mark, then search and the account at the inline end, small capsules
+  too (36 px, 32 compact), as UNA's guest header. The sections stay in the bar while they fit
   beside the rest and take a row of their own under it once they don't
   (`frame/fit.ts` measures the parts, at any width). Phones hide them: the
   palette's button shows Lucide's text-search there and the palette is the

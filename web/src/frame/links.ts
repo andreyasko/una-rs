@@ -11,6 +11,7 @@
  * import it.
  */
 import { createSignal } from 'solid-js';
+import { screen } from '../app/screen';
 import { get, Problem } from '../app/api';
 import { has, t } from '../app/i18n';
 import { profilePath } from '../app/embedded';
@@ -45,13 +46,7 @@ export const isExternal = (link: NavLink) => link.target.type === 'url';
 export const isCurrent = (path: string, href: string | null) =>
     !!href && !href.includes('://') && (href === '/' ? path === '/' : path === href || path.startsWith(href.replace(/\/$/, '') + '/'));
 
-/** The screen UNA's "Hidden on" names: phones below 640 px, tablets below 1024 px, desktops past it. */
-const phone = matchMedia('(max-width: 640px)');
-const tablet = matchMedia('(max-width: 1023px)');
-const [screen, setScreen] = createSignal(phone.matches ? 'phone' : tablet.matches ? 'tablet' : 'desktop');
-const measure = () => setScreen(phone.matches ? 'phone' : tablet.matches ? 'tablet' : 'desktop');
-phone.addEventListener('change', measure);
-tablet.addEventListener('change', measure);
+// The screen UNA's "Hidden on" names (app/screen.ts): phones to 640 px, tablets to 1023 px, desktops past it.
 export { screen };
 export const shownHere = (link: NavLink) => !(link.hidden_on as string[] | undefined)?.includes(screen());
 

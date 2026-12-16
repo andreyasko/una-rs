@@ -90,13 +90,13 @@ export async function memberApp(ctx) {
     // ---------- The gate ----------
     {
         const G = 'gate';
-        await go('/posts');
+        await go('/about');
         check(G, 'a guest keeps the guests’ page on a path outside the list', (await js(`!${ui('not-here-yet')}`)) && (await js(`!!document.querySelector('main')`)), await js(`document.title`));
         const gate = await js(`JSON.parse(document.getElementById('una-web')?.textContent ?? 'null')`);
         check(G, 'every page carries the list of the member app’s pages', Array.isArray(gate?.member_routes) && gate.member_routes.includes('/') && gate.member_routes.includes('/posts/{id}') && gate.neo_url === '', gate);
         await signInAs(reader);
         let mark = sent.length;
-        await go('/posts');
+        await go('/about');
         await until(ui('not-here-yet'));
         check(G, 'a member on a path outside the list is told it isn’t here yet', (await text(`[data-ui="not-here-yet"] h1`)) === words['web.not_here.title'], await text(`[data-ui="not-here-yet"] h1`));
         check(G, 'and nothing is asked of the layout for it by the app', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\/layout\/resolve/, mark).map((r) => r.url));
@@ -105,10 +105,10 @@ export async function memberApp(ctx) {
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);
         mark = sent.length;
-        await until(`document.querySelector('a[href="/posts"]')`, 8000);
-        await clickOn('a[href="/posts"]');
+        await until(`document.querySelector('a[href="/about"]')`, 8000);
+        await clickOn('a[href="/about"]');
         await until(ui('not-here-yet'));
-        check(G, 'a link inside the app to such a path shows the same, with no page load', (await js(`window.__kept === true`)) && (await js(`location.pathname`)) === '/posts' && (await js(`!!${ui('not-here-yet')}`)), await js(`location.pathname`));
+        check(G, 'a link inside the app to such a path shows the same, with no page load', (await js(`window.__kept === true`)) && (await js(`location.pathname`)) === '/about' && (await js(`!!${ui('not-here-yet')}`)), await js(`location.pathname`));
         await go('/studio');
         check(G, 'the app’s own pages aren’t gated', await js(`!${ui('not-here-yet')}`), await js(`document.querySelector('main h1')?.textContent`));
     }
@@ -162,7 +162,8 @@ export async function memberApp(ctx) {
         check(S, 'nothing being read moved: the same cards, the same scroll', (await count(`${home} [data-ui="feed-card"]`)) === before.cards && (await js(`scrollY`)) === before.y && (await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`)) === before.top && (await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`)) === before.at, { before, cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`), top: await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`), at: await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`) });
         check(S, 'it is said in a polite live region', (await js(`(() => { const s = document.querySelector('${home} [data-ui="feed-status"]'); return s.getAttribute('aria-live') === 'polite' && s.textContent.trim(); })()`)) === plural('web.feed.new', 2), await text(`${home} [data-ui="feed-status"]`));
         check(S, 'they came by the socket: no feed and no sync was asked for', asked(/\/api\/v1\/(feeds|sync|layout)/, mark).length === 0, asked(/\/api\/v1\/(feeds|sync|layout)/, mark).map((r) => r.url));
-        check(S, 'the button stays in view under the bar while the reader is further down', await js(`(() => { const r = document.querySelector('[data-ui="feed-new"]').getBoundingClientRect(); return r.top >= 56 && r.bottom < innerHeight; })()`), await js(`document.querySelector('[data-ui="feed-new"]').getBoundingClientRect().top`));
+        // Under the top bar where there is one; with the sidebar (members' default) the window's top is the bar's place.
+        check(S, 'the button stays in view under the bar while the reader is further down', await js(`(() => { const r = document.querySelector('[data-ui="feed-new"]').getBoundingClientRect(); const bar = document.querySelector('header.bar'); return r.top >= (bar ? bar.getBoundingClientRect().bottom : 0) && r.bottom < innerHeight; })()`), await js(`document.querySelector('[data-ui="feed-new"]').getBoundingClientRect().top`));
         await js(`document.querySelector('[data-ui="feed-new"]').focus()`);
         await key('Enter');
         await until(`!${ui('feed-new')}`);

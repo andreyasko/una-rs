@@ -26,7 +26,11 @@ import {
     MenuItemIndicator,
     MenuRadioGroup,
     MenuRadioItem,
+    MenuCheckboxItem,
     MenuSeparator,
+    MenuSub,
+    MenuSubContent,
+    MenuSubTrigger,
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
 import { attachGlider } from '../app/glider';
@@ -72,7 +76,10 @@ export type MenuEntry =
           current?: boolean;
           chipIcon?: boolean;
       }
-    | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string }[] }
+    /** A radio group; `close` shuts the menu once one is chosen (a menu of one choice). */
+    | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string }[]; close?: boolean }
+    /** A switch that stays in the menu (`onCheck` hears it). */
+    | { kind: 'check'; name: string; label: string; checked: boolean }
     | { kind: 'separator' }
     | { kind: 'raw'; id: string; render: (close: () => void) => JSX.Element };
 
@@ -91,7 +98,7 @@ function keyed(entries: MenuEntry[]): { key: string; entry: MenuEntry }[] {
                     ? `link:${entry.href}`
                     : entry.kind === 'raw'
                       ? `raw:${entry.id}`
-                      : `choice:${entry.name}`;
+                      : `${entry.kind}:${entry.name}`;
         const n = seen.get(what) ?? 0;
         seen.set(what, n + 1);
         return { entry, key: `${what}#${n}` };
@@ -118,6 +125,7 @@ type MenuProps = {
     entries: MenuEntry[];
     onAction?: (value: string) => void | Promise<unknown>;
     onChoice?: (name: string, value: string) => void;
+    onCheck?: (name: string, checked: boolean) => void;
     /** Open once on the page, with focus on the first entry or the last: the button was pressed before this chunk loaded. */
     openOnMount?: 'first' | 'last';
     /** What screen readers hear while a slow action runs. */
@@ -128,6 +136,9 @@ type MenuProps = {
     footer?: (close: () => void) => JSX.Element;
     /** False keeps it the page's own in the desktop app, where menus are the system's (`nativeMenus`). */
     native?: boolean;
+    /** Where it opens: under its button (the default), or above it, as from the sidebar's foot. */
+    side?: 'bottom' | 'top';
+    align?: 'start' | 'end';
 };
 
 export function Menu(props: MenuProps): JSX.Element {
@@ -154,6 +165,7 @@ function NativeMenu(props: MenuProps & { open: NonNullable<typeof nativeMenus.op
             else if (e.kind === 'raw') continue;
             else if (e.kind === 'action') add({ kind: 'item', text: e.label }, () => void props.onAction?.(e.value));
             else if (e.kind === 'link') add({ kind: 'item', text: e.badge ? `${e.label} (${e.badge > 99 ? '99+' : e.badge})` : e.label }, () => navigate(e.href));
+            else if (e.kind === 'check') add({ kind: 'item', text: e.label, checked: e.checked }, () => props.onCheck?.(e.name, !e.checked));
             else {
                 add({ kind: 'item', text: e.label, enabled: false });
                 for (const o of e.options) add({ kind: 'item', text: o.label, checked: o.value === e.value }, () => props.onChoice?.(e.name, o.value));
@@ -216,96 +228,150 @@ function PageMenu(props: MenuProps): JSX.Element {
                 class={props.popupClass ? `ui-popup ui-menu ${props.popupClass}` : 'ui-popup ui-menu'}
                 data-ui="menu"
                 sideOffset={6}
-                align="end"
+                side={props.side ?? 'bottom'}
+                align={props.align ?? 'end'}
                 ref={(el: HTMLElement) => {
                     detach?.();
                     detach = attachGlider(el, '.ui-menu-item');
                 }}
             >
                 <Show when={props.header}>{(h) => h()(close)}</Show>
-                <For each={keyed(props.entries)} keyed={(k) => k.key}>
-                    {(k) => {
-                        // Its kind is in its key, so it never changes; what it says (a count, a label) does, and is read where it is drawn.
-                        const kind = untrack(() => k().entry.kind);
-                        if (kind === 'separator') return <MenuSeparator class="ui-separator" />;
-                        if (kind === 'raw') {
-                            const e = () => k().entry as Of<'raw'>;
-                            return e().render(close);
-                        }
-                        if (kind === 'action') {
-                            const e = () => k().entry as Of<'action'>;
-                            return (
-                                <MenuItem
-                                    class="ui-menu-item"
-                                    data-ui="menu-item"
-                                    data-value={e().value}
-                                    value={e().value}
-                                    destructive={e().destructive}
-                                    title={e().tooltip}
-                                >
-                                    <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
-                                    <span class="ui-menu-text">
-                                        <span>{e().label}</span>
-                                        <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
-                                    </span>
-                                    {e().trailing?.()}
-                                </MenuItem>
-                            );
-                        }
-                        if (kind === 'link') {
-                            const e = () => k().entry as Of<'link'>;
-                            return (
-                                <MenuItem
-                                    class="ui-menu-item"
-                                    data-ui="menu-item"
-                                    data-value={e().href}
-                                    aria-current={e().current ? 'page' : undefined}
-                                    render={(p: JSX.HTMLAttributes<HTMLAnchorElement>) => <a {...p} href={e().href} />}
-                                    label={e().label}
-                                >
-                                    <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
-                                    <span class="ui-menu-text">
-                                        <span>{e().label}</span>
-                                        <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
-                                    </span>
-                                    <Show when={e().count && e().count! > 0}>
-                                        <span class="u-count" aria-hidden="true">
-                                            {e().count}
-                                        </span>
-                                    </Show>
-                                    {e().badge ? (
-                                        <>
-                                            <span class="badge ui-menu-badge" aria-hidden="true">
-                                                {e().badge! > 99 ? '99+' : e().badge}
-                                            </span>
-                                            <span class="visually-hidden">{e().badgeLabel}</span>
-                                        </>
-                                    ) : null}
-                                    {e().trailing?.()}
-                                </MenuItem>
-                            );
-                        }
-                        const e = () => k().entry as Of<'choice'>;
-                        return (
-                            <MenuRadioGroup value={e().value} onValueChange={(v: string) => props.onChoice?.(e().name, v)}>
-                                <MenuGroupLabel class="ui-menu-label">{e().label}</MenuGroupLabel>
-                                <For each={e().options} keyed={(o) => o.value}>
-                                    {(o) => (
-                                        <MenuRadioItem class="ui-menu-item" data-ui="menu-item" data-value={o().value} value={o().value} label={o().label}>
-                                            <MenuItemIndicator class="ui-menu-check" />
-                                            <span class="ui-menu-text">
-                                                <span>{o().label}</span>
-                                                {o().hint ? <small>{o().hint}</small> : null}
-                                            </span>
-                                        </MenuRadioItem>
-                                    )}
-                                </For>
-                            </MenuRadioGroup>
-                        );
-                    }}
-                </For>
+                <Entries entries={props.entries} close={close} onChoice={props.onChoice} onCheck={props.onCheck} />
                 <Show when={props.footer}>{(f) => f()(close)}</Show>
             </MenuContent>
         </Root>
+    );
+}
+
+/** The entries of a menu or a submenu, drawn as UI SDK's parts. */
+function Entries(props: { entries: MenuEntry[]; close: () => void; onChoice?: (name: string, value: string) => void; onCheck?: (name: string, checked: boolean) => void }): JSX.Element {
+    const close = () => props.close();
+    return (
+        <For each={keyed(props.entries)} keyed={(k) => k.key}>
+            {(k) => {
+                // Its kind is in its key, so it never changes; what it says (a count, a label) does, and is read where it is drawn.
+                const kind = untrack(() => k().entry.kind);
+                if (kind === 'separator') return <MenuSeparator class="ui-separator" />;
+                if (kind === 'raw') {
+                    const e = () => k().entry as Of<'raw'>;
+                    return e().render(close);
+                }
+                if (kind === 'action') {
+                    const e = () => k().entry as Of<'action'>;
+                    return (
+                        <MenuItem
+                            class="ui-menu-item"
+                            data-ui="menu-item"
+                            data-value={e().value}
+                            value={e().value}
+                            destructive={e().destructive}
+                            title={e().tooltip}
+                        >
+                            <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
+                            <span class="ui-menu-text">
+                                <span>{e().label}</span>
+                                <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
+                            </span>
+                            {e().trailing?.()}
+                        </MenuItem>
+                    );
+                }
+                if (kind === 'link') {
+                    const e = () => k().entry as Of<'link'>;
+                    return (
+                        <MenuItem
+                            class="ui-menu-item"
+                            data-ui="menu-item"
+                            data-value={e().href}
+                            aria-current={e().current ? 'page' : undefined}
+                            render={(p: JSX.HTMLAttributes<HTMLAnchorElement>) => <a {...p} href={e().href} />}
+                            label={e().label}
+                        >
+                            <RowMedia avatar={e().avatar} icon={e().icon} chipIcon={e().chipIcon} />
+                            <span class="ui-menu-text">
+                                <span>{e().label}</span>
+                                <Show when={e().subtitle}>{(s) => <small>{s()}</small>}</Show>
+                            </span>
+                            <Show when={e().count && e().count! > 0}>
+                                <span class="u-count" aria-hidden="true">
+                                    {e().count}
+                                </span>
+                            </Show>
+                            {e().badge ? (
+                                <>
+                                    <span class="badge ui-menu-badge" aria-hidden="true">
+                                        {e().badge! > 99 ? '99+' : e().badge}
+                                    </span>
+                                    <span class="visually-hidden">{e().badgeLabel}</span>
+                                </>
+                            ) : null}
+                            {e().trailing?.()}
+                        </MenuItem>
+                    );
+                }
+                if (kind === 'check') {
+                    const e = () => k().entry as Of<'check'>;
+                    return (
+                        <MenuCheckboxItem
+                            class="ui-menu-item"
+                            data-ui="menu-item"
+                            data-value={e().name}
+                            value={e().name}
+                            checked={e().checked}
+                            label={e().label}
+                            onCheckedChange={(on: boolean) => props.onCheck?.(e().name, on)}
+                        >
+                            <MenuItemIndicator class="ui-menu-check" />
+                            <span class="ui-menu-text">
+                                <span>{e().label}</span>
+                            </span>
+                        </MenuCheckboxItem>
+                    );
+                }
+                const e = () => k().entry as Of<'choice'>;
+                return (
+                    <MenuRadioGroup value={e().value} onValueChange={(v: string) => props.onChoice?.(e().name, v)}>
+                        <MenuGroupLabel class="ui-menu-label">{e().label}</MenuGroupLabel>
+                        <For each={e().options} keyed={(o) => o.value}>
+                            {(o) => (
+                                <MenuRadioItem class="ui-menu-item" data-ui="menu-item" data-value={o().value} value={o().value} label={o().label} closeOnSelect={e().close}>
+                                    <MenuItemIndicator class="ui-menu-check" />
+                                    <span class="ui-menu-text">
+                                        <span>{o().label}</span>
+                                        {o().hint ? <small>{o().hint}</small> : null}
+                                    </span>
+                                </MenuRadioItem>
+                            )}
+                        </For>
+                    </MenuRadioGroup>
+                );
+            }}
+        </For>
+    );
+}
+
+/**
+ * A submenu, for a menu's header or footer (the account menu's tools): `trigger` is its button's face, `label` its
+ * name, and its entries open beside it. Choices and switches keep the menu open unless a choice says `close`.
+ */
+export function SubMenu(props: {
+    trigger: JSX.Element;
+    label: string;
+    triggerClass: string;
+    ui: string;
+    entries: MenuEntry[];
+    close: () => void;
+    onChoice?: (name: string, value: string) => void;
+    onCheck?: (name: string, checked: boolean) => void;
+}): JSX.Element {
+    return (
+        <MenuSub>
+            <MenuSubTrigger class={props.triggerClass} data-ui={props.ui} aria-label={props.label} title={props.label}>
+                {props.trigger}
+            </MenuSubTrigger>
+            <MenuSubContent class="ui-popup ui-menu" data-ui="menu">
+                <Entries entries={props.entries} close={props.close} onChoice={props.onChoice} onCheck={props.onCheck} />
+            </MenuSubContent>
+        </MenuSub>
     );
 }

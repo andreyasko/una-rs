@@ -3,24 +3,21 @@
  * app.css's, so the page doesn't move when this arrives. Logical
  * properties only; durations are the tokens.
  */
-:is(.rail, .tabbar) > ul, .more-list { list-style: none; margin: 0; padding: 0; }
-:is(.rail, .tabbar, .more-list) .nav-item {
+.tabbar > ul, .more-list { list-style: none; margin: 0; padding: 0; }
+:is(.tabbar, .more-list) .nav-item {
     display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--row-menu-height); padding: 6px var(--space-3);
     border: 0; border-radius: var(--radius-row); background: transparent; color: var(--text); font: inherit; font-weight: 500;
     text-align: start; text-decoration: none; cursor: pointer;
     transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* Canonical MenuRow hover & active preservation (never flash gray on active+hover). */
-:is(.rail:not([data-glider]), .tabbar, .more-list:not([data-glider])) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
-:is(.rail, .more-list) .nav-item[aria-current='page'],
-:is(.rail, .more-list) .nav-item[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
-.rail[data-has-indicator] .nav-item[aria-current='page'],
-.rail[data-has-indicator] .nav-item[aria-current='page']:hover { background: transparent; color: var(--accent-strong); }
+:is(.tabbar, .more-list:not([data-glider])) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
+.more-list .nav-item[aria-current='page'],
+.more-list .nav-item[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
 .nav-icon { position: relative; display: inline-grid; place-items: center; flex: none; }
 .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { position: absolute; inset-block-start: -7px; inset-inline-end: -11px; min-inline-size: 17px; block-size: 17px; padding: 0 4px; font-size: 10px; }
 .nav-count.dot { min-inline-size: 9px; block-size: 9px; padding: 0; inset-block-start: -2px; inset-inline-end: -3px; }
-.sections .badge { margin-inline-start: var(--space-1); }
 
 /* The rail. */
 .rail { display: none; }
@@ -29,17 +26,42 @@
 }
 .rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
-.rail ul { display: grid; gap: 2px; }
-.rail-toggle { margin-block-start: auto; color: var(--muted); }
+/* The sidebar's head: the site, where the top bar would have it; its mark alone when the sidebar is icons alone. */
+.rail-head { display: flex; align-items: center; min-block-size: var(--control-md); padding-inline: var(--space-2); flex: none; }
+.rail-head .brand { margin: 0; min-inline-size: 0; }
+.shell:is([data-folded], [data-studio]) .rail .rail-head { justify-content: center; padding-inline: 0; }
+.shell:is([data-folded], [data-studio]) .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-brand-logo] .shell:is([data-folded], [data-studio]) .rail .brand-mark { inline-size: 40px; }
+/* The tools at its foot (search, display, notifications, the account): rows like the menu's, the account's face as its icon. */
+.rail-foot .avatar { inline-size: var(--avatar-2xs); block-size: var(--avatar-2xs); font-size: 10px; }
+.rail-foot .live-dot { position: absolute; inset-block-end: -2px; inset-inline-end: -2px; }
+.rail-foot .account-name { max-inline-size: none; }
+/* The rail's rows are vertical capsule tabs (controls.css, `.u-tabs`); the fold's row stays at the rail's foot. */
+/* The menu scrolls between the head and the foot, which stay in view however long it is. */
+.rail { overflow-y: hidden; }
+.rail .rail-items { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.rail .rail-items::-webkit-scrollbar { display: none; }
+/* The foot under a line: what is the viewer's own (search, display, notifications, the account), apart from the site's sections. */
+.rail-foot { flex: none; }
+.rail .rail-head ~ .rail-foot { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
+/* After the capsules' own margins, which would otherwise win. */
+.rail .rail-foot.u-tabs { margin-block-start: auto; }
+.rail .rail-foot .u-tab.rail-toggle { color: var(--muted); }
+@media (hover: hover) {
+    .rail .rail-foot .u-tab.rail-toggle:hover { color: var(--control-text-hover); }
+}
 /* Icons alone: folded by choice, on tablets, and in Studio, whose own rail of areas sits beside it. Their words stay for screen readers. */
-.shell:is([data-folded], [data-studio]) .rail .nav-item { justify-content: center; padding-inline: 0; }
+.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
 .shell:is([data-folded], [data-studio]) .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .shell[data-studio] .rail-toggle { display: none; }
 @media (max-width: 1023px) {
-    .rail .nav-item { justify-content: center; padding-inline: 0; }
+    .rail .rail-head { justify-content: center; padding-inline: 0; }
+    .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+    :root[data-brand-logo] .rail .brand-mark { inline-size: 40px; }
+    .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
     .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-    /* As specific as the items' display above, and later: the rail is icons alone here, nothing to fold. */
-    .rail .nav-item.rail-toggle { display: none; }
+    /* The rail is icons alone here, nothing to fold. */
+    .rail .u-tab.rail-toggle { display: none; }
 }
 /* The fold's arrow points at the rail, which right-to-left puts on the right. */
 [dir='rtl'] .rail-toggle .icon { scale: -1 1; }
@@ -64,6 +86,10 @@
     /* Toasts above it. */
     .ui-toasts { inset-block-end: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3)); }
 }
+
+/* The drawer's menu (drawer.tsx): the sidebar's rows, the site above them. */
+.ui-drawer .rail-head { padding-inline-end: calc(var(--control-sm) + var(--space-3)); margin-block-end: var(--space-2); }
+.drawer-nav { display: flex; flex-direction: column; }
 
 /* More's list. */
 .more-list { display: grid; gap: 2px; margin-block-start: var(--space-2); }

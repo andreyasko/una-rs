@@ -807,7 +807,7 @@ if (process.env.E2E_ONLY === 'search') {
     await finish();
 }
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other: me === other ? member : other });
+const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
 if (process.env.E2E_ONLY === 'layout') {
     await signInAs(member);
     await layoutScenarios(member);
@@ -908,15 +908,48 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
-    // The display popover, by keyboard: focus goes in, Escape gives it back to the button.
-    await js(`${ui('popover-trigger')}.focus()`);
+    // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
+    // app's alike, the one contentinfo landmark, last in the page and at the window's bottom when the page is shorter.
+    const served = await (await fetch(BASE + '/about')).text();
+    await go('/about');
+    const footer = await until(`${ui('site-footer')}?.dataset.style === 'full' && ${ui('site-footer')}.querySelectorAll('nav a').length > 0`, 10000);
+    const drawn = await js(`(() => { const f = ${ui('site-footer')}; return { links: [...f.querySelectorAll('nav a')].map((a) => a.getAttribute('href')), copyright: f.querySelector('.site-footer-copyright')?.textContent ?? '', powered: !!f.querySelector('.site-footer-powered'), bottom: Math.round(f.getBoundingClientRect().bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight), landmarks: [...document.querySelectorAll('footer')].filter((e) => !e.closest('article, aside, main, nav, section')).length }; })()`);
+    check(
+        s,
+        "a guest's page ends with the full footer: the footer menu's links, the copyright line and Powered by UNA, at the end of the page or the window's bottom, in the server's HTML too",
+        footer &&
+            ['/about', '/terms', '/privacy'].every((h) => drawn.links.includes(h)) &&
+            drawn.copyright.includes(String(new Date().getFullYear())) &&
+            drawn.powered &&
+            Math.abs(drawn.end - drawn.bottom) <= 1 &&
+            drawn.landmarks === 1 &&
+            served.includes('<footer class="site-footer" data-style="full"') &&
+            served.includes('data-ui="footer-theme"') &&
+            served.includes('data-ui="footer-access"'),
+        drawn,
+    );
+
+    // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
+    // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
+    await until(`(${ui('footer-theme')}?.getAttribute('aria-label') ?? '').includes(':')`, 10000);
+    await js(`${ui('footer-theme')}.focus()`);
     await key('Enter');
-    const inPopover = await until(`document.activeElement?.closest('[data-ui="popover"]')`, 5000);
-    const popFocus = await focused();
-    await key('Escape');
-    await until(`!document.querySelector('[data-ui="popover"]')`);
-    const popBack = await js(`document.activeElement === ${ui('popover-trigger')}`);
-    check(s, 'Enter opens the display popover with focus inside; Escape closes it and focus goes back to its button', inPopover && popBack, { inside: popFocus, back: await focused() });
+    const themeMenu = await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const above = await js(`document.querySelector('[role=menu]').getBoundingClientRect().bottom <= document.querySelector('.site-footer-tools').getBoundingClientRect().top + 1`);
+    await clickOn('[role=menu] [data-value="dark"]');
+    const darkened = await until(`document.documentElement.dataset.theme === 'dark' && !document.querySelector('[role=menu]')`, 3000);
+    const back = await js(`!!document.activeElement?.closest('.site-footer-tools')`);
+    check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
+    await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);
+
+    // The footer stays as the app draws the next pages: a guest's first page came whole from una-rs, so it never waits
+    // for it to settle, and the pages after it mustn't wait for a settling that never comes.
+    const shown = `(${ui('site-footer')} && !${ui('site-footer')}.hasAttribute('data-settling') && getComputedStyle(${ui('site-footer')}).display !== 'none')`;
+    await clickOn('[data-ui="site-footer"] a[href="/terms"]');
+    const onTerms = await until(`location.pathname === '/terms' && ${shown}`, 5000);
+    await clickOn(`header.bar a[href="/"]`);
+    const onHome = await until(`location.pathname === '/' && ${shown}`, 5000);
+    check(s, "a guest's footer stays on the pages the app draws after the server's first one", onTerms && onHome, { path: await js('location.pathname'), settling: await js(`${ui('site-footer')}?.hasAttribute('data-settling') ?? null`) });
 
     await go('/studio');
     await until(ui('studio-sign-in'));
@@ -1192,10 +1225,12 @@ await signUpScenarios();
     const last = await focused();
     await key('Home');
     const home = await focused();
-    check(s, 'ArrowDown, End and Home move through the items', second !== first && last.includes('Sign out') && home === first, [first, second, last, home]);
+    // The menu ends with its foot's display tools (frame/display-tools.tsx), Accessibility last, as UNA's popup ends with its footer.
+    const lastTool = words['web.display.accessibility'];
+    check(s, 'ArrowDown, End and Home move through the items, the foot last', second !== first && last.includes(lastTool) && home === first, [first, second, last, home]);
     await key('ArrowUp');
     const wrapped = await focused();
-    check(s, 'ArrowUp from the first item wraps to the last', wrapped.includes('Sign out'), wrapped);
+    check(s, 'ArrowUp from the first item wraps to the last', wrapped.includes(lastTool), wrapped);
     await key('Escape');
     await until(`!document.querySelector('[role=menu]')`);
     const back = await js(`document.activeElement === ${ui('menu-trigger')}`);
@@ -1227,7 +1262,7 @@ await signUpScenarios();
     // Before the menu's chunk has loaded, ArrowDown and ArrowUp on its button open it, focus on the first item or the last.
     for (const [arrow, want] of [
         ['ArrowDown', (f, list) => f === list[0]],
-        ['ArrowUp', (f) => f.includes('Sign out')],
+        ['ArrowUp', (f) => f.includes(words['web.display.accessibility'])],
     ]) {
         await go('/');
         await js(`${ui('menu-trigger')}.focus()`);
@@ -1268,6 +1303,9 @@ await signUpScenarios();
     // Sign out from the menu.
     await js(`${ui('menu-trigger')}.focus()`);
     await key('ArrowUp');
+    // Up from the foot's tools to Sign out, just above them.
+    await until(`document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+    for (let i = 0; i < 5 && !(await focused()).includes('Sign out'); i++) await key('ArrowUp');
     await until(`document.activeElement?.textContent.includes('Sign out')`);
     await key('Enter');
     const out = await until(`${ui('guest-home')}`, 5000);
@@ -2713,7 +2751,7 @@ await signUpScenarios();
     await signInAs(admin, { code: true });
 }
 
-// ---------- The main navigation: the rail, the phone bar and More, counts, the layout setting ----------
+// ---------- The main navigation: the sidebar, the drawer, the phone bar and More, counts, the layout per screen ----------
 // The palette's shortcut as this platform has it: ⌘K on a Mac (modifier 4), Ctrl+K elsewhere (2).
 const MAC = await js(`/Mac|iP(hone|ad)/.test(navigator.platform)`);
 const chord = async (k, code, vk, modifiers) => {
@@ -2736,19 +2774,32 @@ const PALETTE_CHUNK = chunkOf('src/frame/palette.tsx');
 const rulesOf = (selector) => `(() => { const out = []; const walk = (rules) => { for (const r of rules) { if (r.cssRules) walk(r.cssRules); if (r.selectorText === ${JSON.stringify(selector)}) out.push(r); } }; for (const s of document.styleSheets) { try { walk(s.cssRules); } catch {} } return out; })()`;
 const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => e.querySelector('.nav-label')?.textContent ?? e.textContent.trim())`);
 const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
+const VERTICAL = { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true };
+const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizontal', phone_bar: false };
 {
     const s = 'navigation';
+    // Guests start with UNA's visitors' menu in the top bar: the sidebar's checks below give them the members' layout.
     await clearSession();
     await viewport(1280, 800);
     await go('/');
+    await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
+    const visitor = await visibleLabels('header.bar [data-ui="sections"] a');
+    const guestNav = await navMenu();
+    check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
+    await confirmed(admin);
+    await api('PUT', '/admin/settings/navigation', { guest_menu: 'main', guest: VERTICAL }, admin.token);
+    await go('/');
     await until(`${ui('rail')}?.querySelector('a')`, 5000);
     const guestMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('desktop')).map((i) => words[i.label_key] ?? i.label);
-    const rail = await visibleLabels('[data-ui="rail"] .nav-item[href]');
+    const rail = await visibleLabels('[data-ui="rail"] .rail-items .nav-item[href]');
     check(s, "1280: the rail shows the site's rail menu (main), in its order, with icons", rail.join() === guestMain.join() && (await js(`document.querySelectorAll('[data-ui="rail"] svg.icon').length`)) >= rail.length, rail);
     const marked = await js(`[...document.querySelectorAll('[data-ui="rail"] [aria-current=page]')].map((a) => a.getAttribute('href'))`);
     check(s, 'the current item is marked aria-current=page', marked.join() === '/', marked);
     const bar = await js(`!!${ui('tabbar')}?.offsetParent`);
     check(s, 'no phone bar at 1280', !bar, bar);
+    // The sidebar holds the site and the tools: no top bar, the site's mark at its head, search and sign-in at its foot.
+    const sidebar = await js(`[!document.querySelector('header.bar'), !!document.querySelector('[data-ui="rail"] .rail-head .brand'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="palette-open"]'), !!document.querySelector('[data-ui="rail"] .rail-foot [data-ui="sign-in-link"]'), Math.round(${ui('rail')}.getBoundingClientRect().top)]`);
+    check(s, "1280 vertical: the sidebar replaces the top bar, with the site at its head and search and sign-in at its foot, from the window's top", sidebar.slice(0, 4).every(Boolean) && sidebar[4] === 0, sidebar);
     const first = await loadedChunks();
     check(s, "the navigation's chunk loads no UI SDK", !first.some((c) => UI_CHUNKS.includes(c)), first.filter((c) => c.endsWith('.js')).join(', '));
     // ⌘ or Ctrl alone, and ⌘C or Ctrl+C, load nothing of the palette: only its K, or the search field, does.
@@ -2812,6 +2863,25 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const moreCurrent = await js(`[${ui('nav-more')}?.hasAttribute('data-current'), ${ui('nav-more-current')}?.textContent.trim(), ${ui('nav-more')}?.textContent]`);
     check(s, 'a press on an item in More goes there and closes the sheet; More is marked as holding the current page, in words too', followed && moreCurrent[0] && moreCurrent[1] === words['web.nav.more_current'], { path: await js('location.pathname'), moreCurrent });
 
+    // Vertical on phones: the top bar's menu button opens the sidebar's menu in a drawer from the start edge.
+    await go('/');
+    await until(`${ui('drawer-open')}`, 5000);
+    await js(`${ui('drawer-open')}.focus()`);
+    await key('Enter');
+    const drawer = await until(`${ui('drawer')} && document.activeElement?.closest('[data-ui="drawer"]')`, 5000);
+    await until(`Math.abs(${ui('drawer')}.getBoundingClientRect().left) <= 1`, 2000);
+    const drawerItems = await visibleLabels('[data-ui="drawer-nav"] .nav-item');
+    const phoneMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('phone')).map((i) => words[i.label_key] ?? i.label);
+    check(s, "390 vertical: the menu button opens a drawer with the main menu (as phones show it), focus inside", drawer && drawerItems.join() === phoneMain.join(), { drawerItems, phoneMain });
+    await key('Escape');
+    await until(`!${ui('drawer')}`, 3000);
+    check(s, 'Escape closes the drawer and gives focus back to the menu button', await js(`document.activeElement === ${ui('drawer-open')}`), await focused());
+    await clickOn('[data-ui="drawer-open"]');
+    await until(`${ui('drawer-nav')}`, 5000);
+    await sleep(400);
+    await clickOn('[data-ui="drawer-nav"] a[href="/people"]');
+    check(s, 'a press on an item in the drawer goes there and closes it', await until(`location.pathname === '/people' && !${ui('drawer')}`, 5000), await js('location.pathname'));
+
     // A member: Activity in the bar, with the unread notification Yuri's follow made, said in words too.
     await signInAs(member);
     await until(`${ui('tabbar')}?.offsetParent`, 5000);
@@ -2834,13 +2904,14 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await key('Enter');
     await until(`document.querySelector('[role=menu]')`, 5000);
     const notif = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`);
-    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
+    // The menu's own items, without its foot's display tools (frame/display-tools.tsx).
+    const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].filter((e) => !e.closest('.ui-menu-foot')).map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
     check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
     await key('Escape');
 
-    // The layout setting: top puts the rail's items in the bar, as before; no rail, no phone bar.
+    // Horizontal on every screen, without the phone bar: the main menu's items in the top bar; no sidebar, no phone bar.
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { layout: 'top' }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member: HORIZONTAL, guest: HORIZONTAL }, admin.token);
     await go('/');
     const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
     const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
@@ -2859,9 +2930,16 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     await viewport(390, 844, true);
     await go('/');
     const noBar = await js(`!document.querySelector('[data-ui="tabbar"]')`);
-    check(s, "layout `top` (the navigation settings): the rail menu's items as sections in the top bar, no rail and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
+    check(s, "horizontal everywhere (the navigation settings): the main menu's items as sections in the top bar, no sidebar and no phone bar", top && topItems[0] === words['menu.home'] && noRail === 'top' && noBar, { items: topItems, layout: noRail, noBar });
     await viewport(1280, 800);
-    await api('PUT', '/admin/settings/navigation', { layout: 'rail' }, admin.token);
+    // A member's footer (frame/footer.tsx) is the top layout's alone: a quiet line under a short page, at the window's
+    // bottom; with the sidebar (vertical) there is none, as the account menu holds its links and tools.
+    await go('/about');
+    const quiet = await until(`${ui('site-footer')}?.dataset.style === 'compact' && getComputedStyle(${ui('site-footer')}).display !== 'none'`, 10000);
+    const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); return { bottom: Math.round(f.bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight) }; })()`);
+    check(s, "horizontal: a member sees the compact footer under the page, at the window's bottom when the page is shorter", quiet && Math.abs(placed.end - placed.bottom) <= 1, placed);
+    await confirmed(admin);
+    await api('PUT', '/admin/settings/navigation', { member: VERTICAL, guest: HORIZONTAL, guest_menu: 'visitor' }, admin.token);
 }
 
 // ---------- The command palette, by keyboard ----------
@@ -3151,10 +3229,11 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const errorsBefore = errors.length;
     await viewport(1280, 800);
     await go('/');
-    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
-    // A link a guest's rail has too (Messages is a member's), as the guest below follows it.
-    const href = await js(`document.querySelector('[data-ui="rail"] a.nav-item:not([href="/"]):not([href="/messages"])')?.getAttribute('href')`);
-    const LINK = `[data-ui="rail"] a.nav-item[href="${href}"]`;
+    // About, a link both menus have, as the guest below follows it: a member's sidebar, a guest's top bar (by default
+    // guests have the visitors' menu, Home and About).
+    const href = '/about';
+    const LINK = `:is([data-ui="rail"], header.bar [data-ui="sections"]) a[href="${href}"]`;
+    await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
 
     // A press: the palette's chunk is gone. No toast about the connection; a note that a new version is out, with Reload.
@@ -3182,7 +3261,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     const kept = (await send('Network.getCookies')).result.cookies.map(({ name, value, domain, path, httpOnly, secure, sameSite, session, expires }) => ({ name, value, domain, path, httpOnly, secure, ...(sameSite ? { sameSite } : {}), ...(session ? {} : { expires }) }));
     await clearSession();
     await go('/sign-in');
-    await until(`${ui('rail')}?.querySelector('a.nav-item')`, 5000);
+    await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
     const triesFrom = asked.length;
     await clickOn(LINK);
@@ -3251,7 +3330,7 @@ const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? 
     for (const id of held) void send('Fetch.failRequest', { requestId: id, errorReason: 'TimedOut' });
     await js(`${ui('offline-retry')}?.focus()`);
     await clickOn('[data-ui="offline-retry"]');
-    const back = await until(`!${ui('offline')} && document.querySelector('header.bar [data-ui="palette-open"]')`, 10000);
+    const back = await until(`!${ui('offline')} && document.querySelector('[data-ui="palette-open"]')`, 10000);
     await sleep(300);
     const after = await js(`[document.activeElement?.id ?? null, !!document.querySelector('[data-ui="palette"]')]`);
     check(s, 'once it answers, Try again (or the next retry) shows the app, focus goes to the page, and the shortcut pressed while offline opens nothing', back && after[0] === 'main' && !after[1], { h1: await js(`document.querySelector('h1')?.textContent ?? null`), focus: after[0], palette: after[1] });
@@ -3913,12 +3992,15 @@ await transitionScenarios(admin);
 {
     const s = 'russian';
     await go('/');
-    await clickOn('[data-ui="popover-trigger"]');
-    await until(`${ui('language')}`, 5000);
-    const opts = await js(`[...${ui('language')}.options].map((o) => o.value)`);
-    await js(`(() => { const s = ${ui('language')}; s.value = 'ru'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // The language is a submenu of the account menu's foot (frame/display-tools.tsx).
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(ui('account-language'), 5000);
+    await clickOn('[data-ui="account-language"]');
+    await until(`document.querySelector('[role=menu] [data-value="ru"]')`, 5000);
+    const opts = await js(`[...document.querySelectorAll('[role=menuitemradio]')].map((o) => o.dataset.value)`);
+    await clickOn('[role=menu] [data-value="ru"]');
     const ru = await until(`document.documentElement.lang === 'ru' && ${ui('member-home')}?.textContent.includes('Обновления в реальном времени')`, 6000);
-    check(s, 'choosing Russian in the display popover shows the app in Russian', ru, { languages: opts, lang: await js('document.documentElement.lang') });
+    check(s, "choosing Russian in the account menu's language shows the app in Russian", ru, { languages: opts, lang: await js('document.documentElement.lang') });
     await key('Escape');
     const unread = await js(`[...document.querySelectorAll('.facts dd')].map((d) => d.textContent).find((t) => t.includes('непрочитан'))`);
     check(s, 'plurals use Russian rules: 0 непрочитанных', unread === '0 непрочитанных', unread);
@@ -3934,9 +4016,11 @@ await transitionScenarios(admin);
     await go('/');
     const bg = await js(`getComputedStyle(document.body).backgroundColor`);
     check(s, "the system's dark scheme gives the dark tokens", bg === 'rgb(10, 10, 12)', bg);
-    await clickOn('[data-ui="popover-trigger"]');
-    await until(`document.querySelector('input[name=theme][value=light]')`, 5000);
-    await clickOn('input[name=theme][value=light]');
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(ui('account-theme'), 5000);
+    await clickOn('[data-ui="account-theme"]');
+    await until(`document.querySelector('[role=menu] [data-value="light"]')`, 5000);
+    await clickOn('[role=menu] [data-value="light"]');
     const light = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]`);
     check(s, 'choosing Light wins over the system', light[0] === 'light' && light[1] === 'rgb(244, 244, 245)', light);
     await go('/');

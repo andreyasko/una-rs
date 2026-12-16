@@ -8,7 +8,7 @@
  * pages (`profilePath`).
  */
 import type { Branding, Me, ResolvedPage } from './api';
-import type { Navigation } from './navigation';
+import type { NavArrangement, Navigation } from './navigation';
 
 type Embedded = { path: string; me?: Me | null; page?: ResolvedPage | null; branding?: Branding | null; navigation?: Navigation | null };
 
@@ -55,10 +55,12 @@ export function takeBranding(): Branding | undefined {
     return b;
 }
 
-/** The navigation layout (`rail` or `top`) carried by the page, for zero-shift initial layout before hydration. */
-export function embeddedNavLayout(): 'rail' | 'top' | undefined {
-    const l = first?.navigation?.layout ?? guest?.navigation?.layout;
-    return l === 'top' || l === 'rail' ? l : undefined;
+/** The navigation's arrangement carried by the page, for a first frame laid out as the app will be (no shift on takeover). */
+export function embeddedArrangement(): NavArrangement | undefined {
+    const n = first?.navigation ?? guest?.navigation;
+    if (n?.arrangement) return n.arrangement;
+    if (n?.layout === 'top') return { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizontal', phone_bar: false };
+    return n?.layout === 'rail' ? { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true } : undefined;
 }
 
 /** The navigation the page carried, matching whether the viewer is signed in (`una-first` for members, `una-page` for guests), once. */

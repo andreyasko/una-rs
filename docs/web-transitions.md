@@ -280,6 +280,17 @@ the side that has it, so it fades and slides up as it leaves (or in as it
 comes) while the page under it moves to its place
 ([web-frame.md](web-frame.md), "Standing").
 
+### The drawer and the frame's layout
+
+Left out, on purpose (14 December). The phone's navigation drawer
+(`frame/drawer.tsx`) is a dialog, as More's sheet is: it slides in from the
+start edge with its own CSS transition, which reduced motion turns off,
+and the page behind it doesn't change, so there is nothing to morph. An
+item followed from it is a route change like any other and gets the route
+change's crossfade. The frame changing between the sidebar and the top bar
+happens when the window crosses a breakpoint or the site's settings change,
+not because the viewer did something on the page, so it is drawn at once.
+
 ## Names
 
 - **Who sets them.** The frame's, the header's and the side column's are

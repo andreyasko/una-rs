@@ -9,7 +9,6 @@
 .search-hint { margin: 0; }
 
 /* The kinds: one row of chips that scrolls sideways on a phone rather than wrapping into a block. */
-.search-kinds { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: thin; padding-block-end: var(--space-1); }
 :root[data-vt~='section'] .search-page:has(.search-kinds[data-vt-active]) > .search-title { view-transition-name: vt-search-title; }
 :root[data-vt~='section'] .search-page:has(.search-kinds[data-vt-active]) > .search-form { view-transition-name: vt-search-form; }
 :root[data-vt~='section'] .search-kinds[data-vt-active] { view-transition-name: vt-search-kinds; }

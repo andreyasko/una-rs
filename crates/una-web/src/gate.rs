@@ -310,7 +310,16 @@ mod tests {
             "/groups/12/edit",
             "/groups/12/join",
             "/feed-posts/7",
+            "/posts",
             "/posts/7",
+            "/posts/popular",
+            "/discussions/popular",
+            "/photos",
+            "/videos",
+            "/files",
+            "/albums",
+            "/events",
+            "/events/past",
             "/events/7",
             "/notifications",
             "/settings",
@@ -340,7 +349,6 @@ mod tests {
             "/people/12/photos",
             "/people/12/about/x",
             "/organizations",
-            "/posts",
             // NEO's settings addresses, which redirect, and what isn't a section.
             "/settings/profiles/12",
             "/settings/whatever",
@@ -357,7 +365,7 @@ mod tests {
             assert!(!gate.answers(path), "{path}");
         }
         // No other client by default: nobody is sent anywhere.
-        assert_eq!(gate.elsewhere("/posts", None), None);
+        assert_eq!(gate.elsewhere("/organizations", None), None);
         // Every section of a person's and an organization's page is listed.
         let types = crate::public::render::builtin_types();
         for ty in types.all().iter().filter(|t| t.kind != "group") {

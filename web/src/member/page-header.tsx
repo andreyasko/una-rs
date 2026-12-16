@@ -39,11 +39,24 @@ const SearchIcon = () => (
 
 const labelFor = (text: string, key?: string | null) => text || (key && has(key) ? t(key) : key) || '';
 
-/** Active matching for section submenu tabs: exact pathname match (ignoring query string). */
-function isTabCurrent(pathname: string, href: string): boolean {
+/**
+ * Which of a section's tabs is the page: a tab's path is the address's, and its query (Groups' `?show=mine`) is in
+ * the address's too. When two tabs match, the one naming more of the address wins, so All (`/groups`) isn't current
+ * beside Yours (`/groups?show=mine`).
+ */
+function currentTab(pathname: string, search: string, hrefs: string[]): string | null {
     const clean = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
-    const target = href.split('?')[0] ?? href;
-    return clean(pathname) === clean(target);
+    const here = new URLSearchParams(search);
+    let best: string | null = null;
+    let named = -1;
+    for (const href of hrefs) {
+        const [path = href, query = ''] = href.split('?');
+        if (clean(path) !== clean(pathname)) continue;
+        const wants = [...new URLSearchParams(query)];
+        if (!wants.every(([k, v]) => here.get(k) === v)) continue;
+        if (wants.length > named) [best, named] = [href, wants.length];
+    }
+    return best;
 }
 
 /**
@@ -111,6 +124,7 @@ export function PageHeader(props: { header: Header }): JSX.Element {
     const titleHidden = () => props.header.title_hidden_on?.join(' ') || undefined;
     const crumbs = () => props.header.breadcrumbs ?? [];
     const tabs = () => props.header.tabs ?? [];
+    const current = () => currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/'));
     const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(props.header), props.header.actions_max_visible ?? 3));
 
     const overflowEntries = (): MenuEntry[] =>
@@ -209,7 +223,7 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                                                 {(name) => <Icon name={name()} />}
                                             </Show>
                                             <Show when={action.emphasis !== 'icon'}>
-                                                <span>{action.label}</span>
+                                                <span class="page-head-label">{action.label}</span>
                                             </Show>
                                         </a>
                                     );
@@ -256,11 +270,13 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                     class="page-head-tabs"
                     data-ui="page-header-tabs"
                     data-vt-skip=""
+                    data-vt-tabs=""
+                    data-vt-indicator={props.header.tabs_variant === 'underline' ? 'line' : 'chip'}
                     data-variant={props.header.tabs_variant}
                     data-size={props.header.tabs_size}
                     aria-label={title() || t('web.page.sections')}
                 >
-                    <div class="u-tabs" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
+                    <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
                         <For each={tabs()}>
                             {(item: MenuItem) => {
                                 const href = () => hrefOf(item) ?? '/';
@@ -269,7 +285,7 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                                     <a
                                         href={href()}
                                         class="u-tab"
-                                        aria-current={isTabCurrent(location.pathname, href()) ? 'page' : undefined}
+                                        aria-current={current() === href() ? 'page' : undefined}
                                         data-ui="page-tab"
                                         target={ext() ? '_blank' : undefined}
                                         rel={ext() ? 'noopener noreferrer' : undefined}

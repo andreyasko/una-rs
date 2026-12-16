@@ -149,11 +149,46 @@ pub(crate) type Translate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FrameLayout {
     pub(crate) nav_layout: &'static str,
+    /// How guests' navigation runs on desktops, tablets and phones
+    /// (`vertical` or `horizontal`), and whether phones have the bar at the
+    /// bottom: the first frame lays itself out as the app will.
+    pub(crate) nav: [&'static str; 3],
+    pub(crate) phone_bar: bool,
+    /// How far the top bar's content spreads for guests (`full`, or
+    /// `contained` in a 1280 px column), as the app's bar draws it.
+    pub(crate) header_width: &'static str,
     pub(crate) layout: &'static str,
     pub(crate) width: &'static str,
     pub(crate) sticky: &'static str,
     pub(crate) pad_hidden: String,
     pub(crate) gap_hidden: String,
+}
+
+/// The site's footer under a guest's page (UNA's `sys_footer`), as the
+/// app's frame draws it (`web/src/frame/footer.tsx`): `None` when guests
+/// see none.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterView {
+    /// `full` or `compact`.
+    pub(crate) style: &'static str,
+    pub(crate) label: String,
+    pub(crate) links: Vec<FooterLinkView>,
+    pub(crate) copyright: Option<String>,
+    /// The names of the theme and accessibility tools, drawn as the app
+    /// draws them (`web/src/frame/footer.tsx`); their menus need the app.
+    pub(crate) theme: String,
+    pub(crate) accessibility: String,
+    pub(crate) powered_by: Option<String>,
+}
+
+/// A footer item: a link, or words when `href` is `None`.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterLinkView {
+    pub(crate) label: String,
+    pub(crate) href: Option<String>,
+    pub(crate) external: bool,
+    /// The screens it is hidden on, space-separated (`data-hidden-on`).
+    pub(crate) hidden_on: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -293,17 +328,20 @@ impl Renderer {
         )?)
     }
 
-    /// The page's markup: the frame's place around the blocks' HTML.
+    /// The page's markup: the frame's place around the blocks' HTML, and
+    /// the footer under it.
     pub(crate) fn frame(
         &self,
         site_name: &str,
         frame: &FrameLayout,
+        footer: Option<&FooterView>,
         blocks_html: &str,
     ) -> anyhow::Result<String> {
         let template = self.env.get_template("frame.html")?;
         Ok(template.render(minijinja::context! {
             site_name => site_name,
             frame => JValue::from(minijinja::value::Serde(frame)),
+            footer => footer.map(|f| JValue::from(minijinja::value::Serde(f))),
             blocks_html => JValue::from_safe_string(blocks_html.to_owned()),
         })?)
     }

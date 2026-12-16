@@ -173,8 +173,9 @@ async fn a_post_is_rendered_for_guests_the_same_for_everyone(pool: PgPool) {
     assert!(page.header("etag").unwrap().starts_with("W/\"p-"));
     // The frame's place, so nothing moves when the app's replaces it.
     assert!(
-        page.body
-            .contains("<header class=\"bar\"><a class=\"brand\" href=\"/\">"),
+        page.body.contains(
+            "<header class=\"bar\" data-width=\"contained\"><a class=\"brand\" href=\"/\">"
+        ),
         "{}",
         page.body
     );
@@ -284,6 +285,102 @@ async fn the_guest_home_welcomes_to_the_site_and_describes_it(pool: PgPool) {
         "{}",
         page.body
     );
+}
+
+/// Every guest page ends with the site's footer (UNA's `sys_footer`), as
+/// the app draws it: the full one by default, the footer menu's links,
+/// the copyright line with this year and the site's name, and the UNA
+/// logo; none when guests' footer is off. A change to the menu purges
+/// the site.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_page_ends_with_the_sites_footer(pool: PgPool) {
+    use chrono::Datelike as _;
+    let app = app(&pool).await;
+    let page = guest(&app, "/about").await;
+    assert_eq!(page.status, StatusCode::OK);
+    let year = chrono::Utc::now().year();
+    for part in [
+        r#"</main><footer class="site-footer" data-style="full" data-ui="site-footer">"#.to_owned(),
+        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>"#.to_owned(),
+        format!(r#"<small class="site-footer-copyright">© {year} UNA. All rights reserved.</small>"#),
+        r#"<a class="site-footer-powered" href="https://unacms.com" target="_blank" rel="noopener noreferrer"><span class="site-footer-una" aria-hidden="true"></span>Powered by UNA</a>"#.to_owned(),
+    ] {
+        assert!(page.body.contains(&part), "{part}: {}", page.body);
+    }
+    assert_eq!(page.body.matches("<footer").count(), 1);
+
+    let cdn = with_cdn(&app).await;
+    sqlx::query(
+        "DELETE FROM menu_items WHERE menu = 'footer' AND target @> '{\"type\": \"powered_by\"}'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued(&pool).await, ["site"]);
+    assert_eq!(drained(&app, &cdn).await, [vec!["site".to_owned()]]);
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::NavigationSettings {
+                guest_footer: una_layout::FooterStyle::None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/about").await;
+    assert!(!page.body.contains("<footer"), "{}", page.body);
+}
+
+/// A guest's first frame draws the top bar as the app will: its content in
+/// a 1280 px column by default, the whole width once Studio says so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_header_keeps_to_the_sites_column(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/about").await;
+    assert!(
+        page.body
+            .contains(r#"<header class="bar" data-width="contained">"#),
+        "{}",
+        page.body
+    );
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_layout::NavigationSettings {
+                guest_header: una_layout::HeaderWidth::Full,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/about").await;
+    assert!(
+        page.body
+            .contains(r#"<header class="bar" data-width="full">"#),
+        "{}",
+        page.body
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_page_tabs_are_the_apps_capsules_with_a_sliding_mark(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/discussions").await;
+    assert_eq!(page.status, StatusCode::OK);
+    // The same tabs the app draws, so nothing changes when it takes over: capsules, the chosen one marked by the mark
+    // that slides between them, and the labels in their own element above it.
+    for part in [
+        r#"data-vt-tabs="" data-vt-indicator="chip" data-variant="capsule""#,
+        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule""#,
+        r#"<a href="/discussions" class="u-tab" aria-current="page" data-ui="page-tab"><span>"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1571,7 +1668,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
             "/elsewhere?tab=email&x=a%20b",
             "https://neo.example/elsewhere?tab=email&x=a%20b",
         ),
-        ("/posts", "https://neo.example/posts"),
+        ("/organizations", "https://neo.example/organizations"),
         ("/posts/12/edit", "https://neo.example/posts/12/edit"),
         ("/register", "https://neo.example/register"),
         // Nothing in a path names another host.
@@ -1594,6 +1691,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/".to_owned(),
         "/updates".to_owned(),
         format!("/posts/{public}"),
+        "/posts".to_owned(),
+        "/events".to_owned(),
         "/feed-posts/1".to_owned(),
         "/people/1".to_owned(),
         "/people/1/followers".to_owned(),

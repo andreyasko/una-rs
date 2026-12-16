@@ -15,6 +15,27 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: the header's width. `getNavigation` answers `header_width`
+  (`HeaderWidth`: `full` or `contained`, a 1280 px column in the middle),
+  as the viewer's audience has it. The settings group `navigation` takes
+  `member_header` (`full`) and `guest_header` (`contained`).
+- New: the site's footer. `getNavigation` answers `footer`, the footer
+  menu for the viewer (UNA's `sys_footer`: About, Terms, Privacy, the
+  copyright line, the language and Powered by UNA), and `footer_style`
+  (`FooterStyle`: `full`, `compact` or `none`), how much of it the
+  viewer's audience sees. The settings group `navigation` takes
+  `footer_menu` (`footer`), `member_footer` (`compact`) and
+  `guest_footer` (`full`).
+- New: the navigation per audience and screen size. `getNavigation` answers
+  `arrangement` (`NavArrangement`): for the viewer's audience, whether the
+  navigation is `vertical` (a sidebar; a drawer on phones) or `horizontal`
+  (the top bar) on `desktop`, `tablet` and `phone`, and whether phones have
+  the bar at the bottom (`phone_bar`). `layout` stays, as the viewer's
+  desktop's. Guests' `rail` is now the guests' main menu, `visitor` by
+  default (Home, About, as UNA's `sys_site_visitor`). The settings group
+  `navigation` takes `guest_menu`, `member` and `guest`, and no longer
+  `layout`, which is ignored when sent (a site that had `top` was moved to
+  horizontal for both audiences).
 - New: payments and paid member roles, first slice (docs/payments.md,
   PAY1). `listRoleOffers` (`GET /payments/role-prices`, guests too) lists
   the roles on sale with their prices (`amount` in the currency's minor

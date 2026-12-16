@@ -99,7 +99,8 @@ export async function groupChecks(t) {
     await until(`${q(cardAction(asking.id))}?.dataset.state === 'ask'`, 4000);
     await sleep(400);
     check(s, 'and pressed again, by keyboard, the request is withdrawn', (await cardJoin(asking.id)) === words['row_action.groups.join.ask'] && !(await asJoiner(asking.id)).viewer, (await asJoiner(asking.id)).viewer);
-    await clickOn('[data-ui="group-list-tabs"] a[data-show="mine"]');
+    // Yours: the section's tab in the header (the browser's own tabs stand in only where the section has none).
+    await clickOn(':is([data-ui="page-tab"][href="/groups?show=mine"], [data-ui="group-list-tabs"] a[data-show="mine"])');
     await until(`location.search === '?show=mine'`, 4000);
     // In the whole run the member owns a group of the notifications' scenario; alone, none.
     const theirs = (await api('GET', '/me/groups', undefined, joiner.token)).map((g) => g.id);

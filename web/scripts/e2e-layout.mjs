@@ -16,7 +16,7 @@
 export const BUDGET = 0.02;
 
 export async function layoutChecks(ctx) {
-    const { api, go, js, until, check, ui, send, sleep, viewport, clickOn, sent, me, other } = ctx;
+    const { api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other } = ctx;
     const S = 'layout';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;
@@ -102,4 +102,49 @@ export async function layoutChecks(ctx) {
         const asked = sent.slice(mark).filter((r) => /\/layout\/resolve/.test(r.url)).length;
         check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
+
+    // A member whose navigation runs vertically (the sidebar) has no footer (frame/footer.tsx): the account menu's foot
+    // holds the footer's links and its display tools, as UNA's account popup repeats its footer.
+    await viewport(1280, 800);
+    await go('/about');
+    await until(`document.querySelector('.shell')?.dataset.layout === 'rail' && ${ui('menu-trigger')}`, 10000);
+    await sleep(500);
+    const none = await js(`!${ui('site-footer')}`);
+    await clickOn('[data-ui="menu-trigger"]');
+    await until(`document.querySelector('.ui-menu-foot')`, 5000);
+    const foot = await js(`({ links: [...document.querySelectorAll('.ui-menu-foot-links a')].map((a) => a.getAttribute('href')), tools: [...document.querySelectorAll('.ui-menu-foot-tools [data-ui^="account-"]')].map((e) => e.dataset.ui) })`);
+    check(S, "a member with the sidebar has no footer; the account menu's foot has its links and the display tools", none && ['/about', '/terms', '/privacy'].every((h) => foot.links.includes(h)) && foot.tools.includes('account-theme') && foot.tools.includes('account-access'), { none, ...foot });
+    await key('Escape');
+    await go('/messages');
+    await until(ui('messenger'), 10000);
+    const chat = await js(`!${ui('site-footer')} || getComputedStyle(${ui('site-footer')}).display === 'none'`);
+    check(S, 'the messenger, which fills the window, has no footer under it', chat, chat);
+
+    // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
+    // measures each open menu against the tokens it takes; every part must match in both.
+    await viewport(1280, 800);
+    await go('/ui/overlays');
+    const columns = await until(`document.querySelectorAll('[data-ui="account-menu-specimen"] [data-ui="menu-trigger"]').length === 2`, 10000);
+    const measured = {};
+    for (const density of ['standard', 'compact']) {
+        const col = `document.querySelector('[data-ui="account-menu-specimen"][data-density="${density}"]')`;
+        await clickOn(`[data-ui="account-menu-specimen"][data-density="${density}"] [data-ui="menu-trigger"]`);
+        await until(`${col}.querySelectorAll('tbody tr[data-ok]').length > 0`, 5000);
+        await sleep(300);
+        measured[density] = await js(`[...${col}.querySelectorAll('tbody tr')].map((tr) => ({ part: tr.children[0].textContent, want: tr.children[2].textContent, got: tr.children[3].textContent, ok: tr.dataset.ok }))`);
+        await key('Escape');
+        await sleep(300);
+    }
+    const all = [...measured.standard, ...measured.compact];
+    const differ = measured.standard.some((r, i) => r.want !== measured.compact[i]?.want);
+    // Compact applies only to a fine pointer (a touch screen keeps 44 px targets); a browser without one draws both alike.
+    const fine = await js(`matchMedia('(pointer: fine)').matches`);
+    check(S, 'the account menu in /ui measures to its tokens, standard and compact, which differ only for a fine pointer', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ === fine, { fine, ...measured });
+    // The same menus through WebMCP (docs/web-ui-sdk.md): the agent's snapshot names both, and its act opens one.
+    await clickOn('[data-ui="account-agent-snapshot"]');
+    const snap = await until(`(${ui('account-agent-output')}?.textContent ?? '').includes('Account menu, standard') && ${ui('account-agent-output')}.textContent.includes('Account menu, compact')`, 5000);
+    await clickOn('[data-ui="account-agent-open"]');
+    const opened = await until(`!!document.querySelector('[data-ui="account-menu-specimen"][data-density="compact"] .ui-menu-account:popover-open')`, 5000);
+    check(S, 'an agent sees both account menus in its snapshot and opens one with act', snap && opened, { output: (await js(`${ui('account-agent-output')}?.textContent ?? ''`)).slice(0, 600) });
+    await key('Escape');
 }

@@ -955,6 +955,7 @@
     "web.nav.collapse": "Только значки",
     "web.nav.count": "{count, plural, one {# новое} few {# новых} many {# новых} other {# нового}}",
     "web.nav.expand": "Показать подписи",
+    "web.nav.menu": "Меню",
     "web.nav.more": "Ещё",
     "web.nav.more_current": "здесь открытая страница",
     "web.palette.actions": "Действия",
@@ -2157,6 +2158,7 @@
     "web.studio.oversight.guidance_label": "Рекомендация оператору",
     "web.studio.oversight.guidance_help": "Добавляется в системный промпт как необязательное указание.",
     "web.block.see_all": "Смотреть все",
+    "web.block.empty": "Здесь пока ничего нет.",
     "web.cards.min_read": "{minutes} мин чтения",
     "web.cards.file": "Файл",
     "web.cards.album_items": "{count, plural, one {# элемент} few {# элемента} many {# элементов} other {# элемента}}",
@@ -2260,5 +2262,6 @@
     "web.studio.pages.layout_inherited_badge": "Из раздела «{section}»",
     "web.studio.pages.layout_section_unset": "У раздела «{section}» пока нет общего макета — задайте его один раз для всех страниц раздела.",
     "web.studio.pages.layout_set_section": "Задать макет раздела",
-    "web.studio.pages.layout_inherited_blocks_note": "Активный макет наследуется от раздела «{section}» ({layout}); блоки из других колонок размещаются по правилу раздела."
+    "web.studio.pages.layout_inherited_blocks_note": "Активный макет наследуется от раздела «{section}» ({layout}); блоки из других колонок размещаются по правилу раздела.",
+    "web.footer.label": "О сайте"
 }

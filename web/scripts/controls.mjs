@@ -11,10 +11,19 @@
 // 3. a stylesheet gives a control its own shape or size: a rule whose
 //    subject is a control (button, input, select, textarea, or a class the
 //    sources put on one) sets border, border-radius, padding, height,
-//    block-size, min-block-size, font or font-size.
+//    block-size, min-block-size, font or font-size;
+// 4. a stylesheet sizes an icon or an avatar in pixels: a rule whose subject
+//    is an svg, an `.icon` or a class naming an avatar sets width, height,
+//    inline-size or block-size (or their min- and max-) to a number, not to
+//    the ladder's tokens (`--icon-*`, `--avatar-*`, `--menu-chip*`,
+//    `--control-*`). This one covers src/ui/ too: it's how the account
+//    menu's icons drifted to 18 px beside the sidebar's 20;
+// 5. a source draws Lucide icons itself: only frame/icon.tsx reads
+//    icons.gen, and `Icon` takes its size from where it is put.
 //
 // The exceptions: a JSX control listed in ALLOW below with why, and a CSS
-// rule right after a comment that starts `control-exception:` and says why.
+// rule right after a comment that starts `control-exception:` (rule 3) or
+// `size-exception:` (rule 4) and says why.
 // check-build.mjs runs this over src/; test-checks.mjs over fixtures.
 //
 //   node scripts/controls.mjs [src]
@@ -30,7 +39,7 @@ export const ALLOW = [
     // Studio's permission grids (permissions, roles): a mark in a table cell and a part's name, sized by the grid.
     { token: 'perm-cell' },
     { token: 'perm-name' },
-    // The navigation's rows: its links and the buttons among them (More, the rail's toggle) look alike (frame/nav.css).
+    // The navigation's rows: its links and the buttons among them (More, the rail's toggle, the sidebar's tools and their menus' triggers) look alike (frame/nav.css).
     { token: 'nav-item' },
     // Settings' list of sections: links and the account switcher's buttons as rows of one list (settings/settings.css).
     { token: 'settings-link' },
@@ -133,6 +142,7 @@ function checkSources(src, failures) {
         for (const m of text.matchAll(/\striggerClass=/g)) {
             const value = attribute(text.slice(m.index, m.index + 400), 'triggerClass');
             const classes = tokens(value);
+            if (ALLOW.some((a) => (a.file === undefined || a.file === rel) && classes.includes(a.token))) continue;
             for (const c of classes) if (own(c)) controlClasses.add(c);
             if (!classes.includes('button')) failures.push(`${rel}:${line(text, m.index)}: a trigger without the button class`);
         }
@@ -180,10 +190,52 @@ function checkStyles(src, controlClasses, failures) {
     }
 }
 
+const SIZED = /^(min-|max-)?(width|height|inline-size|block-size)$/;
+const LADDER = /^var\(--(icon|avatar|menu-chip|control|tab-icon)[\w-]*(, ?var\(--(icon|avatar)[\w-]*\))?\)$/;
+
+/** Rule 4: icons and avatars take the ladder's sizes (docs/web-controls.md, "Sizes come from tokens"). */
+function checkSizes(src, failures) {
+    for (const file of walk(src, /\.css$/)) {
+        const rel = relative(src, file).split('\\').join('/');
+        if (rel.endsWith('tokens.css') || rel.startsWith('showcase/')) continue;
+        const text = readFileSync(file, 'utf8');
+        for (const m of text.matchAll(/(\/\*(?:(?!\*\/)[\s\S])*\*\/\s*)?([^{}]*?)\{([^{}]*)\}/g)) {
+            const selectors = m[2].replace(/\/\*[\s\S]*?\*\//g, '').trim();
+            if (!selectors || selectors.startsWith('@')) continue;
+            if (/\/\*\s*size-exception:\s*\S/.test((m[1] ?? '') + m[2])) continue;
+            const literal = m[3].match(/--tab-icon\s*:\s*\d[^;]*/);
+            if (literal) failures.push(`${rel}:${line(text, m.index + (m[1]?.length ?? 0) + m[2].search(/\S/))}: ${literal[0].trim()} (a tab's icon takes --icon-*)`);
+            const hits = selectors.split(',').filter((sel) => {
+                const subj = subject(sel);
+                return /^svg\b/.test(subj) || /\.icon\b/.test(subj) || /\.[\w-]*avatar[\w-]*/.test(subj);
+            });
+            if (hits.length === 0) continue;
+            const props = m[3]
+                .split(';')
+                .map((d) => d.split(':'))
+                .filter(([p, v]) => SIZED.test(p?.trim() ?? '') && /\d/.test(v ?? '') && !LADDER.test(v.trim()) && !/^(100%|auto|none|0)$/.test(v.trim()))
+                .map(([p, v]) => `${p.trim()}: ${v.trim()}`);
+            if (props.length > 0) {
+                const at = m.index + (m[1]?.length ?? 0) + m[2].search(/\S/);
+                failures.push(`${rel}:${line(text, at)}: ${hits.map((x) => x.trim()).join(', ')} sets ${props.join(', ')} (icons take --icon-*, avatars --avatar-*; or say why in a /* size-exception: */ comment)`);
+            }
+        }
+    }
+    // Rule 5: one icon renderer.
+    for (const file of walk(src, /\.tsx?$/)) {
+        const rel = relative(src, file).split('\\').join('/');
+        if (rel === 'frame/icon.tsx' || rel.endsWith('icons.gen.ts')) continue;
+        const text = readFileSync(file, 'utf8');
+        const m = text.match(/from\s+['"][./]*(?:frame\/)?icons\.gen['"]/);
+        if (m) failures.push(`${rel}:${line(text, m.index)}: draws icons itself (use Icon from frame/icon.tsx, sized by its slot)`);
+    }
+}
+
 export function checkControls(src) {
     const failures = [];
     const controlClasses = checkSources(src, failures);
     checkStyles(src, controlClasses, failures);
+    checkSizes(src, failures);
     return failures;
 }
 

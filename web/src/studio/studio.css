@@ -185,6 +185,12 @@
 /* Settings. */
 .studio-settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .studio-settings-form { min-inline-size: 0; }
+/* The navigation's layouts: a screen per row, an audience per column (nav-arrangement.tsx). */
+.nav-arrangement { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; gap: var(--space-2); }
+.nav-arrangement legend { padding: 0; font-weight: 600; color: var(--fg); }
+.nav-arrangement-grid { display: grid; grid-template-columns: max-content repeat(2, minmax(0, max-content)); gap: var(--space-3) var(--space-4); align-items: center; overflow-x: auto; }
+.nav-arrangement-head { font-weight: 600; color: var(--fg); }
+.nav-arrangement-screen { color: var(--muted); }
 .settings-nav { position: sticky; inset-block-start: var(--sticky-top); max-block-size: calc(100vh - var(--sticky-top) - var(--space-4)); overflow-y: auto; padding: var(--space-4); }
 .settings-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .settings-groups a { display: flex; align-items: center; min-block-size: var(--row-menu-height); padding: 6px var(--space-3); border-radius: var(--radius-row); color: var(--text); text-decoration: none; font-size: var(--text-s); font-weight: 500; transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1); }

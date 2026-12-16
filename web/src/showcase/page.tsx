@@ -13,10 +13,12 @@ import { IconToggle, IconToggleGroup, ToolBar, ToolBarSep, type IconToggleOption
 import { AVATAR_SPECIMENS } from './sections/avatars';
 import { BUTTON_SPECIMENS } from './sections/buttons';
 import { CARD_SPECIMENS } from './sections/cards';
+import { FRAME_SPECIMENS } from './sections/frame';
 import { INPUT_SPECIMENS } from './sections/inputs';
 import { OVERLAY_SPECIMENS } from './sections/overlays';
 import { REFERENCE_SPECIMENS } from './sections/reference';
 import { SIZING_SPECIMENS } from './sections/sizing';
+import { TAB_SPECIMENS } from './sections/tabs';
 import { TOKEN_SPECIMENS } from './sections/tokens';
 import { WEBMCP_SPECIMENS } from './sections/webmcp';
 import type { SectionId, SpecimenMeta } from './specimen';
@@ -35,9 +37,11 @@ const TABS: TabDef[] = [
     { id: 'webmcp', label: 'WebMCP', path: '/ui/webmcp' },
     { id: 'buttons', label: 'Buttons', path: '/ui/buttons' },
     { id: 'inputs', label: 'Inputs', path: '/ui/inputs' },
+    { id: 'tabs', label: 'Tabs', path: '/ui/tabs' },
     { id: 'avatars', label: 'Avatars', path: '/ui/avatars' },
     { id: 'cards', label: 'Cards', path: '/ui/cards' },
     { id: 'overlays', label: 'Overlays', path: '/ui/overlays' },
+    { id: 'frame', label: 'Frame', path: '/ui/frame' },
     { id: 'tokens', label: 'Tokens', path: '/ui/tokens' },
 ];
 
@@ -48,9 +52,11 @@ const ALL_SPECIMENS: SpecimenMeta[] = [
     ...WEBMCP_SPECIMENS,
     ...BUTTON_SPECIMENS,
     ...INPUT_SPECIMENS,
+    ...TAB_SPECIMENS,
     ...AVATAR_SPECIMENS,
     ...CARD_SPECIMENS,
     ...OVERLAY_SPECIMENS,
+    ...FRAME_SPECIMENS,
     ...TOKEN_SPECIMENS,
 ];
 
@@ -206,12 +212,12 @@ export function UiShowcase(): JSX.Element {
                     </ToolBar>
                 </div>
 
-                <nav class="ui-tab-list ui-tab-bar" aria-label="Component sections" data-ui="ui-sections" data-vt-nav data-vt-indicator="line">
+                <nav class="u-tabs ui-lab-sections" data-variant="capsule" aria-label="Component sections" data-ui="ui-sections" data-vt-nav data-vt-indicator="chip">
                     <For each={TABS}>
                         {(tab) => (
-                            <a class="ui-tab" href={tab.path} {...KEEP_SCROLL} data-section={tab.id} aria-current={activeSection() === tab.id ? 'page' : undefined}>
+                            <a class="u-tab" href={tab.path} {...KEEP_SCROLL} data-section={tab.id} aria-current={activeSection() === tab.id ? 'page' : undefined}>
                                 <span>{tab.label}</span>
-                                <span class="ui-tab-count">
+                                <span class="u-tab-count">
                                     <span class="visually-hidden"> (</span>
                                     {countOf(tab.id)}
                                     <span class="visually-hidden">)</span>

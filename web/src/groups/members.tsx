@@ -56,11 +56,11 @@ export function Members(props: { group: Group; status: MemberStatus }): JSX.Elem
         <section class="group-section" data-ui="group-members" data-status={status()}>
             <h2 class="visually-hidden">{t('web.groups.section.members')}</h2>
             <Show when={tabs().length > 1}>
-                <nav class="group-tabs" aria-label={t('web.groups.members.lists')} data-ui="group-member-tabs">
+                <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.members.lists')} data-ui="group-member-tabs" data-vt-nav data-vt-indicator="chip">
                     <For each={tabs()}>
                         {(s) => (
-                            <a class="button chip" href={`${sectionPath(props.group.id, 'members')}${s === 'active' ? '' : `?status=${s}`}`} data-status={s} aria-current={s === status() ? 'page' : undefined}>
-                                {t(`web.groups.members.${s}`)}
+                            <a class="u-tab" href={`${sectionPath(props.group.id, 'members')}${s === 'active' ? '' : `?status=${s}`}`} data-status={s} aria-current={s === status() ? 'page' : undefined}>
+                                <span>{t(`web.groups.members.${s}`)}</span>
                             </a>
                         )}
                     </For>

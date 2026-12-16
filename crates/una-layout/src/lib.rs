@@ -25,7 +25,10 @@ use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
 
 pub use forms::{FormBlock, FormsSettings, LabelStyle};
-pub use navigation::{ItemCount, MAX_BAR_ITEMS, Navigation, NavigationLayout, NavigationSettings};
+pub use navigation::{
+    FooterStyle, HeaderWidth, ItemCount, MAX_BAR_ITEMS, NavArrangement, NavOrientation, Navigation,
+    NavigationLayout, NavigationSettings,
+};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 

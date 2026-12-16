@@ -12,6 +12,11 @@
  *   the close icon or a swipe down close it; focus goes back to
  *   `finalFocus`.
  *
+ * - `Drawer`: a dismissible dialog slid in from the inline-start edge, for
+ *   the navigation on phones whose site lays it out vertically. Escape, a
+ *   press outside or the close icon close it; focus goes back to
+ *   `finalFocus`.
+ *
  * Reasons are the wrapper's words, never UI SDK's. `data-ui` marks the parts
  * for tests (scripts/e2e.mjs); they stay the same whatever is underneath.
  */
@@ -115,6 +120,31 @@ export function Sheet(props: {
                 <DialogTitle class="ui-dialog-title">{props.title}</DialogTitle>
                 {props.children}
                 <DialogClose class="button ghost icon small ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>
+                    <X />
+                </DialogClose>
+            </DialogContent>
+        </Root>
+    );
+}
+
+/** A drawer the app opens from the start edge and the person closes as they like. */
+export function Drawer(props: {
+    open: boolean;
+    title: string;
+    closeLabel: string;
+    children: JSX.Element;
+    onOpenChange: (open: boolean) => void;
+    finalFocus?: HTMLElement | null;
+    /** The title is for screen readers only: the drawer's own head says what it is. */
+    hiddenTitle?: boolean;
+}): JSX.Element {
+    return (
+        <Root open={props.open} onOpenChange={(open) => props.onOpenChange(open)}>
+            <DialogBackdrop class="ui-backdrop" />
+            <DialogContent class="ui-drawer" data-ui="drawer" finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}>
+                <DialogTitle class={props.hiddenTitle ? 'ui-dialog-title visually-hidden' : 'ui-dialog-title'}>{props.title}</DialogTitle>
+                {props.children}
+                <DialogClose class="button ghost icon small ui-dialog-x" data-ui="drawer-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
             </DialogContent>

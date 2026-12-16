@@ -13,7 +13,7 @@
  *   button link       words in the link colour, no box: inline in text
  *   floating          orthogonal surface for overlay chrome (FABs, floating bars, media overlays)
  *   floating-bar      shared floating glass capsule grouping sibling overlay controls
- *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none; −4 px in compact)
+ *   mini / small / large / xlarge  28 / 36 / 52 / 64 px tall (44 px with none); compact 24 / 32 / 44 / 52 (36)
  *   icon              round, an icon alone, sized by the button's size; needs a name
  *   pill              fully rounded ends (the top bar's buttons are pills without it)
  *   chip              a static label: a 28 px badge with 8 px corners, as NEO's
@@ -44,7 +44,7 @@
     /* Labels at 500, as UNA's .bx-btn and NEO's buttons (unacms/UNA#6689); a count on a button stays semibold. */
     font: inherit; font-size: var(--text-m); font-weight: 500; line-height: 1.2; text-decoration: none;
     color: var(--control-text); background: var(--tint); border: 1px solid transparent; border-radius: var(--radius-control);
-    cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), scale var(--dur-fast) ease-out;
+    cursor: pointer; transition: background 100ms ease, border-color 100ms ease, color 100ms ease, scale var(--dur-fast) ease-out;
     -webkit-tap-highlight-color: transparent;
 }
 .button svg { inline-size: var(--icon); block-size: var(--icon); flex: none; }
@@ -90,6 +90,10 @@
 .button.pill { border-radius: var(--radius-full); }
 /* The top bar's buttons are pills, as UNA's and NEO's header. */
 .bar .button { border-radius: var(--radius-full); }
+/* Beside the sections' capsules the bar's buttons are small capsules too (36 px, 32 compact), as UNA's guest header
+ * (Small, Capsule): search, sign in, the account and the bell stand level with the menu. */
+.bar:has(> .sections) .button { --icon: var(--icon-sm); --pad: var(--control-pad-sm); block-size: var(--control-sm); font-size: var(--text-s); }
+.bar:has(> .sections) .button.icon { inline-size: var(--control-sm); }
 .button.icon.mini { inline-size: var(--control-xs); }
 .button.icon.mini::after { inset: calc(var(--hit-xs) * -1); }
 .button.icon.small { inline-size: var(--control-sm); }
@@ -134,7 +138,7 @@
     box-shadow: var(--floating-shadow);
     -webkit-backdrop-filter: blur(var(--floating-blur)) saturate(180%);
     backdrop-filter: blur(var(--floating-blur)) saturate(180%);
-    transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast), scale var(--dur-fast) ease-out;
+    transition: background 100ms ease, border-color 100ms ease, color 100ms ease, box-shadow 100ms ease, scale var(--dur-fast) ease-out;
 }
 @media (hover: hover) {
     .button.floating:not(.link, .primary, .danger, .ghost):hover { background: var(--floating-bg-hover); color: var(--fg); }
@@ -294,11 +298,23 @@
 [data-has-indicator='chip'] .button.chip:is([aria-current='page'], [aria-current='true']) { background: transparent; border-color: transparent; }
 /* A chip with a remove button at its end: the button sits inside the pill. */
 .chip:has(> .chip-x) { padding-inline-end: 2px; }
+
+/* Hover waits for the pointer to rest 50 ms and fades in 100 ms (out at once), so a pointer crossing a button or chip
+ * on its way elsewhere doesn't flash it. A press answers at once, and the press's give comes back without waiting. */
+@media (hover: hover) {
+    .button:hover:not(:active) { transition-delay: 50ms, 50ms, 50ms, 0s; }
+    .button.floating:not(.link):hover:not(:active) { transition-delay: 50ms, 50ms, 50ms, 50ms, 0s; }
+}
+/* The taller hit area of a small control is for fingers: under a mouse, the pointer next to one doesn't hover it. */
+@media not (any-pointer: coarse) {
+    .button.mini::after, .button.small::after, .button.chip::after { content: none; }
+}
 .chip-x {
     display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px; padding: 0; flex: none;
     border: 0; border-radius: var(--radius-full); background: transparent; color: var(--muted); font: inherit; cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
+/* size-exception: a chip's ×, smaller than the ladder's least icon, as UNA's and NEO's. */
 .chip-x svg { inline-size: 12px; block-size: 12px; }
 @media (hover: hover) { .chip-x:hover { background: var(--line); color: var(--fg); } }
 
@@ -342,7 +358,7 @@ select.ui-input.mini:not([multiple]):dir(rtl) { background-position-x: left var(
 /* Disabled, as NEO's: the muted fill, muted words, no edge. */
 .ui-input:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; }
 .ui-input.mini { --field-size: var(--control-xs); padding-inline: var(--space-2); border-radius: var(--radius-control-xs); font-size: var(--text-xs); }
-/* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 14px. */
+/* 16px (--text-m) in standard density, so iOS Safari doesn't zoom on focus; compact (fine pointers only) brings it to 15px. */
 .ui-input.small { --field-size: var(--control-sm); padding-inline: var(--control-pad-sm); border-radius: var(--radius-control-sm); font-size: var(--text-m); line-height: 20px; }
 .ui-input.small:is(textarea, [contenteditable]) { padding-block: var(--space-1); }
 .ui-input.large { --field-size: var(--control-lg); padding-inline: var(--space-4); border-radius: var(--radius-control-lg); }
@@ -413,6 +429,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     transform: translate3d(var(--glider-x, 0px), var(--glider-y, 0px), 0);
     transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), width 150ms cubic-bezier(0.22, 1, 0.36, 1), height 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease, background 120ms ease;
 }
+.u-menu-glider[data-snap] { transition: none; }
 .u-menu-glider[data-tone='danger'] { background: var(--danger-soft); }
 .u-menu:has(> .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active) > .u-menu-glider { background: var(--row-press); }
 .u-menu-row {
@@ -446,6 +463,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .u-menu-row-chip > svg { inline-size: var(--menu-chip-icon); block-size: var(--menu-chip-icon); }
+/* The icon is the slot's size, whatever its own width says: 20 px, as the sidebar's rows (18 compact). */
+.u-menu-row-icon > svg { inline-size: var(--icon-sm); block-size: var(--icon-sm); }
 .u-menu-row:is([aria-current='page'], [data-current]) .u-menu-row-icon { color: var(--accent-strong); }
 .u-menu-row:is([aria-current='page'], [data-current]) .u-menu-row-chip,
 .u-menu-row:is([aria-current='page'], [data-current]):is(:hover, :active) .u-menu-row-chip { background: var(--accent); color: var(--on-accent); }
@@ -510,30 +529,39 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /* Canonical horizontal tabs: two variants (underline, capsule) and two sizes (md, sm). */
 .u-tabs {
     display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; scrollbar-width: none;
-    max-inline-size: 100%; min-inline-size: 0;
+    max-inline-size: 100%; min-inline-size: 0; isolation: isolate;
+    /* The mark's slide (app/indicator.ts): eases in and out, so it never jumps the first frames. */
+    --ind-dur: 300ms; --ind-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 .u-tabs::-webkit-scrollbar { display: none; }
 .u-tab {
     position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px;
     white-space: nowrap; text-decoration: none; font: inherit; font-weight: 500; cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: color var(--ind-dur) var(--ind-ease), background 100ms ease, border-color 100ms ease, scale var(--dur-fast) ease-out;
 }
+/* A tab's words and icon sit above the mark, its fill below it. */
+.u-tab > * { position: relative; z-index: 2; }
 .u-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.u-tab > svg { flex: none; inline-size: var(--tab-icon, 18px); block-size: var(--tab-icon, 18px); }
+/* A tab is a <button> (panels, ui/tabs.tsx) or an <a> (pages): neither brings its own box. */
+.u-tab { margin: 0; padding-block: 0; }
+.u-tab-count { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* A tab's icon is its height's step on the ladder (docs/web-controls.md, Sizes): 20 at 44 px, 16 at 36 and 28 (18 and 14 compact). */
+.u-tab > svg { flex: none; inline-size: var(--tab-icon, var(--icon-sm)); block-size: var(--tab-icon, var(--icon-sm)); }
 
 /* Variant 1: Underline tabs (default for section subpages). */
-.u-tabs[data-variant='underline'] { gap: var(--space-5); border-block-end: 1px solid var(--line); }
+/* The separator under the tabs is an inset shadow, inside the box, not a border: a row that scrolls sideways clips its
+ * tabs to its padding box, which would cut the mark off where it lies over a border. Drawn inside, the mark covers it. */
+.u-tabs[data-variant='underline'] { gap: var(--space-5); box-shadow: inset 0 -1px 0 var(--line); }
 .u-tabs[data-variant='underline'][data-size='sm'] { gap: var(--space-4); }
 .u-tabs[data-variant='underline'] .u-tab {
-    --tab-icon: 18px;
+    --tab-icon: var(--icon-sm);
     min-block-size: var(--control-md); padding-inline: 0; border: 0;
-    border-block-end: 2px solid transparent; margin-block-end: -1px;
     border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: transparent;
     color: var(--muted); font-size: var(--text-s);
 }
 .u-tabs[data-variant='underline'][data-size='sm'] .u-tab {
-    --tab-icon: 16px;
+    --tab-icon: var(--icon-xs);
     min-block-size: var(--control-sm); font-size: var(--text-xs); gap: 4px;
 }
 .u-tabs[data-variant='underline'][data-size='sm'] .u-tab::after {
@@ -542,8 +570,12 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 @media (hover: hover) {
     .u-tabs[data-variant='underline'] .u-tab:hover { color: var(--fg); }
 }
-.u-tabs[data-variant='underline'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
-    color: var(--accent-strong); border-block-end-color: var(--accent-500);
+/* The chosen tab's underline before the sliding mark is drawn (a guest's page before the script runs): the mark's
+ * 2 px with round ends over the separator, so nothing changes when the mark takes over. */
+.u-tabs[data-variant='underline'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { color: var(--accent-strong); }
+.u-tabs[data-variant='underline']:not([data-orientation='vertical'], [data-has-indicator]) .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected])::before {
+    content: ''; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 2px; border-radius: 1px;
+    background: var(--accent-500);
 }
 .u-tabs[data-variant='underline'] .u-tab:focus-visible { outline-offset: -2px; }
 
@@ -552,7 +584,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     gap: var(--space-2); padding: var(--space-1); margin: calc(-1 * var(--space-1));
 }
 .u-tabs[data-variant='capsule'] .u-tab {
-    --tab-icon: 16px;
+    --tab-icon: var(--icon-xs);
     block-size: var(--control-sm); padding: 0 var(--control-pad-sm);
     border-radius: var(--radius-full); border: 1px solid transparent;
     background: var(--chip-rest); color: var(--control-text); font-size: var(--text-s);
@@ -561,19 +593,71 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     content: ''; position: absolute; inset-block: calc(var(--hit-sm) * -1); inset-inline: 0;
 }
 .u-tabs[data-variant='capsule'][data-size='sm'] .u-tab {
-    --tab-icon: 14px;
+    --tab-icon: var(--icon-xs);
     block-size: var(--control-xs); padding: 0 var(--control-pad-xs); font-size: var(--text-xs); gap: 4px;
 }
 .u-tabs[data-variant='capsule'][data-size='sm'] .u-tab::after {
     inset-block: calc(var(--hit-xs) * -1);
 }
+/* Large capsules, a sidebar's rows: a regular control's height, so a finger needs no taller hit area. */
+.u-tabs[data-variant='capsule'][data-size='lg'] .u-tab {
+    --tab-icon: var(--icon-sm);
+    block-size: var(--control-md); padding: 0 var(--control-pad-sm); font-size: var(--text-m); gap: var(--space-3);
+}
+.u-tabs[data-variant='capsule'][data-size='lg'] .u-tab::after { content: none; }
+/* Rounded: a control's corners of the same height rather than a pill's (long labels, a sidebar). */
+.u-tabs[data-variant='capsule'][data-shape='rounded'] .u-tab { border-radius: var(--radius-control-sm); }
+.u-tabs[data-variant='capsule'][data-shape='rounded'][data-size='sm'] .u-tab { border-radius: var(--radius-control-xs); }
+.u-tabs[data-variant='capsule'][data-shape='rounded'][data-size='lg'] .u-tab { border-radius: var(--radius-control); }
+/* Words alone: no fill at rest, so hover is one step up from nothing (the resting fill), as a filled capsule's
+ * resting fill steps up to the hover one. */
+.u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab { background: transparent; }
 @media (hover: hover) {
-    .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); }
+    /* The pointer rests 50 ms before the hover fill comes (100 ms in, 100 ms out at once), so a pointer that crosses a
+     * tab's edge on its way elsewhere doesn't flash it. */
+    .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); transition-delay: 50ms, 50ms, 0s, 0s; }
+    .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:hover:not([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
 }
-.u-tabs[data-variant='capsule'] .u-tab:active { background: var(--chip-press); }
-.u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
-    background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
+/* The taller hit area is for fingers: under a mouse, the pointer above or below a capsule doesn't hover it. */
+@media not (any-pointer: coarse) {
+    .u-tabs[data-variant] .u-tab::after, .u-tabs[data-variant][data-size] .u-tab::after { content: none; }
 }
+/* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does. */
+:root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }
+.u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]),
+.u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
+    background: var(--accent-soft); color: var(--accent-strong);
+}
+
+/*
+ * With a sliding mark (app/indicator.ts: `line` under underline tabs, `side-line` beside vertical ones, `chip` over
+ * capsules), the mark marks the choice: a tab is no layer of its own, so the mark is drawn between its fill and its
+ * words.
+ */
+.u-tabs[data-has-indicator] > .u-tab { z-index: auto; }
+.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { border-color: transparent; }
+.u-tabs[data-variant='capsule'][data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { background: transparent; }
+/* The tab chosen drops its grey at once, and the mark slides in to fill it: the mark is the chosen tab's only colour,
+ * never laid over a grey of its own. */
+.u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { transition: color var(--ind-dur) var(--ind-ease), scale var(--dur-fast) ease-out; }
+
+/* Vertical tabs: a column, the line beside the tabs rather than under them. */
+.u-tabs[data-orientation='vertical'] { flex-direction: column; align-items: stretch; overflow: visible; }
+.u-tabs[data-orientation='vertical'] .u-tab { justify-content: flex-start; }
+.u-tabs[data-orientation='vertical'] .u-tab::after { inset-block: 0; }
+.u-tabs[data-variant='underline'][data-orientation='vertical'] {
+    gap: 0; box-shadow: none; border-inline-start: 1px solid var(--line);
+}
+.u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab {
+    padding-inline: var(--space-3); border-block-end: 0; margin-block-end: 0;
+    border-inline-start: 2px solid transparent; margin-inline-start: -1px; border-radius: 0;
+}
+.u-tabs[data-variant='underline'][data-orientation='vertical'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
+    border-inline-start-color: var(--accent-500);
+}
+.u-tabs[data-variant='underline'][data-orientation='vertical'][data-has-indicator] .u-tab { border-inline-start-color: transparent; }
+/* The capsules' inset margins reach past the column on both sides, so the list isn't held to 100% of it. */
+.u-tabs[data-variant='capsule'][data-orientation='vertical'] { gap: var(--space-1); max-inline-size: none; }
 
 /* Consolidated Page Header: optional cover band, line 1 (icon + title/breadcrumb + actions), line 2 (submenu tabs). */
 .page-head { display: grid; gap: var(--space-3); min-inline-size: 0; }
@@ -589,9 +673,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 .page-head-lead { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; flex: 1 1 auto; }
 .page-head-icon {
-    flex: none; inline-size: 28px; block-size: 28px; display: inline-grid; place-items: center; color: var(--fg);
+    flex: none; inline-size: var(--icon-xl); block-size: var(--icon-xl); display: inline-grid; place-items: center; color: var(--fg);
 }
-.page-head-icon > svg { inline-size: 26px; block-size: 26px; }
+.page-head-icon > svg { inline-size: var(--icon-xl); block-size: var(--icon-xl); }
 .page-head-title {
     margin: 0; font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem); line-height: 1.2;
     font-weight: 700; letter-spacing: -0.02em; color: var(--fg); min-inline-size: 0; overflow-wrap: anywhere;
@@ -603,11 +687,22 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-crumb:hover { color: var(--fg); }
 .page-head-crumb-sep { color: var(--muted); opacity: 0.65; }
 .page-head-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: nowrap; }
+/* On a phone a header action with an icon is the icon (an icon button's size), its words left to screen readers, so
+   the actions stay on the title's line. */
+@media (max-width: 640px) {
+    .page-head-actions .button:has(> .icon + .page-head-label) { inline-size: var(--control-sm); padding: 0; border-radius: var(--radius-full); }
+    .page-head-actions .page-head-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .page-head-tabs {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
 }
-.page-head-tabs[data-variant='underline'] { border-block-end: 1px solid var(--line); }
-.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; flex: 1 1 auto; }
+.page-head-tabs[data-variant='underline'] { box-shadow: inset 0 -1px 0 var(--line); }
+.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { box-shadow: none; flex: 1 1 auto; }
+/* Forced colours drop shadows: the separator is a border there. */
+@media (forced-colors: active) {
+    .u-tabs[data-variant='underline']:not([data-orientation='vertical']), .page-head-tabs[data-variant='underline'] { border-block-end: 1px solid CanvasText; }
+    .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; }
+}
 .page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; padding-block-end: var(--space-1); }
 
 /* Responsive screen-visibility masks matching Screen::Phone / Tablet / Desktop. */

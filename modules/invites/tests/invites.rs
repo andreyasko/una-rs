@@ -64,8 +64,7 @@ async fn invite_only_sites_need_an_invitation(pool: PgPool) {
             sign_up("new@example.org", None),
         )
         .await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN);
-    assert_eq!(refused.code(), Some("invite_required"));
+    refused.assert_problem(StatusCode::FORBIDDEN, "invite_required");
     let made_up = app
         .post(
             "/api/v1/auth/register",

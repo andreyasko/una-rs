@@ -48,14 +48,8 @@ async fn quiet_times_over(app: &TestApp) {
 }
 
 /// `who`'s `messages.message` notifications.
-async fn standing(app: &TestApp, who: &Member) -> i64 {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE kind = 'messages.message' AND recipient_id = $1",
-    )
-    .bind(who.profile_id.get())
-    .fetch_one(app.state().db().rw())
-    .await
-    .unwrap()
+async fn standing(app: &TestApp, who: &Member) -> usize {
+    app.notified(who.profile_id, "messages.message").await.len()
 }
 
 /// Jobs of `kind` in the queue, waiting or not.

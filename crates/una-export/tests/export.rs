@@ -207,8 +207,7 @@ async fn asking_takes_a_session_and_a_recent_confirmation(pool: PgPool) {
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
     let unconfirmed = app.post("/api/v1/me/export", &ana.auth, json!({})).await;
-    assert_eq!(unconfirmed.status, StatusCode::FORBIDDEN);
-    assert_eq!(unconfirmed.code(), Some("confirmation_required"));
+    unconfirmed.assert_problem(StatusCode::FORBIDDEN, "confirmation_required");
     assert_eq!(exports_of(&pool, &ana).await, 0);
     let none = app.get("/api/v1/me/export", &ana.auth).await;
     assert_eq!(
@@ -415,8 +414,7 @@ async fn a_member_deletes_their_copy_early(pool: PgPool) {
     let asked = app.post("/api/v1/me/export", &cy.auth, json!({})).await;
     assert_eq!(asked.status, StatusCode::ACCEPTED);
     let building = app.delete("/api/v1/me/export", &cy.auth).await;
-    assert_eq!(building.status, StatusCode::CONFLICT);
-    assert_eq!(building.code(), Some("export_in_progress"));
+    building.assert_problem(StatusCode::CONFLICT, "export_in_progress");
     assert_eq!(exports_of(&pool, &cy).await, 1);
 
     // Ana's: every copy goes, the files first, the link with them, and no

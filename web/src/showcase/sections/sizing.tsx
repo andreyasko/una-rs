@@ -335,7 +335,7 @@ const SCALE_MATRIX = [
     { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 36 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/9 (cmp)' },
     { group: 'Avatars', token: '--avatar-lg / xl / 2xl / 3xl', std: '64 / 96 / 160 / 320 px', cmp: '56 / 80 / 128 / 256 px', notes: 'Display tier · size-16/24/40/80 (std) · size-14/20/32/64 (cmp)' },
     { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 18 / 20 / 24 / 28 px', cmp: '14 / 16 / 18 / 20 / 24 px', notes: 'All even integers for crisp Lucide 24 px stroke alignment' },
-    { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 15 / 16 / 20 / 26', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
+    { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 15 / 17 / 22 / 28', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
     { group: 'Spacing', token: '--space-1 .. --space-7', std: '4 / 8 / 12 / 16 / 24 / 32 / 48', cmp: '4 / 6 / 10 / 12 / 16 / 24 / 36', notes: 'All even integers; bar 56 → 48 px, card pad 20 → 16 px' },
 ];
 
@@ -356,7 +356,7 @@ function SampleDensityCard(props: { mode: 'standard' | 'compact'; title: string;
                 </div>
                 <p class="ui-density-copy">
                     Standard anchors at 44 px with 16 px body text so touch targets and iOS inputs feel effortless.
-                    Compact takes UNA’s compact control steps and drops body text to 15 px (small 13 px) on desktop pointers only.
+                    Compact takes UNA’s compact control steps and scales text to 15/16 (body 15 px, small 13, large 17) on desktop pointers only.
                 </p>
                 <div class="ui-density-form">
                     <input class="ui-input" type="text" value="Write a quick reply…" aria-label={`Sample input (${props.mode})`} />

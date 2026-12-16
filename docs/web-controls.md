@@ -42,7 +42,7 @@ radius, and the optional `compact` override (`@media (pointer: fine)` only):
 | `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 18 px | 12 / 10 px | 10 / 8 px | 14 / 13 px |
 | (regular) | 44 px (`--control-md`, native 44 px) | 36 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 15 px |
 | `large` | 52 px (`--control-lg`) | 44 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 15 px |
-| `xlarge` | 64 px (`--control-xl`) | 52 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 16 px |
+| `xlarge` | 64 px (`--control-xl`) | 52 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 17 px |
 
 Heights, icons and padding are UNA's and NEO's: the same five steps (`--bx-control-mini` to `--bx-control-xlarge`), and in compact UNA's compact steps. NEO has no compact density.
 
@@ -341,7 +341,7 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
      larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
    - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
      locked to the controls.
-   - **Typography & spacing:** body `15 px` and small text `13 px`, with a `12 px` readable floor (for
+   - **Typography & spacing:** text at 15/16 of standard (`13 / 15 / 17 / 22 / 28 / 34 px`, a block's title `19 px`) over a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
      12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
      `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).

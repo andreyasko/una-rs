@@ -942,6 +942,15 @@ async function guestScenarios() {
     check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
     await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);
 
+    // The footer stays as the app draws the next pages: a guest's first page came whole from una-rs, so it never waits
+    // for it to settle, and the pages after it mustn't wait for a settling that never comes.
+    const shown = `(${ui('site-footer')} && !${ui('site-footer')}.hasAttribute('data-settling') && getComputedStyle(${ui('site-footer')}).display !== 'none')`;
+    await clickOn(`${ui('site-footer')} a[href="/terms"]`);
+    const onTerms = await until(`location.pathname === '/terms' && ${shown}`, 5000);
+    await clickOn(`header.bar a[href="/"]`);
+    const onHome = await until(`location.pathname === '/' && ${shown}`, 5000);
+    check(s, "a guest's footer stays on the pages the app draws after the server's first one", onTerms && onHome, { path: await js('location.pathname'), settling: await js(`${ui('site-footer')}?.hasAttribute('data-settling') ?? null`) });
+
     await go('/studio');
     await until(ui('studio-sign-in'));
     const gate = await js(`${ui('studio-sign-in')}?.getAttribute('href')`);

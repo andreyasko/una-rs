@@ -148,8 +148,10 @@ function Tools(props: { language?: NavLink; compact: boolean }): JSX.Element {
 
 /** The footer for `style`, from the footer menu's items (`items`); the frame's waits for its page to settle (`settle`). */
 export function SiteFooter(props: { style: FooterStyle; items: NavItem[]; settle?: boolean }): JSX.Element {
-    // Only the frame's footer waits, and not on a guest's page una-rs rendered; the /ui specimens are drawn at once.
-    onSettled(() => (props.settle ? settle() : undefined));
+    // Only the frame's footer waits, and not on a guest's page una-rs rendered, which is whole already: that boot is
+    // settled too, or the next page the app draws would wait for a settling that never comes. The /ui specimens
+    // (no `settle`) are drawn at once and leave the frame's alone.
+    onSettled(() => (props.settle ? settle() : props.settle === false ? void setSettled(true) : undefined));
     const items = (): NavLink[] => props.items;
     const kind = (l: NavLink) => (l.target as { type: string; action?: string }).type;
     const action = (l: NavLink) => (l.target as { action?: string }).action;

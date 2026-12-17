@@ -882,13 +882,18 @@ if (process.env.E2E_ONLY === 'sign-up') {
     await finish();
 }
 
+if (process.env.E2E_ONLY === 'landing') {
+    await landingScenarios();
+    await finish();
+}
+
 // ---------- Guest ----------
 async function guestScenarios() {
     const s = 'guest';
     await clearSession();
     await go('/');
-    const home = await js(`!!${ui('guest-home')} && ${ui('sign-in-link')}?.textContent.trim()`);
-    check(s, 'a guest sees the guest home and a sign-in link', home === words['menu.sign_in'], home);
+    const home = await js(`!!${ui('landing-intro')} && !!${ui('sign-in-form')} && ${ui('sign-in-link')}?.textContent.trim()`);
+    check(s, "a guest sees the landing (its intro and sign-in form) at / and the header's sign-in link", home === words['menu.sign_in'], home);
     const me = requests.filter((u) => u.endsWith('/api/v1/me'));
     check(s, 'a guest asks for no /me: there is no session cookie', me.length === 0, `${me.length} requests`);
     const chunks = await loadedChunks();
@@ -1182,6 +1187,38 @@ if (process.env.E2E_ONLY === 'smoke') {
 }
 
 await guestScenarios();
+await landingScenarios();
+
+/**
+ * `/` is a page per audience (docs/web-frame.md, "The root page"): guests the landing at /home, members the page Studio
+ * names (their dashboard by default; this run's site gives them the feed). Signing in on the landing's own form leads to
+ * the member's `/`; a member opening /home sees the landing with a way to their dashboard. Ends signed out.
+ */
+async function landingScenarios() {
+    const s = 'landing';
+    await clearSession();
+    const served = await (await fetch(BASE + '/')).text();
+    check(s, "una-rs renders the landing at / with the sign-in form posting, so a password never goes into a URL", served.includes('data-ui="landing-intro"') && /<form[^>]*method="post"[^>]*data-ui="sign-in-form"/.test(served), served.match(/<form[^>]*>/)?.[0] ?? null);
+    await go('/');
+    await until(`${ui('sign-in-form')}?.querySelector('input[name=email]')`, 5000);
+    await js(`${ui('sign-in-form')}.querySelector('input[name=email]').focus()`);
+    await typeText(member.email);
+    await js(`${ui('sign-in-form')}.querySelector('input[name=password]').focus()`);
+    await typeText(member.password);
+    await key('Enter');
+    const signedIn = await until(`location.pathname === '/' && !!${ui('member-home')}`, 8000);
+    check(s, "signing in on the landing's form leads to the member's /", signedIn, await js(`[location.pathname, document.body.innerText.slice(0, 200)]`));
+    await go('/home');
+    const landing = await until(`!!${ui('landing-dashboard')} && !${ui('sign-in-form')}`, 8000);
+    check(s, 'a member opening /home sees the landing, with a way to their dashboard in place of the sign-in form', landing, await js(`document.querySelector('main')?.innerHTML.slice(0, 900) ?? null`));
+    await confirmed(admin);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/dashboard' }, admin.token);
+    await go('/');
+    const tiles = await until(`${ui('dashboard-tiles')}?.querySelectorAll('a.dashboard-tile').length > 0 && !!${ui('member-home')}`, 8000);
+    check(s, "a site's default gives members their dashboard at /, its tiles leading to their pages", tiles, await js(`document.body.innerText.slice(0, 200)`));
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed' }, admin.token);
+    await clearSession();
+}
 
 // ---------- Sign-up, and the pages its mail and a forgotten password lead to ----------
 await signUpScenarios();
@@ -2787,7 +2824,7 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     const guestNav = await navMenu();
     check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { guest_menu: 'main', guest: VERTICAL }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed', guest_menu: 'main', guest: VERTICAL }, admin.token);
     await go('/');
     await until(`${ui('rail')}?.querySelector('a')`, 5000);
     const guestMain = (await navMenu()).rail.items.filter((i) => !(i.hidden_on ?? []).includes('desktop')).map((i) => words[i.label_key] ?? i.label);
@@ -2893,11 +2930,11 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     check(s, 'the API says where the count comes from: the badge of the stream', JSON.stringify(memberNav.bar.items.find((i) => i.target.path === '/notifications')?.count) === '{"source":"badge","badge":"notifications"}', memberNav.bar.items.map((i) => i.count));
     // One item in the bar: Activity is in More, whose dot is said in words.
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { bar_items: 1 }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed', bar_items: 1 }, admin.token);
     await go('/');
     const moreCount = await until(`${ui('nav-more-count')}?.textContent.trim() === '1 new'`, 10000);
     check(s, 'with Activity in More, More says the count inside it in words, beside its dot', moreCount && (await js(`!!${ui('nav-more')}.querySelector('.dot')`)), await js(`${ui('nav-more')}?.textContent`));
-    await api('PUT', '/admin/settings/navigation', { bar_items: 4 }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed', bar_items: 4 }, admin.token);
     await viewport(1280, 800);
     await go('/');
     await js(`${ui('menu-trigger')}.focus()`);
@@ -2911,7 +2948,7 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 
     // Horizontal on every screen, without the phone bar: the main menu's items in the top bar; no sidebar, no phone bar.
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { member: HORIZONTAL, guest: HORIZONTAL }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed', member: HORIZONTAL, guest: HORIZONTAL }, admin.token);
     await go('/');
     const top = await until(`document.querySelector('header.bar ${'[data-ui="sections"]'} a')`, 5000);
     const topItems = await visibleLabels('header.bar [data-ui="sections"] a');
@@ -2939,7 +2976,7 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     const placed = await js(`(() => { const f = ${ui('site-footer')}.getBoundingClientRect(); return { bottom: Math.round(f.bottom + scrollY), end: Math.max(document.documentElement.scrollHeight, innerHeight) }; })()`);
     check(s, "horizontal: a member sees the compact footer under the page, at the window's bottom when the page is shorter", quiet && Math.abs(placed.end - placed.bottom) <= 1, placed);
     await confirmed(admin);
-    await api('PUT', '/admin/settings/navigation', { member: VERTICAL, guest: HORIZONTAL, guest_menu: 'visitor' }, admin.token);
+    await api('PUT', '/admin/settings/navigation', { member_home: '/feed', member: VERTICAL, guest: HORIZONTAL, guest_menu: 'visitor' }, admin.token);
 }
 
 // ---------- The command palette, by keyboard ----------

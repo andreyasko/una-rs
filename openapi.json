@@ -49524,6 +49524,9 @@
             "$ref": "#/components/schemas/LayoutFormBlock"
           },
           {
+            "$ref": "#/components/schemas/LayoutIntroBlock"
+          },
+          {
             "$ref": "#/components/schemas/LayoutMenuBlock"
           },
           {
@@ -49609,6 +49612,7 @@
             "identity.sessions": "#/components/schemas/IdentitySessionsBlock",
             "invites.mine": "#/components/schemas/InvitesMineBlock",
             "layout.form": "#/components/schemas/LayoutFormBlock",
+            "layout.intro": "#/components/schemas/LayoutIntroBlock",
             "layout.menu": "#/components/schemas/LayoutMenuBlock",
             "layout.text": "#/components/schemas/LayoutTextBlock",
             "notify.list": "#/components/schemas/NotifyListBlock",
@@ -52424,6 +52428,48 @@
           }
         }
       },
+      "IntroBlockData": {
+        "type": "object",
+        "description": "A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
+        "required": [
+          "title",
+          "slogan",
+          "illustration",
+          "signed_in"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slogan": {
+            "type": "string"
+          },
+          "illustration": {
+            "type": "boolean"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "translations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "title",
+                "slogan"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "slogan": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "AgentsChatBlock": {
         "type": "object",
         "required": [
@@ -54553,6 +54599,104 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Form"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          }
+        }
+      },
+      "LayoutIntroBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "layout.intro"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IntroBlockData"
               },
               {
                 "type": "null"

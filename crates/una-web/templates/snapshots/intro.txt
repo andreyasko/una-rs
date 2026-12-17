@@ -1,0 +1,15 @@
+<section class="block block-intro" data-kind="layout.intro" data-surface="canvas">
+  <div class="intro" data-ui="landing-intro">
+    <svg aria-hidden="true" class="intro-art" viewbox="0 0 200 200">
+      <rect class="tone-muted" height="92" rx="24" width="92" x="4" y="4">
+      <circle class="tone-primary" cx="50" cy="50" r="26">
+      <path class="tone-accent" d="M104 96V4A92 92 0 0 1 196 96Z">
+      <circle class="tone-strong" cx="180" cy="20" r="12">
+      <path class="tone-strong" d="M4 104A46 46 0 0 0 96 104Z">
+      <path class="tone-muted" d="M4 196A46 46 0 0 1 96 196Z">
+      <path class="tone-muted" d="M104 150a46 46 0 1 0 92 0a46 46 0 1 0-92 0ZM120 150a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z" fill-rule="evenodd">
+      <circle class="tone-primary" cx="150" cy="150" r="16">
+    <h1>
+      "Connect. Share. Create."
+    <p class="lead">
+      "Join us <now>."

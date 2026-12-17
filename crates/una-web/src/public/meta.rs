@@ -75,12 +75,25 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
             .unwrap_or_default(),
         ..Meta::default()
     };
-    // The guest home's splash: "Welcome to UNA" names the page, as UNA's
-    // home page title does, and its slogan describes the site.
-    let splash = resolved.get("splash").filter(|s| s.is_object());
-    if let Some(splash) = splash {
+    // The site's home, its splash or its landing's intro: "Welcome to UNA"
+    // names the page at `/`, as UNA's home page title does, and the slogan
+    // describes the site.
+    let intro = resolved["cells"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|c| c["blocks"].as_array().into_iter().flatten())
+        .find(|b| b["kind"] == "layout.intro")
+        .map(|b| &b["data"]);
+    let splash = resolved
+        .get("splash")
+        .filter(|s| s.is_object())
+        .or(intro.filter(|_| path == "/"));
+    if splash.is_some() {
         meta.heading = words.t("page.home.welcome").replace("{site}", &site_name);
-        meta.description = text(&splash["slogan"]);
+    }
+    if let Some(words) = splash.or(intro) {
+        meta.description = text(&words["slogan"]);
     }
     describe_subject(&mut meta, subject);
     if meta.heading.is_empty() {
@@ -176,6 +189,11 @@ fn subject(resolved: &Value) -> Option<(&'static str, &Value)> {
 /// `/posts/+12` and `/posts/12/` all name `/posts/12`. A page that matched
 /// no pattern keeps the path it was asked at.
 fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> String {
+    // The site's address is its own: the page it shows guests there (the
+    // landing at /home) is the site's front page.
+    if path == "/" {
+        return path.to_owned();
+    }
     let Some(uri) = resolved["uri"].as_str().filter(|u| u.starts_with('/')) else {
         return path.to_owned();
     };

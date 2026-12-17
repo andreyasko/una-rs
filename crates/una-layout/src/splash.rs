@@ -26,7 +26,7 @@ pub struct SplashText {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct SplashSettings {
-    /// Guests opening the home page on the web see the splash instead.
+    /// Guests opening `/` on the web see the splash before the home page.
     pub web: bool,
     /// The same, in the iOS and Android apps.
     pub native: bool,
@@ -45,7 +45,9 @@ pub struct SplashSettings {
 impl Default for SplashSettings {
     fn default() -> Self {
         Self {
-            web: true,
+            // A stage before the home page: the web's landing is the /home
+            // page, built in the Pages builder.
+            web: false,
             native: true,
             title: "Connect. Share. Create.".into(),
             // UNA's default site description, which its splash shows under the title.

@@ -119,7 +119,7 @@ export async function memberApp(ctx) {
     await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 5`);
     {
         const home = `[data-ui="member-page"] .member-main [data-ui="feed"]`;
-        check(S, 'a member’s home is the layout’s home with their feed', (await js(`document.querySelector('[data-ui="member-page"]')?.dataset.uri`)) === '/' && (await count(`${home} [data-ui="feed-card"]`)) > 5, await count(`${home} [data-ui="feed-card"]`));
+        check(S, 'a member’s home is the layout’s home with their feed (this run gives members the feed at /)', (await js(`document.querySelector('[data-ui="member-page"]')?.dataset.uri`)) === '/feed' && (await count(`${home} [data-ui="feed-card"]`)) > 5, await count(`${home} [data-ui="feed-card"]`));
         const api1 = asked(/\/api\/v1\/(layout\/resolve|feeds\/|activities\/|feed-posts\/|content\/|profiles\/|me$)/, mark).map((r) => r.url.replace(/^.*\/api\/v1/, ''));
         check(S, 'the shell carried the page: the first view asks for no page, no feed and no item', api1.length === 0, api1);
         check(S, 'the header names who is signed in, and the page is named Home', (await text(`.account-name`)) === reader.name && (await text(`[data-ui="member-home"] h1`)) === words['menu.home'] && (await js(`document.title`)).startsWith(words['menu.home']), await js(`document.title`));
@@ -405,6 +405,6 @@ export async function memberApp(ctx) {
         await until(ui('feed-card'));
         await clearSession();
         await go('/');
-        check(S, 'signed out, the home is the guests’ again', await js(`!${ui('member-page')} && !!${ui('guest-home')}`), await js(`document.title`));
+        check(S, 'signed out, the home is the guests’ again', await js(`!${ui('member-page')} && !!(${ui('guest-home')} ?? ${ui('landing-intro')})`), await js(`document.title`));
     }
 }

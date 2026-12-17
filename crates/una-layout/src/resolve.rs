@@ -451,19 +451,11 @@ async fn resolve(
     let guest_pages_as_of = cache.guest_pages_as_of();
     let roles = viewer.roles();
     let pages = cache.pages();
-    let find = |parts: &[&str]| {
-        pages
-            .iter()
-            .cloned()
-            .filter_map(|p| {
-                let pattern = Pattern::parse(&p.uri).ok()?;
-                let captured = pattern.matches(parts)?;
-                Some((pattern.specificity(), p, captured))
-            })
-            .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
-            .map(|(_, p, captured)| (p, captured))
-    };
-    let (page, params, section) = match find(&parts) {
+    let find = |parts: &[&str]| find_page(&pages, parts);
+    let home = parts.is_empty().then(|| home_of(&state, &viewer));
+    let home_parts = home.as_deref().and_then(segments);
+    let found = find(&parts).or_else(|| home_parts.as_deref().and_then(find));
+    let (page, params, section) = match found {
         Some((page, params)) => (page, params, None),
         None => {
             let (parts, section) = profile_page(&state, path)
@@ -478,7 +470,7 @@ async fn resolve(
         return Err(Error::not_found("page").into());
     }
 
-    let splash = splash(&state, &viewer, &page.uri, query.platform);
+    let splash = splash(&state, &viewer, path, query.platform);
     let shown = shown_blocks(&cache, page.id, splash.is_some(), &roles, query.platform);
     let filling = Filling {
         viewer: &viewer,
@@ -523,14 +515,41 @@ async fn resolve(
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
 
-/// The splash a guest gets on the home page, if it is shown there.
+/// The page whose address matches `parts` most closely, with what its
+/// placeholders took.
+fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<String, String>)> {
+    pages
+        .iter()
+        .cloned()
+        .filter_map(|p| {
+            let pattern = Pattern::parse(&p.uri).ok()?;
+            let captured = pattern.matches(parts)?;
+            Some((pattern.specificity(), p, captured))
+        })
+        .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
+        .map(|(_, p, captured)| (p, captured))
+}
+
+/// The page `/` shows the viewer when no page has that address itself: the
+/// members' or the guests' home (`navigation`'s `member_home` and
+/// `guest_home`), answered at `/` as it is at its own address.
+fn home_of(state: &AppState, viewer: &MaybeViewer) -> String {
+    let navigation = state.settings().get::<crate::NavigationSettings>();
+    match viewer.0 {
+        Some(_) => navigation.member_home.clone(),
+        None => navigation.guest_home.clone(),
+    }
+}
+
+/// The splash a guest gets at `/` before the home page, if it is on for
+/// the platform: the stage a site shows first, as UNA's.
 fn splash(
     state: &AppState,
     viewer: &MaybeViewer,
-    uri: &str,
+    path: &str,
     platform: Platform,
 ) -> Option<crate::Splash> {
-    (viewer.0.is_none() && uri == "/")
+    (viewer.0.is_none() && path == "/")
         .then(|| state.settings().get::<crate::SplashSettings>())
         .filter(|s| s.shown_on(platform))
         .map(|s| crate::Splash::from((*s).clone()))
@@ -658,6 +677,7 @@ async fn fill(
     match kind(state, &row.kind) {
         None => return Ok(None),
         Some(Kind::Text) => block.data = Some(text_data(state, &row.params)),
+        Some(Kind::Intro) => block.data = Some(intro_data(state, viewer, &row.params)),
         Some(Kind::Menu) => {
             let menu = serde_json::from_value::<MenuParams>(row.params.clone())
                 .map_err(|e| Error::Internal(e.into()))?;
@@ -958,6 +978,35 @@ fn text_data(state: &AppState, params: &Value) -> Value {
     if let Some(Value::Object(translations)) = data.get_mut("translations") {
         for body in translations.values_mut() {
             *body = fill(body);
+        }
+    }
+    data
+}
+
+/// An intro's words with the site's name for `{site_title}`: plain text,
+/// which clients escape as they draw it. `signed_in` says to show a member
+/// the way to their dashboard where a guest has the sign-in form.
+fn intro_data(state: &AppState, viewer: &MaybeViewer, params: &Value) -> Value {
+    let site = state.settings().get::<una_kernel::SiteSettings>();
+    let fill = |v: &mut Value| {
+        if let Value::String(text) = v {
+            *text = text.replace("{site_title}", &site.name);
+        }
+    };
+    let mut data = params.clone();
+    for field in ["title", "slogan"] {
+        if let Some(v) = data.get_mut(field) {
+            fill(v);
+        }
+    }
+    data["signed_in"] = Value::Bool(viewer.0.is_some());
+    if let Some(Value::Object(translations)) = data.get_mut("translations") {
+        for text in translations.values_mut() {
+            for field in ["title", "slogan"] {
+                if let Some(v) = text.get_mut(field) {
+                    fill(v);
+                }
+            }
         }
     }
     data

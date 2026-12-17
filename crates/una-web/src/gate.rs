@@ -296,6 +296,9 @@ mod tests {
         .unwrap();
         for path in [
             "/",
+            "/home",
+            "/feed",
+            "/dashboard",
             "/updates",
             "/people",
             "/people/12",

@@ -1,0 +1,8 @@
+{
+  "words": {},
+  "block": {
+    "kind": "layout.form",
+    "title": "",
+    "data": { "name": "posts.new", "switch": null, "notice": null }
+  }
+}

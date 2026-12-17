@@ -51,6 +51,7 @@ import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
+import { Dashboard } from './dashboard';
 import { NotFound } from '../pages/not-found';
 import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
@@ -577,7 +578,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return b;
     };
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
-    const home = props.page.uri === '/';
+    // `/` is whichever page the site gives members there (the dashboard, the feed or the landing): the home, named by
+    // who is signed in, with the account beside it. At its own address the page is only itself.
+    const home = location.pathname === '/';
     // A feed post's page is its activity, which the stream keeps current and may take away.
     const live = about?.block.kind === 'timeline.feed_post' && about.shown ? (about.block.data as Activity) : undefined;
     if (live) {
@@ -831,6 +834,7 @@ function BlockView(props: {
             </div>
         );
     }
+    if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
     return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} basePath={location.pathname} /> : null;
 }

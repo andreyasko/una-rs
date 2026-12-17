@@ -4,7 +4,8 @@
  * phones have the bar at the bottom, and how much of the site's footer it
  * sees (`member_footer`, `guest_footer`: full, compact or off) and how wide its header is (`member_header`,
  * `guest_header`: contained or full). A grid of segmented controls, one per
- * screen and audience, rather than six selects, so the whole arrangement
+ * screen and audience, and the page each audience gets at `/` (`member_home`, `guest_home`: the dashboard, the
+ * feed or the landing), rather than six selects, so the whole arrangement
  * reads at a glance, as UNA's Designer sets a page type for visitors and
  * one for members. Every word is the catalog's (`form.navigation.*`).
  */
@@ -42,10 +43,24 @@ const headerOf = (value: Record<string, Json>, who: Audience): string => {
     return typeof stored === 'string' ? stored : who === 'member' ? 'full' : 'contained';
 };
 
+/** The page each audience gets at `/` by default (`NavigationSettings` in una-layout): members the dashboard, guests the landing. */
+const homeOf = (value: Record<string, Json>, who: Audience): string => {
+    const stored = value[`${who}_home`];
+    return typeof stored === 'string' ? stored : who === 'member' ? '/dashboard' : '/home';
+};
+
 export function NavArrangementEditor(props: { value: Record<string, Json>; onChange: (v: Record<string, Json>) => void }): JSX.Element {
     const set = (who: Audience, patch: Partial<Arrangement>) => props.onChange({ ...props.value, [who]: { ...arrangementOf(props.value, who), ...patch } });
     const footers = () => (['full', 'compact', 'none'] as const).map((value) => ({ value, label: t(`form.navigation.footer.${value}`) }));
     const headers = () => (['contained', 'full'] as const).map((value) => ({ value, label: t(`form.navigation.header.${value}`) }));
+    const homes = () =>
+        (
+            [
+                ['/dashboard', 'dashboard'],
+                ['/feed', 'feed'],
+                ['/home', 'landing'],
+            ] as const
+        ).map(([value, word]) => ({ value, label: t(`form.navigation.home.${word}`) }));
     const orientations = () => [
         { value: 'vertical', label: t('form.navigation.vertical') },
         { value: 'horizontal', label: t('form.navigation.horizontal') },
@@ -86,6 +101,18 @@ export function NavArrangementEditor(props: { value: Record<string, Json>; onCha
                         />
                     )}
                 </For>
+                <span class="nav-arrangement-screen">{t('form.navigation.home')}</span>
+                <For each={AUDIENCES}>
+                    {(who) => (
+                        <Segmented
+                            label={`${t(`form.navigation.${who}`)}: ${t('form.navigation.home')}`}
+                            ui={`nav-arrangement-${who}-home`}
+                            options={homes()}
+                            value={homeOf(props.value, who)}
+                            onValueChange={(v) => props.onChange({ ...props.value, [`${who}_home`]: v })}
+                        />
+                    )}
+                </For>
                 <span class="nav-arrangement-screen">{t('form.navigation.header')}</span>
                 <For each={AUDIENCES}>
                     {(who) => (
@@ -112,6 +139,7 @@ export function NavArrangementEditor(props: { value: Record<string, Json>; onCha
                 </For>
             </div>
             <p class="muted small">{t('form.navigation.phone_bar.help')}</p>
+            <p class="muted small">{t('form.navigation.home.help')}</p>
             <p class="muted small">{t('form.navigation.header.help')}</p>
             <p class="muted small">{t('form.navigation.footer.help')}</p>
         </fieldset>

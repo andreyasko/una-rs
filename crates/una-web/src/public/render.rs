@@ -23,6 +23,8 @@ use una_kernel::ProfileTypes;
 /// The app's registry (`web/src/blocks/registry.ts`) names the same.
 pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("layout.text", "text"),
+    ("layout.intro", "intro"),
+    ("layout.form", "form"),
     (SPLASH, "splash"),
     ("posts.view", "post"),
     ("posts.list", "post_list"),
@@ -66,9 +68,17 @@ pub(crate) const SUBJECTS: &[&str] = &[
 ];
 
 /// Renderers that draw the page's own `<h1>` (the thing it is about, or the
-/// splash). A page with none of them has its first block title as the `<h1>`.
-pub(crate) const OWN_HEADING: &[&str] =
-    &["splash", "post", "discussion", "profile", "group", "media"];
+/// splash or a landing's intro). A page with none of them has its first
+/// block title as the `<h1>`.
+pub(crate) const OWN_HEADING: &[&str] = &[
+    "splash",
+    "intro",
+    "post",
+    "discussion",
+    "profile",
+    "group",
+    "media",
+];
 
 /// Every template, by name: the blocks' and what they share.
 pub(crate) const TEMPLATES: &[(&str, &str)] = &[
@@ -110,6 +120,8 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("feed", include_str!("../../templates/blocks/feed.html")),
     ("group", include_str!("../../templates/blocks/group.html")),
     ("media", include_str!("../../templates/blocks/media.html")),
+    ("form", include_str!("../../templates/blocks/form.html")),
+    ("intro", include_str!("../../templates/blocks/intro.html")),
     (
         "media_list",
         include_str!("../../templates/blocks/media_list.html"),
@@ -290,6 +302,10 @@ impl Renderer {
         env.add_function("item_href", |kind: JValue, id: JValue| {
             item_href(&text(&kind), &text(&id))
         });
+        let words = translate.clone();
+        env.add_function("notice", move |n: JValue| {
+            minijinja::Value::from_safe_string(notice(&n, &*words))
+        });
         env.add_function("media_src", |m: JValue, size: &str| media_src(&m, size));
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
@@ -352,6 +368,42 @@ impl Renderer {
         Ok(template
             .render(minijinja::context! { meta => JValue::from(minijinja::value::Serde(meta)) })?)
     }
+}
+
+/// Where the web app has a page another client names otherwise: NEO's
+/// `/register` and `/login` are its `/sign-up` and `/sign-in`. The twin of
+/// `webPath` in web/src/blocks/form.tsx.
+pub(crate) fn web_path(path: &str) -> &str {
+    match path {
+        "/register" => "/sign-up",
+        "/login" => "/sign-in",
+        other => other,
+    }
+}
+
+/// A form's notice (`FormNotice`) as HTML: its words with each `{name}`
+/// a link to the page it names, every part escaped.
+fn notice(n: &JValue, words: &(dyn Fn(&str) -> Option<String> + Send + Sync)) -> String {
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let attr = |v: &JValue, name: &str| text(&v.get_attr(name).unwrap_or_default());
+    let key = attr(n, "key");
+    let mut html = escape(&words(&key).unwrap_or(key));
+    let links = n.get_attr("links").unwrap_or_default();
+    for link in links.try_iter().into_iter().flatten() {
+        let label = attr(&link, "label_key");
+        let anchor = format!(
+            "<a href=\"{}\">{}</a>",
+            escape(web_path(&attr(&link, "path"))),
+            escape(&words(&label).unwrap_or(label)),
+        );
+        html = html.replace(&format!("{{{}}}", escape(&attr(&link, "name"))), &anchor);
+    }
+    html
 }
 
 fn text(value: &JValue) -> String {

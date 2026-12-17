@@ -45,6 +45,19 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 .profile-header .about { white-space: pre-line; }
 .splash .lead { font-size: var(--text-l); color: var(--muted); }
 .splash .actions { justify-content: flex-start; }
+.intro { display: grid; gap: var(--space-3); align-content: center; min-block-size: 100%; padding-block: var(--space-6); }
+.intro h1 { margin: 0; font-size: clamp(2rem, 1.2rem + 3vw, 3.25rem); line-height: 1.1; text-wrap: balance; }
+.intro .lead { margin: 0; max-inline-size: 36rem; font-size: var(--text-l); color: var(--muted); text-wrap: pretty; }
+.intro .actions { justify-content: flex-start; }
+.intro-art { inline-size: 12rem; block-size: 12rem; }
+.intro-art .tone-muted { fill: var(--surface-2); }
+.intro-art .tone-primary { fill: var(--accent); }
+.intro-art .tone-accent { fill: var(--accent-200); }
+.intro-art .tone-strong { fill: var(--accent-800); }
+.sign-in-form { gap: var(--space-3); }
+.sign-in-form h2 { margin: 0; }
+.sign-in-form p { margin: 0; }
+.sign-in-form .forgot { justify-self: end; margin-block-start: calc(-1 * var(--space-2)); }
 /* Rich text: the sanitized `*_html` of a text block, a post, a discussion, a message, and the composer that writes it
    (una_content::html keeps p, br, b/strong, i/em, u, s/del, a, ul, ol, li, blockquote, code, pre, h2-h4, hr). One
    style wherever it is drawn, so what is written reads the same where it is read. Plain text (`.text`) keeps its

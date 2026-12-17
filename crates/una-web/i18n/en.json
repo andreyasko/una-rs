@@ -959,6 +959,8 @@
     "web.nav.menu": "Menu",
     "web.nav.more": "More",
     "web.nav.more_current": "the page you’re on is here",
+    "web.nav.width": "Sidebar width",
+    "web.nav.width_hint": "Drag to resize, click to show icons only",
     "web.palette.actions": "Actions",
     "web.palette.count": "{count, plural, one {# result} other {# results}}",
     "web.palette.empty": "Nothing matches “{query}”.",

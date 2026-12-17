@@ -3,8 +3,9 @@
  * /layout/navigation`), in the slot the frame asks for:
  *
  * - `rail`: the rail menu's items beside the page, icons and labels, with
- *   their counts and the current one marked; a button folds it to icons,
- *   which this browser remembers. Tablets and Studio get the icons alone:
+ *   their counts and the current one marked; a button or a press on its
+ *   edge folds it to icons, and a drag on its edge sets its width
+ *   (rail-edge.tsx), which this browser remembers. Tablets and Studio get the icons alone:
  *   Studio's own rail of areas sits beside it, so the app's sections stay
  *   one press away there and keep their meaning (docs/web-frame.md).
  * - `bar`: phones. The bar menu's first `bar_items` items and More, a sheet
@@ -57,6 +58,15 @@ addEventListener('click', (e) => stale() && e.target instanceof Element && e.tar
 
 // One attempt per press: a sheet whose code didn't come stays closed, says so, and the next press asks again.
 const moreCode = pressed(() => import('./more'));
+// The sidebar's edge (rail-edge.tsx) in a chunk of its own, asked for when the sidebar is drawn: the navigation's chunk
+// is in every first view's budget, and the edge only draws over the sidebar's border, so nothing moves when it comes.
+const edgeCode = pressed(() => import('./rail-edge'));
+
+/** Folds the sidebar to its icons, or unfolds it, as this browser will remember. */
+function fold(next: boolean) {
+    setFolded(next);
+    remember('una.rail', next ? 'icons' : null);
+}
 
 /** Studio, as the last item, for those who may open it. */
 const STUDIO: NavLink = { id: 'studio', label: 'Studio', label_key: 'menu.studio', icon: 'wrench', target: { type: 'action', action: 'studio' } } as NavLink;
@@ -106,7 +116,7 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
     );
 }
 
-/** The rail's rows: vertical capsule tabs, words alone until hovered, under the mark that slides to the page shown. */
+/** The rail's rows: vertical capsule tabs, words alone until hovered, the page shown's fill crossfading in (nav.css). */
 export const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
 
 /**
@@ -118,8 +128,9 @@ function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     const location = useLocation();
     const iconOnly = () => folded() || location.pathname.startsWith('/studio');
+    void edgeCode.get().catch(() => {});
     return (
-        <nav class="rail" id="rail" data-ui="rail" data-vt-nav data-vt-indicator="chip" aria-label={t('web.nav.sections')}>
+        <nav class="rail" id="rail" data-ui="rail" data-vt-nav data-vt-indicator="none" aria-label={t('web.nav.sections')}>
             <Show when={props.head}>
                 <div class="rail-head">{props.head}</div>
             </Show>
@@ -135,11 +146,7 @@ function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
                     aria-controls="rail"
                     aria-expanded={folded() ? 'false' : 'true'}
                     title={folded() ? t('web.nav.expand') : undefined}
-                    onClick={() => {
-                        const next = !folded();
-                        setFolded(next);
-                        remember('una.rail', next ? 'icons' : null);
-                    }}
+                    onClick={() => fold(!folded())}
                 >
                     <span class="nav-icon">
                         <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
@@ -147,6 +154,7 @@ function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
                     <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
                 </button>
             </div>
+            {edgeCode.mod()?.Edge({ t, folded, fold, remember })}
         </nav>
     );
 }

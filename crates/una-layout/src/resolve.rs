@@ -452,9 +452,12 @@ async fn resolve(
     let roles = viewer.roles();
     let pages = cache.pages();
     let find = |parts: &[&str]| find_page(&pages, parts);
-    let home = parts.is_empty().then(|| home_of(&state, &viewer));
-    let home_parts = home.as_deref().and_then(segments);
-    let found = find(&parts).or_else(|| home_parts.as_deref().and_then(find));
+    let found = find(&parts).or_else(|| {
+        parts
+            .is_empty()
+            .then(|| home_page(&state, &viewer, &roles, &pages))
+            .flatten()
+    });
     let (page, params, section) = match found {
         Some((page, params)) => (page, params, None),
         None => {
@@ -531,14 +534,26 @@ fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<Str
 }
 
 /// The page `/` shows the viewer when no page has that address itself: the
-/// members' or the guests' home (`navigation`'s `member_home` and
-/// `guest_home`), answered at `/` as it is at its own address.
-fn home_of(state: &AppState, viewer: &MaybeViewer) -> String {
+/// members' home (`navigation`'s `member_home`) for whoever is signed in,
+/// or the guests' (`guest_home`), answered at `/` as at its own address. A
+/// signed-in viewer the members' home doesn't let in (an account whose
+/// email isn't confirmed yet holds no member role) gets the guests' home,
+/// not a page that isn't there.
+fn home_page(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    roles: &una_acl::RoleSet,
+    pages: &[PageRow],
+) -> Option<(PageRow, BTreeMap<String, String>)> {
     let navigation = state.settings().get::<crate::NavigationSettings>();
-    match viewer.0 {
-        Some(_) => navigation.member_home.clone(),
-        None => navigation.guest_home.clone(),
-    }
+    let homes = match viewer.0 {
+        Some(_) => vec![&navigation.member_home, &navigation.guest_home],
+        None => vec![&navigation.guest_home],
+    };
+    homes
+        .into_iter()
+        .filter_map(|home| find_page(pages, &segments(home)?))
+        .find(|(page, _)| allows(page.visible_to.as_deref(), roles))
 }
 
 /// The splash a guest gets at `/` before the home page, if it is on for

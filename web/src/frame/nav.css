@@ -27,10 +27,8 @@
 .rail { flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-2); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
 /* The sidebar's head: the site, where the top bar would have it; its mark alone when the sidebar is icons alone. */
-.rail-head { display: flex; align-items: center; min-block-size: var(--control-md); padding-inline: var(--space-2); flex: none; }
+.rail-head { display: flex; align-items: center; min-block-size: var(--control-md); padding-inline: var(--space-2); flex: none; overflow: hidden; }
 .rail-head .brand { margin: 0; min-inline-size: 0; }
-.shell:is([data-folded], [data-studio]) .rail .rail-head { justify-content: center; padding-inline: 0; }
-.shell:is([data-folded], [data-studio]) .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-brand-logo] .shell:is([data-folded], [data-studio]) .rail .brand-mark { inline-size: 40px; }
 /* The tools at its foot (search, display, notifications, the account): rows like the menu's, the account's face as its icon. */
 .rail-foot .avatar { inline-size: var(--avatar-2xs); block-size: var(--avatar-2xs); font-size: 10px; }
@@ -50,9 +48,26 @@
 @media (hover: hover) {
     .rail .rail-foot .u-tab.rail-toggle:hover { color: var(--control-text-hover); }
 }
-/* Icons alone: folded by choice, on tablets, and in Studio, whose own rail of areas sits beside it. Their words stay for screen readers. */
-.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
-.shell:is([data-folded], [data-studio]) .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+/*
+ * Icons alone: folded by choice, and in Studio, whose own rail of areas sits beside it. The rows keep their padding,
+ * which puts each icon where it is when the sidebar is wide, so folding and unfolding move nothing but the edge: the
+ * column's width glides, the words narrowing to nothing (their ellipsis) and fading out, or back in once there is
+ * room. Faded, the words stay for screen readers; the row's title says them on hover.
+ */
+/* Folded, each row is a square, centred: the rail's sides are half of what the row leaves of it, and the row's start
+   puts its icon in the middle (every icon in a box of the rows' icon size). The site's mark keeps its place. */
+.rail .nav-icon { min-inline-size: var(--tab-icon, 20px); }
+.shell:is([data-folded], [data-studio]) .rail { --rail-side: calc((var(--rail-icons) - var(--control-md)) / 2); padding-inline: var(--rail-side); }
+.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { padding-inline: calc((var(--control-md) - var(--tab-icon, 20px)) / 2 - 1px) 0; }
+.shell:is([data-folded], [data-studio]) .rail .rail-head { padding-inline: calc((var(--rail-icons) - 32px) / 2 - var(--rail-side)) 0; }
+.shell:is([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { opacity: 0; }
+.rail :is(.nav-label, .brand-name) { transition: opacity 120ms ease; }
+.shell:not([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { transition: opacity 180ms ease 100ms; }
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .shell[data-layout='rail']:not([data-resizing]) { transition: grid-template-columns 280ms cubic-bezier(0.32, 0.72, 0, 1); }
+    :root:not([data-motion='reduce']) .shell[data-layout='rail']:not([data-resizing]) > .rail { transition: inline-size 280ms cubic-bezier(0.32, 0.72, 0, 1); }
+}
+:root[data-motion='reduce'] .rail :is(.nav-label, .brand-name) { transition: none; }
 .shell[data-studio] .rail-toggle { display: none; }
 @media (max-width: 1023px) {
     .rail .rail-head { justify-content: center; padding-inline: 0; }
@@ -63,6 +78,43 @@
     /* The rail is icons alone here, nothing to fold. */
     .rail .u-tab.rail-toggle { display: none; }
 }
+/* The sidebar's menu and the drawer's: no sliding mark, the chosen row's fill crossfades in place (/ui/tabs's lab,
+   "Crossfade, no slide"). */
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .rail-items.u-tabs .u-tab { transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out; }
+}
+
+/*
+ * The sidebar's edge (rail-edge.tsx): 8 px along its edge, which a press folds or unfolds and a drag resizes. On
+ * hover a 2 px accent line over its edge line, brightest where the pointer is and fading out 160 px above and below it.
+ */
+.rail-edge {
+    --edge-y: 50%;
+    position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; inline-size: 8px;
+    cursor: col-resize; touch-action: none; user-select: none; outline: none;
+}
+.shell[data-folded] .rail-edge { cursor: e-resize; }
+[dir='rtl'] .shell[data-folded] .rail-edge { cursor: w-resize; }
+.rail-edge::after {
+    content: ''; position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: 2px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent calc(var(--edge-y) - 160px), var(--accent) var(--edge-y), transparent calc(var(--edge-y) + 160px));
+    opacity: 0; transition: opacity 150ms ease;
+}
+@media (hover: hover) {
+    .rail-edge:hover::after { opacity: 1; transition-delay: 80ms; }
+}
+.rail-edge:focus-visible::after { --edge-y: 50%; opacity: 1; background: var(--focus); }
+.shell[data-resizing] .rail-edge::after { opacity: 1; transition: none; }
+/* While it is dragged: the pointer keeps its look over the page, and no text is chosen on the way. */
+:root:has(.shell[data-resizing]) { cursor: col-resize; user-select: none; }
+:root:has(.shell[data-resizing]) .rail-edge { cursor: col-resize; }
+/* Only where the sidebar can be wide: not on tablets, nor in Studio, nor under a finger. */
+.shell[data-studio] .rail-edge { display: none; }
+@media (max-width: 1023px), (pointer: coarse) {
+    .rail-edge { display: none; }
+}
+:root[data-motion='reduce'] .rail-edge::after { transition: none; }
+
 /* The fold's arrow points at the rail, which right-to-left puts on the right. */
 [dir='rtl'] .rail-toggle .icon { scale: -1 1; }
 

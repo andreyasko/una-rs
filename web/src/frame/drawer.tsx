@@ -18,7 +18,7 @@ export function Drawer(props: { open: boolean; brand: JSX.Element; finalFocus: H
     return (
         <Root open={props.open} title={t('web.nav.sections')} hiddenTitle closeLabel={t('web.close')} finalFocus={props.finalFocus} onOpenChange={props.onOpenChange}>
             <div class="rail-head">{props.brand}</div>
-            <nav class="drawer-nav" data-ui="drawer-nav" data-vt-nav data-vt-indicator="chip" aria-label={t('web.nav.sections')}>
+            <nav class="drawer-nav" data-ui="drawer-nav" data-vt-nav data-vt-indicator="none" aria-label={t('web.nav.sections')}>
                 <div class="u-tabs rail-items" data-vt-indicator-host="" {...RAIL_TABS}>
                     <For each={items()}>{(link) => <Item link={link} tab onClick={() => props.onOpenChange(false)} />}</For>
                 </div>

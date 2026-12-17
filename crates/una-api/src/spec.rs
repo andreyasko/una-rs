@@ -757,6 +757,7 @@ fn block_data(doc: &mut Value, blocks: &[BlockSpec]) {
             json!({ "type": "array", "items": schema_ref("MenuItem") }),
         ),
         ("layout.text".to_owned(), schema_ref("TextBlockData")),
+        ("layout.intro".to_owned(), schema_ref("IntroBlockData")),
     ];
     for block in blocks {
         let answer = &doc["paths"][block.endpoint]["get"]["responses"]["200"]["content"]["application/json"]
@@ -774,6 +775,23 @@ fn block_data(doc: &mut Value, blocks: &[BlockSpec]) {
         "properties": {
             "body_html": { "type": "string" },
             "translations": { "type": "object", "additionalProperties": { "type": "string" } },
+        },
+    });
+    let words = json!({
+        "type": "object",
+        "required": ["title", "slogan"],
+        "properties": { "title": { "type": "string" }, "slogan": { "type": "string" } },
+    });
+    schemas["IntroBlockData"] = json!({
+        "type": "object",
+        "description": "A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
+        "required": ["title", "slogan", "illustration", "signed_in"],
+        "properties": {
+            "title": { "type": "string" },
+            "slogan": { "type": "string" },
+            "illustration": { "type": "boolean" },
+            "signed_in": { "type": "boolean" },
+            "translations": { "type": "object", "additionalProperties": words },
         },
     });
     let mut members = Vec::new();

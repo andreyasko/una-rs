@@ -1,0 +1,6 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "intro", "canvas") %}<div class="intro" data-ui="landing-intro">
+{% if d.illustration %}<svg class="intro-art" viewBox="0 0 200 200" aria-hidden="true"><rect class="tone-muted" x="4" y="4" width="92" height="92" rx="24"/><circle class="tone-primary" cx="50" cy="50" r="26"/><path class="tone-accent" d="M104 96V4A92 92 0 0 1 196 96Z"/><circle class="tone-strong" cx="180" cy="20" r="12"/><path class="tone-strong" d="M4 104A46 46 0 0 0 96 104Z"/><path class="tone-muted" d="M4 196A46 46 0 0 1 96 196Z"/><path class="tone-muted" fill-rule="evenodd" d="M104 150a46 46 0 1 0 92 0a46 46 0 1 0-92 0ZM120 150a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z"/><circle class="tone-primary" cx="150" cy="150" r="16"/></svg>{% endif %}
+<h1>{{ d.title }}</h1>{% if d.slogan %}<p class="lead">{{ d.slogan }}</p>{% endif %}
+{% if d.signed_in %}<p class="actions"><a class="button primary" href="/dashboard" data-ui="landing-dashboard">{{ t("menu.dashboard") }}</a></p>{% endif %}</div>{% endcall %}

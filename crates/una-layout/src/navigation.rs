@@ -153,6 +153,11 @@ pub struct NavigationSettings {
     pub member_header: HeaderWidth,
     /// How far the top bar's content spreads for guests.
     pub guest_header: HeaderWidth,
+    /// The page `/` shows members, by its address (`/dashboard`, `/feed`,
+    /// `/home`). Opened at its own address it is the same page.
+    pub member_home: String,
+    /// The page `/` shows guests: the landing (`/home`) by default.
+    pub guest_home: String,
 }
 
 impl Default for NavigationSettings {
@@ -170,6 +175,8 @@ impl Default for NavigationSettings {
             guest_footer: FooterStyle::Full,
             member_header: HeaderWidth::Full,
             guest_header: HeaderWidth::Contained,
+            member_home: "/dashboard".to_owned(),
+            guest_home: "/home".to_owned(),
         }
     }
 }
@@ -177,6 +184,20 @@ impl Default for NavigationSettings {
 /// Most items a phone bar holds besides More: five tabs and More is as
 /// many as fit 320 px with their labels.
 pub const MAX_BAR_ITEMS: u8 = 5;
+
+/// A page's own address that `/` can show: not `/` itself, and no
+/// placeholders, which only a path could fill.
+pub(crate) fn valid_home(path: &str) -> bool {
+    path.len() <= 200
+        && path.len() > 1
+        && path.starts_with('/')
+        && !path.ends_with('/')
+        && path[1..].split('/').all(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
 
 pub(crate) fn valid_menu_name(name: &str) -> bool {
     (1..=48).contains(&name.len())
@@ -207,6 +228,18 @@ impl SettingsGroup for NavigationSettings {
                 ));
             }
         }
+        for (field, path) in [
+            ("member_home", &self.member_home),
+            ("guest_home", &self.guest_home),
+        ] {
+            if !valid_home(path) {
+                errors.push(FieldError::new(
+                    field,
+                    "invalid_path",
+                    "Use a page's address, such as /home or /dashboard.",
+                ));
+            }
+        }
         if !(1..=MAX_BAR_ITEMS).contains(&self.bar_items) {
             errors.push(FieldError::new(
                 "bar_items",
@@ -223,7 +256,8 @@ impl SettingsGroup for NavigationSettings {
 }
 
 /// `PUT /admin/settings/navigation`'s check of what `validate` can't see:
-/// each menu it names anew must exist (`unknown_menu`), as UNA's
+/// each page it names anew for `/` must exist (`unknown_page`), and each
+/// menu it names anew too (`unknown_menu`), as UNA's
 /// `sys_api_menu_top` is a choice of the menus there are, so a typo
 /// doesn't empty the rail for everyone. A name kept from before is left
 /// alone: a menu deleted since leaves its slot empty (or the bar showing
@@ -235,6 +269,18 @@ pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, R
             return Ok(());
         };
         let stored = state.settings().get::<NavigationSettings>();
+        // The page `/` shows each audience must be one there is, by its own
+        // address; a page deleted since leaves `/` not found until it's set.
+        let pages = state.ext::<crate::cache::LayoutCache>().pages();
+        let mut errors: Vec<FieldError> = [
+            ("member_home", &given.member_home, &stored.member_home),
+            ("guest_home", &given.guest_home, &stored.guest_home),
+        ]
+        .into_iter()
+        .filter(|(_, path, before)| path != before && valid_home(path))
+        .filter(|(_, path, _)| !pages.iter().any(|p| &p.uri == *path))
+        .map(|(field, _, _)| FieldError::new(field, "unknown_page", "No page has this address."))
+        .collect();
         let named: Vec<(&str, &String)> = [
             ("rail_menu", &given.rail_menu, &stored.rail_menu),
             ("guest_menu", &given.guest_menu, &stored.guest_menu),
@@ -246,23 +292,23 @@ pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, R
         .filter(|(_, name, before)| name != before && valid_menu_name(name))
         .map(|(field, name, _)| (field, name))
         .collect();
-        if named.is_empty() {
-            return Ok(());
+        if !named.is_empty() {
+            let names: Vec<String> = named.iter().map(|(_, n)| (*n).clone()).collect();
+            let found = sqlx::query_scalar!(
+                "SELECT name FROM menus WHERE name = ANY($1) AND kind = 'links'",
+                &names
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            errors.extend(
+                named
+                    .into_iter()
+                    .filter(|(_, name)| !found.contains(name))
+                    .map(|(field, _)| {
+                        FieldError::new(field, "unknown_menu", "No menu of links has this name.")
+                    }),
+            );
         }
-        let names: Vec<String> = named.iter().map(|(_, n)| (*n).clone()).collect();
-        let found = sqlx::query_scalar!(
-            "SELECT name FROM menus WHERE name = ANY($1) AND kind = 'links'",
-            &names
-        )
-        .fetch_all(state.db().rw())
-        .await?;
-        let errors: Vec<FieldError> = named
-            .into_iter()
-            .filter(|(_, name)| !found.contains(name))
-            .map(|(field, _)| {
-                FieldError::new(field, "unknown_menu", "No menu of links has this name.")
-            })
-            .collect();
         if errors.is_empty() {
             Ok(())
         } else {

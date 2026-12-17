@@ -11753,7 +11753,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -12754,6 +12754,19 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
+        IntroBlockData: {
+            title: string;
+            slogan: string;
+            illustration: boolean;
+            signed_in: boolean;
+            translations?: {
+                [key: string]: {
+                    title: string;
+                    slogan: string;
+                };
+            };
+        };
         AgentsChatBlock: {
             id: components["schemas"]["Id"];
             /**
@@ -13498,6 +13511,40 @@ export interface components {
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
             data: components["schemas"]["Form"] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+        };
+        LayoutIntroBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "layout.intro";
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["IntroBlockData"] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];

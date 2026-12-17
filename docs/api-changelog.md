@@ -15,6 +15,24 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: `/` is a page per audience. `resolvePage` at `/` answers the
+  page the settings group `navigation` names for the viewer's audience
+  (`guest_home`, `/home` by default; `member_home`, `/dashboard` by
+  default; a page's own address, checked against the pages there are,
+  `unknown_page`), with that page's own `uri`. The page at each address is
+  the same page however it is reached, so a member opening `/home` gets the
+  landing. The starting site's feed home moved from `/` to `/feed`, with a
+  Feed item after Home in the rail's and the phone bar's menus for members,
+  and the new `/home` holds the landing.
+- New: the `layout.intro` block (`IntroBlockData`), a landing's title,
+  slogan and illustration, plain text with `{site_title}` filled in, their
+  `translations` by locale, and `signed_in`: a member is shown the way to
+  their dashboard where a guest has the page's sign-in form.
+- Changed: the splash is a stage before the home page. The settings group
+  `splash` has `web` off by default (a site that had it on was turned off;
+  its words went to the landing's intro) and `native` on; where it is on,
+  `splash` is answered at `/` only, beside the sign-in form of the page `/`
+  shows guests.
 - New: the header's width. `getNavigation` answers `header_width`
   (`HeaderWidth`: `full` or `contained`, a 1280 px column in the middle),
   as the viewer's audience has it. The settings group `navigation` takes

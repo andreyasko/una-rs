@@ -1,0 +1,15 @@
+{
+  "words": {
+    "menu.dashboard": "Dashboard"
+  },
+  "block": {
+    "kind": "layout.intro",
+    "title": "",
+    "data": {
+      "title": "Connect. Share. Create.",
+      "slogan": "",
+      "illustration": false,
+      "signed_in": true
+    }
+  }
+}

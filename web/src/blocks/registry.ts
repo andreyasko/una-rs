@@ -16,7 +16,9 @@ import { Discussion } from './discussion';
 import { DiscussionList } from './discussion_list';
 import { EventList } from './event_list';
 import { Feed } from './feed';
+import { Form } from './form';
 import { Group } from './group';
+import { Intro } from './intro';
 import { Media } from './media';
 import { MediaList } from './media_list';
 import { Post } from './post';
@@ -32,6 +34,8 @@ export const SPLASH = 'layout.splash';
 
 export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'layout.text': Text,
+    'layout.intro': Intro,
+    'layout.form': Form,
     'layout.splash': Splash,
     'posts.view': Post,
     'posts.list': PostList,

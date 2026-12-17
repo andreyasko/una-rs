@@ -257,7 +257,7 @@ function GroupForm(props: {
     const formSchema = (): JsonSchema => {
         const schema = (props.group.schema ?? {}) as JsonSchema;
         if (!arranged() || !schema.properties) return schema;
-        const { member: _m, guest: _g, member_footer: _mf, guest_footer: _gf, member_header: _mh, guest_header: _gh, ...rest } = schema.properties;
+        const { member: _m, guest: _g, member_footer: _mf, guest_footer: _gf, member_header: _mh, guest_header: _gh, member_home: _mo, guest_home: _go, ...rest } = schema.properties;
         return { ...schema, properties: rest };
     };
     const stageDraft = async (form: FormData) => {

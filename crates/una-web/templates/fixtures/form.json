@@ -1,0 +1,33 @@
+{
+  "words": {
+    "page.sign_in": "Sign in",
+    "web.sign_in.lead": "Enter your details to continue.",
+    "form.identity.email": "Email",
+    "web.sign_in.password": "Password",
+    "form.identity.login.password.link": "Forgot password?",
+    "menu.sign_in": "Sign in",
+    "form.identity.login.switch": "Don't have an account? {sign_up}",
+    "form.identity.login.switch.sign_up": "Sign up",
+    "form.identity.login.notice": "By logging in, you agree to the {terms} and {privacy}.",
+    "form.identity.notice.terms": "Terms",
+    "form.identity.notice.privacy": "Privacy <policy>"
+  },
+  "block": {
+    "kind": "layout.form",
+    "title": "",
+    "data": {
+      "name": "identity.login",
+      "switch": {
+        "key": "form.identity.login.switch",
+        "links": [{ "name": "sign_up", "path": "/register", "label_key": "form.identity.login.switch.sign_up" }]
+      },
+      "notice": {
+        "key": "form.identity.login.notice",
+        "links": [
+          { "name": "terms", "path": "/terms", "label_key": "form.identity.notice.terms" },
+          { "name": "privacy", "path": "/privacy", "label_key": "form.identity.notice.privacy" }
+        ]
+      }
+    }
+  }
+}

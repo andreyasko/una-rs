@@ -488,6 +488,37 @@ the rail and the phone bar.
   Since 15 December they are the footer's and the account menu's, as UNA's
   and NEO's (below, "The footer").
 
+### The root page
+
+`/` is a page per audience, as Vercel's and Expo's root (17 December): guests
+get the landing at `/home`, members the page Studio names for them (Studio,
+Structure, Navigation, "Page at /": the dashboard by default, or the feed, or
+the landing). una-rs resolves `/` to that page (`navigation`'s `guest_home`
+and `member_home`), and every page is the same at its own address, so a
+member can open `/home` too, and anyone may link to `/dashboard` or `/feed`.
+
+- **The landing is a page like any other**, built in the Pages builder, not
+  a Designer snippet as UNA's splash is: an Intro block (`layout.intro`: the
+  picture of shapes NEO's splash has, the title and the slogan, in the
+  viewer's language) beside the sign-in form block (`layout.form` of
+  `identity.login`), on a wide page whose sidebar falls below the intro on
+  phones. A member sees a Dashboard button under the intro, where a guest
+  has the form, which is shown to guests only.
+- **The sign-in form posts**: una-rs renders it with `method="post"`, so a
+  submit before the app has taken the page over never puts the password in a
+  URL. The app signs in from the block, asks for the authenticator code when
+  the account has two-factor on (its code step loads then), and goes to `/`.
+- **The splash is a stage before the home page**, off on the web by default
+  and on in the apps; where it is on it is answered at `/` only, with the
+  sign-in form behind it, as before.
+- **Members' `/` is their home in the member app**: whichever page it is,
+  it has the account beside it (`pages/member-home.tsx`) and is named Home.
+  The dashboard's tiles (`member/dashboard.tsx`) lead to each count's page.
+- **The browser check** (`E2E_ONLY=landing`) signs in on the landing's form,
+  opens `/home` as a member, and checks the dashboard default; the rest of
+  the run gives members the feed at `/`, which its scenarios were written
+  for (`scripts/e2e-server.sh`).
+
 ### The main navigation
 
 The app's sections will grow with stage 4 (feed, notifications, messages,

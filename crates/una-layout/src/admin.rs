@@ -24,7 +24,7 @@ use crate::model::{
     check_title,
 };
 use crate::navigation::valid_menu_name;
-use crate::{Kind, MENU, MenuParams, TEXT, TextParams, kind};
+use crate::{INTRO, IntroParams, Kind, MENU, MenuParams, TEXT, TextParams, kind};
 
 /// Blocks a page holds at most.
 pub const MAX_BLOCKS: usize = 40;
@@ -81,6 +81,12 @@ async fn block_types(
             TEXT,
             "Text or HTML written in Studio.",
             serde_json::to_value(<TextParams as utoipa::PartialSchema>::schema())
+                .unwrap_or_default(),
+        ),
+        builtin(
+            INTRO,
+            "A landing's title, slogan and illustration, with a way in for members.",
+            serde_json::to_value(<IntroParams as utoipa::PartialSchema>::schema())
                 .unwrap_or_default(),
         ),
         builtin(
@@ -351,6 +357,7 @@ fn block_params(
             Value::Null
         }
         Some(Kind::Text) => text_params(block, &at, errors),
+        Some(Kind::Intro) => intro_params(block, &at, errors),
         Some(Kind::Menu) => menu_params(block, &at, errors),
         Some(Kind::Data(spec)) => data_params(spec, captures, block, &at, errors),
     }
@@ -435,6 +442,67 @@ fn text_params(
             Value::Null
         }
     }
+}
+
+/// Most characters of an intro's title and slogan, as the splash's.
+const MAX_INTRO_TITLE: usize = 120;
+const MAX_INTRO_SLOGAN: usize = 300;
+
+fn intro_params(
+    block: &BlockInput,
+    at: &impl Fn(&str) -> String,
+    errors: &mut Vec<FieldError>,
+) -> Value {
+    let intro = match serde_json::from_value::<IntroParams>(block.params.clone()) {
+        Ok(intro) => intro,
+        Err(e) => {
+            errors.push(FieldError::new(
+                at("params"),
+                "invalid_params",
+                e.to_string(),
+            ));
+            return Value::Null;
+        }
+    };
+    let before = errors.len();
+    let mut words = |field: String, title: &str, slogan: &str| {
+        if !(1..=MAX_INTRO_TITLE).contains(&title.trim().chars().count()) {
+            errors.push(FieldError::new(
+                at(&format!("params.{field}title")),
+                "invalid_length",
+                format!("1 to {MAX_INTRO_TITLE} characters."),
+            ));
+        }
+        if slogan.chars().count() > MAX_INTRO_SLOGAN {
+            errors.push(FieldError::new(
+                at(&format!("params.{field}slogan")),
+                "too_long",
+                format!("At most {MAX_INTRO_SLOGAN} characters."),
+            ));
+        }
+    };
+    words(String::new(), &intro.title, &intro.slogan);
+    for (locale, text) in &intro.translations {
+        words(format!("translations.{locale}."), &text.title, &text.slogan);
+    }
+    if intro.translations.len() > crate::MAX_TRANSLATIONS {
+        errors.push(FieldError::new(
+            at("params.translations"),
+            "too_many",
+            format!("At most {} languages.", crate::MAX_TRANSLATIONS),
+        ));
+    }
+    if !intro.translations.keys().all(|l| crate::valid_locale(l)) {
+        errors.push(FieldError::new(
+            at("params.translations"),
+            "invalid_locale",
+            "Name each language by its locale, such as `de` or `pt-BR`.",
+        ));
+    }
+    if errors.len() > before {
+        return Value::Null;
+    }
+    serde_json::to_value(intro).unwrap_or(Value::Null)
 }
 
 fn menu_params(

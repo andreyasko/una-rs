@@ -527,14 +527,15 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     let post = send(&app, &format!("/posts/{friends}"), &[("cookie", &cookie)]).await;
     let block = &post.data("una-first")["page"]["cells"][0]["blocks"][0];
     assert_eq!(block["error"]["status"], 404, "{block}");
-    // The app's own pages carry who is signed in and no page. The home,
-    // which guests get as HTML, carries the member's own: a member never
-    // sees the guests' splash, and their feed needs no request.
+    // The app's own pages carry who is signed in and no page. `/`, which
+    // guests get as the landing's HTML, carries the member's own page there
+    // (their dashboard): a member never sees the guests' landing at `/`, and
+    // their page needs no request.
     for path in ["/sign-in", "/"] {
         let page = send(&app, path, &[("cookie", &cookie)]).await;
         let first = page.data("una-first");
         if path == "/" {
-            assert_eq!(first["page"]["uri"], "/", "{first}");
+            assert_eq!(first["page"]["uri"], "/dashboard", "{first}");
             assert!(first["page"]["splash"].is_null(), "{first}");
         } else {
             assert!(first["page"].is_null(), "{path}");
@@ -642,7 +643,8 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
         ),
         ("/updates".to_owned(), "<p>Fed</p>".to_owned()),
         (format!("/feed-posts/{feed_post}"), "<p>Fed</p>".to_owned()),
-        ("/".to_owned(), "class=\"splash\"".to_owned()),
+        ("/".to_owned(), "data-ui=\"landing-intro\"".to_owned()),
+        ("/home".to_owned(), "data-ui=\"sign-in-form\"".to_owned()),
         ("/about".to_owned(), "class=\"block block-text\"".to_owned()),
     ] {
         let page = guest(&app, &path).await;

@@ -322,6 +322,7 @@
     "web.sign_in.already": "You're signed in already. Signing in again switches accounts.",
     "web.sign_in.code": "Authenticator code",
     "web.sign_in.code_help": "Enter the six-digit code from your authenticator app, or a recovery code.",
+    "web.sign_in.lead": "Enter your details to continue.",
     "web.sign_in.password": "Password",
     "web.sign_in.verify": "Verify",
     "web.sign_in.or": "or",

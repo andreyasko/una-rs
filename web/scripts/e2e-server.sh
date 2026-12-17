@@ -68,6 +68,14 @@ export UNA_MEDIA__LOCAL_PATH="$MEDIA"
 
 "$UNA_BIN" migrate >/dev/null
 "$UNA_BIN" seed --people 40 --follows 3 --posts 1 --groups 3 >/dev/null
+# Members get the feed at `/` here, which the member scenarios were written for; a site's default is their
+# dashboard, which the landing scenario (e2e.mjs) checks and sets back.
+HOME_SQL="INSERT INTO settings (key, value) VALUES ('navigation', '{\"member_home\": \"/feed\"}') ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value"
+if [[ "$PSQL" == docker* ]]; then
+    $PSQL -U una -d "$E2E_DB" -v ON_ERROR_STOP=1 -c "$HOME_SQL" >/dev/null
+else
+    $PSQL "$DB_URL" -v ON_ERROR_STOP=1 -c "$HOME_SQL" >/dev/null
+fi
 
 LOG="$(mktemp "${TMPDIR:-/tmp}/una-e2e-server.XXXXXX")"
 "$UNA_BIN" serve --with-worker >"$LOG" 2>&1 &

@@ -1,0 +1,7 @@
+<section class="block block-intro" data-kind="layout.intro" data-surface="canvas">
+  <div class="intro" data-ui="landing-intro">
+    <h1>
+      "Connect. Share. Create."
+    <p class="actions">
+      <a class="button primary" data-ui="landing-dashboard" href="/dashboard">
+        "Dashboard"

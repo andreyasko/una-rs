@@ -121,6 +121,9 @@ pub struct WebConfig {
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
+    "/home",
+    "/feed",
+    "/dashboard",
     "/updates",
     "/trends",
     "/people",

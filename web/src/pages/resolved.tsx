@@ -20,6 +20,7 @@ import { me } from '../app/session';
 import { Activity } from '../blocks/activity';
 import { Discussion } from '../blocks/discussion';
 import { Group } from '../blocks/group';
+import { Intro } from '../blocks/intro';
 import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
@@ -164,7 +165,7 @@ function heading(page: ResolvedPage): string {
 }
 
 /** Components that draw the page's own <h1>, as the server's OWN_HEADING (render.rs). */
-const OWN_HEADING = new Set<unknown>([Post, Discussion, Profile, Group, Media]);
+const OWN_HEADING = new Set<unknown>([Intro, Post, Discussion, Profile, Group, Media]);
 
 /** The block whose title is the page's <h1>, as the server's `public_blocks`: where no shown block draws its own, the first with a title, else the first (titled with the page's name). */
 const headingBlock = (page: ResolvedPage) => {
@@ -183,9 +184,12 @@ function resolveWidth(design: Schemas['PageDesign'] | undefined, layout: string)
 
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
-    // The guest home's splash welcomes to the site, as UNA's home page and the server's <title> do (meta.rs); a page about something, by it.
+    // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
+    // server's <title> do (meta.rs); a page about something, by it.
+    const location = useLocation();
+    const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
     const name = () => props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
-    useTitle(() => (props.page.splash ? welcome() : heading(props.page) || name()));
+    useTitle(() => (front() ? welcome() : heading(props.page) || name()));
     const Splash = BLOCKS[SPLASH];
     const top = createMemo(() => (props.page.header?.title_visible ? undefined : headingBlock(props.page)));
     const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;

@@ -501,3 +501,11 @@ What to look at before upgrading:
 - **A new key**, `http.idempotency_key_days = 7`. A server refuses to start with less than 7 or more than 365.
 - **The table grows** to about a week of keyed writes instead of a day's. Look at `pg_total_relation_size('idempotency_keys')` before and a week after.
 - **In a rolling upgrade** servers of the last release still record keys by session until they stop; a write one of them answered and a new one is sent again runs again, as it would have after a new sign-in. A record an old server is storing an answer for while the migration moves it is left pending and taken over a minute later.
+
+## From 0.6: `/` is a page per audience
+
+Guests opening `/` get the landing at `/home`, and members the page Studio names for them, their dashboard by default (docs/web-frame.md, "The root page"). `20261217000115_layout_home_pages.sql` moves the starting site's feed home (page 1, while it is at `/`) to `/feed`, adds the `/home` landing with an Intro block worded from the site's splash, moves the sign-in form block there, adds a Feed item after Home in the rail's and the phone bar's menus, and turns the web splash off where it was on. Nothing else needs doing, except:
+
+- **A site that wants members to keep the feed at `/`** sets it in Studio (Structure, Navigation, "Page at /": Feed), or `member_home = "/feed"` in the `navigation` settings.
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/home`, `/feed` and `/dashboard` (`una.example.toml` has the list). Left as it was, a member opening one of them is sent to `neo_url`, or told the page isn't here yet.
+- **A site whose page at `/` isn't page 1, or that composed its own** keeps it: a page at `/` is answered to everyone, as before, and the per-audience homes apply only once no page has that address.

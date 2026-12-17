@@ -68,8 +68,8 @@ navigate('/')` would draw a guest's view of `/settings/data` for that frame
 (a guest's page for an address the layout doesn't know is loaded from the
 server again, `fromServer`); the whole run's check of that step failed once
 with transitions there, and passed alone. Rather than audit every caller,
-`navigate()` called by code (a palette's choice, a new group's page, a
-sign-in's way back) is the plain swap, and only a link followed and Back or
+`navigate()` called by code (a palette's choice, a new group's page, the
+item a layout form made, a sign-in's way back) is the plain swap, and only a link followed and Back or
 Forward animate: neither carries anything changed with it.
 
 **One at a time.** A swap while a transition runs ends that one at once

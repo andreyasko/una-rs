@@ -1,0 +1,168 @@
+{
+ "name": "photos.new",
+ "description": "Add photos: one for each picture uploaded.",
+ "method": "POST",
+ "action": "/api/v1/photos",
+ "schema": {
+  "type": "object",
+  "description": "Photos to add, one for each upload.",
+  "required": [
+   "media_ids"
+  ],
+  "properties": {
+   "media_ids": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/Id"
+    },
+    "description": "Uploaded images, in order. Each becomes a photo."
+   },
+   "title": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "description": "Every photo's title; each upload's file name when absent."
+   },
+   "text_html": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "description": "Rich text; sanitized to an allowlist of formatting tags."
+   },
+   "audience": {
+    "oneOf": [
+     {
+      "$ref": "#/$defs/Audience",
+      "description": "Absent: the author's default (`getContentDefaults`). With\n`context_id`, the group's visibility may narrow this to its\nmembers, and absent it is `public` there before it does."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "selected_profiles": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/Id"
+    },
+    "description": "With the audience `selected`: friends of the author to show it to."
+   },
+   "selected_roles": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "With the audience `selected`: roles whose holders see it\n(`listAudienceRoles`)."
+   },
+   "context_id": {
+    "oneOf": [
+     {
+      "$ref": "#/$defs/Id",
+      "description": "A group to post into; the author must be allowed to post there."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "comments_enabled": {
+    "type": "boolean",
+    "default": true
+   }
+  },
+  "$defs": {
+   "Id": {
+    "type": "string",
+    "description": "Time-ordered identifier, encoded in JSON as a decimal string.",
+    "example": "1203897410298712064"
+   },
+   "Audience": {
+    "type": "string",
+    "enum": [
+     "public",
+     "members",
+     "followers",
+     "friends",
+     "context",
+     "private",
+     "selected"
+    ]
+   }
+  }
+ },
+ "fields": [
+  {
+   "field": "media_ids",
+   "widget": "media",
+   "options": null,
+   "accept": "image",
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "title",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "text_html",
+   "widget": "rich_text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "audience",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "context_id",
+   "widget": "context",
+   "options": "/me/groups",
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "comments_enabled",
+   "widget": "toggle",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  }
+ ],
+ "allowed": true,
+ "values": null,
+ "label_style": "regular",
+ "notice": null,
+ "switch": null
+}

@@ -253,7 +253,7 @@ export function removed(item: string): void {
 onItems((event) => {
     if (event.type === 'posted') arrived(event.activity, true);
     else if (event.type === 'changed') activities.has(event.activity.id) && keep(event.activity);
-    else removed(event.item);
+    else if (event.type === 'deleted') removed(event.item);
 });
 
 // A post the outbox sent (docs/web-offline.md, "The outbox"), here or in another tab, after a reload: the server's

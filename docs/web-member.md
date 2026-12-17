@@ -477,7 +477,14 @@ page becomes "No longer available" and Back finds the feed without it.
 Nothing is asked for again; the stream says the same a moment later and
 changes nothing more. The bar follows the page's copy of the item when the
 stream answers it anew (someone else reacted or commented), unless a press
-of its own is on its way.
+of its own is on its way. Its comments' count also follows the thread under
+the item: a comment sent or deleted there, or one the thread hears of from
+the stream, has the thread count the item's comments again
+(`GET /content/{id}/social`, or the activity the stream brought) and say so
+on the bus (`counted`), since the page's copy of an article, a discussion or
+an event isn't answered anew when only its comments change. Where this tab
+holds no activity of the item, others' comments reach the thread, and the
+count, when the tab is shown again.
 
 A poll is `ItemPoll`, in the item's place on its card and its page: the
 poll to vote in (`social/poll.tsx`, stage 4f,

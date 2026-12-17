@@ -27,6 +27,8 @@ ${data.join('\n')}
     'layout.text': { body_html: string; translations?: Record<string, string> };
     /** Built into the layout module: the menu it names, for this viewer. */
     'layout.menu': components['schemas']['MenuItem'][];
+    /** Built into the layout module: a landing's words and picture, for this viewer. */
+    'layout.intro': components['schemas']['IntroBlockData'];
 }
 
 export type BlockKind = keyof BlockData;

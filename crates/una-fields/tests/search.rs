@@ -813,8 +813,7 @@ async fn conditions_that_cant_be_used_are_refused(pool: PgPool) {
     assert_eq!(code, "invalid_filter");
     // A single value given twice is still refused, as before.
     let reply = app.get("/api/v1/people?limit=1&limit=2", &Auth::None).await;
-    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    assert_eq!(reply.code(), Some("invalid_query"));
+    reply.assert_problem(StatusCode::BAD_REQUEST, "invalid_query");
 }
 
 /// Search finds by words and fields together, and fields of one kind of

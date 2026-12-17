@@ -267,13 +267,11 @@ async fn drafts_and_moderation(pool: PgPool) {
     assert_eq!(held.body["moderation"], "pending");
     assert_eq!(list(&app, &bob.auth, "").await, ["Plans"]);
     app.kernel.run_pending().await.unwrap();
-    let announced: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM outbox WHERE event_type = 'content.item_published'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(announced, 1, "only the published, approved event");
+    assert_eq!(
+        app.published::<una_content::ItemPublished>().await.len(),
+        1,
+        "only the published, approved event"
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

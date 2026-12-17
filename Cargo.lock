@@ -5376,10 +5376,12 @@ dependencies = [
 name = "una-testkit"
 version = "0.6.0"
 dependencies = [
+ "anyhow",
  "axum",
  "chrono",
  "futures",
  "http-body-util",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

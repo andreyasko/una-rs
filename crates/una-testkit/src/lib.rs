@@ -18,8 +18,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod guardrails;
+mod recorded;
 mod replica;
+mod reply;
 
+pub use recorded::Notified;
 pub use replica::Replica;
 
 use std::sync::Arc;
@@ -143,16 +146,11 @@ pub struct Member {
     pub profile_id: Id,
 }
 
+/// An answer: its status and JSON body. Its assertions are in `reply.rs`.
 #[derive(Debug)]
 pub struct Reply {
     pub status: StatusCode,
     pub body: Value,
-}
-
-impl Reply {
-    pub fn code(&self) -> Option<&str> {
-        self.body["code"].as_str()
-    }
 }
 
 impl TestApp {

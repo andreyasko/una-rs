@@ -141,6 +141,8 @@ const Search = lazy(patient(() => import('../search/screen').then((m) => ({ defa
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
 const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
 const People = lazy(patient(() => import('../profiles/people').then((m) => ({ default: m.People }))));
+// A form una-rs describes (`layout.form`): a new post's, event's, album's… page (forms/form.tsx).
+const LayoutForm = lazy(patient(() => import('../forms/form').then((m) => ({ default: m.LayoutForm }))));
 
 /** The longest a page waits for what its first view needs; past it, it is drawn with their fallbacks. */
 const PREPARE_MS = 3000;
@@ -177,6 +179,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
             else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
+            else if (b.kind === 'layout.form' && main) wait.push(LayoutForm.preload());
             else if (b.kind === 'identity.profile' && main) {
                 // Never an older answer: the header asks itself when this one hasn't come. Kept (a view the stream
                 // checks once the header holds it): drawn from that, with no request.
@@ -623,6 +626,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const headed = () =>
         !!about ||
         home ||
+        hasForm ||
         !!header()?.title_visible ||
         props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
@@ -630,6 +634,8 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     // Explore, it is a shelf of what it lists.
     const browsing = blocksOf(props.page, false).length === 1;
     const hasSide = side.length > 0 || home;
+    // A form's page: the form draws the page's name as its heading.
+    const hasForm = !header() && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && !b.error && b.data != null);
     // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
     const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
     const person = (() => {
@@ -644,7 +650,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -760,6 +766,8 @@ function BlockView(props: {
     hasHeaderCreate?: boolean;
     hasHeaderTabs?: boolean;
     browsing: boolean;
+    /** The page's name, which a form's page shows as the form's heading. */
+    heading?: string;
     item: string;
     shown: Shown | null;
     about: Shown | null;
@@ -821,6 +829,14 @@ function BlockView(props: {
             <Show when={!into || !groupOf(into) || groupOf(into)?.viewer?.can_post === true}>
                 <PostBlock into={into} />
             </Show>
+        );
+    }
+    // A form in the main column; its own words for a site's page that puts one beside it.
+    if (b.kind === 'layout.form' && props.main) {
+        return (
+            <Loading fallback={<div class="layout-form-place" aria-busy="true" />}>
+                <LayoutForm form={b.data as Schemas['Form']} heading={title || props.heading} />
+            </Loading>
         );
     }
     if (b.kind in ITEM_BLOCKS) {

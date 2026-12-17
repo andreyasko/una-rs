@@ -10,7 +10,7 @@
 // Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
-// groups' (scripts/e2e-groups.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
+// groups' (scripts/e2e-groups.mjs), E2E_ONLY=forms the member pages' forms (scripts/e2e-forms.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
 // for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls,
 // who reacted) run inside the notifications scenario, as its member. E2E_ONLY=messages runs the messenger's
 // (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
@@ -72,6 +72,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeChecks } from './e2e-compose.mjs';
 import { groupChecks } from './e2e-groups.mjs';
+import { formChecks } from './e2e-forms.mjs';
 import { layoutChecks } from './e2e-layout.mjs';
 import { linksChecks } from './e2e-links.mjs';
 import { memberApp } from './e2e-member.mjs';
@@ -790,6 +791,12 @@ if (process.env.E2E_ONLY === 'compose') {
 }
 if (process.env.E2E_ONLY === 'groups') {
     await groupScenarios();
+    await finish();
+}
+/** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+if (process.env.E2E_ONLY === 'forms') {
+    await formScenarios();
     await finish();
 }
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -3998,6 +4005,9 @@ await profileScenarios();
 // After the notifications, whose writer the groups' owner is: what she is told of here isn't counted there. It
 // comes back to the owner's session as it found it.
 await groupScenarios();
+
+// ---------- The member pages' forms (scripts/e2e-forms.mjs), back in the owner's session after ----------
+await formScenarios();
 
 // ---------- Stage 4h: the messenger (scripts/e2e-messages.mjs), in the owner's session ----------
 await messageScenarios(admin);

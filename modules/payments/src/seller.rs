@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use sqlx::PgConnection;
 use una_acl::{RoleSet, Term};
@@ -28,6 +29,13 @@ pub struct Offer {
     pub currency: String,
     /// What the purchase gives: a term, or the item for good.
     pub term: Term,
+    /// It renews each term until cancelled: a subscription.
+    pub recurring: bool,
+    /// Free days before a subscription's first charge.
+    pub trial_days: i32,
+    /// What a profile holds one subscription to at a time (the role, for a
+    /// role's price).
+    pub group: String,
 }
 
 /// A paid order to deliver.
@@ -39,6 +47,10 @@ pub struct Sale {
     pub account: Option<Id>,
     pub profile: Option<Id>,
     pub term: Term,
+    /// A subscription's paid period: the item is held until then, set
+    /// rather than added, so a renewal told twice gives nothing more.
+    /// `None` adds `term`.
+    pub until: Option<DateTime<Utc>>,
 }
 
 /// A kind of item modules sell. Both calls are idempotent per order: the
@@ -65,6 +77,30 @@ pub trait Seller: Send + Sync + 'static {
         conn: &'a mut PgConnection,
         sale: &'a Sale,
     ) -> BoxFuture<'a, Result<()>>;
+
+    /// Takes back what a free trial gave, in the caller's transaction:
+    /// the buyer cancelled during it, so it ends now (as UNA does). Only
+    /// what the trial added goes: a hold that runs past `trial_until` was
+    /// given by something else and stays. Sellers without trials keep the
+    /// default, which takes nothing.
+    fn end_trial<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _ended: &'a TrialEnded,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A subscription's trial its buyer cancelled.
+#[derive(Debug, Clone)]
+pub struct TrialEnded {
+    pub subscription: Id,
+    pub item: Id,
+    pub profile: Id,
+    /// The end of what the trial gave, its grace included.
+    pub trial_until: DateTime<Utc>,
 }
 
 /// Every installed seller, by kind.

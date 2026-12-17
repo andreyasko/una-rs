@@ -1193,8 +1193,7 @@ async fn a_limited_member_keeps_the_composer_and_is_refused_the_post(pool: PgPoo
     assert_eq!(composer.status, StatusCode::OK, "{}", composer.body);
     assert_eq!(composer.body, json!({ "context_id": null }));
     let refused = app.post("/api/v1/feed-posts", &uma, post.clone()).await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
-    assert_eq!(refused.code(), Some("email_unverified"));
+    refused.assert_problem(StatusCode::FORBIDDEN, "email_unverified");
 
     una_identity::mark_email_verified(app.state().db(), account)
         .await
@@ -1210,8 +1209,7 @@ async fn a_limited_member_keeps_the_composer_and_is_refused_the_post(pool: PgPoo
         StatusCode::OK
     );
     let refused = app.post("/api/v1/feed-posts", &uma, post).await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
-    assert_eq!(refused.code(), Some("account_suspended"));
+    refused.assert_problem(StatusCode::FORBIDDEN, "account_suspended");
 }
 
 /// The composer block's answer (`timeline.post`): one's own timeline on the home page and one's own profile, a

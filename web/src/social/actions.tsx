@@ -28,6 +28,7 @@ import { queue } from '../app/send';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
+import { onItems } from './bus';
 import { attempt, favorite, react, repost, settled, vote, type Social } from './state';
 import './social.css';
 
@@ -252,6 +253,17 @@ export function ItemBar(props: BarProps): JSX.Element {
             }));
         },
     );
+
+    // The item's thread counted its comments again (one written or deleted, here or by someone else): the page's copy
+    // of the item may not hear of it, so the bar follows the thread.
+    if (props.what === 'item') {
+        onCleanup(
+            onItems((e) => {
+                if (e.type !== 'counted' || e.item !== props.id || e.comments === stored().comments) return;
+                state.set({ ...stored(), comments: e.comments });
+            }),
+        );
+    }
 
     void api.reactionKinds().then(
         (k) => gone || setKinds(k),

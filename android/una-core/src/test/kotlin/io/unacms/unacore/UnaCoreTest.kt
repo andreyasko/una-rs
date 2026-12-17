@@ -554,4 +554,19 @@ class UnaCoreTest {
         assertEquals("Обсуждения", UnaStrings.text("explore.discussions", "ru-RU"))
         assertEquals("ru", UnaStrings.normalizedLocale("ru_RU"))
     }
+
+    @Test
+    fun aTokenBelongsToOneServer() {
+        assertEquals("http://10.0.2.2:8090", serverOrigin("http://10.0.2.2:8090"))
+        assertEquals("https://example.org:443", serverOrigin(" HTTPS://Example.ORG/api/v1/ "))
+        assertEquals(serverOrigin("https://example.org"), serverOrigin("https://example.org:443/"))
+        assertEquals("http://localhost:80", serverOrigin("http://localhost"))
+        // Another host, port or scheme is another server, and gets none of this one's token.
+        assertFalse(serverOrigin("https://example.org") == serverOrigin("https://example.org.evil.test"))
+        assertFalse(serverOrigin("https://example.org") == serverOrigin("http://example.org"))
+        assertFalse(serverOrigin("https://example.org") == serverOrigin("https://example.org:8443"))
+        assertEquals(null, serverOrigin("example.org"))
+        assertEquals(null, serverOrigin("ftp://example.org"))
+        assertEquals(null, serverOrigin("not a url"))
+    }
 }

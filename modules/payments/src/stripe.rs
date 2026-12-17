@@ -9,7 +9,9 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use sha2::Sha256;
+use una_acl::{PeriodUnit, Term};
 use una_core::{Error, Id, Result};
 use utoipa::ToSchema;
 
@@ -58,6 +60,108 @@ pub(crate) struct Session {
     pub(crate) client_reference_id: Option<String>,
     pub(crate) livemode: bool,
     pub(crate) url: Option<String>,
+    /// `payment` or `subscription`.
+    #[serde(default)]
+    pub(crate) mode: Option<String>,
+    /// The subscription a subscription's checkout made (`sub_…`).
+    #[serde(default)]
+    pub(crate) subscription: Option<String>,
+    /// Its first invoice (`in_…`).
+    #[serde(default)]
+    pub(crate) invoice: Option<String>,
+}
+
+/// What una-rs reads of a Subscription.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Subscription {
+    pub(crate) id: String,
+    /// `incomplete`, `incomplete_expired`, `trialing`, `active`,
+    /// `past_due`, `canceled`, `unpaid` or `paused`.
+    pub(crate) status: String,
+    pub(crate) cancel_at_period_end: bool,
+    pub(crate) trial_end: Option<i64>,
+    pub(crate) livemode: bool,
+    /// The newest invoice (`in_…`).
+    pub(crate) latest_invoice: Option<String>,
+    pub(crate) items: List<SubscriptionItem>,
+}
+
+impl Subscription {
+    /// When the paid (or trial) period ends: the latest of its items'.
+    pub(crate) fn period_end(&self) -> Option<DateTime<Utc>> {
+        self.items
+            .data
+            .iter()
+            .map(|item| item.current_period_end)
+            .max()
+            .and_then(|t| DateTime::from_timestamp(t, 0))
+    }
+
+    pub(crate) fn trial_end(&self) -> Option<DateTime<Utc>> {
+        self.trial_end.and_then(|t| DateTime::from_timestamp(t, 0))
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct List<T> {
+    pub(crate) data: Vec<T>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct SubscriptionItem {
+    pub(crate) current_period_end: i64,
+}
+
+/// What una-rs reads of an Invoice.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Invoice {
+    pub(crate) id: String,
+    /// `draft`, `open`, `paid`, `uncollectible` or `void`.
+    pub(crate) status: Option<String>,
+    pub(crate) amount_paid: i64,
+    pub(crate) currency: String,
+    /// `subscription_create` for a subscription's first invoice,
+    /// `subscription_cycle` for a renewal.
+    pub(crate) billing_reason: Option<String>,
+    pub(crate) livemode: bool,
+    pub(crate) parent: Option<InvoiceParent>,
+}
+
+impl Invoice {
+    /// The checkout's order that started the subscription it bills.
+    pub(crate) fn una_order(&self) -> Option<&str> {
+        self.parent
+            .as_ref()?
+            .subscription_details
+            .as_ref()?
+            .metadata
+            .get("una_order")
+            .map(String::as_str)
+    }
+
+    /// The subscription it bills, if any.
+    pub(crate) fn subscription(&self) -> Option<&str> {
+        self.parent
+            .as_ref()?
+            .subscription_details
+            .as_ref()?
+            .subscription
+            .as_deref()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct InvoiceParent {
+    pub(crate) subscription_details: Option<SubscriptionDetails>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct SubscriptionDetails {
+    pub(crate) subscription: Option<String>,
+    /// The subscription's metadata when the invoice was made: `una_order`
+    /// names the checkout that started it.
+    #[serde(default)]
+    pub(crate) metadata: std::collections::HashMap<String, String>,
 }
 
 /// What a checkout is made of.
@@ -69,6 +173,16 @@ pub(crate) struct NewSession<'a> {
     pub(crate) success_url: &'a str,
     pub(crate) cancel_url: &'a str,
     pub(crate) expires_at: DateTime<Utc>,
+    /// A subscription renewing each `term`, after `trial_days` free; a
+    /// one-off payment otherwise.
+    pub(crate) renews: Option<Renewal>,
+}
+
+/// How a subscription's checkout renews.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Renewal {
+    pub(crate) term: Term,
+    pub(crate) trial_days: i32,
 }
 
 /// A webhook's event, as far as una-rs reads one. Stripe sends more.
@@ -94,10 +208,16 @@ pub(crate) struct EventData {
 #[derive(Debug, Deserialize, ToSchema)]
 #[schema(as = StripeEventObject)]
 pub(crate) struct EventObject {
-    /// `cs_…` for a Checkout Session.
+    /// `cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for
+    /// a subscription.
     pub(crate) id: String,
-    /// `checkout.session` for a Checkout Session.
+    /// `checkout.session`, `invoice` or `subscription`.
     pub(crate) object: String,
+    /// An invoice's parent, read only to tell whether the invoice could be
+    /// this site's: what it says is fetched from Stripe before acting.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub(crate) parent: Option<InvoiceParent>,
 }
 
 #[derive(Deserialize)]
@@ -159,19 +279,49 @@ impl Stripe {
         // opens, which an order made a moment ago for 30 minutes would.
         let soonest = Utc::now() + chrono::Duration::seconds(30 * 60 + 30);
         let expires_at = new.expires_at.max(soonest).timestamp().to_string();
-        let form = [
-            ("mode", "payment"),
-            ("line_items[0][quantity]", "1"),
-            ("line_items[0][price_data][currency]", currency.as_str()),
-            ("line_items[0][price_data][unit_amount]", amount.as_str()),
-            ("line_items[0][price_data][product_data][name]", new.title),
-            ("client_reference_id", order.as_str()),
-            ("metadata[una_order]", order.as_str()),
-            ("payment_intent_data[metadata][una_order]", order.as_str()),
-            ("success_url", new.success_url),
-            ("cancel_url", new.cancel_url),
-            ("expires_at", expires_at.as_str()),
+        let mut form: Vec<(&str, String)> = vec![
+            ("line_items[0][quantity]", "1".into()),
+            ("line_items[0][price_data][currency]", currency),
+            ("line_items[0][price_data][unit_amount]", amount),
+            (
+                "line_items[0][price_data][product_data][name]",
+                new.title.into(),
+            ),
+            ("client_reference_id", order.clone()),
+            ("metadata[una_order]", order.clone()),
+            ("success_url", new.success_url.into()),
+            ("cancel_url", new.cancel_url.into()),
+            ("expires_at", expires_at),
         ];
+        match new.renews {
+            None => {
+                form.push(("mode", "payment".into()));
+                form.push(("payment_intent_data[metadata][una_order]", order.clone()));
+            }
+            Some(renewal) => {
+                let Term::For(unit, count) = renewal.term else {
+                    return Err(Error::Internal(anyhow::anyhow!(
+                        "a subscription needs a period"
+                    )));
+                };
+                form.push(("mode", "subscription".into()));
+                form.push((
+                    "line_items[0][price_data][recurring][interval]",
+                    unit.as_str().into(),
+                ));
+                form.push((
+                    "line_items[0][price_data][recurring][interval_count]",
+                    count.to_string(),
+                ));
+                form.push(("subscription_data[metadata][una_order]", order.clone()));
+                if renewal.trial_days > 0 {
+                    form.push((
+                        "subscription_data[trial_period_days]",
+                        renewal.trial_days.to_string(),
+                    ));
+                }
+            }
+        }
         let request = self
             .client
             .post(format!("{}/v1/checkout/sessions", self.api))
@@ -182,13 +332,56 @@ impl Stripe {
 
     /// The session as Stripe has it now.
     pub(crate) async fn session(&self, id: &str) -> Result<Session> {
-        let request = self
-            .client
-            .get(format!("{}/v1/checkout/sessions/{id}", self.api));
+        let request = self.client.get(format!(
+            "{}/v1/checkout/sessions/{}",
+            self.api,
+            path_id(id)?
+        ));
         self.send(request).await
     }
 
-    async fn send(&self, request: reqwest::RequestBuilder) -> Result<Session> {
+    /// The subscription as Stripe has it now.
+    pub(crate) async fn subscription(&self, id: &str) -> Result<Subscription> {
+        let request = self
+            .client
+            .get(format!("{}/v1/subscriptions/{}", self.api, path_id(id)?));
+        self.send(request).await
+    }
+
+    /// The invoice as Stripe has it now.
+    pub(crate) async fn invoice(&self, id: &str) -> Result<Invoice> {
+        let request = self
+            .client
+            .get(format!("{}/v1/invoices/{}", self.api, path_id(id)?));
+        self.send(request).await
+    }
+
+    /// Makes a subscription end with its paid period (`true`), or renew
+    /// again (`false`).
+    pub(crate) async fn cancel_at_period_end(
+        &self,
+        id: &str,
+        cancel: bool,
+    ) -> Result<Subscription> {
+        let request = self
+            .client
+            .post(format!("{}/v1/subscriptions/{}", self.api, path_id(id)?))
+            .form(&[(
+                "cancel_at_period_end",
+                if cancel { "true" } else { "false" },
+            )]);
+        self.send(request).await
+    }
+
+    /// Ends a subscription now, charging and crediting nothing more.
+    pub(crate) async fn cancel_now(&self, id: &str) -> Result<Subscription> {
+        let request = self
+            .client
+            .delete(format!("{}/v1/subscriptions/{}", self.api, path_id(id)?));
+        self.send(request).await
+    }
+
+    async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
         let response = request
             .bearer_auth(&self.key)
             .header("Stripe-Version", VERSION)
@@ -203,7 +396,7 @@ impl Stripe {
             return response.json().await.map_err(|e| {
                 Error::Internal(
                     anyhow::Error::new(e.without_url())
-                        .context("Stripe answered something else than a session"),
+                        .context("Stripe answered something else than was asked for"),
                 )
             });
         }
@@ -239,6 +432,31 @@ impl Stripe {
         serde_json::from_slice(body)
             .map_err(|_| Error::invalid("body", "malformed_json", "The event couldn't be read."))
     }
+}
+
+/// An object's id as a path segment: Stripe's ids are letters, digits and
+/// underscores, and anything else (from a stored row gone wrong) is refused
+/// rather than put in a URL.
+fn path_id(id: &str) -> Result<&str> {
+    if !id.is_empty()
+        && id.len() <= 255
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        Ok(id)
+    } else {
+        Err(Error::Internal(anyhow::anyhow!("not a Stripe id")))
+    }
+}
+
+/// The longest period Stripe renews: three years, 36 months or 156 weeks.
+pub(crate) fn renews_at_most_three_years(unit: PeriodUnit, count: i32) -> bool {
+    let limit = match unit {
+        PeriodUnit::Day => 3 * 365,
+        PeriodUnit::Week => 156,
+        PeriodUnit::Month => 36,
+        PeriodUnit::Year => 3,
+    };
+    count <= limit
 }
 
 fn unavailable() -> Error {

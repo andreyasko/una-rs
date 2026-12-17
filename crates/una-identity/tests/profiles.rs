@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Id;
+use una_identity::events::ProfileDeleted;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
@@ -113,8 +114,7 @@ async fn deleting_a_profile_is_refused(pool: PgPool) {
     assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
 
     let unconfirmed = app.delete(&delete(org), &ana.auth).await;
-    assert_eq!(unconfirmed.status, StatusCode::FORBIDDEN);
-    assert_eq!(unconfirmed.code(), Some("confirmation_required"));
+    unconfirmed.assert_problem(StatusCode::FORBIDDEN, "confirmation_required");
 
     // Another account's profile isn't there for bob, confirmed or not.
     app.confirm(&bob).await;
@@ -124,8 +124,7 @@ async fn deleting_a_profile_is_refused(pool: PgPool) {
     }
     // Bob's own only profile: delete the account instead.
     let last = app.delete(&delete(bob.profile_id), &bob.auth).await;
-    assert_eq!(last.status, StatusCode::CONFLICT);
-    assert_eq!(last.code(), Some("last_profile"));
+    last.assert_problem(StatusCode::CONFLICT, "last_profile");
     let unknown = app.delete(&delete(Id::from_raw(42)), &bob.auth).await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 
@@ -145,8 +144,7 @@ async fn the_last_admin_keeps_their_profile(pool: PgPool) {
     let refused = app
         .delete(&format!("/api/v1/profiles/{org}"), &ana.auth)
         .await;
-    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
-    assert_eq!(refused.code(), Some("last_admin"));
+    refused.assert_problem(StatusCode::CONFLICT, "last_admin");
 
     // With another admin it goes, and its grant with it.
     let boss = app.member("boss").await;
@@ -239,15 +237,10 @@ async fn a_deleted_profile_is_gone(pool: PgPool) {
             .unwrap();
     assert_eq!(audit.0, "profile.delete");
     assert_eq!(audit.1["delete_content"], json!(true));
-    let told: Vec<Value> = sqlx::query_scalar(
-        "SELECT payload FROM outbox WHERE event_type = 'identity.profile_deleted'",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
+    let told = app.published::<ProfileDeleted>().await;
     assert_eq!(told.len(), 1, "{told:?}");
-    assert_eq!(told[0]["profile_id"], json!(org));
-    assert_eq!(told[0]["delete_content"], json!(true));
+    assert_eq!(told[0].profile_id, org);
+    assert!(told[0].delete_content);
 }
 
 /// Deleting the account tells other modules of each of its profiles, with
@@ -272,29 +265,15 @@ async fn deleting_the_account_tells_of_its_profiles(pool: PgPool) {
         )
         .await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
-    let told: Vec<Value> = sqlx::query_scalar(
-        "SELECT payload FROM outbox WHERE event_type = 'identity.profile_deleted' ORDER BY id",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    let profiles: Vec<(String, bool)> = told
+    let told = app.published::<ProfileDeleted>().await;
+    let profiles: Vec<(Id, bool)> = told
         .iter()
-        .map(|t| {
-            (
-                t["profile_id"].as_str().unwrap().to_owned(),
-                t["delete_content"].as_bool().unwrap(),
-            )
-        })
+        .map(|t| (t.profile_id, t.delete_content))
         .collect();
-    assert_eq!(profiles[0], (gone.to_string(), false), "{told:?}");
+    assert_eq!(profiles[0], (gone, false), "{told:?}");
     let mut with_account = profiles[1..].to_vec();
     with_account.sort();
-    let mut expected = vec![
-        (ana.profile_id.to_string(), true),
-        (kept.to_string(), true),
-        (gone.to_string(), true),
-    ];
+    let mut expected = vec![(ana.profile_id, true), (kept, true), (gone, true)];
     expected.sort();
     assert_eq!(with_account, expected);
     // The profile deleted before stays deleted, not merely suspended.

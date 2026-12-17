@@ -8,7 +8,9 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
-use una_acl::{Acl, Record, Subject, Term, check_sellable, prolong_profile_role_in};
+use una_acl::{
+    Acl, Record, Subject, Term, check_sellable, hold_profile_role_until_in, prolong_profile_role_in,
+};
 use una_admin::{audit_in, permissions as admin, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::Viewer;
@@ -17,7 +19,8 @@ use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 
 use crate::orders::Period;
-use crate::{Buyer, Offer, Sale, Seller};
+use crate::stripe;
+use crate::{Buyer, Offer, Sale, Seller, TrialEnded};
 
 pub(crate) const KIND: &str = "roles.price";
 
@@ -41,6 +44,11 @@ pub struct RoleOffer {
     pub currency: String,
     /// The term a purchase gives; `null` for good.
     pub period: Option<Period>,
+    /// It renews each period until cancelled.
+    pub recurring: bool,
+    /// Free days before a subscription's first charge, for a profile that
+    /// doesn't hold the role already.
+    pub trial_days: i32,
 }
 
 /// The roles on sale and their prices, cheapest first within a role, for
@@ -56,7 +64,7 @@ pub(crate) async fn list_offers(State(state): State<AppState>) -> ApiResult<Json
     }
     let rows = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.role, r.title, r.description, p.amount, p.currency,
-                  p.period_unit, p.period_count
+                  p.period_unit, p.period_count, p.recurring, p.trial_days
            FROM role_prices p JOIN roles r ON r.key = p.role
            WHERE p.active AND r.active
            ORDER BY r.position, p.role, p.amount, p.id"#,
@@ -78,6 +86,8 @@ pub(crate) async fn list_offers(State(state): State<AppState>) -> ApiResult<Json
             amount: row.amount,
             currency: row.currency,
             period: Period::of(term),
+            recurring: row.recurring,
+            trial_days: row.trial_days,
         });
     }
     Ok(Json(offers))
@@ -91,6 +101,10 @@ pub struct RolePrice {
     pub amount: i64,
     pub currency: String,
     pub period: Option<Period>,
+    /// It renews each period until cancelled: a subscription.
+    pub recurring: bool,
+    /// Free days before a subscription's first charge.
+    pub trial_days: i32,
     /// Offered now. A price switched off stays on its orders.
     pub active: bool,
     /// Whether anyone ordered it; such a price can't be deleted.
@@ -101,7 +115,7 @@ pub struct RolePrice {
 async fn price(conn: &mut PgConnection, id: Id) -> Result<RolePrice> {
     let row = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.role, p.amount, p.currency, p.period_unit, p.period_count,
-                  p.active, p.created_at,
+                  p.active, p.created_at, p.recurring, p.trial_days,
                   EXISTS (SELECT 1 FROM payment_orders o
                           WHERE o.item_kind = 'roles.price' AND o.item_id = p.id) AS "ordered!"
            FROM role_prices p WHERE p.id = $1"#,
@@ -119,6 +133,8 @@ async fn price(conn: &mut PgConnection, id: Id) -> Result<RolePrice> {
             row.period_unit.as_deref(),
             row.period_count,
         )?),
+        recurring: row.recurring,
+        trial_days: row.trial_days,
         active: row.active,
         ordered: row.ordered,
         created_at: row.created_at,
@@ -138,7 +154,7 @@ pub(crate) async fn list_prices(
     require_admin(&state, &viewer, admin::CONFIGURATION).await?;
     let rows = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.role, p.amount, p.currency, p.period_unit, p.period_count,
-                  p.active, p.created_at,
+                  p.active, p.created_at, p.recurring, p.trial_days,
                   EXISTS (SELECT 1 FROM payment_orders o
                           WHERE o.item_kind = 'roles.price' AND o.item_id = p.id) AS "ordered!"
            FROM role_prices p ORDER BY p.role, p.amount, p.id"#,
@@ -157,6 +173,8 @@ pub(crate) async fn list_prices(
                     row.period_unit.as_deref(),
                     row.period_count,
                 )?),
+                recurring: row.recurring,
+                trial_days: row.trial_days,
                 active: row.active,
                 ordered: row.ordered,
                 created_at: row.created_at,
@@ -179,6 +197,14 @@ pub struct NewRolePrice {
     /// The term a purchase gives; absent or `null` for good.
     #[serde(default)]
     pub period: Option<Period>,
+    /// Renew each period until cancelled: a subscription, which needs a
+    /// period of at most three years.
+    #[serde(default)]
+    pub recurring: bool,
+    /// Free days, 0 to 365, before a subscription's first charge, for a
+    /// profile that doesn't hold the role already.
+    #[serde(default)]
+    pub trial_days: i32,
 }
 
 impl Validate for NewRolePrice {
@@ -208,6 +234,36 @@ impl Validate for NewRolePrice {
                 "period.count",
                 "out_of_range",
                 "Must be 1 to 1000.",
+            ));
+        }
+        if self.recurring {
+            match self.period {
+                None => errors.push(FieldError::new(
+                    "period",
+                    "required",
+                    "A subscription needs a period.",
+                )),
+                Some(period) if !stripe::renews_at_most_three_years(period.unit, period.count) => {
+                    errors.push(FieldError::new(
+                        "period.count",
+                        "out_of_range",
+                        "A subscription renews at most every three years.",
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        if !(0..=365).contains(&self.trial_days) {
+            errors.push(FieldError::new(
+                "trial_days",
+                "out_of_range",
+                "Must be 0 to 365.",
+            ));
+        } else if self.trial_days > 0 && !self.recurring {
+            errors.push(FieldError::new(
+                "trial_days",
+                "invalid",
+                "Only a subscription has a trial.",
             ));
         }
         if errors.is_empty() {
@@ -260,8 +316,9 @@ pub(crate) async fn create_price(
         return Err(Error::conflict("price_limit").into());
     }
     sqlx::query!(
-        "INSERT INTO role_prices (id, role, amount, currency, period_unit, period_count, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO role_prices
+             (id, role, amount, currency, period_unit, period_count, created_by, recurring, trial_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         id.get(),
         input.role,
         input.amount,
@@ -269,11 +326,14 @@ pub(crate) async fn create_price(
         unit,
         count,
         by.get(),
+        input.recurring,
+        input.trial_days,
     )
     .execute(&mut *tx)
     .await?;
     let details = json!({
         "role": input.role, "amount": input.amount, "currency": input.currency, "period": input.period,
+        "recurring": input.recurring, "trial_days": input.trial_days,
     });
     audit_in(
         &mut tx,
@@ -401,6 +461,7 @@ impl Seller for RoleSeller {
             let mut conn = state.db().rw().acquire().await?;
             let row = sqlx::query!(
                 r#"SELECT p.role, p.amount, p.currency, p.period_unit, p.period_count,
+                          p.recurring, p.trial_days,
                           p.active AND r.active AS "on_sale!", r.title
                    FROM role_prices p JOIN roles r ON r.key = p.role
                    WHERE p.id = $1"#,
@@ -430,11 +491,39 @@ impl Seller for RoleSeller {
             if for_good {
                 return Err(Error::conflict("role_held"));
             }
+            // A trial is for a first subscription to the role, by a profile
+            // that doesn't hold it now: once per profile and account.
+            let trial_days = if row.trial_days > 0 {
+                let tried = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (
+                           SELECT 1 FROM profile_roles
+                           WHERE profile_id = $1 AND role = $3 AND expires_at > now()
+                       ) OR EXISTS (
+                           SELECT 1 FROM payment_subscriptions
+                           WHERE profile_id = $1 AND item_kind = $4 AND item_group = $3
+                       ) OR EXISTS (
+                           SELECT 1 FROM payment_subscriptions
+                           WHERE account_id = $2 AND item_kind = $4 AND item_group = $3
+                       ) AS "tried!""#,
+                    buyer.profile.get(),
+                    buyer.account.get(),
+                    row.role,
+                    KIND,
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                if tried { 0 } else { row.trial_days }
+            } else {
+                0
+            };
             Ok(Offer {
                 title: row.title,
                 amount: row.amount,
                 currency: row.currency,
                 term: Term::from_parts(row.period_unit.as_deref(), row.period_count)?,
+                recurring: row.recurring,
+                trial_days,
+                group: row.role,
             })
         })
     }
@@ -455,7 +544,10 @@ impl Seller for RoleSeller {
             .await?
             .ok_or(Error::not_found("price"))?;
             check_sellable(&state.ext::<Acl>(), &role)?;
-            let given = prolong_profile_role_in(conn, profile, &role, sale.term).await?;
+            let given = match sale.until {
+                Some(until) => hold_profile_role_until_in(conn, profile, &role, until).await?,
+                None => prolong_profile_role_in(conn, profile, &role, sale.term).await?,
+            };
             sqlx::query!(
                 "INSERT INTO role_terms (order_id, profile_id, role, starts_at, ends_at)
                  VALUES ($1, $2, $3, $4, $5)",
@@ -478,6 +570,40 @@ impl Seller for RoleSeller {
             }
             .write_in(conn, state.ids())
             .await?;
+            Ok(())
+        })
+    }
+
+    fn end_trial<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        ended: &'a TrialEnded,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let ended_role = sqlx::query_scalar!(
+                "UPDATE profile_roles SET expires_at = now()
+                 WHERE profile_id = $1
+                   AND role = (SELECT role FROM role_prices WHERE id = $2)
+                   AND expires_at > now() AND expires_at <= $3
+                 RETURNING role",
+                ended.profile.get(),
+                ended.item.get(),
+                ended.trial_until,
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
+            if let Some(role) = ended_role {
+                Record {
+                    action: "payments.trial_ended",
+                    target: ended.subscription.to_string(),
+                    details: json!({ "by": "payments", "role": role }),
+                    subject: Subject::profile(ended.profile),
+                    ..Record::default()
+                }
+                .write_in(conn, state.ids())
+                .await?;
+            }
             Ok(())
         })
     }

@@ -298,8 +298,7 @@ async fn starting_checks_who_is_in_it(pool: PgPool) {
     let not_owner = app
         .post(&path, &bob.auth, json!({ "profile_ids": [eve.profile_id] }))
         .await;
-    assert_eq!(not_owner.status, StatusCode::FORBIDDEN);
-    assert_eq!(not_owner.code(), Some("not_conversation_owner"));
+    not_owner.assert_problem(StatusCode::FORBIDDEN, "not_conversation_owner");
     let rename = app
         .patch(
             &format!("/api/v1/conversations/{id}"),
@@ -1348,38 +1347,20 @@ async fn bodies_refuse_fields_they_do_not_know(pool: PgPool) {
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
 
     let reply = start(&app, &ana, &[&bob], json!({ "later": true })).await;
-    assert_eq!(
-        reply.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        reply.body
-    );
-    assert_eq!(reply.code(), Some("invalid_body"));
+    reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_body");
     // Nothing was started.
     assert!(list(&app, &ana, "").await.is_empty());
 
     let id = conversation(&app, &ana, &[&bob]).await;
     let reply = send(&app, &ana, &id, json!({ "text": "Hi", "later": true })).await;
-    assert_eq!(
-        reply.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        reply.body
-    );
-    assert_eq!(reply.code(), Some("invalid_body"));
+    reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_body");
     let sent = messages(&app, &bob, &id).await;
     assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
     assert!(sent.body["items"].as_array().is_none_or(Vec::is_empty));
 
     let later = json!({ "later": true });
     let reply = app.post("/api/v1/sync", &ana.auth, later).await;
-    assert_eq!(
-        reply.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        reply.body
-    );
-    assert_eq!(reply.code(), Some("invalid_body"));
+    reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_body");
     // Without the field, the same request is taken.
     sync(&app, &ana, json!({})).await;
 }

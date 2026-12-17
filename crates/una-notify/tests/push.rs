@@ -878,13 +878,7 @@ async fn a_subscription_must_point_to_an_allowed_public_push_service(pool: PgPoo
             json!({ "provider": "webpush", "token": subscription("https://no-such-push-service.invalid/abc") }),
         )
         .await;
-    assert_eq!(
-        reply.status,
-        StatusCode::SERVICE_UNAVAILABLE,
-        "{}",
-        reply.body
-    );
-    assert_eq!(reply.code(), Some("push_service_unreachable"));
+    reply.assert_problem(StatusCode::SERVICE_UNAVAILABLE, "push_service_unreachable");
     // A OneSignal subscription id is a UUID.
     let reply = app
         .post(

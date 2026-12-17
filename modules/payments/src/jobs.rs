@@ -5,7 +5,7 @@ use una_core::Id;
 use una_kernel::jobs::in_batches;
 use una_kernel::{AppState, Enqueue, Job};
 
-use crate::orders;
+use crate::{orders, subscriptions};
 
 /// Settles an order with what the provider says of it: queued by the
 /// webhook, once per event, and by [`Lapse`] for checkouts left open.
@@ -27,12 +27,64 @@ impl Job for SettleOrder {
     }
 }
 
+/// Delivers a subscription's renewal: queued by `invoice.paid`, once per
+/// event. Delivering an invoice twice changes nothing.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct RenewSubscription {
+    /// The provider's invoice (`in_…`).
+    pub(crate) invoice: String,
+}
+
+impl Job for RenewSubscription {
+    const KIND: &'static str = "payments.renew_subscription";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        subscriptions::renew(&state, &self.invoice).await?;
+        Ok(())
+    }
+}
+
+/// Reads a subscription back from the provider: queued by its events and a
+/// failed charge, and by [`Lapse`] for one past its period.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct SyncSubscription {
+    /// The provider's subscription (`sub_…`).
+    pub(crate) subscription: String,
+}
+
+impl Job for SyncSubscription {
+    const KIND: &'static str = "payments.sync_subscription";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        subscriptions::sync(&state, &self.subscription).await?;
+        Ok(())
+    }
+}
+
+/// Ends a subscription at the provider now: its profile is gone, its item
+/// was refused, or it duplicates another.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct CancelSubscription {
+    pub(crate) subscription: String,
+}
+
+impl Job for CancelSubscription {
+    const KIND: &'static str = "payments.cancel_subscription";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        subscriptions::cancel_now(&state, &self.subscription).await?;
+        Ok(())
+    }
+}
+
 /// Looks at orders whose checkout should have closed: one whose checkout
 /// was never opened fails, the others are settled with the provider
 /// (expired, or paid if a webhook was missed). One the provider still
 /// can't settle is asked about for 3 days, after which it waits for a
-/// webhook or staff. Forgets provider events after 30 days, by when
-/// Stripe has stopped sending them again.
+/// webhook or staff. A live subscription an hour past its period is read
+/// back from the provider, so a renewal or an end whose webhook was missed
+/// still counts. Forgets provider events after 30 days, by when Stripe
+/// has stopped sending them again.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Lapse;
 
@@ -76,6 +128,30 @@ impl Job for Lapse {
                         failed: false,
                     })?
                     .unique_key(format!("payments.settle_order:{order}")))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let mut conn = db.acquire().await?;
+            Enqueue::send_all(jobs, &mut conn, state.ids()).await?;
+        }
+        // Each is asked about at most hourly, longest unasked first, so one
+        // Stripe never ends can't keep the others waiting.
+        let overdue = sqlx::query_scalar!(
+            "UPDATE payment_subscriptions SET updated_at = now()
+             WHERE id IN (SELECT id FROM payment_subscriptions
+                          WHERE status <> 'ended' AND current_period_end < now() - interval '1 hour'
+                            AND updated_at < now() - interval '1 hour'
+                          ORDER BY updated_at LIMIT $1)
+             RETURNING provider_ref",
+            SETTLE_PER_RUN,
+        )
+        .fetch_all(db)
+        .await?;
+        if !overdue.is_empty() {
+            let jobs = overdue
+                .into_iter()
+                .map(|subscription| {
+                    let key = format!("payments.sync_subscription:{subscription}");
+                    Ok(Enqueue::new(&SyncSubscription { subscription })?.unique_key(key))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
             let mut conn = db.acquire().await?;

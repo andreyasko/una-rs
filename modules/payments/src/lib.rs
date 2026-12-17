@@ -13,20 +13,22 @@ mod orders;
 mod roles;
 mod seller;
 mod stripe;
+mod subscriptions;
 
 use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, roles as kernel_roles,
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, roles as kernel_roles,
 };
 
 pub use jobs::Lapse;
 pub use orders::{Order, OrderStatus};
-pub use seller::{Buyer, Offer, Sale, Seller, Sellers};
+pub use seller::{Buyer, Offer, Sale, Seller, Sellers, TrialEnded};
 #[doc(hidden)]
 pub use stripe::sign as stripe_signature;
+pub use subscriptions::{Subscription, SubscriptionStatus};
 
 pub mod permissions {
     /// Buy what the site sells.
@@ -66,6 +68,15 @@ impl Module for PaymentsModule {
             sensitive: false,
         });
         r.job::<jobs::SettleOrder>();
+        r.job::<jobs::RenewSubscription>();
+        r.job::<jobs::SyncSubscription>();
+        r.job::<jobs::CancelSubscription>();
+        r.on(
+            "cancel_subscriptions",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                subscriptions::profile_deleted(&state, e.event.profile_id).await
+            },
+        );
         r.job::<jobs::Lapse>();
         r.cron("payments.lapse", "0 */10 * * * *", jobs::Lapse);
         r.routes(api::routes());
@@ -91,6 +102,10 @@ pub struct PaymentsConfig {
     pub provider: Provider,
     /// Minutes a checkout stays open at the provider, 30 to 1440.
     pub checkout_minutes: u32,
+    /// Days, 0 to 30, a subscription's item is held past its paid period
+    /// while the provider retries a failed charge or a renewal's webhook
+    /// is late.
+    pub subscription_grace_days: u32,
     /// Stripe's secret API key (`sk_live_…`, `sk_test_…`, or a restricted
     /// `rk_…` one). Live or test follows from it.
     pub stripe_secret_key: Option<String>,
@@ -109,6 +124,7 @@ impl Default for PaymentsConfig {
         Self {
             provider: Provider::None,
             checkout_minutes: 60,
+            subscription_grace_days: 3,
             stripe_secret_key: None,
             stripe_secret_key_path: None,
             stripe_webhook_secret: None,
@@ -125,6 +141,7 @@ impl fmt::Debug for PaymentsConfig {
         f.debug_struct("PaymentsConfig")
             .field("provider", &self.provider)
             .field("checkout_minutes", &self.checkout_minutes)
+            .field("subscription_grace_days", &self.subscription_grace_days)
             .field("stripe_secret_key", &set(&self.stripe_secret_key))
             .field("stripe_secret_key_path", &self.stripe_secret_key_path)
             .field("stripe_webhook_secret", &set(&self.stripe_webhook_secret))
@@ -149,6 +166,10 @@ impl Payments {
         anyhow::ensure!(
             (30..=1_440).contains(&config.checkout_minutes),
             "payments.checkout_minutes must be 30 to 1440"
+        );
+        anyhow::ensure!(
+            config.subscription_grace_days <= 30,
+            "payments.subscription_grace_days must be 0 to 30"
         );
         let stripe = match config.provider {
             Provider::None => None,

@@ -445,8 +445,7 @@ async fn a_lifetime_price_gives_the_role_for_good_and_then_isnt_offered(pool: Pg
             json!({ "kind": "roles.price", "id": lifetime }),
         )
         .await;
-    assert_eq!(again.status, StatusCode::CONFLICT);
-    assert_eq!(again.code(), Some("role_held"));
+    again.assert_problem(StatusCode::CONFLICT, "role_held");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -704,8 +703,7 @@ async fn without_a_provider_nothing_is_offered(pool: PgPool) {
             json!({ "kind": "roles.price", "id": "1" }),
         )
         .await;
-    assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(refused.code(), Some("payments_off"));
+    refused.assert_problem(StatusCode::SERVICE_UNAVAILABLE, "payments_off");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -723,8 +721,10 @@ async fn a_checkout_stripe_wont_open_fails_the_order(pool: PgPool) {
             json!({ "kind": "roles.price", "id": premium }),
         )
         .await;
-    assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(refused.code(), Some("payment_provider_unavailable"));
+    refused.assert_problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "payment_provider_unavailable",
+    );
     let failed = sqlx::query_scalar!(
         "SELECT failure FROM payment_orders WHERE account_id = $1",
         ana.account_id.get()

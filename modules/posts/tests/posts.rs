@@ -221,13 +221,7 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
         ["Draft", "Later"],
         "ordered by publish time"
     );
-    let events: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM outbox WHERE event_type = 'content.item_published'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(events, 2);
+    assert_eq!(app.published::<una_content::ItemPublished>().await.len(), 2);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

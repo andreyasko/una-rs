@@ -437,8 +437,7 @@ async fn spam_is_held_for_moderators(pool: PgPool) {
         .await
         .unwrap();
     let refused = comment(&app, note, &ana, "Buy CHEAP pills here").await;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN);
-    assert_eq!(refused.code(), Some("spam"));
+    refused.assert_problem(StatusCode::FORBIDDEN, "spam");
     let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM spam_log WHERE verdict = 'refused'")
         .fetch_one(&pool)
         .await

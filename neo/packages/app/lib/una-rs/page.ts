@@ -18,6 +18,7 @@ import { seedLists } from './keep';
 import * as store from './store';
 import { UNA_LOGO_SVG } from './una-logo';
 import { copyrightArgs } from './copyright';
+import { INTRO_KIND, holdsIntro } from './intro';
 
 type ResolvedPage = Schema<'ResolvedPage'>;
 type ResolvedBlock = Schema<'ResolvedBlock'>;
@@ -187,8 +188,9 @@ const DESIGN_BOX: Record<string, number> = {
 
 function designBox(block: ResolvedBlock, list: boolean): number {
     const frame = block.design?.frame;
-    // Chosen by kind: lists draw their own cards; views get a surface, titled when they have a title.
-    if (!frame) return list ? 0 : block.title ? 11 : 13;
+    // Chosen by kind: lists draw their own cards, a landing's intro sits on the page as una-rs's
+    // web draws it; views get a surface, titled when they have a title.
+    if (!frame) return list || block.kind === INTRO_KIND ? 0 : block.title ? 11 : 13;
     return DESIGN_BOX[`${+frame.title}${+frame.bg}${+frame.padding}`] ?? 11;
 }
 
@@ -744,8 +746,9 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
             layout_parsed: true,
             cover_block: '',
             // The cover shows the page's title on phones (and above the blocks on
-            // desktop); pages of one item have their own heading, Home its logo.
-            cover: !isHome && !showsItem(page) && formPage !== 'sign_in' && title ? 1 : 0,
+            // desktop); pages of one item have their own heading, Home its logo, a landing
+            // (`/home`) its intro.
+            cover: !isHome && !showsItem(page) && !holdsIntro(page.cells) && formPage !== 'sign_in' && title ? 1 : 0,
             menu_top: '',
             menu: '',
             menu_bottom: '',

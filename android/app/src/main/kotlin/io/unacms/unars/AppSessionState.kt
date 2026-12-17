@@ -57,6 +57,7 @@ import io.unacms.unacore.ResolvedPage
 import io.unacms.unacore.SearchContentHit
 import io.unacms.unacore.SendMessageRequest
 import io.unacms.unacore.TokenStore
+import io.unacms.unacore.serverOrigin
 import io.unacms.unacore.TypeItemView
 import io.unacms.unacore.UnaApiClient
 import io.unacms.unacore.UnaApiException
@@ -77,15 +78,30 @@ import kotlinx.serialization.json.JsonElement
 import java.io.File
 import java.util.UUID
 
-class SharedPrefsTokenStore(context: Context) : TokenStore {
+/**
+ * The session token of one server, kept under that server's origin: pointing the app at another server finds no
+ * token there, so it never sends one server's sign-in to another. An address that isn't http(s) has no token.
+ */
+class SharedPrefsTokenStore(context: Context, serverUrl: String) : TokenStore {
     private val prefs = context.getSharedPreferences("una_rs_auth", Context.MODE_PRIVATE)
+    private val key = serverOrigin(serverUrl)?.let { "bearer_token:$it" }
 
-    override suspend fun accessToken(): String? = prefs.getString("bearer_token", null)
+    init {
+        // Tokens kept before they were tied to a server can't say whose they are; signing in again replaces them.
+        if (prefs.contains(LEGACY_KEY)) prefs.edit().remove(LEGACY_KEY).apply()
+    }
+
+    override suspend fun accessToken(): String? = key?.let { prefs.getString(it, null) }
 
     override suspend fun saveAccessToken(token: String?) {
+        val key = key ?: return
         prefs.edit().apply {
-            if (token.isNullOrEmpty()) remove("bearer_token") else putString("bearer_token", token)
+            if (token.isNullOrEmpty()) remove(key) else putString(key, token)
         }.apply()
+    }
+
+    private companion object {
+        const val LEGACY_KEY = "bearer_token"
     }
 }
 
@@ -95,8 +111,10 @@ class AppSessionState(
     initialFixtureMode: Boolean? = null,
     private val syncStore: OfflineSyncStore = InMemorySyncStore(),
 ) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("una_rs_settings", Context.MODE_PRIVATE)
-    private val tokenStore: TokenStore = SharedPrefsTokenStore(context)
+    /** The token of the server [apiClient] talks to; [buildClient] sets it with the client. */
+    private lateinit var tokenStore: TokenStore
     private val fixturePlatform = FixturePlatform()
     private val cacheFile = File(context.cacheDir, "UnaRS/client-config.json")
 
@@ -197,6 +215,7 @@ class AppSessionState(
     }
 
     private fun buildClient(url: String, fixture: Boolean): UnaApiClient {
+        tokenStore = SharedPrefsTokenStore(appContext, url)
         val transport: HttpTransport = if (fixture) fixturePlatform else UrlConnectionTransport()
         return UnaApiClient(baseUrl = url, transport = transport, tokenStore = tokenStore)
     }

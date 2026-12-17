@@ -29,6 +29,7 @@ import { SessionsView } from './sessions';
 import { NotificationSettingsView } from './notification-settings';
 import { FormBlock } from './form';
 import { ProfileInfoView } from './profile-info';
+import { IntroView } from './intro';
 import { RsListBlock, RsShowcaseRow } from './list-block';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
@@ -279,6 +280,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'discussions.participants': view<'discussions.participants'>(ParticipantsView),
     'layout.text': view<'layout.text'>(TextView),
     'layout.menu': view<'layout.menu'>(MenuView),
+    'layout.intro': view<'layout.intro'>(IntroView),
     'layout.form': FormBlock,
     'timeline.feed_post': view<'timeline.feed_post'>(FeedPostView),
     'photos.view': view<'photos.view'>(FileItemView),
@@ -299,8 +301,8 @@ const EMPTY: { [K in BlockKind]?: (data: NonNullable<BlockData[K]>) => boolean }
 type ElementProps = { data: TypedBlock; uri?: string; blockWrapperProps?: Record<string, any>; extraProps?: { splash?: boolean } };
 
 /**
- * The sign-in or sign-up form on the guest splash and on the sign-in and sign-up pages: the button
- * across it. Its block draws the line to the other form and the terms under it (`lib/una-rs/page.ts`),
+ * The sign-in or sign-up form on the guest splash, on the landing and on the sign-in and sign-up
+ * pages: the button across it. Its block draws the line to the other form and the terms under it (`lib/una-rs/page.ts`),
  * as UNA's sign-in and join blocks do.
  */
 function SplashFormBlock({ block }: { block: TypedBlock<'layout.form'> }) {
@@ -311,7 +313,8 @@ export default function UnaRsBlock({ data: block, uri, blockWrapperProps, extraP
     const preview = (block as PreviewBlock).preview;
     // NEO's sign-in and sign-up layouts draw the links around the form, as for UNA's.
     const formName = block.kind === 'layout.form' ? (block.data as { name?: string } | null)?.name : undefined;
-    const accountPage = (uri === 'login' && formName === 'identity.login') || (uri === 'create-account' && formName === 'identity.register');
+    // The sign-in form beside a landing's intro (`/home`) is drawn as on its own page.
+    const accountPage = formName === 'identity.login' || (uri === 'create-account' && formName === 'identity.register');
     const Item = ((extraProps?.splash && block.kind === 'layout.form') || accountPage
         ? SplashFormBlock
         : LISTS[block.kind] ?? VIEWS[block.kind]) as ComponentType<{ block: TypedBlock }> | undefined;

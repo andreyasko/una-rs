@@ -1671,7 +1671,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
             "https://neo.example/elsewhere?tab=email&x=a%20b",
         ),
         ("/organizations", "https://neo.example/organizations"),
-        ("/posts/12/edit", "https://neo.example/posts/12/edit"),
+        ("/posts/12/edit/x", "https://neo.example/posts/12/edit/x"),
         ("/register", "https://neo.example/register"),
         // Nothing in a path names another host.
         ("//evil.example/x", "https://neo.example//evil.example/x"),
@@ -1693,6 +1693,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/".to_owned(),
         "/updates".to_owned(),
         format!("/posts/{public}"),
+        format!("/posts/{public}/edit"),
+        "/posts/new".to_owned(),
         "/posts".to_owned(),
         "/events".to_owned(),
         "/feed-posts/1".to_owned(),

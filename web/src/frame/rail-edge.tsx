@@ -10,8 +10,8 @@
  * The width goes to `--rail-width` on the root through the CSSOM, which
  * the CSP allows where a `style=` attribute isn't.
  */
-import { createSignal } from 'solid-js';
-import type { JSX } from '@solidjs/web';
+import { createSignal, onCleanup, Show } from 'solid-js';
+import { Portal, type JSX } from '@solidjs/web';
 import type { t as T } from '../app/i18n';
 import type { remember as Remember } from '../app/storage';
 
@@ -27,13 +27,30 @@ type SetWidth = (px: number) => void;
 /** What the navigation's chunk hands the edge: importing them here would make this chunk wait for the app's entry. */
 type Deps = { t: typeof T; folded: () => boolean; fold: (next: boolean) => void; remember: typeof Remember };
 
-/** The edge: a window splitter (`role="separator"`) over the sidebar's edge line, its width as its value. */
+/**
+ * The edge: a window splitter (`role="separator"`) over the sidebar's edge line, its width as its value. It also
+ * brings the sidebar's Create button (create.tsx), in a chunk of its own, into a node it puts under the site at the
+ * sidebar's head, whose room nav.css keeps until then: the navigation's own chunk, in every first view's budget,
+ * carries none of it. A sidebar without a head (Studio's) has none.
+ */
 export function Edge(d: Deps): JSX.Element {
     const { t, folded } = d;
     // What index.html set before the first paint, or the token's default.
     const [width, setWidth] = createSignal(Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rail-width'))) || 256);
+    const [create, setCreate] = createSignal<typeof import('./create')>();
+    const host = document.createElement('div');
+    host.className = 'rail-create-host';
+    onCleanup(() => host.remove());
+    const place = (edge: HTMLElement) =>
+        queueMicrotask(() => {
+            const head = edge.parentElement?.querySelector(':scope > .rail-head');
+            if (head) void import('./create').then((m) => (head.after(host), setCreate(() => m)), () => head.after(host));
+        });
     return (
-        <div
+        <>
+            <Show when={create()}>{(m) => <Portal mount={host}>{m().Create({ t, folded })}</Portal>}</Show>
+            <div
+            ref={place}
             class="rail-edge"
             role="separator"
             tabindex="0"
@@ -51,6 +68,7 @@ export function Edge(d: Deps): JSX.Element {
             onKeyDown={(e) => key(d, e.currentTarget, e, setWidth)}
             onDragStart={(e) => e.preventDefault()}
         />
+        </>
     );
 }
 

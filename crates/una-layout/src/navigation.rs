@@ -1,7 +1,7 @@
 //! The site's main navigation: which menu fills the rail, the phone bar
 //! and the account menu, and how the frame lays them out, as a settings
 //! group Studio changes (`navigation`), and `GET /layout/navigation`, which
-//! answers all three menus for the viewer in one request.
+//! answers its menus for the viewer in one request.
 //!
 //! UNA picks the menus its frame shows by settings too: Designer's page
 //! types put the site menu (`sys_site`) in the header of Standard pages and
@@ -136,6 +136,9 @@ pub struct NavigationSettings {
     /// The menu under the account's avatar (UNA's member toolbar,
     /// `sys_toolbar_member`, and its account popup).
     pub account_menu: String,
+    /// The menu of things a member can make, behind the sidebar's Create
+    /// button (UNA's Plus menu, `sys_add_content`).
+    pub add_menu: String,
     /// Items the phone bar shows before More, which holds the rest.
     pub bar_items: u8,
     /// How members' screens lay out the navigation.
@@ -167,6 +170,7 @@ impl Default for NavigationSettings {
             guest_menu: "visitor".to_owned(),
             bar_menu: "application".to_owned(),
             account_menu: "account".to_owned(),
+            add_menu: "add".to_owned(),
             bar_items: 4,
             member: NavArrangement::MEMBER,
             guest: NavArrangement::GUEST,
@@ -218,6 +222,7 @@ impl SettingsGroup for NavigationSettings {
             ("guest_menu", &self.guest_menu),
             ("bar_menu", &self.bar_menu),
             ("account_menu", &self.account_menu),
+            ("add_menu", &self.add_menu),
             ("footer_menu", &self.footer_menu),
         ] {
             if !valid_menu_name(name) {
@@ -286,6 +291,7 @@ pub(crate) fn check_menus(state: AppState, value: Value) -> BoxFuture<'static, R
             ("guest_menu", &given.guest_menu, &stored.guest_menu),
             ("bar_menu", &given.bar_menu, &stored.bar_menu),
             ("account_menu", &given.account_menu, &stored.account_menu),
+            ("add_menu", &given.add_menu, &stored.add_menu),
             ("footer_menu", &given.footer_menu, &stored.footer_menu),
         ]
         .into_iter()
@@ -390,6 +396,9 @@ pub struct Navigation {
     pub bar: Menu,
     /// The account menu; empty when the menu it names is gone.
     pub account: Menu,
+    /// What the viewer can make (`add_menu`), behind the Create button:
+    /// empty for guests, and when the menu it names is gone.
+    pub add: Menu,
     /// The footer's menu (`footer_menu`); empty when it is gone.
     pub footer: Menu,
     /// How much of the footer this viewer sees: the members' or the
@@ -424,7 +433,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 }
 
 /// The frame's navigation for the viewer on this platform: how each screen
-/// size lays it out, and the main menu's, the phone bar's, the account's
+/// size lays it out, and the main menu's, the phone bar's, the account's, the Create button's
 /// and the footer's menus (the members' or the guests' main menu, as the viewer is) with the
 /// viewer's roles, the platform and the switches applied, as `GET
 /// /layout/menus/{name}` answers each. Read from memory: no query.
@@ -475,6 +484,7 @@ async fn navigation(
         rail,
         bar,
         account: menu(&settings.account_menu),
+        add: menu(&settings.add_menu),
         footer: menu(&settings.footer_menu),
         footer_style,
         header_width,

@@ -143,6 +143,10 @@ undone by pressing again.
 
 ### The group's content
 
+Over each kind's list, a member who may post in the group gets a button
+for that kind's new form with `?context_id=` (Write a post, New event…),
+which the form takes as the group (18 December 2026).
+
 | | For | Against |
 |---|---|---|
 | **A. Each kind's own list in the group's context** (built: `GET /posts?context=`, and the same for discussions, events, photos, videos, files, albums) | A page is one request with whole items, and only what the viewer may see; each kind in its own order (events coming first, discussions by activity) | Seven tabs, some of them empty in most groups; a site without a module has a tab that fails |

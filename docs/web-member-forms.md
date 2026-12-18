@@ -63,14 +63,37 @@ decide what is drawn.
     title;
   - a discussion, a post (at 1280 px) and an event (at 375 px, at the time
     and in the zone written) are each made once and opened.
+  - a guest has no Create button; a member's lists every kind, and its
+    Discussion opens that form;
+  - the post's ⋯ menu has Edit, whose page holds its title, and saving it
+    changes the title;
+  - a group's Content tab opens the post form with the group chosen;
+  - `/feed#compose` opens the feed's post box with focus in it.
 - By hand, at 1280 and 375 px, each of the seven pages made its item,
   including photo and PDF uploads, a select's popup and the role list.
 
+## Where a member starts one (18 December 2026)
+
+Every kind's `/{kind}/new` and `/{kind}/{id}/edit` is in the default
+`member_routes`, so both draw their layout page here; before, a new page
+was reached only because it matched `/{kind}/{id}`, and an edit page said
+"Not here yet". The ways in:
+
+- **The sidebar's Create button**: the add menu (UNA's Plus menu,
+  `Navigation.add`), [web-frame.md](web-frame.md).
+- **A list's header**: its New action, as before.
+- **A group's Content tab**: a button over each kind's list opens its new
+  form with `?context_id=` set, which the form takes as the group
+  ([web-member-groups.md](web-member-groups.md)).
+- **An item's ⋯ menu**: Edit opens its edit page, the layout's form with the
+  item's values (sending only what changed). A feed update is still edited
+  where it stands.
+- **The add menu's Update**: `/feed#compose`, which opens the feed's post box
+  with focus in it and takes the hash off the address.
+
 ## Not done
 
-- Edit pages (`/posts/{id}/edit`, `/discussions/{id}/edit`) hold the same
-  block, and the renderer handles an edit form's `values` (sending only what
-  changed, with Save), though only unit tests cover that so far. But the member app doesn't route these addresses to
-  their layout page yet, so they show "Not here yet".
+- The group form (`/groups/new`) is still the app's own screen, not the
+  layout's form block.
 - The `range`, `multi_select`, `checkboxes` and `password` widgets aren't
   drawn. None of the seven forms uses them.

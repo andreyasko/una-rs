@@ -964,6 +964,7 @@
     "web.offline.saved.date": "You’re offline. Showing what was saved on {date}.",
     "web.offline.saved": "You’re offline. Showing what was saved here.",
     "web.nav.collapse": "Icons only",
+    "web.nav.create": "Create",
     "web.nav.count": "{count, plural, one {# new} other {# new}}",
     "web.nav.expand": "Show labels",
     "web.nav.menu": "Menu",

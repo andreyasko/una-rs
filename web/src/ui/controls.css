@@ -106,6 +106,9 @@
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (hover: hover) { .button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
 .button.primary:active:not(:disabled, [aria-disabled='true']) { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+/* Its menu open (the sidebar's Create): held down rather than the soft tint, whose text colour is the fill's. */
+.button.primary:is([aria-expanded='true'], [data-open]),
+.button.primary:is([aria-expanded='true'], [data-open]):hover { background: var(--accent-pressed); border-color: var(--accent-pressed); color: var(--on-accent); }
 .button.danger { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-danger); }
 @media (hover: hover) { .button.danger:hover { background: color-mix(in srgb, var(--danger-fill) 86%, #0a0a0c); border-color: transparent; color: var(--on-danger); } }
 .button.danger:active:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--danger-fill) 74%, #0a0a0c); }

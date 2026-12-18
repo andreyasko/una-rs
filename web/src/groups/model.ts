@@ -172,13 +172,8 @@ export const POLICIES = {
 export type Details = { display_name: string; handle: string; about: string; visibility: Group['visibility']; join_policy: Group['join_policy']; post_policy: Group['post_policy'] };
 
 /** What a form's fields change of `group`: only what differs, so an edit never writes what it didn't touch. A new group sends them all. */
-export function changes(group: Group | null, now: Details): Partial<Details> & { handle?: string | null } {
+export function changes(group: Group, now: Details): Partial<Details> & { handle?: string } {
     const handle = now.handle.trim().replace(/^@/, '');
-    if (!group) {
-        const out: Partial<Details> & { handle?: string | null } = { display_name: now.display_name.trim(), about: now.about.trim(), visibility: now.visibility, join_policy: now.join_policy, post_policy: now.post_policy };
-        if (handle) out.handle = handle;
-        return out;
-    }
     const out: Partial<Details> & { handle?: string } = {};
     if (now.display_name.trim() !== group.display_name) out.display_name = now.display_name.trim();
     if (handle && handle !== (group.handle ?? '')) out.handle = handle;

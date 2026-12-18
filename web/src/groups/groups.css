@@ -63,3 +63,4 @@
     .group-top { align-items: flex-start; }
     .group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); }
 }
+.group-content-add { display: flex; justify-content: flex-end; }

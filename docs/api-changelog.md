@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `Navigation.add`, the menu of what the viewer can make (the
+  settings group `navigation`'s `add_menu`, `add` by default, UNA's Plus
+  menu), which the web app shows behind the sidebar's Create button. Empty
+  for guests and when the menu it names is gone. The starting site's Update
+  item in it now goes to `/feed#compose`, as `/` is no longer the feed.
 - Changed: `/` is a page per audience. `resolvePage` at `/` answers the
   page the settings group `navigation` names for the viewer's audience
   (`guest_home`, `/home` by default; `member_home`, `/dashboard` by

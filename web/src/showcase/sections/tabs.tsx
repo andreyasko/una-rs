@@ -118,7 +118,7 @@ const BARS: { bar: string; where: string; is: string; today: string; next: strin
     { bar: 'Studio tabs (settings, pages, roles, agents, jobs, modules, fields)', where: '/studio/…', is: 'Tabs, panels', today: 'Tabs, underline', next: 'Done' },
     { bar: 'Reactions by kind', where: 'who reacted to a post', is: 'Tabs, panels', today: 'Its own tablist (.reactors-tabs)', next: 'Tabs, small' },
     { bar: 'Component sections', where: '/ui', is: 'Tabs, pages', today: 'Links, underline', next: 'Done' },
-    { bar: 'Page header sections', where: '/discussions', is: 'Tabs, pages', today: 'Links, underline or capsule as the page sets', next: 'Add the sliding mark' },
+    { bar: 'Page header sections', where: '/discussions', is: 'Tabs, pages', today: 'Links, underline by default (padded, Bounce), capsule where the page sets it', next: 'Done' },
     { bar: 'Profile sections', where: '/people/…', is: 'Tabs, pages', today: 'Own pills (.profile-sections)', next: 'Links, the default look' },
     { bar: 'Group sections', where: '/groups/…', is: 'Tabs, pages', today: 'Own underline (.group-sections)', next: 'Links, the default look' },
     { bar: 'Search kinds', where: '/search', is: 'Tabs, pages', today: 'Chips', next: 'Links, capsule' },

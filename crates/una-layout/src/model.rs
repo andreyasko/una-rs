@@ -102,10 +102,10 @@ impl HeaderAudience {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TabVariant {
-    /// Words over a full-width rule, the current one over a line.
-    Underline,
-    /// Pills, the current one under an accent fill (the default).
+    /// Words over a full-width rule, the current one over a line (the default).
     #[default]
+    Underline,
+    /// Pills, the current one under an accent fill.
     Capsule,
 }
 

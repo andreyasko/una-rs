@@ -298,16 +298,20 @@ export async function groupChecks(t) {
     check(s, 'Save sends what changed, and the group is as the form says', edited.join_policy === 'approval' && edited.about === 'Readers who meet on Fridays.' && edited.handle === null && asked(new RegExp(`/api/v1/groups/${open.id}$`), mark).filter((r) => r.method === 'PATCH').length === 1, { join: edited.join_policy, about: edited.about });
 
     // A new group, then deleting it.
+    // A new group is the layout's form page, as every other kind's is (docs/web-member-forms.md).
     await go('/groups/new');
-    await until(ui('group-form'), 8000);
+    await until(q('[data-ui="layout-form"][data-form="groups.new"] [data-ui="form-submit"]'), 8000);
     const name = `Made here ${tag}`;
-    await typeInto('[data-ui="group-form"] input[name="display_name"]', name);
-    await js(`${q('[data-ui="group-field-visibility"] input[value="closed"]')}.click()`);
-    await clickOn('[data-ui="group-save"]');
+    await typeInto('[data-ui="layout-form"] input[name="display_name"]', name);
+    await js(`${q('[data-ui="form-field-visibility"] [role="combobox"]')}.click()`);
+    await until(q('[role="option"][data-value="closed"]'), 4000);
+    await js(`${q('[role="option"][data-value="closed"]')}.click()`);
+    const button = await js(`${q('[data-ui="form-submit"]')}.textContent.trim()`);
+    await clickOn('[data-ui="form-submit"]');
     await until(`/^\\/groups\\/\\d+$/.test(location.pathname) && ${q(header)}?.querySelector('h1')?.textContent === ${JSON.stringify(name)}`, 10000);
     const madeId = await js(`location.pathname.split('/')[2]`);
     const made = await api('GET', `/groups/${madeId}`, undefined, owner.token);
-    check(s, '/groups/new makes a group with what the form says and opens it, its owner the member', made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { visibility: made.visibility, role: made.viewer?.role });
+    check(s, "/groups/new is the layout's form, its button Create group; it makes a group with what the form says and opens it, its owner the member", button === 'Create group' && made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { button, visibility: made.visibility, role: made.viewer?.role });
     await go(`/groups/${madeId}/edit`);
     await until(ui('group-delete'), 8000);
     await clickOn('[data-ui="group-delete"]');

@@ -1,7 +1,7 @@
 /**
- * A group's details and policies as a form: a new group's at `/groups/new`,
- * an existing one's in its Settings section (`/groups/{id}/edit`, for those
- * `viewer.can_edit` says may), with deleting the group under it for its
+ * A group's details and policies as a form, in its Settings section
+ * (`/groups/{id}/edit`, for those `viewer.can_edit` says may; a new group is
+ * the layout's form page), with deleting the group under it for its
  * owner. Worded by the groups module's catalog (`form.groups.*`, UNA's
  * words); a field una-rs refuses says why under it, focus on the first.
  *
@@ -24,7 +24,7 @@ const Confirm = lazy(patient(() => import('./confirm').then((m) => ({ default: m
 
 const FIELDS = ['display_name', 'handle', 'about', 'visibility', 'join_policy', 'post_policy'];
 
-export function GroupForm(props: { group: Group | null }): JSX.Element {
+export function GroupForm(props: { group: Group }): JSX.Element {
     const id = createUniqueId();
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -33,12 +33,12 @@ export function GroupForm(props: { group: Group | null }): JSX.Element {
     let deleteButton: HTMLButtonElement | undefined;
     const g = props.group;
     const start: Details = {
-        display_name: g?.display_name ?? '',
-        handle: g?.handle ?? '',
-        about: g?.about ?? '',
-        visibility: g?.visibility ?? 'public',
-        join_policy: g?.join_policy ?? 'open',
-        post_policy: g?.post_policy ?? 'members',
+        display_name: g.display_name,
+        handle: g.handle ?? '',
+        about: g.about,
+        visibility: g.visibility,
+        join_policy: g.join_policy,
+        post_policy: g.post_policy,
     };
 
     const read = (): Details => {
@@ -61,14 +61,8 @@ export function GroupForm(props: { group: Group | null }): JSX.Element {
         setError(null);
         try {
             const body = changes(props.group, read());
-            if (props.group) {
-                keepGroup(Object.keys(body).length ? await api.update(props.group.id, body) : props.group);
-                notify({ title: t('web.saved'), kind: 'success' });
-            } else {
-                const made = keepGroup(await api.create(body));
-                notify({ title: t('web.groups.created', { name: made.display_name }), kind: 'success' });
-                navigate(`/groups/${made.id}`);
-            }
+            keepGroup(Object.keys(body).length ? await api.update(props.group.id, body) : props.group);
+            notify({ title: t('web.saved'), kind: 'success' });
         } catch (err) {
             setError(err);
             // Focus on the first field una-rs refused, which says why under it.
@@ -149,11 +143,11 @@ export function GroupForm(props: { group: Group | null }): JSX.Element {
                 </Show>
                 <div class="actions start">
                     <button type="submit" class="button primary" data-ui="group-save" aria-disabled={busy() ? 'true' : undefined}>
-                        {props.group ? t('web.save') : t('web.groups.new.submit')}
+                        {t('web.save')}
                     </button>
                 </div>
             </form>
-            <Show when={props.group?.viewer?.can_delete && props.group}>
+            <Show when={props.group.viewer?.can_delete && props.group}>
                 {(gr) => (
                     <section class="group-danger" data-ui="group-danger" aria-labelledby={`${id}-danger`}>
                         <h2 id={`${id}-danger`}>{t('web.groups.delete')}</h2>

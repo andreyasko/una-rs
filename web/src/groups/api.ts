@@ -25,7 +25,6 @@ export const members = (g: string, status: MemberStatus, cursor: string | null) 
 export const content = (kind: ContentKind, g: string, cursor: string | null) => get<{ items: Record<string, unknown>[]; next_cursor: string | null }>(contentPath(kind, g, cursor));
 export const people = (q: string) => get<Schemas['Profile'][]>(`/search/profiles?q=${id(q)}`);
 
-export const create = (details: Partial<Details> & { handle?: string | null }) => send<Group>('POST', '/groups', details);
 export const update = (g: string, details: Partial<Details>) => send<Group>('PATCH', `/groups/${id(g)}`, details);
 export const remove = (g: string) => send('DELETE', `/groups/${id(g)}`);
 

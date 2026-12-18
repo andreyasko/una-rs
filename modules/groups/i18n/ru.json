@@ -6,6 +6,8 @@
   "form.groups.join_policy.approval": "После одобрения запроса",
   "form.groups.join_policy.invite": "Только по приглашению",
   "form.groups.join_policy.open": "Все",
+  "form.groups.new.done": "Группа создана",
+  "form.groups.new.submit": "Создать группу",
   "form.groups.post_policy": "Кто может публиковать",
   "form.groups.post_policy.admins": "Администраторы",
   "form.groups.post_policy.members": "Участники",

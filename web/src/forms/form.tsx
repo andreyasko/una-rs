@@ -32,7 +32,7 @@ import { upload, type Media, type Upload } from '../compose/upload';
 import { DATE_WORDS } from '../app/control-words';
 import { ChoiceSelect, DateControl, TextControl } from '../ui/form-controls';
 import { SwitchField } from '../ui/switch';
-import { acceptOf, actionPath, applies, audiencesFor, bodyOf, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
+import { acceptOf, actionPath, applies, audiencesFor, bodyOf, clearable, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
 import '../social/social.css';
 import './forms.css';
 
@@ -184,6 +184,8 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
     const attachments = fields.find((f) => f.widget === 'media' && f.many) ?? null;
 
     // ---------- Submit ----------
+    // A form that doesn't publish an item (a group) words its button and its notice itself: `form.<form>.submit` and `.done`.
+    const own = (part: 'submit' | 'done', fallback: string) => (has(`form.${form.name}.${part}`) ? t(`form.${form.name}.${part}`) : t(fallback));
     const submit = async (e?: SubmitEvent) => {
         e?.preventDefault();
         if (busy() || !root) return;
@@ -207,7 +209,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         setEdited(new Set<string>());
         try {
             const answer = await send<unknown>(form.method === 'PATCH' ? 'PATCH' : form.method === 'PUT' ? 'PUT' : 'POST', actionPath(form.action), bodyOf(fields, now, start, editing));
-            notify({ title: editing ? t('web.saved') : t('web.form.published'), kind: 'success' });
+            notify({ title: editing ? t('web.saved') : own('done', 'web.form.published'), kind: 'success' });
             const to = madePath(form.name, answer);
             if (to) navigate(to);
         } catch (err) {
@@ -355,7 +357,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                                 required={field.required && !field.nullable}
                                 choices={list()}
                                 placeholder={none}
-                                none={field.required && !field.nullable ? undefined : none}
+                                none={clearable(field) ? none : undefined}
                                 value={String(values()[field.name] ?? '')}
                                 onChange={(v) => {
                                     set(field.name, v);
@@ -431,7 +433,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                     </Show>
                     <div class="actions start">
                         <button type="submit" class="button primary" data-ui="form-submit" aria-disabled={busy() ? 'true' : undefined} aria-busy={busy() ? 'true' : undefined}>
-                            {editing ? t('web.save') : t('web.form.publish')}
+                            {editing ? t('web.save') : own('submit', 'web.form.publish')}
                         </button>
                         <button type="button" class="button ghost" data-ui="form-cancel" onClick={() => history.back()}>
                             {t('web.cancel')}

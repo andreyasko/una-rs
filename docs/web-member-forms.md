@@ -2,7 +2,7 @@
 
 Built 15 December 2026. The pages that make an item (`/posts/new`,
 `/discussions/new`, `/events/new`, `/albums/new`, `/photos/new`,
-`/videos/new` and `/files/new`) are layout pages holding one `layout.form`
+`/videos/new`, `/files/new` and, since 19 December, `/groups/new`) are layout pages holding one `layout.form`
 block (`GET /forms/{name}`, [rewrite-plan.md](rewrite-plan.md), "M11,
 slice 3"). Every section header's primary action links to one of them
 (`migrations/20261209000110_layout_page_headers.sql`). Before this, the
@@ -31,7 +31,13 @@ decide what is drawn.
 - **Words come from the catalog.** A field's label is found under
   `form.<form>.<field>`, then `form.<module>.<field>`, then `form.<field>`
   (AGENTS.md). The app's own words (Publish, the group picker's "Not in a
-  group") are `web.form.*`.
+  group") are `web.form.*`. A form that doesn't publish an item words its
+  button and its notice itself, `form.<form>.submit` and `form.<form>.done`
+  (the group form's Create group).
+- **An empty choice only where it means something.** A select offers "Not
+  set" when its field is nullable, or optional with no default (una-rs then
+  picks). One with a default starts on it and has no empty choice
+  (`clearable`).
 - **What is sent.** A new item sends its required fields and whatever the
   member set, so una-rs's defaults apply to the rest. An edit sends only
   what changed. A date and time is sent as an instant, from the browser's
@@ -93,7 +99,7 @@ was reached only because it matched `/{kind}/{id}`, and an edit page said
 
 ## Not done
 
-- The group form (`/groups/new`) is still the app's own screen, not the
-  layout's form block.
+- A group's Settings (`/groups/{id}/edit`) is still the groups module's own
+  form, with deleting the group and invite links beside it.
 - The `range`, `multi_select`, `checkboxes` and `password` widgets aren't
   drawn. None of the seven forms uses them.

@@ -368,15 +368,15 @@ async fn a_guests_header_keeps_to_the_sites_column(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_guests_page_tabs_are_the_apps_capsules_with_a_sliding_mark(pool: PgPool) {
+async fn a_guests_page_tabs_are_the_apps_underline_with_a_sliding_mark(pool: PgPool) {
     let app = app(&pool).await;
     let page = guest(&app, "/discussions").await;
     assert_eq!(page.status, StatusCode::OK);
-    // The same tabs the app draws, so nothing changes when it takes over: capsules, the chosen one marked by the mark
-    // that slides between them, and the labels in their own element above it.
+    // The same tabs the app draws, so nothing changes when it takes over: underline tabs, the chosen one marked by the
+    // line that slides between them, and the labels in their own element above it.
     for part in [
-        r#"data-vt-tabs="" data-vt-indicator="chip" data-variant="capsule""#,
-        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule""#,
+        r#"data-vt-tabs="" data-vt-indicator="line" data-variant="underline""#,
+        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="underline""#,
         r#"<a href="/discussions" class="u-tab" aria-current="page" data-ui="page-tab"><span>"#,
     ] {
         assert!(page.body.contains(part), "{part}: {}", page.body);

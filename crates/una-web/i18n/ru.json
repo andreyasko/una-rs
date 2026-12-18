@@ -969,6 +969,8 @@
     "web.nav.menu": "Меню",
     "web.nav.more": "Ещё",
     "web.nav.more_current": "здесь открытая страница",
+    "web.nav.width": "Ширина боковой панели",
+    "web.nav.width_hint": "Перетащите, чтобы изменить ширину, или нажмите, чтобы оставить только значки",
     "web.palette.actions": "Действия",
     "web.palette.count": "{count, plural, one {# результат} few {# результата} many {# результатов} other {# результата}}",
     "web.palette.empty": "По запросу «{query}» ничего нет.",

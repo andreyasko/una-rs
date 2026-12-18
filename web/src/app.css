@@ -244,7 +244,9 @@ main:focus, main h1:focus { outline: none; }
 /* The sidebar takes the room beside the page and no more than the window (stretch, capped), and asks for none itself
    (contain: size): a notice above the page doesn't push the page and the footer past the window's bottom, nor its foot
    out of view. Its items scroll inside it (frame/nav.css). */
-.rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: stretch; contain: size; inline-size: var(--rail-now); max-block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); border-inline-end: 1px solid var(--line); }
+.rail { position: sticky; inset-block-start: var(--bar-visible-height, var(--bar-height)); align-self: stretch; contain: size; inline-size: var(--rail-now); max-block-size: calc(100dvh - var(--bar-visible-height, var(--bar-height))); box-shadow: inset -1px 0 var(--line); }
+/* Its edge line inside its box, where the edge's highlight (nav.css) can lie over it: the rail clips what's past it. */
+[dir='rtl'] .rail { box-shadow: inset 1px 0 var(--line); }
 /* The sidebar stands in for the top bar (frame.tsx): no bar above it, so it reaches the window's top. */
 /* The site's footer (frame/footer.tsx, and una-web's frame.html on guests' pages), as UNA's sys_footer: the links at
    the start, the copyright line and the tools at the end, at the window's bottom on a short page (.shell above). The app

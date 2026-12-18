@@ -2857,13 +2857,50 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     // Folding: icons alone, kept by this browser, the page's column wider.
     const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
     await clickOn('[data-ui="rail-toggle"]');
-    await sleep(150);
+    await sleep(400);
     const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-toggle')}.getAttribute('aria-expanded'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
     check(s, 'the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === 'false' && folded[2] === 'icons', { before: wide, after: folded });
     await go('/');
     const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
     await clickOn('[data-ui="rail-toggle"]');
     check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
+    // The edge (frame/rail-edge.tsx): a press folds and unfolds, a drag sets the width from 200 to 360 px, which this
+    // browser keeps before the rail's chunk comes, and a drag well under 200 folds it.
+    await until(`${ui('rail-edge')}`, 5000);
+    // The width glides (280 ms, nav.css): the edge is pressed where it stops.
+    await sleep(400);
+    const isFolded = `document.querySelector('.shell').hasAttribute('data-folded')`;
+    await clickOn('[data-ui="rail-edge"]');
+    await sleep(400);
+    const pressFolds = await js(isFolded);
+    await clickOn('[data-ui="rail-edge"]');
+    await sleep(400);
+    const pressUnfolds = !(await js(isFolded));
+    check(s, "a press on the sidebar's edge folds it, and another unfolds it", pressFolds && pressUnfolds, [pressFolds, pressUnfolds]);
+    // Drags the edge to where the sidebar would be `width` px wide.
+    const dragEdge = async (width) => {
+        const at = await js(`(() => { const r = ${ui('rail-edge')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, ${ui('rail')}.getBoundingClientRect().x]; })()`);
+        const to = at[2] + width;
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', clickCount: 1, buttons: 1 });
+        for (const x of [(at[0] + to) / 2, to]) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: at[1], button: 'left', buttons: 1 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to, y: at[1], button: 'left', clickCount: 1 });
+        // After the width's glide (280 ms, nav.css).
+        await sleep(400);
+        return js(`[Math.round(${ui('rail')}.getBoundingClientRect().width), localStorage.getItem('una.rail.width'), ${isFolded}]`);
+    };
+    const wider = await dragEdge(300);
+    const widest = await dragEdge(700);
+    check(s, "a drag on the edge sets the sidebar's width, at most 360 px, and this browser keeps it", wider[0] === 300 && widest[0] === 360 && widest[1] === '360' && !widest[2], { wider, widest });
+    await go('/');
+    const keptWidth = await js(`Math.round(${ui('rail')}.getBoundingClientRect().width)`);
+    check(s, 'the width holds across a reload, before the rail has loaded', keptWidth === 360, keptWidth);
+    await until(`${ui('rail-edge')}`, 5000);
+    const least = await dragEdge(160);
+    const under = await dragEdge(80);
+    check(s, 'dragged under 200 px the sidebar stops at 200; well under, it folds to its icons', least[0] === 200 && under[2] === true, { least, under });
+    await clickOn('[data-ui="rail-edge"]');
+    await js(`localStorage.removeItem('una.rail.width'), document.documentElement.style.removeProperty('--rail-width')`);
     // Tablets: icons alone, and nothing to fold.
     await viewport(768, 800);
     await go('/');

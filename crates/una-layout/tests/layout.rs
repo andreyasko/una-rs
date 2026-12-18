@@ -1380,6 +1380,31 @@ async fn the_root_is_a_page_per_audience(pool: PgPool) {
         "main/timeline.post"
     );
 
+    // Signed in but not yet a member (the email isn't confirmed): the
+    // dashboard is members' only, so `/` is the landing, not a 404.
+    let joined = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({
+                "email": "newcomer@example.com",
+                "password": "a long passphrase",
+                "display_name": "Newcomer",
+                "handle": "newcomer",
+                "client": "native",
+            }),
+        )
+        .await;
+    assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
+    let newcomer = Auth::Bearer(joined.body["session"]["token"].as_str().unwrap().to_owned());
+    let theirs = resolve(&app, &newcomer, "/").await;
+    assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.body);
+    assert_eq!(theirs.body["uri"], "/home");
+    assert_eq!(
+        block(&theirs.body, "layout.intro")["data"]["signed_in"],
+        true
+    );
+
     // Studio names each audience's page; it must be one there is.
     let boss = admin(&app).await;
     let mut nav = app

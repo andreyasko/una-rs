@@ -23,7 +23,9 @@ before, and by reading the commits between them.
   the same page however it is reached, so a member opening `/home` gets the
   landing. The starting site's feed home moved from `/` to `/feed`, with a
   Feed item after Home in the rail's and the phone bar's menus for members,
-  and the new `/home` holds the landing.
+  and the new `/home` holds the landing. A signed-in viewer the members'
+  page doesn't let in (no member role yet, before the email is confirmed)
+  gets the guests' page at `/` rather than `404`.
 - New: the `layout.intro` block (`IntroBlockData`), a landing's title,
   slogan and illustration, plain text with `{site_title}` filled in, their
   `translations` by locale, and `signed_in`: a member is shown the way to

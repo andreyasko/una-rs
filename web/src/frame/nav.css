@@ -69,11 +69,14 @@
 }
 :root[data-motion='reduce'] .rail :is(.nav-label, .brand-name) { transition: none; }
 .shell[data-studio] .rail-toggle { display: none; }
+/* Here the rail is icons alone whether or not it was folded: square rows, centred. Each rule names the folded state too,
+   so the folded rows' start padding above (which keeps a wide rail's icons in place) can't add to the centring. */
 @media (max-width: 1023px) {
-    .rail .rail-head { justify-content: center; padding-inline: 0; }
+    :is(.shell, .shell:is([data-folded], [data-studio])) .rail { padding-inline: calc((var(--rail-icons) - var(--control-md)) / 2); }
+    :is(.shell, .shell:is([data-folded], [data-studio])) .rail .rail-head { justify-content: center; padding-inline: 0; }
     .rail .brand-name { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
     :root[data-brand-logo] .rail .brand-mark { inline-size: 40px; }
-    .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
+    :is(.shell, .shell:is([data-folded], [data-studio])) .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
     .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
     /* The rail is icons alone here, nothing to fold. */
     .rail .u-tab.rail-toggle { display: none; }

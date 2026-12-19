@@ -37729,6 +37729,10 @@
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen; absent for the default frame."
           },
+          "url_overrides": {
+            "type": "boolean",
+            "description": "The page's address may change its settings: a value of the query\nstring (`?sort=recent`) replaces the block's own, which are then\ndefaults, and an empty one (`?filter=`) removes it. Values taken\nfrom the path never change. Off: the query only fills settings the\nblock leaves unset."
+          },
           "enabled": {
             "type": "boolean"
           }

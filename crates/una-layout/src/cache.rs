@@ -60,6 +60,8 @@ pub(crate) struct BlockRow {
     pub(crate) visible_to: Option<Vec<String>>,
     pub(crate) platforms: Option<Vec<String>>,
     pub(crate) design: crate::model::BlockDesign,
+    /// The page's query string may replace its own settings.
+    pub(crate) url_overrides: bool,
 }
 
 /// A menu item as stored, enabled ones only: each viewer's menu is made
@@ -174,7 +176,8 @@ impl LayoutCache {
         .collect::<Vec<_>>();
         let rows = sqlx::query!(
             r#"SELECT page_id AS "page_id: Id", id AS "id: Id", cell, kind, params, title, title_key,
-                      description, description_key, icon, header_icon, visible_to, platforms, design
+                      description, description_key, icon, header_icon, visible_to, platforms, design,
+                      url_overrides
                FROM page_blocks WHERE enabled ORDER BY page_id, cell, position"#
         )
         .fetch_all(db.rw())
@@ -197,6 +200,7 @@ impl LayoutCache {
                 visible_to: r.visible_to,
                 platforms: r.platforms,
                 design: crate::model::BlockDesign::from_stored(r.design),
+                url_overrides: r.url_overrides,
             });
         }
         let named = sqlx::query!("SELECT name, kind FROM menus")

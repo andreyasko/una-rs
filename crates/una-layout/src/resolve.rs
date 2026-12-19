@@ -718,15 +718,7 @@ async fn fill(
             };
             let with_path = with_captures(spec, params, captured);
             from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
-            let mut params = with_path.params;
-            // Each value of the query string the block takes, if it fits.
-            for (name, value) in asked {
-                let one = BTreeMap::from([(name.clone(), value.clone())]);
-                let tried = with_captures(spec, params.clone(), &one).params;
-                if tried != params && spec.normalize(Value::Object(tried.clone())).is_ok() {
-                    params = tried;
-                }
-            }
+            let params = with_query(spec, row.url_overrides, with_path, asked);
             let url = spec
                 .normalize(Value::Object(params))
                 .ok()
@@ -754,6 +746,48 @@ async fn fill(
         }
     }
     Ok(Some(Shown { block, from_path }))
+}
+
+/// A block's parameters with the values of the query string it takes,
+/// each only if the block still fits with it. A block that lets the URL
+/// override it (`url_overrides`) has its own values replaced, or removed by
+/// an empty one; others only have their unset parameters filled. Values
+/// taken from the path stay, so `/groups/7/discussions?context=8` still
+/// lists group 7's.
+fn with_query(
+    spec: &BlockSpec,
+    url_overrides: bool,
+    with_path: Filled,
+    asked: &BTreeMap<String, String>,
+) -> serde_json::Map<String, Value> {
+    let Filled {
+        mut params,
+        implicit,
+        placeholders,
+    } = with_path;
+    let schema = spec.schema();
+    let fits = |tried: &serde_json::Map<String, Value>| {
+        spec.normalize(Value::Object(tried.clone())).is_ok()
+    };
+    for (name, value) in asked {
+        let from_path = implicit.contains(name) || placeholders.iter().any(|(key, _)| key == name);
+        let tried = if url_overrides && !from_path && schema["properties"].get(name).is_some() {
+            let mut tried = params.clone();
+            if value.is_empty() {
+                tried.remove(name);
+            } else {
+                tried.insert(name.clone(), Value::String(value.clone()));
+            }
+            tried
+        } else {
+            let one = BTreeMap::from([(name.clone(), value.clone())]);
+            with_captures(spec, params.clone(), &one).params
+        };
+        if tried != params && fits(&tried) {
+            params = tried;
+        }
+    }
+    params
 }
 
 /// A block's parameters with values from the page's path.
@@ -1169,6 +1203,7 @@ fn preview_block_rows(
                 .as_ref()
                 .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
             design: b.design.clone().normalized(),
+            url_overrides: b.url_overrides,
         })
         .filter(|b| {
             allows(b.visible_to.as_deref(), roles) && on_platform(b.platforms.as_deref(), platform)

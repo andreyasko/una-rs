@@ -782,6 +782,7 @@ fn plan_block(
         visible_to,
         platforms: None,
         design,
+        url_overrides: false,
         enabled: column(row, "active").unwrap_or(1) != 0,
     };
     match layout::check_block(state, layout, &block) {

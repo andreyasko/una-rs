@@ -139,6 +139,13 @@ pub struct BlockInput {
     /// How it's drawn per screen; absent for the default frame.
     #[serde(default, skip_serializing_if = "BlockDesign::is_default")]
     pub design: BlockDesign,
+    /// The page's address may change its settings: a value of the query
+    /// string (`?sort=recent`) replaces the block's own, which are then
+    /// defaults, and an empty one (`?filter=`) removes it. Values taken
+    /// from the path never change. Off: the query only fills settings the
+    /// block leaves unset.
+    #[serde(default)]
+    pub url_overrides: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -591,8 +598,9 @@ async fn write_blocks(
             serde_json::to_value(block.design.clone().normalized()).map_err(anyhow::Error::from)?;
         sqlx::query!(
             "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key,
-                 description, description_key, icon, header_icon, visible_to, platforms, design, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                 description, description_key, icon, header_icon, visible_to, platforms, design, enabled,
+                 url_overrides)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             state.new_id()?.get(),
             page.get(),
             block.cell,
@@ -609,6 +617,7 @@ async fn write_blocks(
             platforms.as_deref() as Option<&[String]>,
             design,
             block.enabled,
+            block.url_overrides,
         )
         .execute(&mut *conn)
         .await?;
@@ -629,7 +638,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     .ok_or(Error::not_found("page"))?;
     let blocks = sqlx::query!(
         r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, description, description_key,
-                  icon, header_icon, visible_to, platforms, design, enabled
+                  icon, header_icon, visible_to, platforms, design, enabled, url_overrides
            FROM page_blocks WHERE page_id = $1 ORDER BY cell, position"#,
         id.get()
     )
@@ -671,6 +680,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
                             .collect()
                     }),
                     design: BlockDesign::from_stored(b.design),
+                    url_overrides: b.url_overrides,
                     enabled: b.enabled,
                 },
             })

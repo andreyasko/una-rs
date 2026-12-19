@@ -3805,3 +3805,112 @@ async fn pages_inherit_section_layout_and_can_override(pool: PgPool) {
     assert_eq!(sibling_guest["layout"], "single");
     assert_eq!(sibling_guest["design"]["width"], "narrow");
 }
+
+/// The discussions tabs' lists let the address change them; other blocks
+/// only take what they leave unset, and nothing changes what the path says.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_address_changes_a_tabs_list_but_never_its_path(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let endpoint = |page: &Value, kind: &str| {
+        let b = block(page, kind);
+        assert!(b["error"].is_null(), "{b}");
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    let list = |page: &una_testkit::Reply| {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        endpoint(&page.body, "discussions.list")
+    };
+
+    // A tab's own settings are its defaults.
+    let popular = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert!(list(&popular).contains("sort=top"), "{}", list(&popular));
+    // The address replaces them, an empty value removes one, and a value
+    // that doesn't fit is left out.
+    let recent = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Drecent").await;
+    let recent = list(&recent);
+    assert!(
+        recent.contains("sort=recent") && !recent.contains("top"),
+        "{recent}"
+    );
+    let all = resolve(&app, &Auth::None, "/discussions/unanswered%3Ffilter%3D").await;
+    assert!(!list(&all).contains("filter"), "{}", list(&all));
+    let odd = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Dsideways").await;
+    assert!(list(&odd).contains("sort=top"), "{}", list(&odd));
+
+    // Blocks that don't let it keep their own: the feed's side list and
+    // explore's curated rows.
+    let feed = resolve(&app, &ana.auth, "/feed%3Flimit%3D50").await;
+    assert!(endpoint(&feed.body, "discussions.list").contains("limit=5"));
+    let explore = resolve(&app, &Auth::None, "/explore%3Fsort%3Drecent").await;
+    assert!(endpoint(&explore.body, "posts.list").contains("sort=featured"));
+
+    // A list that does still keeps what the path gives it.
+    let people: i64 = sqlx::query_scalar("SELECT id FROM pages WHERE uri = '/people/{id}'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    add_block(
+        &app,
+        &pool,
+        9001,
+        people,
+        "discussions.list",
+        json!({ "author": "{id}" }),
+    )
+    .await;
+    sqlx::query("UPDATE page_blocks SET url_overrides = true WHERE id = 9001")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let bob = app.member("bob").await;
+    let page = resolve(
+        &app,
+        &ana.auth,
+        &format!(
+            "/people/{}%3Fauthor%3D{}%26sort%3Drecent",
+            ana.profile_id, bob.profile_id
+        ),
+    )
+    .await;
+    let mine = list(&page);
+    assert!(
+        mine.contains(&format!("author={}", ana.profile_id)),
+        "{mine}"
+    );
+    assert!(mine.contains("sort=recent"), "{mine}");
+}
+
+/// Studio keeps whether the address may change a block.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_choose_which_blocks_the_address_changes(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let page = json!({
+        "uri": "/talk",
+        "layout": "single",
+        "blocks": [
+            { "cell": "main", "kind": "discussions.list", "params": { "sort": "top" }, "url_overrides": true },
+        ],
+    });
+    let made = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page)
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+    let stored = app
+        .get(&format!("/api/v1/admin/layout/pages/{id}"), &boss.auth)
+        .await;
+    assert_eq!(
+        stored.body["blocks"][0]["url_overrides"], true,
+        "{}",
+        stored.body
+    );
+    let page = resolve(&app, &Auth::None, "/talk%3Fsort%3Drecent").await;
+    let b = block(&page.body, "discussions.list");
+    assert!(
+        b["endpoint"].as_str().unwrap().contains("sort=recent"),
+        "{b}"
+    );
+}

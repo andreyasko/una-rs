@@ -126,7 +126,7 @@ const BARS: { bar: string; where: string; is: string; today: string; next: strin
     { bar: 'Conversation details', where: 'messages', is: 'Tabs, pages', today: 'Chips', next: 'Links, capsule, small' },
     { bar: 'Groups: All or Mine', where: '/groups', is: 'Segmented (a filter)', today: 'Chips', next: 'Segmented' },
     { bar: 'Inbox filters', where: 'messages', is: 'Segmented (a filter)', today: 'Chips', next: 'Segmented' },
-    { bar: 'Discussions: Created or Commented', where: '/discussions', is: 'Segmented (a sort)', today: 'Segmented', next: 'Done' },
+    { bar: 'Discussions: the order', where: '/discussions', is: 'Links (a sort in the address)', today: 'Chips', next: 'Done' },
     { bar: 'Feed: full or compact', where: 'the home feed', is: 'Segmented (a view)', today: 'Segmented', next: 'Done' },
 ];
 

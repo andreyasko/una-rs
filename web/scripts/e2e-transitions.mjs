@@ -464,6 +464,18 @@ export async function transitionChecks(ctx) {
         check(S, 'with reduced motion no transition runs', still.every((r) => r.opened.vts.length === 0 && r.back.vts.length === 0), still.map((r) => [r.opened.vts.length, r.back.vts.length]));
         check(S, 'focus after the item opens and after Back is where it is without transitions', first.opened.focus === still[0].opened.focus && first.back.focus === still[0].back.focus, { with: [first.opened.focus, first.back.focus], without: [still[0].opened.focus, still[0].back.focus] });
 
+        // ---------- The discussions list's order, a link in the address: no transition (data-vt-skip) ----------
+        await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
+        await ready('/discussions', '[data-ui="discussion-sort"] a[aria-current="true"]');
+        const order = (s) => `[data-ui="discussion-sort"] a[href$="sort=${s}"]`;
+        await js(`window.__sortNav = document.querySelector('[data-ui="discussion-sort"]')`);
+        await clickOn(order('recent'));
+        const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${order('recent')}')?.getAttribute('aria-current') === 'true'`, 8000);
+        await sleep(450);
+        const sorted = await records();
+        const kept = await js(`document.querySelector('[data-ui="discussion-sort"]') === window.__sortNav`);
+        check(S, 'an order chip puts its order in the address and marks it, the list redrawn in place: no transition, the chips the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
+
         // ---------- Nothing failed ----------
         const failed = (await records()).filter((v) => v.ready && v.ready !== 'ok' && v.ready !== 'AbortError');
         const said = [...errors.slice(errorsBefore), ...logs.slice(logsBefore)].filter((e) => /view.?transition|InvalidStateError|duplicate/i.test(e));

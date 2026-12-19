@@ -149,10 +149,11 @@ Ask what the choice changes (UI SDK's
   content: a panel (Studio's Settings and Revisions) or a page (a profile's
   Timeline, About and Followers). Screen readers hear tabs and a panel, or a
   navigation with the current page.
-- **A segmented control** sets one value for the same content: a sort
-  (Created or Commented), a view (Full or Compact), a filter (All or Mine), a
-  setting. It is a radio group with a few options and one tab stop, and it
-  can be part of a form.
+- **A segmented control** sets one value for the same content: a view
+  (Full or Compact), a filter (All or Mine), a setting. It is a radio group with a few options and one tab stop, and it
+  can be part of a form. An order that belongs in the address (the
+  discussions list's `?sort=`, which a link can share) is a row of `chip`
+  links with `aria-current` instead.
 
 | | Tabs, panels | Tabs, pages | Segmented control |
 | --- | --- | --- | --- |

@@ -9,7 +9,7 @@
   "block": {
     "kind": "discussions.list",
     "title": "Discussions",
-    "endpoint": "/api/v1/discussions?sort=top",
+    "endpoint": "/api/v1/discussions?sort=top&category=42",
     "data": {
       "items": [
         {

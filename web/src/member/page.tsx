@@ -29,6 +29,7 @@ import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCl
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
 import { pause } from '../app/boot';
+import { resolveAt } from '../app/page-at';
 import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
@@ -85,13 +86,10 @@ const GroupSection = lazy(patient(() => import('../groups/screen').then((m) => (
 const isDiscussionsBrowse = (path: string) =>
     path === '/discussions' || path === '/discussions/popular' || path === '/discussions/unanswered';
 
+/** The page asked for at `at`: a section's entity page, else the path with the query its blocks may take (`resolveAt`). */
 const pageFor = (at: string): string => {
     const [path, query] = at.split('?');
-    if (path && isDiscussionsBrowse(path) && query) {
-        const category = new URLSearchParams(query).get('category');
-        if (category) return `${path}?category=${encodeURIComponent(category)}`;
-    }
-    return groupSectionAt(path!)?.page ?? (sectionAt(path!, '')?.page ?? path!);
+    return groupSectionAt(path!)?.page ?? sectionAt(path!, '')?.page ?? resolveAt(path!, query ?? '');
 };
 
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.

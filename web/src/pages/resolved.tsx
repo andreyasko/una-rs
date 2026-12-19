@@ -25,6 +25,7 @@ import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
+import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
 import { useTitle, welcome } from '../frame/title';
 
@@ -47,8 +48,6 @@ const Search = lazy(() => import('../search/door').then((m) => ({ default: m.Sea
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
 
-/** Query values only analytics read: the server's `TRACKING`, and every `utm_` one. */
-const TRACKING = ['fbclid', 'gclid', 'yclid', 'mc_cid', 'mc_eid', 'ref'];
 
 /** Errored hands its fallback the error, or an accessor of it. */
 const unwrap = (e: unknown) => (typeof e === 'function' ? (e as () => unknown)() : e);
@@ -64,14 +63,7 @@ export function Resolved(): JSX.Element {
 
 function Layout(): JSX.Element {
     const location = useLocation();
-    // The path with its query's values, which go to the blocks that take them (a tab's order, a category);
-    // less those only analytics read, which the server's guest pages leave out too.
-    const at = () => {
-        const query = new URLSearchParams(location.search);
-        for (const name of [...query.keys()]) if (name.startsWith('utm_') || TRACKING.includes(name)) query.delete(name);
-        const rest = query.toString();
-        return rest ? `${location.pathname}?${rest}` : location.pathname;
-    };
+    const at = () => resolveAt(location.pathname, location.search);
     const initialPath = at();
     const initialEmbedded = takePage(initialPath, !!me()) ?? null;
     const [shown, setShown] = createSignal<ResolvedPage | null>(initialEmbedded);

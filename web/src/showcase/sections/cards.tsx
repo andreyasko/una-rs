@@ -54,7 +54,7 @@ function CardsDemo(): JSX.Element {
             <Specimen
                 id="cards-discussions-rows"
                 title="Archetype 3: Grouped Compact Discussion Rows & Feed Activity"
-                description="Grouped 20px discussion rows (68px min height, reply mark, bx_score capsule, Created/Commented segmented switcher) alongside Feed Activity card."
+                description="Grouped 20px discussion rows (68px min height, reply mark, bx_score capsule, order chips) alongside Feed Activity card."
                 source="blocks/discussion_list.tsx + member/parts.tsx"
                 tags={['archetype-3', 'discussions', 'feed', 'poll']}
             >

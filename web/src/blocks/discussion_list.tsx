@@ -50,9 +50,13 @@ export function DiscussionList(props: BlockProps): JSX.Element {
     const items = () => [...initialData().items, ...more()];
     // The order the block was read in (the tab's own, or the address's), which its endpoint says.
     const sort = () => queryValue(props.block.endpoint, 'sort') || 'activity';
-    // On the page, an order keeps the address's other values (a category); in the snapshot, the query alone.
+    // On the page, an order keeps the address's other values (a category).
     const sortHref = (value: string) => {
-        if (props.basePath === undefined) return `?sort=${value}`;
+        // As the server draws it (templates/blocks/discussion_list.html): the order, and the category the list shows.
+        if (props.basePath === undefined) {
+            const category = queryValue(props.block.endpoint, 'category');
+            return `?sort=${value}${category ? `&category=${encodeURIComponent(category)}` : ''}`;
+        }
         const query = new URLSearchParams(props.search ?? '');
         query.delete('cursor');
         query.set('sort', value);

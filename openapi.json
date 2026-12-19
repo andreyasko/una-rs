@@ -13759,6 +13759,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured albums, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only albums published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -18181,7 +18206,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "How recently a discussion was started, for lists of the moment (\"top\nthis month\").",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
               "enum": [
                 "day",
                 "week",
@@ -21070,6 +21095,31 @@
                 "popular",
                 "top",
                 "featured"
+              ]
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
               ]
             }
           },
@@ -29687,6 +29737,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -30348,6 +30423,31 @@
                 "popular",
                 "top",
                 "featured"
+              ]
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured posts, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only posts published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
               ]
             }
           },
@@ -34729,6 +34829,31 @@
                 "popular",
                 "top",
                 "featured"
+              ]
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
               ]
             }
           },
@@ -49880,6 +50005,9 @@
             "$ref": "#/components/schemas/PhotosViewBlock"
           },
           {
+            "$ref": "#/components/schemas/PostsCategoriesBlock"
+          },
+          {
             "$ref": "#/components/schemas/PostsListBlock"
           },
           {
@@ -49954,6 +50082,7 @@
             "notify.settings": "#/components/schemas/NotifySettingsBlock",
             "photos.list": "#/components/schemas/PhotosListBlock",
             "photos.view": "#/components/schemas/PhotosViewBlock",
+            "posts.categories": "#/components/schemas/PostsCategoriesBlock",
             "posts.list": "#/components/schemas/PostsListBlock",
             "posts.view": "#/components/schemas/PostsViewBlock",
             "search.content": "#/components/schemas/SearchContentBlock",
@@ -50063,6 +50192,13 @@
           "design": {
             "$ref": "#/components/schemas/PageDesign",
             "description": "How the page sits on each screen (`padding`, `gap`); absent: the client's default."
+          },
+          "up": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeaderBreadcrumb"
+            },
+            "description": "Where an item's page leads back to, nearest last: the section that\nholds the list the item is one of and the item's category in it, or\nthe group it was posted in (docs/list-navigation.md). The item itself\nisn't in it: it is the page's own heading. Empty on other pages."
           },
           "version": {
             "type": "string",
@@ -53036,6 +53172,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53142,6 +53285,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53248,6 +53398,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53354,6 +53511,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53459,6 +53623,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53565,6 +53736,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53670,6 +53848,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53776,6 +53961,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53882,6 +54074,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -53988,6 +54187,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54094,6 +54300,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54200,6 +54413,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54306,6 +54526,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54412,6 +54639,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54518,6 +54752,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54624,6 +54865,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54729,6 +54977,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54835,6 +55090,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -54941,6 +55203,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55046,6 +55315,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55152,6 +55428,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55258,6 +55541,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55364,6 +55654,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55469,6 +55766,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55575,6 +55879,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55681,6 +55992,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55786,6 +56104,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55892,6 +56217,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -55998,6 +56330,125 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          }
+        }
+      },
+      "PostsCategoriesBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error",
+          "target"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "posts.categories"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PostCategory"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56104,6 +56555,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56210,6 +56668,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56316,6 +56781,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56421,6 +56893,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56527,6 +57006,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56633,6 +57119,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56739,6 +57232,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56845,6 +57345,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -56951,6 +57458,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -57057,6 +57571,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -57163,6 +57684,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -57269,6 +57797,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -57375,6 +57910,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -57481,6 +58023,13 @@
               "null"
             ],
             "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           }
         }
       },
@@ -59766,6 +60315,10 @@
     },
     "posts.view": {
       "endpoint": "/posts/{id}",
+      "paged": false
+    },
+    "posts.categories": {
+      "endpoint": "/posts/categories",
       "paged": false
     },
     "discussions.list": {

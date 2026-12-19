@@ -466,15 +466,29 @@ export async function transitionChecks(ctx) {
 
         // ---------- The discussions list's order, a link in the address: no transition (data-vt-skip) ----------
         await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
-        await ready('/discussions', '[data-ui="discussion-sort"] a[aria-current="true"]');
-        const order = (s) => `[data-ui="discussion-sort"] a[href$="sort=${s}"]`;
-        await js(`window.__sortNav = document.querySelector('[data-ui="discussion-sort"]')`);
+        await ready('/discussions', '[data-ui="list-order"] a[aria-current="true"]');
+        const order = (s) => `[data-ui="list-order"] a[href$="sort=${s}"]`;
+        await js(`window.__sortNav = document.querySelector('[data-ui="list-order"]')`);
         await clickOn(order('recent'));
         const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${order('recent')}')?.getAttribute('aria-current') === 'true'`, 8000);
         await sleep(450);
         const sorted = await records();
-        const kept = await js(`document.querySelector('[data-ui="discussion-sort"]') === window.__sortNav`);
+        const kept = await js(`document.querySelector('[data-ui="list-order"]') === window.__sortNav`);
         check(S, 'an order chip puts its order in the address and marks it, the list redrawn in place: no transition, the chips the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
+
+        // ---------- An item's Back (docs/list-navigation.md): past its own #fragment moves, to the list as it was ----------
+        const talk = await api('POST', '/discussions', { title: 'A discussion to go back from', body_html: '<p>Its body.</p>' }, me.token);
+        await ready('/discussions?sort=recent', `a[href="/discussions/${talk.id}"]`);
+        await clickOn(`a[href="/discussions/${talk.id}"]`);
+        const inItem = await until(`location.pathname === '/discussions/${talk.id}' && document.querySelector('[data-ui="item-back"]')`, 8000);
+        await clickOn('[data-ui="item-view"] a[href="#comments"]');
+        await sleep(300);
+        await js(`window.__vts.length = 0`);
+        await clickOn('[data-ui="item-back"]');
+        const backed = await until(`location.pathname === '/discussions' && location.search === '?sort=recent'`, 8000);
+        await sleep(450);
+        const way = await records();
+        check(S, 'an item’s Back, after a move to its comments, returns to the list in its order, by one transition back', inItem && backed && way.length <= 1 && way.every((v) => v.vt === 'back' && v.ready === 'ok'), { inItem, backed, vts: way.map((v) => ({ vt: v.vt, ready: v.ready })) });
 
         // ---------- Nothing failed ----------
         const failed = (await records()).filter((v) => v.ready && v.ready !== 'ok' && v.ready !== 'AbortError');

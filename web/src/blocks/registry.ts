@@ -42,6 +42,7 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'discussions.view': Discussion,
     'discussions.list': DiscussionList,
     'discussions.categories': Categories,
+    'posts.categories': Categories,
     'identity.profile': Profile,
     'identity.people': Profiles,
     'groups.view': Group,
@@ -58,6 +59,8 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'files.view': Media,
     'photos.list': MediaList,
     'videos.list': MediaList,
+    // An album's photos and videos: the same items as those lists, in the album's order.
+    'albums.items': MediaList,
     'files.list': MediaList,
     'social.comments': Comments,
     'fields.profile_info': ProfileInfo,

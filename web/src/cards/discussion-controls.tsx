@@ -3,28 +3,13 @@
  * Lazy-loaded in browser so SSR snapshots stay pure and first-load/takeover stay thin.
  */
 import type { JSX } from '@solidjs/web';
-import { get, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
-import { problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { ScoreCapsule } from '../social/actions';
 import { Menu, type MenuEntry } from '../ui/menu';
 
 export { ScoreCapsule };
-
-/** The page of a list after `cursor`, read from the endpoint the block was filled from; null, with a notice, when it fails. */
-export async function moreDiscussions(endpoint: string | null | undefined, cursor: string): Promise<Schemas['Page_Discussion'] | null> {
-    if (!endpoint?.startsWith('/api/v1/')) return null;
-    const url = new URL(endpoint.slice('/api/v1'.length), 'http://local');
-    url.searchParams.set('cursor', cursor);
-    try {
-        return await get<Schemas['Page_Discussion']>(`${url.pathname}${url.search}`);
-    } catch (e) {
-        notify({ title: problemText(e), kind: 'error' });
-        return null;
-    }
-}
 
 const Dots = () => (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">

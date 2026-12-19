@@ -129,18 +129,24 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "albums.list",
-        "Albums, by author or group, in an order.",
-        "/albums",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "albums.view",
-        "One album with its description.",
-        "/albums/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "albums.list",
+            "Albums, by author or group, in an order.",
+            "/albums",
+            true,
+        )
+        .address_params(&["sort"]),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "albums.view",
+            "One album with its description.",
+            "/albums/{id}",
+            false,
+        )
+        .item_of("albums.list"),
+    );
     r.block(BlockSpec::new::<ItemListParams>(
         "albums.items",
         "An album's photos and videos, in order.",

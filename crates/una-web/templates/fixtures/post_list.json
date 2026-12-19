@@ -1,8 +1,20 @@
 {
-  "words": {},
+  "words": {
+    "web.lists.order": "Order",
+    "web.lists.sort.activity": "Latest activity",
+    "web.lists.sort.recent": "Newest",
+    "web.lists.sort.top": "Top",
+    "web.lists.sort.popular": "Most viewed",
+    "web.lists.sort.updated": "Recently updated"
+  },
   "block": {
     "kind": "posts.list",
     "title": "Posts",
+    "endpoint": "/api/v1/posts?sort=popular&category=7",
+    "address": [
+      "sort",
+      "category"
+    ],
     "data": {
       "items": [
         {

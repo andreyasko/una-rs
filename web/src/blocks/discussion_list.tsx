@@ -1,9 +1,10 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, profileHref, ScoreStatic, type BlockProps } from './parts';
+import { OrderBar, useMore } from '../lists/controls';
 
 type Data = Schemas['Page_Discussion'];
 type ControlsMod = typeof import('../cards/discussion-controls');
@@ -18,72 +19,16 @@ export function loadDiscussionControls(): Promise<ControlsMod> {
     return loadingControls;
 }
 
-/** The orders a list can be read in, as the server's `discussions` sorts; `featured` is a curated list's alone. */
-const SORTS = ['activity', 'recent', 'top', 'popular'] as const;
-
-/** The value of `name` in `url`'s query string, as the server template's `query_value`. */
-const queryValue = (url: string | null | undefined, name: string) => new URLSearchParams(url?.split('?')[1] ?? '').get(name) ?? '';
-
 export function DiscussionList(props: BlockProps): JSX.Element {
-    const initialData = () => props.block.data as Data;
     const isCards = () => props.block.design?.view === 'row';
     const [controls, setControls] = createSignal<ControlsMod | null>(cachedControls);
-    // Pages read after the first one, and where the next starts; both start again with the block's data.
-    const [more, setMore] = createSignal<Data['items']>([]);
-    const [next, setNext] = createSignal<string | null>(null);
-    const [busy, setBusy] = createSignal(false);
+    const { items, busy, More } = useMore<Data['items'][number]>(props);
 
     if (typeof document !== 'undefined' && !cachedControls) {
         queueMicrotask(() => {
             void loadDiscussionControls().then((m) => setControls(() => m));
         });
     }
-
-    createEffect(
-        () => props.block.data,
-        () => {
-            setMore([]);
-            setNext(initialData().next_cursor ?? null);
-        },
-    );
-
-    const items = () => [...initialData().items, ...more()];
-    // The order the block was read in (the tab's own, or the address's), which its endpoint says.
-    const sort = () => queryValue(props.block.endpoint, 'sort') || 'activity';
-    // On the page, an order keeps the address's other values (a category).
-    const sortHref = (value: string) => {
-        // As the server draws it (templates/blocks/discussion_list.html): the order, and the category the list shows.
-        if (props.basePath === undefined) {
-            const category = queryValue(props.block.endpoint, 'category');
-            return `?sort=${value}${category ? `&category=${encodeURIComponent(category)}` : ''}`;
-        }
-        const query = new URLSearchParams(props.search ?? '');
-        query.delete('cursor');
-        query.set('sort', value);
-        return `${props.basePath}?${query}`;
-    };
-
-    const loadMore = async () => {
-        const cursor = next();
-        const mod = controls() ?? (await loadDiscussionControls());
-        if (!cursor || busy()) return;
-        setBusy(true);
-        const page = await mod.moreDiscussions(props.block.endpoint, cursor);
-        setBusy(false);
-        if (!page) return;
-        setMore((items) => [...items, ...page.items]);
-        setNext(page.next_cursor ?? null);
-    };
-
-    const More = () => (
-        <Show when={props.search !== undefined && next()}>
-            <div class="discussion-list-foot">
-                <button type="button" class="button ghost small" disabled={busy()} onClick={() => void loadMore()} data-ui="discussion-more">
-                    {t('web.discussions.more')}
-                </button>
-            </div>
-        </Show>
-    );
 
     const ScoreFor = (x: Data['items'][number]) => {
         const mod = controls();
@@ -207,21 +152,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                 }
             >
                 <Frame block={props.block} renderer="discussion_list" surface="card">
-                    <nav
-                        class="discussion-sort-bar"
-                        aria-label={t('web.discussions.sort.label')}
-                        data-ui="discussion-sort"
-                        data-vt-nav={props.basePath !== undefined ? '' : undefined}
-                        data-vt-skip={props.basePath !== undefined ? '' : undefined}
-                    >
-                        <For each={SORTS}>
-                            {(value) => (
-                                <a class="button chip mini" href={sortHref(value)} aria-current={sort() === value ? 'true' : undefined}>
-                                    {t(`web.discussions.sort.${value}`)}
-                                </a>
-                            )}
-                        </For>
-                    </nav>
+                    <OrderBar {...props} />
                     <ul class="discussion-rows" aria-busy={busy() ? 'true' : undefined}>
                         <For each={items()}>
                             {(x) => {

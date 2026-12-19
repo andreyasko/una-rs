@@ -70,6 +70,13 @@ pub struct BlockSpec {
     pub(crate) module: &'static str,
     /// The list this block filters, when it is one's facet.
     pub facet: Option<Facet>,
+    /// The params the page's address may set when the block lets it
+    /// (`url_overrides`): its view options, such as `sort` and `category`,
+    /// never what makes a tab the tab it is (`featured`, `when`).
+    pub address: &'static [&'static str],
+    /// The list a view block's item is one of (`posts.list` for
+    /// `posts.view`): an item's page leads back to where that list lives.
+    pub item_of: Option<&'static str>,
     schema: fn() -> Value,
     normalize: fn(Value) -> Result<Value, String>,
 }
@@ -99,6 +106,8 @@ impl BlockSpec {
             paged,
             module: "",
             facet: None,
+            address: &[],
+            item_of: None,
             schema: schema_of::<P>,
             normalize: |value| {
                 let params: P = serde_json::from_value(value).map_err(|e| e.to_string())?;
@@ -114,6 +123,18 @@ impl BlockSpec {
     /// Declares the block a facet of `list`, whose own page is `home`.
     pub fn facet_of(mut self, list: &'static str, home: &'static str) -> Self {
         self.facet = Some(Facet { list, home });
+        self
+    }
+
+    /// Names the params the page's address may set, when the block lets it.
+    pub fn address_params(mut self, names: &'static [&'static str]) -> Self {
+        self.address = names;
+        self
+    }
+
+    /// Declares the block a view of one item of `list`.
+    pub fn item_of(mut self, list: &'static str) -> Self {
+        self.item_of = Some(list);
         self
     }
 

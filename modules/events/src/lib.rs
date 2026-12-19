@@ -140,12 +140,15 @@ fn blocks(r: &mut Registrar<'_>) {
         "/events",
         true,
     ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "events.view",
-        "One event with its description.",
-        "/events/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "events.view",
+            "One event with its description.",
+            "/events/{id}",
+            false,
+        )
+        .item_of("events.list"),
+    );
     r.block(BlockSpec::new::<ItemListParams>(
         "events.attendees",
         "Who's going to an event, or may go.",

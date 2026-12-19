@@ -705,6 +705,22 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 .page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; padding-block-end: var(--space-1); }
 
+/* An item's way back (blocks/parts.tsx, UpBar, docs/list-navigation.md): Back, then the places the item is in as a
+   breadcrumb; a phone (Screen::Phone) shows the nearest place alone, so the bar stays one line. */
+.up-bar { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.up-crumbs { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.up-crumb { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.up-crumb + .up-crumb::before { content: '/'; color: var(--muted); opacity: 0.65; }
+.up-crumb > a {
+    color: var(--muted); text-decoration: none; font-size: var(--text-m); font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.up-crumb > a:hover { color: var(--fg); }
+@media (max-width: 640px) {
+    .up-crumb:not(:last-child) { display: none; }
+    .up-crumb + .up-crumb::before { content: none; }
+}
+
 /* Responsive screen-visibility masks matching Screen::Phone / Tablet / Desktop. */
 @media (max-width: 640px) {
     .page-head [data-hidden-on~='phone'] { display: none; }

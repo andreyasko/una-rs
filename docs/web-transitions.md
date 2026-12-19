@@ -268,13 +268,20 @@ never does.
   cut.
 - **What the stream brings**: never. New posts wait behind "N new posts",
   rows change in place, and nothing interrupts the reader.
-- **A list's filters in the address: none** (`data-vt-skip`). The
-  discussions' categories and their order chips (`?category=`, `?sort=`)
+- **A list's filters in the address: none** (`data-vt-skip`). A list's
+  categories and its order chips (`?category=`, `?sort=`, every module's
+  list, docs/list-navigation.md)
   change what the list beside them shows, not where the reader is: the
   page and its menus stay the same elements, the chosen chip or row is
   marked at once and the rows are replaced in place, as a filter's are
   (`app/transition.ts`, `go`). A crossfade of the whole list on every
   press read as a page load.
+- **An item's Back bar**: the transition back, as the browser's Back
+  (`app/back.ts` goes back in history past the item's own `#fragment`
+  moves); opened from outside the app, its link to the nearest place runs
+  forward. The browser check opens a discussion from a sorted list, moves
+  to its comments, and presses Back: one transition back, to the list in
+  its order.
 
 No theme-switch effect.
 

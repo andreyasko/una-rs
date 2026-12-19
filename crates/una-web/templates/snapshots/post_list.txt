@@ -1,6 +1,15 @@
 <section class="block block-post_list" data-kind="posts.list" data-surface="canvas">
   <h2 class="block-title">
     "Posts"
+  <nav aria-label="Order" class="list-order" data-ui="list-order">
+    <a class="button chip mini" href="?sort=recent&category=7" noscroll="" replace="">
+      "Newest"
+    <a class="button chip mini" href="?sort=top&category=7" noscroll="" replace="">
+      "Top"
+    <a aria-current="true" class="button chip mini" href="?sort=popular&category=7" noscroll="" replace="">
+      "Most viewed"
+    <a class="button chip mini" href="?sort=updated&category=7" noscroll="" replace="">
+      "Recently updated"
   <ul class="card-grid">
     <li>
       <article class="content-card item post u-card" data-id="201">

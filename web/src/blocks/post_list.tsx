@@ -3,15 +3,17 @@ import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { CardGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, mediaSrc, profileHref, type BlockProps } from './parts';
+import { OrderBar, useMore } from '../lists/controls';
 
 type Data = Schemas['Page_Post'];
 
 export function PostList(props: BlockProps): JSX.Element {
-    const data = () => props.block.data as Data;
+    const { items, busy, More } = useMore<Data['items'][number]>(props);
     return (
         <Frame block={props.block} renderer="post_list" surface="canvas">
-            <ul class="card-grid" data-view={props.block.design?.view ?? undefined}>
-                <For each={data().items}>
+            <OrderBar {...props} />
+            <ul class="card-grid" data-view={props.block.design?.view ?? undefined} aria-busy={busy() ? 'true' : undefined}>
+                <For each={items()}>
                     {(p) => {
                         const href = () => itemHref('post', p.id);
                         const cover = () => mediaSrc(p.cover, 'medium');
@@ -75,6 +77,7 @@ export function PostList(props: BlockProps): JSX.Element {
                     }}
                 </For>
             </ul>
+            <More />
         </Frame>
     );
 }

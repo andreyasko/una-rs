@@ -219,8 +219,6 @@ ul.card-grid:empty { display: none; }
 .block-discussion_list[data-compact='true'] { padding: var(--card-pad); }
 .block-discussion_list[data-compact='true'] > .block-title,
 .block-discussion_list[data-compact='true'] > .block-head { padding: 0; }
-.discussion-sort-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--card-pad); }
-.discussion-list-foot { display: flex; justify-content: center; padding: var(--space-3); border-block-start: 1px solid var(--line); }
 .block ul.discussion-rows, ul.discussion-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
 .block ul.discussion-rows > li + li, ul.discussion-rows > li + li { border-block-start: 1px solid var(--line); }
 .discussion-row {
@@ -329,3 +327,17 @@ ul.card-grid:empty { display: none; }
 .sidebar-row-body { display: grid; gap: 1px; flex: 1 1 auto; min-inline-size: 0; }
 .sidebar-row-title { font-size: var(--text-s); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-row-sub { font-size: var(--text-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A list's order chips and "Show more" (lists/controls.tsx, docs/list-navigation.md). The chips are one row that
+   scrolls sideways when it doesn't fit, so a phone never spends two lines on them; on a card surface they sit
+   inside its padding, on the canvas at its edge. */
+.list-order {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2);
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    padding-block: var(--space-3); padding-inline: var(--card-pad);
+}
+.list-order::-webkit-scrollbar { display: none; }
+.list-order > a { flex: none; }
+.block[data-surface='canvas'] > .list-order { padding-inline: 0; padding-block-start: 0; }
+.list-more { display: flex; justify-content: center; padding: var(--space-3); }
+.block:not([data-surface='canvas']) > .list-more { border-block-start: 1px solid var(--line); }

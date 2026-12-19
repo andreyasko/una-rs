@@ -209,7 +209,9 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
             const answer = await send<unknown>(form.method === 'PATCH' ? 'PATCH' : form.method === 'PUT' ? 'PUT' : 'POST', actionPath(form.action), bodyOf(fields, now, start, editing));
             notify({ title: editing ? t('web.saved') : t('web.form.published'), kind: 'success' });
             const to = madePath(form.name, answer);
-            if (to) navigate(to);
+            // Saved, the item takes the form's place in history: Back from it goes where the reader was before the
+            // form. An edit opens the item afresh, so the page shows what was saved.
+            if (to) navigate(to, { replace: true });
         } catch (err) {
             setError(err);
             // Focus on the first field una-rs refused, which says why under it; else on what it said above the button.

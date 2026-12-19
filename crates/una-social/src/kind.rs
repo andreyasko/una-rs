@@ -642,6 +642,31 @@ pub async fn page_ids(
     })
 }
 
+/// How far back a list reaches, by when its items were published: a
+/// list's Popular tab is its top items of the month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ListPeriod)]
+pub enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl Period {
+    /// The condition on `c.published_at`, which the database's clock sets:
+    /// static SQL, no values, to append after `WHERE`.
+    pub fn condition(self) -> &'static str {
+        match self {
+            Self::Day => " AND c.published_at >= now() - interval '1 day'",
+            Self::Week => " AND c.published_at >= now() - interval '7 days'",
+            Self::Month => " AND c.published_at >= now() - interval '1 month'",
+            Self::Year => " AND c.published_at >= now() - interval '1 year'",
+        }
+    }
+}
+
 /// A page of the ids of the items of `source` the viewer may see (its
 /// `content` row aliased `c`), in `key` order. `filter` pushes the listing's
 /// own conditions, each starting with ` AND `.

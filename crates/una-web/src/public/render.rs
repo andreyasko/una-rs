@@ -31,6 +31,7 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("discussions.view", "discussion"),
     ("discussions.list", "discussion_list"),
     ("discussions.categories", "categories"),
+    ("posts.categories", "categories"),
     ("identity.profile", "profile"),
     ("identity.people", "profiles"),
     ("groups.view", "group"),
@@ -48,6 +49,7 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("photos.list", "media_list"),
     ("videos.list", "media_list"),
     ("files.list", "media_list"),
+    ("albums.items", "media_list"),
     ("social.comments", "comments"),
     ("fields.profile_info", "profile_info"),
 ];
@@ -89,6 +91,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "page_header.html",
         include_str!("../../templates/page_header.html"),
     ),
+    ("up_bar.html", include_str!("../../templates/up_bar.html")),
     (
         "activity",
         include_str!("../../templates/blocks/activity.html"),
@@ -258,6 +261,9 @@ pub(crate) struct BlockView<'a> {
     pub(crate) target: Option<&'a str>,
     /// The path its data came from, with the query that chose it.
     pub(crate) endpoint: Option<&'a str>,
+    /// The params the page's address sets on it (the resolved block's
+    /// `address`): `sort` puts the order chips over a list.
+    pub(crate) address: &'a Value,
 }
 
 /// The templates, ready to render. Made once per process.
@@ -344,6 +350,13 @@ impl Renderer {
     }
 
     /// Page header HTML above a guest page's blocks.
+    /// An item's way back: Back and the places it is in, nearest last.
+    pub(crate) fn up_bar(&self, up: &[HeaderCrumbView]) -> anyhow::Result<String> {
+        let template = self.env.get_template("up_bar.html")?;
+        Ok(template
+            .render(minijinja::context! { up => JValue::from(minijinja::value::Serde(up)) })?)
+    }
+
     pub(crate) fn page_header(&self, header: &PageHeaderView) -> anyhow::Result<String> {
         let template = self.env.get_template("page_header.html")?;
         Ok(template.render(

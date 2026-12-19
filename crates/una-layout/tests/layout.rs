@@ -3833,8 +3833,18 @@ async fn the_address_changes_a_tabs_list_but_never_its_path(pool: PgPool) {
         recent.contains("sort=recent") && !recent.contains("top"),
         "{recent}"
     );
-    let all = resolve(&app, &Auth::None, "/discussions/unanswered%3Ffilter%3D").await;
-    assert!(!list(&all).contains("filter"), "{}", list(&all));
+    let all = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3D").await;
+    assert!(!list(&all).contains("sort"), "{}", list(&all));
+    // What makes a tab the tab it is isn't the address's to change: the
+    // kind lets it set the order and the category alone.
+    let unanswered = resolve(&app, &Auth::None, "/discussions/unanswered%3Ffilter%3D").await;
+    assert!(
+        list(&unanswered).contains("filter=unreplied"),
+        "{}",
+        list(&unanswered)
+    );
+    let period = resolve(&app, &Auth::None, "/discussions/popular%3Fperiod%3Dyear").await;
+    assert!(list(&period).contains("period=month"), "{}", list(&period));
     let odd = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Dsideways").await;
     assert!(list(&odd).contains("sort=top"), "{}", list(&odd));
 
@@ -3970,4 +3980,133 @@ async fn categories_filter_the_list_on_their_page_or_lead_to_it(pool: PgPool) {
         list["endpoint"].as_str().unwrap().contains("category=42"),
         "{list}"
     );
+}
+
+/// Each module's tabs, the orders its list offers and an item's way back
+/// (docs/list-navigation.md), as the starting site and its migrations made
+/// them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_list_offers_what_suits_its_module(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = |reply: una_testkit::Reply| {
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.body
+    };
+    let endpoint = |page: &Value, kind: &str| {
+        let b = block(page, kind);
+        assert!(b["error"].is_null(), "{b}");
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    let tabs = |page: &Value| -> Vec<String> {
+        page["header"]["tabs"]
+            .as_array()
+            .map(|tabs| {
+                tabs.iter()
+                    .map(|t| t["target"]["path"].as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    // Posts: the order and the category come from the address, beside its
+    // categories; Popular is the month's top and Featured a filter, which
+    // the address can't take away.
+    let posts = page(resolve(&app, &Auth::None, "/posts").await);
+    assert!(
+        blocks(&posts).contains(&"side/posts.categories".to_owned()),
+        "{:?}",
+        blocks(&posts)
+    );
+    assert_eq!(
+        block(&posts, "posts.list")["address"],
+        json!(["sort", "category"])
+    );
+    let popular = page(
+        resolve(
+            &app,
+            &Auth::None,
+            "/posts/popular%3Fsort%3Drecent%26period%3Dyear",
+        )
+        .await,
+    );
+    let popular = endpoint(&popular, "posts.list");
+    assert!(
+        popular.contains("sort=recent") && popular.contains("period=month"),
+        "{popular}"
+    );
+    let featured = page(
+        resolve(
+            &app,
+            &Auth::None,
+            "/posts/featured%3Fsort%3Dtop%26featured%3Dfalse",
+        )
+        .await,
+    );
+    let featured = endpoint(&featured, "posts.list");
+    assert!(
+        featured.contains("sort=top") && featured.contains("featured=true"),
+        "{featured}"
+    );
+
+    // Media and albums: the order alone, and no tab that is an order only.
+    for (section, kind) in [
+        ("photos", "photos.list"),
+        ("videos", "videos.list"),
+        ("files", "files.list"),
+        ("albums", "albums.list"),
+    ] {
+        let home = page(resolve(&app, &Auth::None, &format!("/{section}")).await);
+        assert_eq!(block(&home, kind)["address"], json!(["sort"]), "{section}");
+        assert!(
+            !tabs(&home).contains(&format!("/{section}/updated")),
+            "{section}: {:?}",
+            tabs(&home)
+        );
+        let popular = page(resolve(&app, &Auth::None, &format!("/{section}/popular")).await);
+        let popular = endpoint(&popular, kind);
+        assert!(
+            popular.contains("sort=top") && popular.contains("period=month"),
+            "{popular}"
+        );
+    }
+
+    // Events are dated, not ordered: their tabs say which, and the address
+    // sets nothing.
+    let events = page(resolve(&app, &Auth::None, "/events").await);
+    assert!(block(&events, "events.list")["address"].is_null());
+
+    // An item's way back: its list, then its category on that list.
+    let boss = admin(&app).await;
+    let guides = app
+        .post(
+            "/api/v1/admin/posts/categories",
+            &boss.auth,
+            json!({ "slug": "guides", "name": "Guides" }),
+        )
+        .await
+        .body;
+    let guides = guides["id"].as_str().unwrap();
+    let post = app
+        .post(
+            "/api/v1/posts",
+            &boss.auth,
+            json!({ "title": "How", "body_html": "<p>x</p>", "audience": "public", "category_id": guides }),
+        )
+        .await
+        .body;
+    let item = page(
+        resolve(
+            &app,
+            &Auth::None,
+            &format!("/posts/{}", post["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    let up = item["up"].as_array().unwrap();
+    assert_eq!(up.len(), 2, "{up:?}");
+    assert_eq!(up[0]["path"], "/posts");
+    assert_eq!(up[1]["path"], format!("/posts?category={guides}"));
+    assert_eq!(up[1]["label"], "Guides");
+    // A list page has none.
+    assert!(posts["up"].is_null());
 }

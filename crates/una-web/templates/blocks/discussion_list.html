@@ -18,8 +18,7 @@
 </article>
 </li>{% endfor %}</ul>{% endcall %}
 {% else %}
-{% set sort = query_value(block.endpoint, "sort") or "activity" %}{% set category = query_value(block.endpoint, "category") %}
-{% call m.frame(block, "discussion_list", "card") %}<nav class="discussion-sort-bar" aria-label="{{ t("web.discussions.sort.label") }}" data-ui="discussion-sort">{% for s in ["activity", "recent", "top", "popular"] %}<a class="button chip mini" href="?sort={{ s }}{% if category %}&amp;category={{ category }}{% endif %}"{% if s == sort %} aria-current="true"{% endif %}>{{ t("web.discussions.sort." ~ s) }}</a>{% endfor %}</nav>
+{% call m.frame(block, "discussion_list", "card") %}{{ m.order_bar(block) }}
 <ul class="discussion-rows">{% for x in d.items %}<li>
 <article class="item discussion discussion-row" data-id="{{ x.id }}">
 <div class="discussion-row-main">{% if x.author %}<span class="discussion-row-avatar">{{ m.card_avatar(x.author) }}</span>{% endif %}<div class="discussion-row-body"><div class="discussion-row-top">{% if x.pinned %}<span class="disc-badge" title="{{ t("web.discussions.pinned") }}">{{ m.glyph("pin", 14) }}</span>{% endif %}{% if x.resolved %}<span class="disc-badge resolved" title="{{ t("web.discussions.resolved") }}">{{ m.glyph("check", 14) }}</span>{% endif %}{% if x.locked %}<span class="disc-badge" title="{{ t("web.discussions.locked") }}">{{ m.glyph("lock", 14) }}</span>{% endif %}{% if x.category %}<span class="u-pill">{{ x.category.name }}</span>{% endif %}<{{ hx }} class="discussion-row-title">{% if x.last_reply %}<span class="disc-reply-mark" aria-hidden="true">{{ m.glyph("reply", 14) }}</span>{% endif %}<a href="{{ item_href("discussion", x.id) }}">{{ x.title }}</a></{{ hx }}></div>

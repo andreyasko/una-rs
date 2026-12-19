@@ -27,6 +27,7 @@ import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
+import { UpBar } from '../blocks/parts';
 import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
@@ -222,6 +223,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
             data-gap-hidden={gapHidden()}
         >
             <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
+            <Show when={!props.page.splash && props.page.up?.length ? props.page.up : null}>{(up) => <UpBar up={up()} />}</Show>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
             <Show
                 when={props.page.splash}
@@ -270,7 +272,8 @@ function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; comp
     const design = 'design' in props.block ? props.block.design : undefined;
     const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
     const target = 'target' in props.block ? props.block.target : undefined;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    const address = 'address' in props.block ? props.block.address : undefined;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

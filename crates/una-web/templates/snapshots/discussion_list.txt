@@ -1,14 +1,14 @@
 <section class="block block-discussion_list" data-kind="discussions.list">
   <h2 class="block-title">
     "Discussions"
-  <nav aria-label="Order of discussions" class="discussion-sort-bar" data-ui="discussion-sort">
-    <a class="button chip mini" href="?sort=activity&category=42">
+  <nav aria-label="Order" class="list-order" data-ui="list-order">
+    <a class="button chip mini" href="?sort=activity&category=42" noscroll="" replace="">
       "Latest activity"
-    <a class="button chip mini" href="?sort=recent&category=42">
+    <a class="button chip mini" href="?sort=recent&category=42" noscroll="" replace="">
       "Newest"
-    <a aria-current="true" class="button chip mini" href="?sort=top&category=42">
+    <a aria-current="true" class="button chip mini" href="?sort=top&category=42" noscroll="" replace="">
       "Top"
-    <a class="button chip mini" href="?sort=popular&category=42">
+    <a class="button chip mini" href="?sort=popular&category=42" noscroll="" replace="">
       "Most viewed"
   <ul class="discussion-rows">
     <li>

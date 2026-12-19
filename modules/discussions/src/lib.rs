@@ -176,18 +176,24 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "discussions.list",
-        "Discussions, by category, group or author, in an order or filter.",
-        "/discussions",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "discussions.view",
-        "One discussion with its body.",
-        "/discussions/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "discussions.list",
+            "Discussions, by category, group or author, in an order or filter.",
+            "/discussions",
+            true,
+        )
+        .address_params(&["sort", "category"]),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "discussions.view",
+            "One discussion with its body.",
+            "/discussions/{id}",
+            false,
+        )
+        .item_of("discussions.list"),
+    );
     r.block(
         BlockSpec::new::<NoParams>(
             "discussions.categories",

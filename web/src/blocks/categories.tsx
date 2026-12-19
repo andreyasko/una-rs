@@ -1,5 +1,5 @@
 /**
- * The `categories` block (`discussions.categories`), the twin of
+ * The `categories` blocks (`discussions.categories`, `posts.categories`), the twin of
  * crates/una-web/templates/blocks/categories.html.
  *
  * Desktop renders vertical canonical MenuRows with a 150ms sliding highlight
@@ -35,7 +35,9 @@ export function Categories(props: BlockProps): JSX.Element {
     });
     const hasIcons = () => categories().some((c) => !!c.icon);
     // The page the links filter (the server's `target`): this one when it shows the list, else the list's own.
-    const target = () => props.block.target || '/discussions';
+    // The module whose list they filter (`posts` for `posts.categories`), whose words name "all of them".
+    const module = () => props.block.kind.split('.')[0] ?? 'discussions';
+    const target = () => props.block.target || `/${module()}`;
     const trim = (path: string) => path.replace(/\/+$/, '') || '/';
     const here = () => props.basePath !== undefined && trim(props.basePath) === trim(target());
     const active = () => (here() && props.search ? new URLSearchParams(props.search).get('category') : null);
@@ -60,7 +62,7 @@ export function Categories(props: BlockProps): JSX.Element {
         <Frame block={props.block} renderer="categories">
             <nav
                 class="u-menu categories-nav"
-                aria-label={t('web.discussions.categories')}
+                aria-label={t('web.categories')}
                 data-vt-nav={here() ? '' : undefined}
                 data-vt-skip={here() ? '' : undefined}
                 ref={(el: HTMLElement) => (navRef = el)}
@@ -75,7 +77,7 @@ export function Categories(props: BlockProps): JSX.Element {
                             <CardGlyph name="layout-grid" size={20} class="categories-icon" />
                         </span>
                     </Show>
-                    <span class="u-menu-row-label">{t('web.discussions.all_categories')}</span>
+                    <span class="u-menu-row-label">{t(`web.${module()}.all_categories`)}</span>
                 </a>
                 <For each={categories()}>
                     {(c) => (

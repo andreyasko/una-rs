@@ -1,14 +1,19 @@
 {
   "words": {
-    "web.discussions.sort.label": "Order of discussions",
-    "web.discussions.sort.activity": "Latest activity",
-    "web.discussions.sort.recent": "Newest",
-    "web.discussions.sort.top": "Top",
-    "web.discussions.sort.popular": "Most viewed"
+    "web.lists.order": "Order",
+    "web.lists.sort.activity": "Latest activity",
+    "web.lists.sort.recent": "Newest",
+    "web.lists.sort.top": "Top",
+    "web.lists.sort.popular": "Most viewed",
+    "web.lists.sort.updated": "Recently updated"
   },
   "block": {
     "kind": "discussions.list",
     "title": "Discussions",
+    "address": [
+      "sort",
+      "category"
+    ],
     "endpoint": "/api/v1/discussions?sort=top&category=42",
     "data": {
       "items": [

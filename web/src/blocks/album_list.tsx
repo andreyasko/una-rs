@@ -3,15 +3,17 @@ import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { CardGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, mediaSrc, profileHref, type BlockProps } from './parts';
+import { OrderBar, useMore } from '../lists/controls';
 
 type Data = Schemas['Page_Album'];
 
 export function AlbumList(props: BlockProps): JSX.Element {
-    const data = () => props.block.data as Data;
+    const { items, busy, More } = useMore<Data['items'][number]>(props);
     return (
         <Frame block={props.block} renderer="album_list" surface="canvas">
-            <ul class="card-grid" data-view={props.block.design?.view ?? undefined}>
-                <For each={data().items}>
+            <OrderBar {...props} />
+            <ul class="card-grid" data-view={props.block.design?.view ?? undefined} aria-busy={busy() ? 'true' : undefined}>
+                <For each={items()}>
                     {(a) => {
                         const href = () => itemHref('album', a.id);
                         const src = () => mediaSrc(a.preview?.[0], 'medium');
@@ -74,6 +76,7 @@ export function AlbumList(props: BlockProps): JSX.Element {
                     }}
                 </For>
             </ul>
+            <More />
         </Frame>
     );
 }

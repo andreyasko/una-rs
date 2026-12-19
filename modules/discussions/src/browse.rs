@@ -10,7 +10,7 @@ use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Problem, Query};
-use una_social::kind::{self, SortKey};
+use una_social::kind::{self, Period, SortKey};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -57,31 +57,6 @@ pub enum Filter {
     Partaken,
     /// Subscribed or read before, with replies since the last read.
     Unread,
-}
-
-/// How recently a discussion was started, for lists of the moment ("top
-/// this month").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-#[schema(as = DiscussionPeriod)]
-pub enum Period {
-    Day,
-    Week,
-    Month,
-    Year,
-}
-
-impl Period {
-    /// The condition on `c.published_at`, which the database's clock sets:
-    /// static SQL, no values.
-    fn condition(self) -> &'static str {
-        match self {
-            Self::Day => " AND c.published_at >= now() - interval '1 day'",
-            Self::Week => " AND c.published_at >= now() - interval '7 days'",
-            Self::Month => " AND c.published_at >= now() - interval '1 month'",
-            Self::Year => " AND c.published_at >= now() - interval '1 year'",
-        }
-    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

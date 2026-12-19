@@ -43,6 +43,8 @@ struct FixtureBlock {
     target: Option<String>,
     #[serde(default)]
     endpoint: Option<String>,
+    #[serde(default)]
+    address: Value,
 }
 
 fn root() -> PathBuf {
@@ -80,6 +82,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 design: &fixture.block.design,
                 target: fixture.block.target.as_deref(),
                 endpoint: fixture.block.endpoint.as_deref(),
+                address: &fixture.block.address,
             },
         )
         .unwrap_or_else(|e| panic!("{renderer}: {e:#}"));

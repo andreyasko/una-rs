@@ -8,7 +8,7 @@ use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
-use una_social::kind::{self, SortKey};
+use una_social::kind::{self, Period, SortKey};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -47,6 +47,12 @@ pub struct ListQuery {
     #[serde(default)]
     #[param(inline)]
     pub sort: Sort,
+    /// Only the featured posts, in the order asked for.
+    #[serde(default)]
+    pub featured: bool,
+    /// Only posts published within this long.
+    #[param(inline)]
+    pub period: Option<Period>,
     pub author: Option<Id>,
     pub category: Option<Id>,
     /// Only posts in this group.
@@ -61,6 +67,8 @@ pub struct ListQuery {
 #[schema(as = PostListBlock)]
 pub struct ListBlock {
     pub sort: Option<Sort>,
+    pub featured: Option<bool>,
+    pub period: Option<Period>,
     pub author: Option<Id>,
     pub category: Option<Id>,
     pub context: Option<Id>,
@@ -94,8 +102,11 @@ async fn list_posts(
         key,
         &request,
         |sql| {
-            if query.sort == Sort::Featured {
+            if query.featured || query.sort == Sort::Featured {
                 sql.push(" AND c.featured_at IS NOT NULL");
+            }
+            if let Some(period) = query.period {
+                sql.push(period.condition());
             }
             if let Some(author) = query.author {
                 // Anonymous posts never show up under their author.

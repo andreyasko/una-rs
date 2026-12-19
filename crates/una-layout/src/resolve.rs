@@ -92,6 +92,12 @@ pub struct ResolvedBlock {
     /// page its links go to, adding their value to the query. The page it's
     /// on when that shows the list, the list's own page when not.
     pub target: Option<String>,
+    /// The params the page's address sets on this block (`sort`,
+    /// `category`): what a client may offer as order chips or a facet.
+    /// Empty when the block keeps its own (`url_overrides` off), and never
+    /// one the page's path already gives it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub address: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -164,6 +170,12 @@ pub struct ResolvedPage {
     /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
     #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]
     pub design: crate::model::PageDesign,
+    /// Where an item's page leads back to, nearest last: the section that
+    /// holds the list the item is one of and the item's category in it, or
+    /// the group it was posted in (docs/list-navigation.md). The item itself
+    /// isn't in it: it is the page's own heading. Empty on other pages.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub up: Vec<HeaderBreadcrumb>,
     /// A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
     /// holds it at as a `page` in the change stream, which answers the page again only when it is different.
     pub version: String,
@@ -356,6 +368,103 @@ async fn fill_cells(
     Ok(cells)
 }
 
+/// The way back from an item's page (`ResolvedPage::up`): the first block
+/// that shows one item of a list (`BlockSpec::item_of`) and answered.
+async fn item_up(
+    state: &AppState,
+    cache: &LayoutCache,
+    roles: &una_acl::RoleSet,
+    cells: &[Cell],
+) -> Result<Vec<HeaderBreadcrumb>> {
+    let specs = state.blocks();
+    let Some((list, data)) = cells.iter().flat_map(|c| &c.blocks).find_map(|block| {
+        let list = specs.iter().find(|s| s.kind == block.kind)?.item_of?;
+        Some((list, block.data.as_ref()?))
+    }) else {
+        return Ok(Vec::new());
+    };
+    // An item in a group leads back to the group, whose page lists it.
+    if let Some(group) = data["context_id"]
+        .as_str()
+        .and_then(|id| id.parse::<i64>().ok())
+    {
+        let group = Id::from_raw(group);
+        let found = una_identity::load_profiles_by_ids(state, &[group]).await?;
+        return Ok(found
+            .into_iter()
+            .map(|g| HeaderBreadcrumb {
+                label: g.display_name,
+                label_key: None,
+                path: Some(format!("/groups/{}", g.id)),
+            })
+            .collect());
+    }
+    let Some(home) = list_home(state, cache, roles, list) else {
+        return Ok(Vec::new());
+    };
+    let section = home.section.as_deref().and_then(|s| cache.page_section(s));
+    let (label, label_key) = match section {
+        Some(s) if !s.title.is_empty() || s.title_key.is_some() => (s.title, s.title_key),
+        _ => (home.title.clone(), home.title_key.clone()),
+    };
+    let mut up = vec![HeaderBreadcrumb {
+        label,
+        label_key,
+        path: Some(home.uri.clone()),
+    }];
+    // Its category, when the list has a facet that filters by it.
+    let faceted = specs
+        .iter()
+        .any(|s| s.facet.is_some_and(|f| f.list == list));
+    if faceted
+        && let (Some(id), Some(name)) = (
+            data["category"]["id"].as_str(),
+            data["category"]["name"].as_str(),
+        )
+    {
+        up.push(HeaderBreadcrumb {
+            label: name.to_owned(),
+            label_key: None,
+            path: Some(format!("{}?category={id}", home.uri)),
+        });
+    }
+    Ok(up)
+}
+
+/// The page a list lives on: the one at the list's own address (`/posts`)
+/// when it shows the list, or else the shortest address of a section's page
+/// that shows it in its main column; never a profile's or a group's, whose
+/// address has a placeholder, nor one the viewer may not open.
+fn list_home(
+    state: &AppState,
+    cache: &LayoutCache,
+    roles: &una_acl::RoleSet,
+    list: &str,
+) -> Option<PageRow> {
+    let endpoint = state.blocks().iter().find(|s| s.kind == list)?.endpoint;
+    let pages = cache.pages();
+    let showing: Vec<&PageRow> = pages
+        .iter()
+        .filter(|p| !p.uri.contains('{') && allows(p.visible_to.as_deref(), roles))
+        .filter(|p| {
+            cache
+                .blocks(p.id)
+                .iter()
+                .any(|b| b.kind == list && b.cell == "main")
+        })
+        .collect();
+    showing
+        .iter()
+        .find(|p| p.uri == endpoint)
+        .or_else(|| {
+            showing
+                .iter()
+                .filter(|p| p.section.is_some())
+                .min_by_key(|p| (p.uri.len(), p.id))
+        })
+        .map(|p| (*p).clone())
+}
+
 /// Where each facet's links go: this page when it shows the facet's list,
 /// wherever on it, the list's own page when not. So the categories work
 /// beside the list in any cell, and still lead somewhere without it.
@@ -522,6 +631,7 @@ async fn resolve(
     } else {
         resolve_header(&state, &cache, &viewer, query.platform, &page)
     };
+    let up = item_up(&state, &cache, &roles, &cells).await?;
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
@@ -535,6 +645,7 @@ async fn resolve(
         submenu,
         header,
         design,
+        up,
         version: String::new(),
     };
     let body = Bytes::from(
@@ -716,6 +827,7 @@ async fn fill(
         error: None,
         design: row.design.clone(),
         target: None,
+        address: Vec::new(),
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -750,6 +862,9 @@ async fn fill(
             };
             let with_path = with_captures(spec, params, captured);
             from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
+            if row.url_overrides {
+                block.address = address(spec, &with_path);
+            }
             let params = with_query(spec, row.url_overrides, with_path, asked);
             let url = spec
                 .normalize(Value::Object(params))
@@ -782,8 +897,9 @@ async fn fill(
 
 /// A block's parameters with the values of the query string it takes,
 /// each only if the block still fits with it. A block that lets the URL
-/// override it (`url_overrides`) has its own values replaced, or removed by
-/// an empty one; others only have their unset parameters filled. Values
+/// override it (`url_overrides`) has its own values of the params its kind
+/// lets the address set (`BlockSpec::address`) replaced, or removed by an
+/// empty one; the rest only have their unset parameters filled. Values
 /// taken from the path stay, so `/groups/7/discussions?context=8` still
 /// lists group 7's.
 fn with_query(
@@ -803,7 +919,8 @@ fn with_query(
     };
     for (name, value) in asked {
         let from_path = implicit.contains(name) || placeholders.iter().any(|(key, _)| key == name);
-        let tried = if url_overrides && !from_path && schema["properties"].get(name).is_some() {
+        let settable = url_overrides && spec.address.contains(&name.as_str());
+        let tried = if settable && !from_path && schema["properties"].get(name).is_some() {
             let mut tried = params.clone();
             if value.is_empty() {
                 tried.remove(name);
@@ -829,6 +946,19 @@ pub(crate) struct Filled {
     pub(crate) implicit: Vec<String>,
     /// Parameters written as `"{segment}"`, with what was written.
     pub(crate) placeholders: Vec<(String, Value)>,
+}
+
+/// The settings the page's address sets on a block: those its kind lets it
+/// set, less those the path gives.
+fn address(spec: &BlockSpec, filled: &Filled) -> Vec<String> {
+    spec.address
+        .iter()
+        .filter(|name| {
+            !filled.implicit.iter().any(|n| n == *name)
+                && !filled.placeholders.iter().any(|(n, _)| n == *name)
+        })
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// A parameter written as `"{name}"` takes the path segment `name`, so a
@@ -1201,6 +1331,7 @@ async fn preview(
         submenu,
         header,
         design,
+        up: Vec::new(),
         version: String::new(),
     }))
 }

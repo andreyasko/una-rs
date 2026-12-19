@@ -103,7 +103,8 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
     // swap in place: that code may have changed what the view shows with it (signed out, closed a dialog), which must
     // land in the same draw as the address, not a frame before it.
     const still = !link || options.replace || !away(url);
-    history[options.replace ? 'replaceState' : 'pushState']({ i: at }, '', url.pathname + url.search + url.hash);
+    // `e`, the entry where this page (path and query) was entered, stays across `#fragment` moves (app/back.ts).
+    history[options.replace ? 'replaceState' : 'pushState']({ i: at, e: away(url) ? at : (history.state?.e ?? index()) }, '', url.pathname + url.search + url.hash);
     moved = true;
     // The new view and its scroll, as one draw: in a view transition the old view's picture is taken first (app/transition.ts).
     const go = () => {

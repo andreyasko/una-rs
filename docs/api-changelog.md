@@ -17,16 +17,31 @@ before, and by reading the commits between them.
 
 - New: a page's address can change a block's settings. A block saved with
   `url_overrides` (`BlockInput`) takes the values of `resolvePage`'s query
-  string over its own, which become defaults, and an empty value removes
-  one; values the path gives (`{"author": "{id}"}`) never change. Other
-  blocks still only take values for settings they leave unset. The starting
-  site's three discussions tabs have it on, so
-  `/discussions/popular?sort=recent` reorders that tab's list.
+  string over its own for the settings its kind lets the address set (a
+  list's order and category, not what makes a tab the tab it is: Unanswered's
+  `filter`, Popular's `period`, Featured's `featured`), which become
+  defaults, and an empty value removes one; values the path gives
+  (`{"author": "{id}"}`) never change. Other blocks still only take values
+  for settings they leave unset. `ResolvedBlock.address` names the settings
+  the address sets on the block, so a client offers those as chips. The
+  starting site's tabs of discussions, posts, photos, videos, files and
+  albums have it on, so `/discussions/popular?sort=recent` reorders that
+  tab's list.
+- New: `ResolvedPage.up`, an item's way back: the places it is in, nearest
+  last, each a `HeaderBreadcrumb`. A post is in its list's page and its
+  category on that page (`/posts?category=7`), an item in a group is in the
+  group; pages that show no item have none.
+- New: `listPosts`, `listAlbums` and the photos, videos and files lists take
+  `period` (`ListPeriod`) as discussions do, and `featured`, only items
+  featured, in any order. The starting site's Popular tabs are the month's
+  top, Featured posts are a filter, and the Updated tabs of photos, videos,
+  files and albums left the menus (their pages stay); `/posts` and its tabs
+  show the new `posts.categories` block beside the list.
 - New: `ResolvedBlock.target`, for a block that filters a list (the
-  discussions' categories): the page its links go to, the one it's on when
+  discussions' and posts' categories): the page its links go to, the one it's on when
   that shows the list, else the list's own page (`/discussions`).
 - New: `listDiscussions` and the `discussions.list` block take `period`
-  (`DiscussionPeriod`: `day`, `week`, `month`, `year`), discussions started
+  (`ListPeriod`: `day`, `week`, `month`, `year`), discussions started
   within that long. The starting site's Popular tab is the most reacted to
   this month.
 

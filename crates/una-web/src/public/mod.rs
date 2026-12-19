@@ -437,8 +437,9 @@ fn render_columns(
 }
 
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
+    let up = render_up(&pages.renderer, resolved);
     let Some(h) = resolved.get("header").filter(|v| v.is_object()) else {
-        return Some(String::new());
+        return Some(up);
     };
     let words = &pages.renderer;
     let join_screens = |key: &str| {
@@ -490,12 +491,37 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
         search_scope: h["search_scope"].as_str().map(str::to_owned),
     };
     match words.page_header(&view) {
-        Ok(html) => Some(html),
+        Ok(html) => Some(html + &up),
         Err(e) => {
             tracing::error!(error = format!("{e:#}"), "the page header didn't render");
             None
         }
     }
+}
+
+/// An item's way back (`ResolvedPage::up`): empty on other pages.
+fn render_up(words: &Renderer, resolved: &Value) -> String {
+    let up: Vec<HeaderCrumbView> = resolved["up"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|c| HeaderCrumbView {
+                    label: words.title(
+                        c["label"].as_str().unwrap_or_default(),
+                        c["label_key"].as_str(),
+                    ),
+                    path: c["path"].as_str().map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if up.is_empty() {
+        return String::new();
+    }
+    words.up_bar(&up).unwrap_or_else(|e| {
+        tracing::error!(error = format!("{e:#}"), "an item's way back didn't render");
+        String::new()
+    })
 }
 
 fn header_tabs_and_actions(
@@ -754,6 +780,7 @@ fn public_blocks<'a>(
                 design: &EMPTY_DESIGN,
                 target: None,
                 endpoint: None,
+                address: &Value::Null,
             },
         ));
     }
@@ -797,6 +824,7 @@ fn public_blocks<'a>(
                         design: &block["design"],
                         target: block["target"].as_str(),
                         endpoint: block["endpoint"].as_str(),
+                        address: &block["address"],
                     },
                 ));
             }
@@ -964,6 +992,41 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_items_way_back_goes_to_its_nearest_place() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| Some(format!("<{key}>"))),
+            render::builtin_types(),
+        )
+        .unwrap();
+        assert_eq!(render_up(&words, &serde_json::json!({ "cells": [] })), "");
+        let html = render_up(
+            &words,
+            &serde_json::json!({ "up": [
+                { "label": "", "label_key": "page.posts", "path": "/posts" },
+                { "label": "Guides", "label_key": null, "path": "/posts?category=7" },
+            ] }),
+        );
+        assert!(
+            html.contains(r#"class="button ghost small icon up-back" href="/posts?category=7""#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a href="/posts">&lt;page.posts&gt;</a>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a href="/posts?category=7">Guides</a>"#),
+            "{html}"
+        );
+        // A place without a path is the site's home, as the app has it.
+        let html = render_up(
+            &words,
+            &serde_json::json!({ "up": [{ "label": "Club", "path": null }] }),
+        );
+        assert!(html.contains(r#"<a href="/">Club</a>"#), "{html}");
+    }
 
     #[test]
     fn signatures_leave_the_tag_alone() {

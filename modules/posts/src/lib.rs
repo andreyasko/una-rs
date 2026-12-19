@@ -26,7 +26,7 @@ use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,
-    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
+    NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -151,18 +151,33 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks_and_forms(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "posts.list",
-        "Published posts, by author, category or group, in an order.",
-        "/posts",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "posts.view",
-        "One post with its body.",
-        "/posts/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "posts.list",
+            "Published posts, by author, category or group, in an order.",
+            "/posts",
+            true,
+        )
+        .address_params(&["sort", "category"]),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "posts.view",
+            "One post with its body.",
+            "/posts/{id}",
+            false,
+        )
+        .item_of("posts.list"),
+    );
+    r.block(
+        BlockSpec::new::<NoParams>(
+            "posts.categories",
+            "The post categories, as a filter of the posts list.",
+            "/posts/categories",
+            false,
+        )
+        .facet_of("posts.list", "/posts"),
+    );
     r.form(FormSpec::new::<api::NewPost>(
         "posts.new",
         "Write a post.",

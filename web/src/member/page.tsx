@@ -210,7 +210,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
 }
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -852,5 +852,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: b.target, full, compact }} search={location.search} basePath={location.pathname} /> : null;
 }

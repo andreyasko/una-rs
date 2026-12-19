@@ -1,38 +1,29 @@
 /**
- * Interactive browser upgrades for DiscussionList: Created/Commented segmented sort switcher,
- * live flat bx_score ScoreCapsule, and 32px/36px ghost ellipsis MenuRow popup.
+ * Interactive browser upgrades for DiscussionList: live flat bx_score ScoreCapsule, and 32px/36px ghost ellipsis MenuRow popup.
  * Lazy-loaded in browser so SSR snapshots stay pure and first-load/takeover stay thin.
  */
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { ScoreCapsule } from '../social/actions';
 import { Menu, type MenuEntry } from '../ui/menu';
-import { Segmented } from '../ui/segmented';
 
 export { ScoreCapsule };
 
-export type DiscussionSort = 'recent' | 'activity';
-
-export async function fetchSortedDiscussions(
-    endpoint: string | null | undefined,
-    search: string | undefined,
-    sort: DiscussionSort,
-): Promise<Schemas['Page_Discussion']['items']> {
-    const q = new URLSearchParams(search ?? '');
-    q.set('sort', sort);
-    let base = '/discussions';
-    if (endpoint?.startsWith('/api/v1/')) {
-        const url = new URL(endpoint, 'http://localhost');
-        base = url.pathname.slice('/api/v1'.length);
-        for (const [k, v] of url.searchParams.entries()) {
-            if (k !== 'sort' && !q.has(k)) q.set(k, v);
-        }
+/** The page of a list after `cursor`, read from the endpoint the block was filled from; null, with a notice, when it fails. */
+export async function moreDiscussions(endpoint: string | null | undefined, cursor: string): Promise<Schemas['Page_Discussion'] | null> {
+    if (!endpoint?.startsWith('/api/v1/')) return null;
+    const url = new URL(endpoint.slice('/api/v1'.length), 'http://local');
+    url.searchParams.set('cursor', cursor);
+    try {
+        return await get<Schemas['Page_Discussion']>(`${url.pathname}${url.search}`);
+    } catch (e) {
+        notify({ title: problemText(e), kind: 'error' });
+        return null;
     }
-    const res = await get<Schemas['Page_Discussion']>(`${base}?${q}`);
-    return res.items;
 }
 
 const Dots = () => (
@@ -42,24 +33,6 @@ const Dots = () => (
         <circle cx="19" cy="12" r="1.6" />
     </svg>
 );
-
-export function DiscussionSortBar(props: { sort: DiscussionSort; onChange: (sort: DiscussionSort) => void }): JSX.Element {
-    return (
-        <div class="discussion-sort-bar" data-ui="discussion-sort">
-            <Segmented
-                label={t('web.discussions.sort.label')}
-                value={props.sort}
-                options={[
-                    { value: 'recent', label: t('web.discussions.sort.recent') },
-                    { value: 'activity', label: t('web.discussions.sort.activity') },
-                ]}
-                onValueChange={(v) => {
-                    if (v === 'recent' || v === 'activity') props.onChange(v);
-                }}
-            />
-        </div>
-    );
-}
 
 export function DiscussionRowMenu(props: { id: string; title: string; href: string }): JSX.Element {
     const navigate = useNavigate();

@@ -88,6 +88,10 @@ pub struct ResolvedBlock {
     pub error: Option<BlockError>,
     /// How it's drawn per screen (Studio's Pages builder).
     pub design: BlockDesign,
+    /// For a block that filters a list (the discussions' categories): the
+    /// page its links go to, adding their value to the query. The page it's
+    /// on when that shows the list, the list's own page when not.
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -348,7 +352,30 @@ async fn fill_cells(
         })
         .collect();
     place(&mut cells, rows, filled, side_fallback)?;
+    point_facets(state, &mut cells, filling.path);
     Ok(cells)
+}
+
+/// Where each facet's links go: this page when it shows the facet's list,
+/// wherever on it, the list's own page when not. So the categories work
+/// beside the list in any cell, and still lead somewhere without it.
+fn point_facets(state: &AppState, cells: &mut [Cell], path: &str) {
+    let kinds: Vec<String> = cells
+        .iter()
+        .flat_map(|c| c.blocks.iter().map(|b| b.kind.clone()))
+        .collect();
+    for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+        let Some(facet) = state
+            .blocks()
+            .iter()
+            .find(|spec| spec.kind == block.kind)
+            .and_then(|spec| spec.facet)
+        else {
+            continue;
+        };
+        let here = kinds.iter().any(|kind| kind == facet.list);
+        block.target = Some(if here { path } else { facet.home }.to_owned());
+    }
 }
 
 /// Puts the blocks, filled in `rows`' order, into their cells.
@@ -477,6 +504,7 @@ async fn resolve(
     let shown = shown_blocks(&cache, page.id, splash.is_some(), &roles, query.platform);
     let filling = Filling {
         viewer: &viewer,
+        path,
         captured: &params,
         asked: &asked,
         platform: query.platform,
@@ -649,6 +677,8 @@ async fn profile_page(
 #[derive(Clone, Copy)]
 struct Filling<'a> {
     viewer: &'a MaybeViewer,
+    /// The requested path, without its query string.
+    path: &'a str,
     captured: &'a BTreeMap<String, String>,
     asked: &'a BTreeMap<String, String>,
     platform: Platform,
@@ -665,6 +695,7 @@ async fn fill(
 ) -> Result<Option<Shown>> {
     let Filling {
         viewer,
+        path: _,
         captured,
         asked,
         platform,
@@ -684,6 +715,7 @@ async fn fill(
         data: None,
         error: None,
         design: row.design.clone(),
+        target: None,
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -1126,6 +1158,7 @@ async fn preview(
     let rows = preview_block_rows(page, stored, &roles, request.platform);
     let filling = Filling {
         viewer: &viewer,
+        path: path.unwrap_or(&page.uri),
         captured: &params,
         asked: &asked,
         platform: request.platform,

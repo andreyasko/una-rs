@@ -23,6 +23,8 @@ export type Block = {
     heading?: boolean;
     design?: BlockDesign | null;
     endpoint?: string | null;
+    /** Where a facet's links go: the page it's on when that shows its list, else the list's own page. */
+    target?: string | null;
     compact?: boolean;
     full?: boolean;
 };

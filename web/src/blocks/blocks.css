@@ -219,7 +219,8 @@ ul.card-grid:empty { display: none; }
 .block-discussion_list[data-compact='true'] { padding: var(--card-pad); }
 .block-discussion_list[data-compact='true'] > .block-title,
 .block-discussion_list[data-compact='true'] > .block-head { padding: 0; }
-.discussion-sort-bar { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3); }
+.discussion-sort-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--card-pad); }
+.discussion-list-foot { display: flex; justify-content: center; padding: var(--space-3); border-block-start: 1px solid var(--line); }
 .block ul.discussion-rows, ul.discussion-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
 .block ul.discussion-rows > li + li, ul.discussion-rows > li + li { border-block-start: 1px solid var(--line); }
 .discussion-row {

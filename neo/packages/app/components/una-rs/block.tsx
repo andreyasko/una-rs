@@ -276,7 +276,7 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'discussions.view': view<'discussions.view'>(DiscussionView),
     'identity.profile': view<'identity.profile'>(ProfileView),
     'groups.view': view<'groups.view'>(GroupView),
-    'discussions.categories': view<'discussions.categories'>(CategoriesView),
+    'discussions.categories': ({ block }) => (block.data == null ? null : <CategoriesView data={block.data} target={block.target} />),
     'discussions.participants': view<'discussions.participants'>(ParticipantsView),
     'layout.text': view<'layout.text'>(TextView),
     'layout.menu': view<'layout.menu'>(MenuView),

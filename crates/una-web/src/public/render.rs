@@ -254,6 +254,10 @@ pub(crate) struct BlockView<'a> {
     pub(crate) data: &'a Value,
     pub(crate) heading: bool,
     pub(crate) design: &'a Value,
+    /// Where a facet's links go (the resolved block's `target`).
+    pub(crate) target: Option<&'a str>,
+    /// The path its data came from, with the query that chose it.
+    pub(crate) endpoint: Option<&'a str>,
 }
 
 /// The templates, ready to render. Made once per process.
@@ -309,6 +313,9 @@ impl Renderer {
         env.add_function("media_src", |m: JValue, size: &str| media_src(&m, size));
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
+        env.add_function("query_value", |url: JValue, name: &str| {
+            query_value(&text(&url), name)
+        });
         env.add_filter("day", |at: JValue| day(&text(&at)));
         env.add_filter("duration", |ms: JValue| duration(&ms));
         env.add_filter("initial", |name: JValue| initial(&text(&name)));
@@ -404,6 +411,16 @@ fn notice(n: &JValue, words: &(dyn Fn(&str) -> Option<String> + Send + Sync)) ->
         html = html.replace(&format!("{{{}}}", escape(&attr(&link, "name"))), &anchor);
     }
     html
+}
+
+/// The first value of `name` in `url`'s query string, as the app's
+/// `URLSearchParams` reads it; empty when it has none.
+fn query_value(url: &str, name: &str) -> String {
+    let query = url.split_once('?').map_or("", |(_, query)| query);
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default()
 }
 
 fn text(value: &JValue) -> String {

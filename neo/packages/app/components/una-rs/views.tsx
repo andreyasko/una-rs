@@ -221,16 +221,23 @@ export function MenuView({ data: items }: { data: BlockData['layout.menu'] }) {
 }
 
 /**
- * The discussion categories, as a list. Not links yet: `/layout/resolve`
- * takes only the path, so a page can't be filtered by category.
+ * The discussion categories, as links that filter the discussions list: on
+ * the page `target` names (this one when it shows the list, else the list's
+ * own), with the category added to the query. Nothing when there are none.
  */
-export function CategoriesView({ data: categories }: { data: BlockData['discussions.categories'] }) {
+export function CategoriesView({ data: categories, target }: { data: BlockData['discussions.categories']; target?: string | null }) {
+    const { t } = useTranslation();
+    if (categories.length === 0) return null;
+    const base = target || '/discussions';
+    const rows = [{ id: '', name: t('All discussions'), parent_id: null as string | null }, ...categories];
     return (
         <View className="gap-0.5">
-            {categories.map((c) => (
-                <Text key={c.id} className="px-2 py-1.5 text-sm text-foreground" style={{ paddingLeft: c.parent_id ? 24 : 8 }}>
-                    {c.name}
-                </Text>
+            {rows.map((c) => (
+                <Link key={c.id || 'all'} href={c.id ? `${base}?category=${encodeURIComponent(c.id)}` : base} className="rounded-lg px-2 py-1.5 web:hover:bg-button-hover">
+                    <Text className="text-sm text-foreground" style={{ paddingLeft: c.parent_id ? 16 : 0 }}>
+                        {c.name}
+                    </Text>
+                </Link>
             ))}
         </View>
     );

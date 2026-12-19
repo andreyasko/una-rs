@@ -3914,3 +3914,60 @@ async fn admins_choose_which_blocks_the_address_changes(pool: PgPool) {
         "{b}"
     );
 }
+
+/// The categories filter the discussions list wherever the two sit on a
+/// page, and lead to the list's own page from a page without it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn categories_filter_the_list_on_their_page_or_lead_to_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let target = |page: &Value| block(page, "discussions.categories")["target"].clone();
+
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(target(&page.body), "/discussions/popular");
+    assert!(block(&page.body, "discussions.list")["target"].is_null());
+    // With a query string the target is still the page alone.
+    let page = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Drecent").await;
+    assert_eq!(target(&page.body), "/discussions/popular");
+
+    // Swapped cells change nothing.
+    sqlx::query(
+        "UPDATE page_blocks SET cell = CASE cell WHEN 'main' THEN 'side' ELSE 'main' END,
+             position = position + CASE cell WHEN 'main' THEN 10 ELSE 20 END
+         WHERE page_id = 80",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(
+        blocks(&page.body),
+        ["side/discussions.list", "main/discussions.categories"]
+    );
+    assert_eq!(target(&page.body), "/discussions/popular");
+
+    // Without the list they lead to its page.
+    sqlx::query(
+        "UPDATE page_blocks SET enabled = false WHERE page_id = 80 AND kind = 'discussions.list'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(target(&page.body), "/discussions");
+
+    // Without the categories the list still takes a category from the address.
+    sqlx::query("UPDATE page_blocks SET enabled = false WHERE page_id = 5 AND kind = 'discussions.categories'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions%3Fcategory%3D42").await;
+    assert_eq!(blocks(&page.body), ["main/discussions.list"]);
+    let list = block(&page.body, "discussions.list");
+    assert!(
+        list["endpoint"].as_str().unwrap().contains("category=42"),
+        "{list}"
+    );
+}

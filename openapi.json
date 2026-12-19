@@ -52932,7 +52932,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53012,6 +53013,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53030,7 +53038,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53110,6 +53119,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53128,7 +53144,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53208,6 +53225,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53226,7 +53250,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53306,6 +53331,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53324,7 +53356,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53403,6 +53436,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53421,7 +53461,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53501,6 +53542,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53519,7 +53567,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53598,6 +53647,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53616,7 +53672,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53696,6 +53753,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53714,7 +53778,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53794,6 +53859,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53812,7 +53884,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53892,6 +53965,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -53910,7 +53990,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53990,6 +54071,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54008,7 +54096,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54088,6 +54177,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54106,7 +54202,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54186,6 +54283,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54204,7 +54308,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54284,6 +54389,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54302,7 +54414,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54382,6 +54495,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54400,7 +54520,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54480,6 +54601,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54498,7 +54626,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54577,6 +54706,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54595,7 +54731,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54675,6 +54812,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54693,7 +54837,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54773,6 +54918,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54791,7 +54943,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54870,6 +55023,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54888,7 +55048,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54968,6 +55129,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -54986,7 +55154,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55066,6 +55235,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55084,7 +55260,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55164,6 +55341,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55182,7 +55366,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55261,6 +55446,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55279,7 +55471,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55359,6 +55552,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55377,7 +55577,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55457,6 +55658,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55475,7 +55683,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55554,6 +55763,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55572,7 +55788,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55652,6 +55869,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55670,7 +55894,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55750,6 +55975,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55768,7 +56000,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55848,6 +56081,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55866,7 +56106,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55946,6 +56187,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -55964,7 +56212,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56044,6 +56293,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56062,7 +56318,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56141,6 +56398,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56159,7 +56423,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56239,6 +56504,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56257,7 +56529,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56337,6 +56610,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56355,7 +56635,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56435,6 +56716,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56453,7 +56741,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56533,6 +56822,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56551,7 +56847,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56631,6 +56928,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56649,7 +56953,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56729,6 +57034,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56747,7 +57059,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56827,6 +57140,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56845,7 +57165,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56925,6 +57246,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -56943,7 +57271,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57023,6 +57352,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },
@@ -57041,7 +57377,8 @@
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57121,6 +57458,13 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
           }
         }
       },

@@ -1,8 +1,15 @@
 {
-  "words": {},
+  "words": {
+    "web.discussions.sort.label": "Order of discussions",
+    "web.discussions.sort.activity": "Latest activity",
+    "web.discussions.sort.recent": "Newest",
+    "web.discussions.sort.top": "Top",
+    "web.discussions.sort.popular": "Most viewed"
+  },
   "block": {
     "kind": "discussions.list",
     "title": "Discussions",
+    "endpoint": "/api/v1/discussions?sort=top",
     "data": {
       "items": [
         {

@@ -47,6 +47,9 @@ const Search = lazy(() => import('../search/door').then((m) => ({ default: m.Sea
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
 
+/** Query values only analytics read: the server's `TRACKING`, and every `utm_` one. */
+const TRACKING = ['fbclid', 'gclid', 'yclid', 'mc_cid', 'mc_eid', 'ref'];
+
 /** Errored hands its fallback the error, or an accessor of it. */
 const unwrap = (e: unknown) => (typeof e === 'function' ? (e as () => unknown)() : e);
 
@@ -61,17 +64,13 @@ export function Resolved(): JSX.Element {
 
 function Layout(): JSX.Element {
     const location = useLocation();
+    // The path with its query's values, which go to the blocks that take them (a tab's order, a category);
+    // less those only analytics read, which the server's guest pages leave out too.
     const at = () => {
-        if (
-            (location.pathname === '/discussions' ||
-                location.pathname === '/discussions/popular' ||
-                location.pathname === '/discussions/unanswered') &&
-            location.search
-        ) {
-            const category = new URLSearchParams(location.search).get('category');
-            if (category) return `${location.pathname}?category=${encodeURIComponent(category)}`;
-        }
-        return location.pathname;
+        const query = new URLSearchParams(location.search);
+        for (const name of [...query.keys()]) if (name.startsWith('utm_') || TRACKING.includes(name)) query.delete(name);
+        const rest = query.toString();
+        return rest ? `${location.pathname}?${rest}` : location.pathname;
     };
     const initialPath = at();
     const initialEmbedded = takePage(initialPath, !!me()) ?? null;
@@ -278,7 +277,8 @@ function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; comp
     if (props.block.error || props.block.data == null) return null;
     const design = 'design' in props.block ? props.block.design : undefined;
     const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    const target = 'target' in props.block ? props.block.target : undefined;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

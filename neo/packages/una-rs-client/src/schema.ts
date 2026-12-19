@@ -7491,6 +7491,14 @@ export interface components {
             platforms?: components["schemas"]["Platform"][] | null;
             /** @description How it's drawn per screen; absent for the default frame. */
             design?: components["schemas"]["BlockDesign"];
+            /**
+             * @description The page's address may change its settings: a value of the query
+             *     string (`?sort=recent`) replaces the block's own, which are then
+             *     defaults, and an empty one (`?filter=`) removes it. Values taken
+             *     from the path never change. Off: the query only fills settings the
+             *     block leaves unset.
+             */
+            url_overrides?: boolean;
             enabled?: boolean;
         };
         BlockType: {
@@ -12955,6 +12963,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -12989,6 +13003,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13023,6 +13043,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13057,6 +13083,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -13091,6 +13123,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -13125,6 +13163,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -13159,6 +13203,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13193,6 +13243,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -13227,6 +13283,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -13261,6 +13323,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13295,6 +13363,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -13329,6 +13403,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -13363,6 +13443,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -13397,6 +13483,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -13431,6 +13523,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13465,6 +13563,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -13499,6 +13603,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -13533,6 +13643,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -13567,6 +13683,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -13601,6 +13723,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -13635,6 +13763,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -13669,6 +13803,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -13703,6 +13843,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -13737,6 +13883,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -13771,6 +13923,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -13805,6 +13963,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -13839,6 +14003,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -13873,6 +14043,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -13907,6 +14083,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -13941,6 +14123,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13975,6 +14163,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -14009,6 +14203,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -14043,6 +14243,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -14077,6 +14283,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -14111,6 +14323,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -14145,6 +14363,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -14179,6 +14403,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -14213,6 +14443,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -14247,6 +14483,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -14281,6 +14523,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -14315,6 +14563,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -14349,6 +14603,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14383,6 +14643,12 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {

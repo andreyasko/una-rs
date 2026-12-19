@@ -68,8 +68,21 @@ pub struct BlockSpec {
     /// The endpoint returns a `Page`, and clients fetch more with `cursor`.
     pub paged: bool,
     pub(crate) module: &'static str,
+    /// The list this block filters, when it is one's facet.
+    pub facet: Option<Facet>,
     schema: fn() -> Value,
     normalize: fn(Value) -> Result<Value, String>,
+}
+
+/// A block that filters a list rather than being read on its own, as the
+/// discussions' categories filter their list: its links set `param` on the
+/// page it's on when that page shows the list, and go to `home` otherwise.
+#[derive(Debug, Clone, Copy)]
+pub struct Facet {
+    /// The kind of the list it filters: `discussions.list`.
+    pub list: &'static str,
+    /// The page that shows that list: `/discussions`.
+    pub home: &'static str,
 }
 
 impl BlockSpec {
@@ -85,6 +98,7 @@ impl BlockSpec {
             endpoint,
             paged,
             module: "",
+            facet: None,
             schema: schema_of::<P>,
             normalize: |value| {
                 let params: P = serde_json::from_value(value).map_err(|e| e.to_string())?;
@@ -95,6 +109,12 @@ impl BlockSpec {
 
     pub fn module(&self) -> &'static str {
         self.module
+    }
+
+    /// Declares the block a facet of `list`, whose own page is `home`.
+    pub fn facet_of(mut self, list: &'static str, home: &'static str) -> Self {
+        self.facet = Some(Facet { list, home });
+        self
     }
 
     /// JSON Schema of the parameters, with the types it refers to in `$defs`.

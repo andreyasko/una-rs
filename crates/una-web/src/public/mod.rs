@@ -752,6 +752,8 @@ fn public_blocks<'a>(
                 data: splash,
                 heading: false,
                 design: &EMPTY_DESIGN,
+                target: None,
+                endpoint: None,
             },
         ));
     }
@@ -793,6 +795,8 @@ fn public_blocks<'a>(
                         data: &block["data"],
                         heading: false,
                         design: &block["design"],
+                        target: block["target"].as_str(),
+                        endpoint: block["endpoint"].as_str(),
                     },
                 ));
             }

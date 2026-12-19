@@ -3,7 +3,6 @@ import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
-import type { DiscussionSort } from '../cards/discussion-controls';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, profileHref, ScoreStatic, type BlockProps } from './parts';
 
 type Data = Schemas['Page_Discussion'];
@@ -19,12 +18,19 @@ export function loadDiscussionControls(): Promise<ControlsMod> {
     return loadingControls;
 }
 
+/** The orders a list can be read in, as the server's `discussions` sorts; `featured` is a curated list's alone. */
+const SORTS = ['activity', 'recent', 'top', 'popular'] as const;
+
+/** The value of `name` in `url`'s query string, as the server template's `query_value`. */
+const queryValue = (url: string | null | undefined, name: string) => new URLSearchParams(url?.split('?')[1] ?? '').get(name) ?? '';
+
 export function DiscussionList(props: BlockProps): JSX.Element {
     const initialData = () => props.block.data as Data;
     const isCards = () => props.block.design?.view === 'row';
     const [controls, setControls] = createSignal<ControlsMod | null>(cachedControls);
-    const [sort, setSort] = createSignal<DiscussionSort>('activity');
-    const [overrideItems, setOverrideItems] = createSignal<Data['items'] | null>(null);
+    // Pages read after the first one, and where the next starts; both start again with the block's data.
+    const [more, setMore] = createSignal<Data['items']>([]);
+    const [next, setNext] = createSignal<string | null>(null);
     const [busy, setBusy] = createSignal(false);
 
     if (typeof document !== 'undefined' && !cachedControls) {
@@ -36,27 +42,44 @@ export function DiscussionList(props: BlockProps): JSX.Element {
     createEffect(
         () => props.block.data,
         () => {
-            setOverrideItems(null);
-            setSort('activity');
+            setMore([]);
+            setNext(initialData().next_cursor ?? null);
         },
     );
 
-    const items = () => overrideItems() ?? initialData().items;
-
-    const changeSort = async (next: DiscussionSort) => {
-        const mod = controls();
-        if (!mod || next === sort() || busy()) return;
-        setSort(next);
-        setBusy(true);
-        try {
-            const loaded = await mod.fetchSortedDiscussions(props.block.endpoint, props.search, next);
-            setOverrideItems(loaded);
-        } catch {
-            // Keep existing items if sort fetch fails.
-        } finally {
-            setBusy(false);
-        }
+    const items = () => [...initialData().items, ...more()];
+    // The order the block was read in (the tab's own, or the address's), which its endpoint says.
+    const sort = () => queryValue(props.block.endpoint, 'sort') || 'activity';
+    // On the page, an order keeps the address's other values (a category); in the snapshot, the query alone.
+    const sortHref = (value: string) => {
+        if (props.basePath === undefined) return `?sort=${value}`;
+        const query = new URLSearchParams(props.search ?? '');
+        query.delete('cursor');
+        query.set('sort', value);
+        return `${props.basePath}?${query}`;
     };
+
+    const loadMore = async () => {
+        const cursor = next();
+        const mod = controls() ?? (await loadDiscussionControls());
+        if (!cursor || busy()) return;
+        setBusy(true);
+        const page = await mod.moreDiscussions(props.block.endpoint, cursor);
+        setBusy(false);
+        if (!page) return;
+        setMore((items) => [...items, ...page.items]);
+        setNext(page.next_cursor ?? null);
+    };
+
+    const More = () => (
+        <Show when={props.search !== undefined && next()}>
+            <div class="discussion-list-foot">
+                <button type="button" class="button ghost small" disabled={busy()} onClick={() => void loadMore()} data-ui="discussion-more">
+                    {t('web.discussions.more')}
+                </button>
+            </div>
+        </Show>
+    );
 
     const ScoreFor = (x: Data['items'][number]) => {
         const mod = controls();
@@ -175,16 +198,26 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                                 }}
                             </For>
                         </ul>
+                        <More />
                     </Frame>
                 }
             >
                 <Frame block={props.block} renderer="discussion_list" surface="card">
-                    <Show when={controls()}>
-                        {(m) => {
-                            const SortBar = m().DiscussionSortBar;
-                            return <SortBar sort={sort()} onChange={(s) => void changeSort(s)} />;
-                        }}
-                    </Show>
+                    <nav
+                        class="discussion-sort-bar"
+                        aria-label={t('web.discussions.sort.label')}
+                        data-ui="discussion-sort"
+                        data-vt-nav={props.basePath !== undefined ? '' : undefined}
+                        data-vt-skip={props.basePath !== undefined ? '' : undefined}
+                    >
+                        <For each={SORTS}>
+                            {(value) => (
+                                <a class="button chip mini" href={sortHref(value)} aria-current={sort() === value ? 'true' : undefined}>
+                                    {t(`web.discussions.sort.${value}`)}
+                                </a>
+                            )}
+                        </For>
+                    </nav>
                     <ul class="discussion-rows" aria-busy={busy() ? 'true' : undefined}>
                         <For each={items()}>
                             {(x) => {
@@ -261,6 +294,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                             }}
                         </For>
                     </ul>
+                    <More />
                 </Frame>
             </Show>
         </Show>

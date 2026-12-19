@@ -188,12 +188,15 @@ fn blocks(r: &mut Registrar<'_>) {
         "/discussions/{id}",
         false,
     ));
-    r.block(BlockSpec::new::<NoParams>(
-        "discussions.categories",
-        "The categories the viewer may see.",
-        "/discussions/categories",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<NoParams>(
+            "discussions.categories",
+            "The categories the viewer may see, as a filter of the discussions list.",
+            "/discussions/categories",
+            false,
+        )
+        .facet_of("discussions.list", "/discussions"),
+    );
     r.block(BlockSpec::new::<ItemParams>(
         "discussions.participants",
         "The people replying most to a discussion.",

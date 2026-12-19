@@ -11856,7 +11856,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsCategoriesBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -11886,6 +11886,13 @@ export interface components {
             header: components["schemas"]["ResolvedPageHeader"] | null;
             /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
             design?: components["schemas"]["PageDesign"];
+            /**
+             * @description Where an item's page leads back to, nearest last: the section that
+             *     holds the list the item is one of and the item's category in it, or
+             *     the group it was posted in (docs/list-navigation.md). The item itself
+             *     isn't in it: it is the page's own heading. Empty on other pages.
+             */
+            up?: components["schemas"]["HeaderBreadcrumb"][];
             /**
              * @description A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
              *     holds it at as a `page` in the change stream, which answers the page again only when it is different.
@@ -12969,6 +12976,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13009,6 +13023,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13049,6 +13070,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13089,6 +13117,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -13129,6 +13164,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -13169,6 +13211,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -13209,6 +13258,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13249,6 +13305,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -13289,6 +13352,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -13329,6 +13399,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13369,6 +13446,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -13409,6 +13493,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -13449,6 +13540,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -13489,6 +13587,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -13529,6 +13634,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13569,6 +13681,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -13609,6 +13728,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -13649,6 +13775,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -13689,6 +13822,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -13729,6 +13869,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -13769,6 +13916,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -13809,6 +13963,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -13849,6 +14010,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -13889,6 +14057,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -13929,6 +14104,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -13969,6 +14151,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -14009,6 +14198,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -14049,6 +14245,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14089,6 +14292,60 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+        };
+        PostsCategoriesBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posts.categories";
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["PostCategory"][] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -14129,6 +14386,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14169,6 +14433,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -14209,6 +14480,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -14249,6 +14527,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -14289,6 +14574,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -14329,6 +14621,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -14369,6 +14668,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -14409,6 +14715,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -14449,6 +14762,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -14489,6 +14809,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -14529,6 +14856,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -14569,6 +14903,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -14609,6 +14950,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14649,6 +14997,13 @@ export interface components {
              *     on when that shows the list, the list's own page when not.
              */
             target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer as order chips or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {
@@ -23111,6 +23466,10 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured albums, in the order asked for. */
+                featured?: boolean;
+                /** @description Only albums published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only albums in this group. */
                 context?: components["schemas"]["Id"];
@@ -27330,6 +27689,10 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
@@ -32327,6 +32690,10 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
@@ -32699,6 +33066,10 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured posts, in the order asked for. */
+                featured?: boolean;
+                /** @description Only posts published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 category?: components["schemas"]["Id"];
                 /** @description Only posts in this group. */
@@ -35218,6 +35589,10 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];

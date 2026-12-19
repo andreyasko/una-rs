@@ -35,6 +35,7 @@ export interface BlockData {
     "notify.settings": GetResponse<"/me/notification-settings">;
     "photos.list": GetResponse<"/photos">;
     "photos.view": GetResponse<"/photos/{id}">;
+    "posts.categories": GetResponse<"/posts/categories">;
     "posts.list": GetResponse<"/posts">;
     "posts.view": GetResponse<"/posts/{id}">;
     "search.content": GetResponse<"/search/content">;
@@ -87,6 +88,7 @@ export const BLOCK_ENDPOINTS = {
     "notify.settings": "/api/v1/me/notification-settings",
     "photos.list": "/api/v1/photos",
     "photos.view": "/api/v1/photos/{id}",
+    "posts.categories": "/api/v1/posts/categories",
     "posts.list": "/api/v1/posts",
     "posts.view": "/api/v1/posts/{id}",
     "search.content": "/api/v1/search/content",

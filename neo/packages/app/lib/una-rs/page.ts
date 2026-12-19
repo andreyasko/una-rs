@@ -698,6 +698,14 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
         const blocks = cell.blocks.map((block) => toElement(block, messages)).filter((b): b is PageElement => b !== null);
         elements[key] = [...(elements[key] ?? []), ...blocks];
     }
+    // An item's way back, above it (components/una-rs/up-bar.tsx), its places named in the catalog's words.
+    if (page.up?.length) {
+        const up = page.up.map((c) => ({ ...c, label: c.label || (c.label_key ? (messages[c.label_key] ?? '') : '') }));
+        elements.cell_center = [
+            { id: 'rs-up', source: 'una-rs:up', module: 'una_rs', title: '', designbox_id: 0, config_api: '', menu: '', hidden_on: '', content_empty: '', content: [{ id: 1, type: 'una_rs_up', data: { up } }] },
+            ...(elements.cell_center ?? []),
+        ];
+    }
     // A guest on the home page gets the splash instead (settings in Studio's Designer). It shows
     // the home page's sign-in form block, as UNA's splash shows its Log in block.
     if (page.splash) {

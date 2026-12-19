@@ -18175,6 +18175,22 @@
             }
           },
           {
+            "name": "period",
+            "in": "query",
+            "description": "Only discussions started within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How recently a discussion was started, for lists of the moment (\"top\nthis month\").",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "category",
             "in": "query",
             "description": "This category and its subcategories.",

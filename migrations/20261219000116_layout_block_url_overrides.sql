@@ -9,3 +9,8 @@ ALTER TABLE page_blocks ADD COLUMN url_overrides boolean NOT NULL DEFAULT false;
 UPDATE page_blocks SET url_overrides = true
 WHERE kind = 'discussions.list'
   AND (id, page_id) IN ((10, 5), (341, 80), (343, 81));
+
+-- "Popular" is what people reacted to most this month, not ever: an old
+-- thread's reactions would hold the tab for good.
+UPDATE page_blocks SET params = '{"sort": "top", "period": "month"}'::jsonb
+WHERE id = 341 AND page_id = 80 AND params = '{"sort": "top"}'::jsonb;

@@ -25708,6 +25708,8 @@ export interface operations {
             query?: {
                 sort?: "activity" | "recent" | "top" | "popular" | "featured";
                 filter?: "unreplied" | "unresolved" | "resolved" | "subscribed" | "partaken" | "unread";
+                /** @description Only discussions started within this long. */
+                period?: "day" | "week" | "month" | "year";
                 /** @description This category and its subcategories. */
                 category?: components["schemas"]["Id"];
                 /** @description Only discussions in this group. */

@@ -15,6 +15,21 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a page's address can change a block's settings. A block saved with
+  `url_overrides` (`BlockInput`) takes the values of `resolvePage`'s query
+  string over its own, which become defaults, and an empty value removes
+  one; values the path gives (`{"author": "{id}"}`) never change. Other
+  blocks still only take values for settings they leave unset. The starting
+  site's three discussions tabs have it on, so
+  `/discussions/popular?sort=recent` reorders that tab's list.
+- New: `ResolvedBlock.target`, for a block that filters a list (the
+  discussions' categories): the page its links go to, the one it's on when
+  that shows the list, else the list's own page (`/discussions`).
+- New: `listDiscussions` and the `discussions.list` block take `period`
+  (`DiscussionPeriod`: `day`, `week`, `month`, `year`), discussions started
+  within that long. The starting site's Popular tab is the most reacted to
+  this month.
+
 - Changed: `/` is a page per audience. `resolvePage` at `/` answers the
   page the settings group `navigation` names for the viewer's audience
   (`guest_home`, `/home` by default; `member_home`, `/dashboard` by

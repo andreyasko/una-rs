@@ -1042,3 +1042,30 @@ async fn staff_changes_to_others_discussions_are_audited_with_them(pool: PgPool)
 
 /// `(action, actor, subject, subject item)` of an audit row.
 type AuditRow = (String, Option<i64>, Option<i64>, Option<i64>);
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_keep_to_a_recent_period(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let old = start(&app, &ana, simple("Old")).await;
+    sqlx::query("UPDATE content SET published_at = now() - interval '40 days' WHERE id = $1")
+        .bind(old.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    start(&app, &ana, simple("New")).await;
+    assert_eq!(list(&app, &Auth::None, "sort=recent").await, ["New", "Old"]);
+    assert_eq!(
+        list(&app, &Auth::None, "sort=top&period=month").await,
+        ["New"]
+    );
+    assert_eq!(
+        list(&app, &Auth::None, "sort=recent&period=year").await,
+        ["New", "Old"]
+    );
+    let odd = app
+        .get("/api/v1/discussions?period=decade", &Auth::None)
+        .await;
+    assert_eq!(odd.status, StatusCode::BAD_REQUEST, "{}", odd.body);
+}

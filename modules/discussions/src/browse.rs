@@ -59,6 +59,31 @@ pub enum Filter {
     Unread,
 }
 
+/// How recently a discussion was started, for lists of the moment ("top
+/// this month").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = DiscussionPeriod)]
+pub enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl Period {
+    /// The condition on `c.published_at`, which the database's clock sets:
+    /// static SQL, no values.
+    fn condition(self) -> &'static str {
+        match self {
+            Self::Day => " AND c.published_at >= now() - interval '1 day'",
+            Self::Week => " AND c.published_at >= now() - interval '7 days'",
+            Self::Month => " AND c.published_at >= now() - interval '1 month'",
+            Self::Year => " AND c.published_at >= now() - interval '1 year'",
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
@@ -67,6 +92,9 @@ pub struct ListQuery {
     pub sort: Sort,
     #[param(inline)]
     pub filter: Option<Filter>,
+    /// Only discussions started within this long.
+    #[param(inline)]
+    pub period: Option<Period>,
     /// This category and its subcategories.
     pub category: Option<Id>,
     /// Only discussions in this group.
@@ -83,6 +111,7 @@ pub struct ListQuery {
 pub struct ListBlock {
     pub sort: Option<Sort>,
     pub filter: Option<Filter>,
+    pub period: Option<Period>,
     pub category: Option<Id>,
     pub context: Option<Id>,
     pub author: Option<Id>,
@@ -111,6 +140,9 @@ fn push_filters(
     push_visible(sql, "c", ctx);
     if query.sort == Sort::Featured {
         sql.push(" AND c.featured_at IS NOT NULL");
+    }
+    if let Some(period) = query.period {
+        sql.push(period.condition());
     }
     if let Some(categories) = categories {
         sql.push(" AND d.category_id = ANY(")

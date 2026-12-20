@@ -363,6 +363,12 @@ export async function transitionChecks(ctx) {
         if (alone) {
             // The feed and its composer are at /feed: a member's / is their dashboard (layout_home_pages).
             await ready('/feed', '[data-ui="compose-open"]');
+            // Posted once the tab streams: through the sync worker where the build has one, whose outbox tries again by
+            // itself (made before it joined, the page would send it itself). A build without the worker sends it from
+            // the page (app/send.ts `queue`), and one that got no answer waits there for Try again, which the person
+            // presses.
+            const joined = await until(`document.querySelector('.live-dot.live')`, 15_000);
+            const viaWorker = await js(`!!document.querySelector('meta[name="una-sync-worker"]')`);
             const text = `Kept for later ${Date.now()}`;
             let dropping = true;
             const restore = alone('Fetch.requestPaused', (p) =>
@@ -379,12 +385,13 @@ export async function transitionChecks(ctx) {
             const appeared = await records();
             await js(`window.__vts.length = 0`);
             dropping = false;
+            if (!viaWorker) await clickOn('[data-ui="pending-retry"]');
             const replaced = await until(`!${ui('feed-pending')} && [...document.querySelectorAll('[data-ui="feed-card"]')].some((c) => c.textContent.includes(${JSON.stringify(text)}))`, 15_000);
             await sleep(300);
             const swapped = await records();
             await send('Fetch.disable');
             restore();
-            check(S, 'a post kept for later fades in at the top as a new one does (one transition, same list), unique names', pendingShown && ranOne(appeared)?.vt === 'same list' && unique(ranOne(appeared)?.old) && unique(ranOne(appeared)?.new), { pendingShown, vts: appeared.map((v) => ({ vt: v.vt, ready: v.ready })) });
+            check(S, 'a post kept for later fades in at the top as a new one does (one transition, same list), unique names', joined && pendingShown && ranOne(appeared)?.vt === 'same list' && unique(ranOne(appeared)?.old) && unique(ranOne(appeared)?.new), { joined, viaWorker, pendingShown, vts: appeared.map((v) => ({ vt: v.vt, ready: v.ready })) });
             check(S, 'and the server’s card takes its place with no transition', replaced && swapped.length === 0, { replaced, vts: swapped.map((v) => v.vt) });
             const made = (await api('GET', `/profiles/${profile}/timeline?limit=10`, undefined, me.token)).items.find((a) => (a.object.card?.body_html ?? '').includes(text));
             if (made) await api('DELETE', `/feed-posts/${made.object.id}`, undefined, me.token);

@@ -368,15 +368,15 @@ async fn a_guests_header_keeps_to_the_sites_column(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_guests_page_tabs_are_the_apps_capsules_that_crossfade(pool: PgPool) {
+async fn a_guests_page_tabs_are_the_apps_underline_that_crossfade(pool: PgPool) {
     let app = app(&pool).await;
     let page = guest(&app, "/discussions").await;
     assert_eq!(page.status, StatusCode::OK);
-    // The same tabs the app draws, so nothing changes when it takes over: capsules with no sliding mark, the chosen
-    // one's fill crossfading in place as the sidebar's does.
+    // The same tabs the app draws, so nothing changes when it takes over: underline tabs with no sliding mark, the
+    // chosen one's line crossfading in place as the sidebar's fill does.
     for part in [
-        r#"data-vt-tabs="" data-vt-indicator="none" data-variant="capsule""#,
-        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule""#,
+        r#"data-vt-tabs="" data-vt-indicator="none" data-variant="underline""#,
+        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="underline""#,
         r#"<a href="/discussions" class="u-tab" aria-current="page" data-ui="page-tab"><span>"#,
     ] {
         assert!(page.body.contains(part), "{part}: {}", page.body);
@@ -1671,7 +1671,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
             "https://neo.example/elsewhere?tab=email&x=a%20b",
         ),
         ("/organizations", "https://neo.example/organizations"),
-        ("/posts/12/edit", "https://neo.example/posts/12/edit"),
+        ("/posts/12/edit/x", "https://neo.example/posts/12/edit/x"),
         ("/register", "https://neo.example/register"),
         // Nothing in a path names another host.
         ("//evil.example/x", "https://neo.example//evil.example/x"),
@@ -1693,6 +1693,8 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/".to_owned(),
         "/updates".to_owned(),
         format!("/posts/{public}"),
+        format!("/posts/{public}/edit"),
+        "/posts/new".to_owned(),
         "/posts".to_owned(),
         "/events".to_owned(),
         "/feed-posts/1".to_owned(),

@@ -661,11 +661,11 @@ on('Runtime.consoleAPICalled', (p) => {
     if (p.type === 'error') errors.push(p.args.map((a) => a.value ?? a.description).join(' '));
 });
 const requests = [];
-// And every request with its method, for checks that nothing was sent.
+// And every request with its method (and body, where the browser gives it), for checks of what was sent.
 const sent = [];
 on('Network.requestWillBeSent', (p) => {
     requests.push(p.request.url);
-    sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers });
+    sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers, body: p.request.postData });
 });
 const sockets = [];
 on('Network.webSocketCreated', (p) => sockets.push(p.url));
@@ -692,7 +692,7 @@ workerHandlers.set('Network.requestWillBeSent', [
     (p) => {
         if (p.request.method === 'GET' || !p.request.url.includes('/api/v1/') || p.request.url.endsWith('/api/v1/sync')) return;
         requests.push(p.request.url);
-        sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers });
+        sent.push({ method: p.request.method, url: p.request.url, headers: p.request.headers, body: p.request.postData });
     },
 ]);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });

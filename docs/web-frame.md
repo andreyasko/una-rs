@@ -606,7 +606,8 @@ desktop is often wrong for a phone:
   `GET /layout/navigation` answers the viewer's `arrangement`, and `layout`
   (their desktop's, `rail` or `top`) for clients with one choice.
 - **Vertical** on a desktop or a tablet is the sidebar, and there is no top
-  bar: the site's mark at its head, the menu, and at its foot what was in
+  bar: the site's mark at its head, then the Create button (18 December), the
+  menu, and at its foot what was in
   the bar (search, display, notifications, the account, sign-in for guests)
   above the fold's row. The tools are rows like the menu's, their words
   hidden where the sidebar is icons alone (folded, tablets), and their
@@ -619,10 +620,23 @@ desktop is often wrong for a phone:
   script sets before the first paint, as it does the fold. Hovered, a 2 px
   accent line lies over the edge, brightest at the pointer and fading out
   160 px above and below it. Not on tablets, in Studio or under a finger,
-  where the sidebar is icons alone or the edge too thin to hold. **Vertical on a phone** is a drawer: the top bar keeps
+  where the sidebar is icons alone or the edge too thin to hold. The Create
+  button (`frame/create.tsx`) is a primary button the sidebar's width, a
+  44 px square with a plus where it is icons alone, over a menu of the
+  viewer's `Navigation.add` (UNA's Plus menu: post, group, discussion,
+  update, photo, video, file, album, event), whose code its press loads
+  (`frame/create-menu.tsx`). It comes in the edge's chunk, which puts it
+  under the head: the navigation's own chunk is in the first view's budget
+  and had no room for it, so `nav.css` keeps its 44 px under the head until
+  it lands. Guests and a site that empties the menu get none, and the room
+  goes. Its items are links, followed as any link is
+  ([web-transitions.md](web-transitions.md)). Not in the
+  horizontal arrangement yet, where a member reaches the same pages from
+  each list's header. **Vertical on a phone** is a drawer: the top bar keeps
   the tools and gains a menu button that opens the main menu from the start
   edge (`frame/drawer.tsx`, UI SDK's dialog behind `ui/dialog.tsx`'s
-  `Drawer`, loaded with the first press).
+  `Drawer`, loaded with the first press), with the same menu as a Create
+  section after it.
 - **Horizontal** is the top bar with the menu as its sections (the stage 2a
   bar), on phones as a row under it.
 - **The phone bar** is its own setting, whichever way the navigation runs:

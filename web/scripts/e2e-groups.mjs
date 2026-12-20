@@ -277,17 +277,20 @@ export async function groupChecks(t) {
 
     // Settings: a refused handle, then a change.
     await go(`/groups/${open.id}/edit`);
-    await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
+    // The layout's `groups.edit` form, as every edit is (docs/web-member-forms.md).
+    await until(q('[data-ui="group-form"] [data-ui="layout-form"][data-form="groups.edit"] input[name="handle"]'), 8000);
     await typeInto('[data-ui="group-form"] input[name="handle"]', 'x');
-    await clickOn('[data-ui="group-save"]');
-    await until(`${q('[data-ui="field-error"][data-field="handle"]')}`, 6000);
-    const refused = await js(`({ words: ${q('[data-ui="field-error"][data-field="handle"]')}.textContent, focus: document.activeElement?.name, invalid: ${q('input[name="handle"]')}.getAttribute('aria-invalid') })`);
+    await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
+    await until(`${q('[data-ui="form-field-handle"] [data-ui="field-error"]')}`, 6000);
+    const refused = await js(`({ words: ${q('[data-ui="form-field-handle"] [data-ui="field-error"]')}.textContent, focus: document.activeElement?.name, invalid: ${q('input[name="handle"]')}.getAttribute('aria-invalid') })`);
     check(s, 'a handle una-rs refuses says why under it, in the catalog’s words, with focus there', refused.words === words['problem.invalid_handle'] && refused.focus === 'handle' && refused.invalid === 'true', refused);
     await js(`${q('input[name="handle"]')}.value = ''`);
-    await js(`${q('[data-ui="group-field-join_policy"] input[value="approval"]')}.click()`);
-    await js(`${q('textarea[name="about"]')}.value = 'Readers who meet on Fridays.'`);
+    await js(`${q('[data-ui="form-field-join_policy"] [role="combobox"]')}.click()`);
+    await until(q('[role="option"][data-value="approval"]'), 4000);
+    await js(`${q('[role="option"][data-value="approval"]')}.click()`);
+    await js(`(() => { const a = ${q('textarea[name="about"]')}; a.value = 'Readers who meet on Fridays.'; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     mark = sent.length;
-    await clickOn('[data-ui="group-save"]');
+    await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
     await until(`!${q('[data-ui="field-error"]')}`, 6000);
     let edited;
     for (let i = 0; i < 40; i++) {
@@ -295,19 +298,47 @@ export async function groupChecks(t) {
         if (edited.join_policy === 'approval') break;
         await sleep(150);
     }
+    const stayed = await js(`location.pathname`);
+    check(s, 'Save stays in Settings', stayed === `/groups/${open.id}/edit`, stayed);
     check(s, 'Save sends what changed, and the group is as the form says', edited.join_policy === 'approval' && edited.about === 'Readers who meet on Fridays.' && edited.handle === null && asked(new RegExp(`/api/v1/groups/${open.id}$`), mark).filter((r) => r.method === 'PATCH').length === 1, { join: edited.join_policy, about: edited.about });
+    // A second save compares with what the first saved: a handle alone, then taken away.
+    const patches = (from) => asked(new RegExp(`/api/v1/groups/${open.id}$`), from).filter((r) => r.method === 'PATCH');
+    const groupNow = async (test) => {
+        let g;
+        for (let i = 0; i < 40; i++) {
+            g = await api('GET', `/groups/${open.id}`, undefined, owner.token);
+            if (test(g)) break;
+            await sleep(150);
+        }
+        return g;
+    };
+    await typeInto('[data-ui="group-form"] input[name="handle"]', 'fridays');
+    mark = sent.length;
+    await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
+    const named = await groupNow((g) => g.handle === 'fridays');
+    const second = patches(mark).map((r) => r.body);
+    check(s, 'a second save sends only what changed since the first', named.handle === 'fridays' && second.length === 1 && second[0] === '{"handle":"fridays"}', second);
+    await js(`(() => { const h = ${q('[data-ui="group-form"] input[name="handle"]')}; h.value = ''; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    mark = sent.length;
+    await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
+    const unnamed = await groupNow((g) => g.handle === null);
+    check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":null}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
 
     // A new group, then deleting it.
+    // A new group is the layout's form page, as every other kind's is (docs/web-member-forms.md).
     await go('/groups/new');
-    await until(ui('group-form'), 8000);
+    await until(q('[data-ui="layout-form"][data-form="groups.new"] [data-ui="form-submit"]'), 8000);
     const name = `Made here ${tag}`;
-    await typeInto('[data-ui="group-form"] input[name="display_name"]', name);
-    await js(`${q('[data-ui="group-field-visibility"] input[value="closed"]')}.click()`);
-    await clickOn('[data-ui="group-save"]');
+    await typeInto('[data-ui="layout-form"] input[name="display_name"]', name);
+    await js(`${q('[data-ui="form-field-visibility"] [role="combobox"]')}.click()`);
+    await until(q('[role="option"][data-value="closed"]'), 4000);
+    await js(`${q('[role="option"][data-value="closed"]')}.click()`);
+    const button = await js(`${q('[data-ui="form-submit"]')}.textContent.trim()`);
+    await clickOn('[data-ui="form-submit"]');
     await until(`/^\\/groups\\/\\d+$/.test(location.pathname) && ${q(header)}?.querySelector('h1')?.textContent === ${JSON.stringify(name)}`, 10000);
     const madeId = await js(`location.pathname.split('/')[2]`);
     const made = await api('GET', `/groups/${madeId}`, undefined, owner.token);
-    check(s, '/groups/new makes a group with what the form says and opens it, its owner the member', made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { visibility: made.visibility, role: made.viewer?.role });
+    check(s, "/groups/new is the layout's form, its button Create group; it makes a group with what the form says and opens it, its owner the member", button === 'Create group' && made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { button, visibility: made.visibility, role: made.viewer?.role });
     await go(`/groups/${madeId}/edit`);
     await until(ui('group-delete'), 8000);
     await clickOn('[data-ui="group-delete"]');

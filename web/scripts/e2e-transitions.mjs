@@ -540,6 +540,7 @@ export async function transitionChecks(ctx) {
                 top: Math.round(box.top),
                 y: Math.round(document.querySelector('.layout-main').getBoundingClientRect().top + scrollY),
                 size: h.querySelector('.u-tabs').dataset.size,
+                variant: h.querySelector('.u-tabs').dataset.variant,
                 tab: tall(h.querySelector('.u-tab')),
                 buttons: buttons.map(tall),
                 mini: buttons.every((b) => b.classList.contains('mini')),
@@ -571,7 +572,7 @@ export async function transitionChecks(ctx) {
             S,
             "the section's tabs crossfade with no sliding mark; scrolled down, its header stays at the top, compact in the tokens' sizes, across the column with a line under it, the list not moved",
             !rest.mark && /background/.test(rest.moves.tab) && !rest.compact && rest.size !== 'sm' && down.compact && down.scrollY > 0 && down.top === 0 && down.y === rest.y &&
-                down.size === 'sm' && down.tab === down.tokens.xs && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
+                down.size === 'sm' && down.tab === (down.variant === 'underline' ? down.tokens.sm : down.tokens.xs) && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
                 down.title === down.tokens.l && down.icon === down.tokens.iconSm && down.title < rest.title && down.line && down.from === 0 && down.to === 0,
             { rest, down },
         );

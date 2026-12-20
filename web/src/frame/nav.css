@@ -148,3 +148,20 @@
 
 /* More's list. */
 .more-list { display: grid; gap: 2px; margin-block-start: var(--space-2); }
+/* The sidebar's Create button (nav.tsx): the column's width under the site, its words at the start; square, its icon
+   alone, where the rows are icons alone. */
+/* The Create button's room under the head until the edge's chunk puts its node there (rail-edge.tsx, create.tsx);
+   the node then stands between them, with nothing in it where there's nothing to make. */
+.rail .rail-head + .rail-items { margin-block-start: calc(var(--control-md) + var(--space-2)); }
+.rail .rail-create-slot { flex: none; display: flex; min-block-size: var(--control-md); }
+.rail .rail-create-slot[hidden] { display: none; }
+.rail .rail-create { flex: 1 1 auto; inline-size: 100%; justify-content: flex-start; }
+.shell:is([data-folded], [data-studio]) .rail .rail-create { flex: none; inline-size: var(--control-md); --pad: 0; justify-content: center; }
+.shell:is([data-folded], [data-studio]) .rail .rail-create .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1023px) {
+    .rail .rail-create-slot { justify-content: center; }
+    .rail .rail-create { flex: none; inline-size: var(--control-md); --pad: 0; justify-content: center; }
+}
+/* The drawer's Create list, under its sections. */
+.drawer-create { margin-block-start: var(--space-4); }
+.drawer-heading { margin: 0 0 var(--space-1); padding-inline: var(--space-3); font-weight: 500; }

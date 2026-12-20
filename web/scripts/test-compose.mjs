@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const rich = await import('../src/compose/rich.ts');
 const drafts = await import('../src/compose/draft.ts');
+const kinds = await import('../src/compose/kinds.ts');
 
 let failed = 0;
 function expect(name, ok, observed) {
@@ -179,6 +180,19 @@ const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () =
 drafts.writeDraft(mine, draft, 1000, throwing);
 expect('storage that throws keeps nothing and breaks nothing', drafts.readDraft(mine, 1000, throwing) === null);
 expect('no storage at all is the same', drafts.readDraft(mine, 1000, null) === null && (drafts.writeDraft(mine, draft, 1000, null), drafts.forgetDrafts(undefined, null), true));
+
+// ---------- More to create ----------
+const menu = [
+    { href: '/feed#compose', label: 'Update', icon: 'pencil' },
+    { href: '/posts/new', label: 'Post', icon: 'file-text' },
+    { href: '/events/new', label: 'Event', icon: 'calendar' },
+    { href: '/groups/new', label: 'Group', icon: 'users' },
+];
+const feed = kinds.otherKinds(menu, null);
+expect('the feed’s box offers every kind but its own update', JSON.stringify(feed.map((k) => k.href)) === JSON.stringify(['/posts/new', '/events/new', '/groups/new']), feed);
+const inGroup = kinds.otherKinds(menu, '42 x');
+expect('a group’s box opens each form in that group, and offers no new group', JSON.stringify(inGroup.map((k) => k.href)) === JSON.stringify(['/posts/new?context_id=42%20x', '/events/new?context_id=42%20x']), inGroup);
+expect('an address with a query keeps it', kinds.otherKinds([{ href: '/files/new?kind=video', label: 'Video' }], '7')[0].href === '/files/new?kind=video&context_id=7');
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

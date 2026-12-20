@@ -167,7 +167,7 @@ export function HeaderSettingsFields(props: {
                         ...(props.mode === 'page' ? [{ value: '', label: t('web.studio.pages.inherit_section') }] : []),
                         ...TAB_VARIANTS.map((v) => ({ value: v, label: t(`web.studio.pages.tabs_variant.${v}`) })),
                     ]}
-                    value={props.header.tabs_variant ?? (props.mode === 'section' ? 'capsule' : '')}
+                    value={props.header.tabs_variant ?? (props.mode === 'section' ? 'underline' : '')}
                     onChange={(v) => props.onHeader({ tabs_variant: (v || null) as TabVariant | null })}
                 />
                 <ChoiceControl

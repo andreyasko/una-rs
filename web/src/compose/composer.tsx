@@ -17,6 +17,9 @@
  * - **Attachments** go up as they are picked (compose/upload.ts), each with
  *   its progress, a way to take it off and, when it failed, to try again;
  *   the post waits for them.
+ * - **Something longer**: More to create lists the site's add menu
+ *   (`Navigation.add`) but this box's Update, each kind's form opened in the
+ *   same group (`?context_id=`) when the box is a group's; the draft stays.
  * - **A poll** and **a link's preview** (`POST /link-previews`, for the first
  *   address in the text; taken off, it is hidden on the post too).
  * - **The draft** is kept in this browser as it is written, per profile
@@ -41,12 +44,18 @@ import { queue, send, type First } from '../app/send';
 import { activeProfile, me } from '../app/session';
 import { swap, tag } from '../app/transition';
 import { Avatar } from '../frame/frame';
+import { Icon } from '../frame/icon';
+import { hrefOf, labelOf, usable } from '../frame/links';
+import { navigation } from '../app/navigation';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
 import { fieldWords, refusalWords } from '../social/words';
 import { ChoiceSelect } from '../ui/form-controls';
+import type { MenuEntry } from '../ui/menu';
+import { OnIntent } from '../frame/intent';
 import { draftKey, forgetDrafts, readDraft, writeDraft, type DraftPoll } from './draft';
 import { Editor, type EditorHandle } from './editor';
+import { otherKinds } from './kinds';
 import { firstUrl, plain } from './rich';
 import { upload, type Media, type Upload } from './upload';
 import '../social/social.css';
@@ -65,6 +74,14 @@ const audiencesOf = (form: Form, inGroup: boolean): string[] => {
 type Attachment = { key: number; file: File; preview: string | null; progress: number; media: Media | null; error: unknown; task: Upload | null };
 
 let made = 0;
+
+/** Lucide's `plus`, drawn here rather than in the navigation's icons (icons.gen.ts), which every first view loads. */
+const Plus = (): JSX.Element => (
+    <svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="M5 12h14M12 5v14" />
+    </svg>
+);
+
 
 export function Composer(props: {
     /** A group to post into. */
@@ -85,6 +102,14 @@ export function Composer(props: {
 
 function Writing(props: Parameters<typeof Composer>[0] & { account: string; profile: string }): JSX.Element {
     const editing = props.edit;
+    const others = (): MenuEntry[] =>
+        otherKinds(
+            (navigation()?.add?.items ?? []).filter(usable).flatMap((link) => {
+                const href = hrefOf(link);
+                return href ? [{ href, label: labelOf(link), icon: link.icon }] : [];
+            }),
+            props.contextId ?? null,
+        ).map((k) => ({ kind: 'link', href: k.href, label: k.label, icon: () => <Icon name={k.icon ?? undefined} /> }));
     const key = draftKey(props.account, props.profile, props.contextId ? `new-${props.contextId}` : 'new');
     // Another account's drafts have no business in this browser once this one is signed in.
     forgetDrafts(props.account);
@@ -624,6 +649,31 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                             <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>
                                 {t('web.compose.poll')}
                             </button>
+                            <Show when={others().length}>
+                                <OnIntent
+                                    load={() => import('../ui/menu')}
+                                    arrows
+                                    button={(on) => (
+                                        <button type="button" class="button small icon" aria-label={t('web.compose.other')} aria-haspopup="menu" aria-expanded="false" data-ui="compose-other" {...on}>
+                                            <Plus />
+                                        </button>
+                                    )}
+                                >
+                                    {(m, focus) => (
+                                        <m.Menu
+                                            trigger={<Plus />}
+                                            label={t('web.compose.other')}
+                                            triggerClass="button small icon"
+                                            popupClass="ui-menu-create"
+                                            native={false}
+                                            entries={others()}
+                                            openOnMount={focus}
+                                            pendingLabel={t('web.pending')}
+                                            align="start"
+                                        />
+                                    )}
+                                </OnIntent>
+                            </Show>
                             <div class="composer-audience" data-ui="compose-audience">
                                 <label class="visually-hidden" for={`${uid}-audience`}>
                                     {t('form.audience')}

@@ -162,12 +162,14 @@ Ask what the choice changes (UI SDK's
 | Marks the choice | A soft accent capsule (`capsule`) or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="chip"` or `"line"` | The thumb |
 
 - **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
-  every tab. `capsule` is the default everywhere: a page's sections (the page
-  header's tabs, a group's), a card's panels, Studio's, search's kinds. The
+  every tab. A page header's tabs are `underline` by default, padded, with a
+  hover fill inside each tab and the lab's Bounce on the line (the rules are
+  under `.page-head-tabs` in `controls.css`); a section an admin sets to
+  `capsule` in Studio takes capsules. `capsule` is the default elsewhere: a
+  group's sections, a card's panels, Studio's, search's kinds. The
   chosen capsule is the accent's soft fill and its strong text, with no edge.
   A pressed toggle button or chip (Like, a filter) keeps its accent edge: the
   edge says it's on and can be turned off, which a chosen tab never is.
-  `underline` stays for a section an admin sets to it in Studio.
   `sm` is for tabs inside a card or a panel. A tab may have an icon before its
   label and a count after it (`.u-tab-count`).
 - **Pages use links, not UI SDK.** Tabs that are pages are on pages guests

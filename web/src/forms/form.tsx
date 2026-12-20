@@ -32,7 +32,7 @@ import { upload, type Media, type Upload } from '../compose/upload';
 import { DATE_WORDS } from '../app/control-words';
 import { ChoiceSelect, DateControl, TextControl } from '../ui/form-controls';
 import { SwitchField } from '../ui/switch';
-import { acceptOf, actionPath, applies, audiencesFor, bodyOf, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
+import { acceptOf, actionPath, applies, audiencesFor, bodyOf, clearable, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
 import '../social/social.css';
 import './forms.css';
 
@@ -51,7 +51,11 @@ function keysOf(form: string, field: Field): string[] {
     return [`form.${form}.${field.name}`, `form.${module}.${field.name}`, `form.${field.name}`];
 }
 
-export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element {
+/**
+ * `onSaved`: the form stays where it is after a save and hands the answer over (a group's Settings keeps it), in
+ * place of opening the item; what was saved becomes what the next save compares with.
+ */
+export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (answer: unknown) => void }): JSX.Element {
     const form = props.form;
     const uid = createUniqueId();
     const [params] = useSearchParams();
@@ -184,6 +188,8 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
     const attachments = fields.find((f) => f.widget === 'media' && f.many) ?? null;
 
     // ---------- Submit ----------
+    // A form that doesn't publish an item (a group) words its button and its notice itself: `form.<form>.submit` and `.done`.
+    const own = (part: 'submit' | 'done', fallback: string) => (has(`form.${form.name}.${part}`) ? t(`form.${form.name}.${part}`) : t(fallback));
     const submit = async (e?: SubmitEvent) => {
         e?.preventDefault();
         if (busy() || !root) return;
@@ -207,11 +213,16 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         setEdited(new Set<string>());
         try {
             const answer = await send<unknown>(form.method === 'PATCH' ? 'PATCH' : form.method === 'PUT' ? 'PUT' : 'POST', actionPath(form.action), bodyOf(fields, now, start, editing));
-            notify({ title: editing ? t('web.saved') : t('web.form.published'), kind: 'success' });
-            const to = madePath(form.name, answer);
-            // Saved, the item takes the form's place in history: Back from it goes where the reader was before the
-            // form. An edit opens the item afresh, so the page shows what was saved.
-            if (to) navigate(to, { replace: true });
+            notify({ title: editing ? t('web.saved') : own('done', 'web.form.published'), kind: 'success' });
+            if (props.onSaved) {
+                Object.assign(start, now);
+                props.onSaved(answer);
+            } else {
+                const to = madePath(form.name, answer);
+                // Saved, the item takes the form's place in history: Back from it goes where the reader was before the
+                // form. An edit opens the item afresh, so the page shows what was saved.
+                if (to) navigate(to, { replace: true });
+            }
         } catch (err) {
             setError(err);
             // Focus on the first field una-rs refused, which says why under it; else on what it said above the button.
@@ -229,6 +240,9 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         const helpId = `${id}-help`;
         const described = () => [w.help ? helpId : '', wrong(field) ? errorId : ''].filter(Boolean).join(' ') || undefined;
         const invalid = () => (wrong(field) ? 'true' : undefined);
+        // A plain value, not an expression: written into the element once. Read in the JSX, it would be written again
+        // whenever the element's other attributes change (an error coming or going), undoing what was typed.
+        const initial = String(start[field.name] ?? '');
         const aria = {
             get 'aria-describedby'() {
                 return described();
@@ -282,7 +296,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                 return (
                     <div class="ui-field" data-ui={`form-field-${field.name}`}>
                         {label}
-                        <textarea class="ui-input" id={id} name={field.name} rows="3" maxlength={field.prop.maxLength} required={field.required} aria-describedby={described()} aria-invalid={invalid()} value={String(start[field.name] ?? '')} onInput={() => edit(field.name)} />
+                        <textarea class="ui-input" id={id} name={field.name} rows="3" maxlength={field.prop.maxLength} required={field.required} aria-describedby={described()} aria-invalid={invalid()} value={initial} onInput={() => edit(field.name)} />
                         {notes}
                     </div>
                 );
@@ -325,7 +339,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                 return (
                     <div class="ui-field" data-ui={`form-field-${field.name}`}>
                         {label}
-                        <input class="ui-input" type="datetime-local" id={id} name={field.name} required={field.required} value={String(start[field.name] ?? '')} aria-describedby={described()} aria-invalid={invalid()} onInput={() => edit(field.name)} />
+                        <input class="ui-input" type="datetime-local" id={id} name={field.name} required={field.required} value={initial} aria-describedby={described()} aria-invalid={invalid()} onInput={() => edit(field.name)} />
                         {notes}
                     </div>
                 );
@@ -357,7 +371,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                                 required={field.required && !field.nullable}
                                 choices={list()}
                                 placeholder={none}
-                                none={field.required && !field.nullable ? undefined : none}
+                                none={clearable(field) ? none : undefined}
                                 value={String(values()[field.name] ?? '')}
                                 onChange={(v) => {
                                     set(field.name, v);
@@ -433,7 +447,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                     </Show>
                     <div class="actions start">
                         <button type="submit" class="button primary" data-ui="form-submit" aria-disabled={busy() ? 'true' : undefined} aria-busy={busy() ? 'true' : undefined}>
-                            {editing ? t('web.save') : t('web.form.publish')}
+                            {editing ? t('web.save') : own('submit', 'web.form.publish')}
                         </button>
                         <button type="button" class="button ghost" data-ui="form-cancel" onClick={() => history.back()}>
                             {t('web.cancel')}

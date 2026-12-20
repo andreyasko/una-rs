@@ -159,6 +159,8 @@
   "form.navigation.bar_menu.help": "The bar at the bottom of phones. Missing or empty, it shows the main menu's first items.",
   "form.navigation.account_menu": "Account menu",
   "form.navigation.account_menu.help": "Under the avatar.",
+  "form.navigation.add_menu": "Create menu",
+  "form.navigation.add_menu.help": "Behind the sidebar's Create button: what a member can make. UNA's Plus menu is add.",
   "form.navigation.bar_items": "Items in the phone bar",
   "form.navigation.bar_items.help": "1 to 5; the rest are under More.",
   "form.navigation.guest_menu": "Guests' menu",

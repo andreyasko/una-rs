@@ -69,7 +69,7 @@ navigate('/')` would draw a guest's view of `/settings/data` for that frame
 server again, `fromServer`); the whole run's check of that step failed once
 with transitions there, and passed alone. Rather than audit every caller,
 `navigate()` called by code (a palette's choice, a new group's page, the
-item a layout form made, a sign-in's way back) is the plain swap, and only a link followed and Back or
+item a layout form made, an item menu's Edit, a sign-in's way back) is the plain swap, and only a link followed and Back or
 Forward animate: neither carries anything changed with it.
 
 **One at a time.** A swap while a transition runs ends that one at once
@@ -290,7 +290,7 @@ never does.
   owner, in the whole run).
 - **A section's tabs crossfade; its header changes size with CSS
   transitions.** The header's tabs have no sliding mark: the chosen tab's
-  fill crossfades in place (200 ms, as the sidebar's, the "Crossfade, no
+  line (underline tabs) or fill (capsules) crossfades in place (200 ms, as the sidebar's, the "Crossfade, no
   slide" preset of `/ui/tabs`'s lab), on the guests' page too. Scrolled, the
   header stays at the top, compact (`member/head-stick.ts`): its parts take
   the next size of their own primitives (mini buttons, `sm` tabs, the title

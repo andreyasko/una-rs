@@ -345,7 +345,10 @@ async fn get_group(
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct GroupChanges {
     pub display_name: Option<String>,
-    pub handle: Option<String>,
+    /// `null` takes the group's handle away; it is then found by its name.
+    #[serde(default, deserialize_with = "una_core::nullable")]
+    #[schema(value_type = Option<String>)]
+    pub handle: Option<Option<String>>,
     pub about: Option<String>,
     pub visibility: Option<Visibility>,
     pub join_policy: Option<JoinPolicy>,
@@ -356,7 +359,8 @@ pub struct GroupChanges {
 pub struct CheckedChanges {
     changes: GroupChanges,
     name: Option<String>,
-    handle: Option<String>,
+    /// `Some(None)` clears it.
+    handle: Option<Option<String>>,
     about: Option<String>,
 }
 
@@ -369,10 +373,11 @@ impl Validate for GroupChanges {
             .display_name
             .as_deref()
             .and_then(|n| field(&mut checks, validate_name(n)));
-        let handle = self
-            .handle
-            .as_deref()
-            .and_then(|h| field(&mut checks, validate_handle(h)));
+        let handle = match &self.handle {
+            None => None,
+            Some(None) => Some(None),
+            Some(Some(h)) => field(&mut checks, validate_handle(h)).map(Some),
+        };
         let about = self
             .about
             .as_deref()
@@ -436,13 +441,15 @@ async fn update_group(
         .await?;
     }
     sqlx::query!(
-        "UPDATE profiles SET display_name = COALESCE($2, display_name), handle = COALESCE($3::text::citext, handle),
+        "UPDATE profiles SET display_name = COALESCE($2, display_name),
+                             handle = CASE WHEN $5 THEN $3::text::citext ELSE handle END,
                              about = COALESCE($4, about), updated_at = now()
          WHERE id = $1",
         id.get(),
         name,
-        handle,
+        handle.clone().flatten(),
         about,
+        handle.is_some(),
     )
     .execute(&mut *tx)
     .await

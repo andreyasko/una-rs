@@ -211,6 +211,11 @@ const PageBody = memo(function PageBody({ path, data }) {
     return <Root path={path} data={data} uri={data?.uri} />;
 });
 
+/** Two addresses of one page that differ only in their query (`/videos`, `/videos?sort=top`). */
+function samePage(a, b) {
+    return typeof a === 'string' && typeof b === 'string' && a.split('?')[0] === b.split('?')[0];
+}
+
 /** Cache read, tagged with the path it belongs to. */
 function readCachedPage(tabKey, pagePath, currentUser, refreshToken) {
     if (!tabKey || !pagePath || refreshToken) return null;
@@ -234,11 +239,17 @@ const Content = memo(({ pagePath, currentUser, tabKey, chromeKey, pushed, refres
     // screen without a url, the profile tab for a guest), so `page?.path === pagePath`
     // alone would be true and read `null.props`.
     let pageData = page && page.path === pagePath ? page.props : null;
+    let shownPath = pagePath;
     if (!pageData) {
         const cached = readCachedPage(tabKey, pagePath, currentUser, refreshToken);
         if (cached) {
             pageData = cached.props;
             setPage(cached);
+        } else if (page?.props && samePage(page.path, pagePath)) {
+            // A list's order or category changed the address in place (lib/una-rs/list-address): the
+            // page stays on screen until the new one comes, so its tabs and header aren't drawn again.
+            pageData = page.props;
+            shownPath = page.path;
         }
     }
 
@@ -378,7 +389,7 @@ const Content = memo(({ pagePath, currentUser, tabKey, chromeKey, pushed, refres
     }, [pageData?.data]);
 
     const body = pageData?.data ? (
-        <PageBody path={pagePath} data={pageData.data} />
+        <PageBody path={shownPath} data={pageData.data} />
     ) : null;
 
     if (!isNativeTabsEnabled()) {

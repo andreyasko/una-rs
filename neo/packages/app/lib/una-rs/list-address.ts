@@ -4,10 +4,12 @@
  * the screen's `url` in place, so the page is resolved again and the stack gains no screen: Back
  * leaves the list rather than stepping through its orders. The web version is the browser's address.
  */
+import { useContext } from 'react';
 import { useRouter } from 'app/lib/hooks/router';
 import { useScreenPagePath as useScreenPage } from 'app/context/tab-chrome';
 import { useScreenPagePath } from 'app/lib/navigation/screen-page-path';
 
+import { TabListAddress } from './list-address-context';
 import type { ListAddress } from './list-address.types';
 
 export type { ListAddress };
@@ -18,6 +20,8 @@ export function useListAddress(): ListAddress {
     const shown = useScreenPagePath();
     const page = own ?? shown;
     const router = useRouter() as { setParams?: (params: Record<string, string>) => void; replace: (href: string) => void };
+    const tab = useContext(TabListAddress);
+    if (tab) return tab;
     const [path = '/', query = ''] = page.split('?');
     return {
         path,

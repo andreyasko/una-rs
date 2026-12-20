@@ -120,6 +120,48 @@ export async function layoutChecks(ctx) {
     const chat = await js(`!${ui('site-footer')} || getComputedStyle(${ui('site-footer')}).display === 'none'`);
     check(S, 'the messenger, which fills the window, has no footer under it', chat, chat);
 
+    // The sidebar as icons alone (frame/nav.css): every row's icon, and the site's mark, in the middle of the rail, whether it is
+    // icons alone because the window is under 1024 px or because it was folded, and both at once, which twice put each icon
+    // 6 px right of its row (the folded rows' start padding added to the centring).
+    const centred = () =>
+        js(`(() => {
+            const rail = document.querySelector('.rail');
+            if (!rail) return { rail: false };
+            const mid = (b) => b.left + b.width / 2;
+            const r = rail.getBoundingClientRect();
+            const railMid = r.left + (r.width - (rail.offsetWidth - rail.clientWidth)) / 2;
+            const off = [...rail.querySelectorAll('.u-tab')]
+                .filter((e) => e.offsetParent && getComputedStyle(e).display !== 'none')
+                .map((row) => {
+                    const b = row.getBoundingClientRect();
+                    const icon = row.querySelector('svg, .nav-icon, .avatar, img')?.getBoundingClientRect();
+                    return { row: row.dataset.ui ?? '', rowOff: Math.round(mid(b) - railMid), iconOff: icon ? Math.round(mid(icon) - mid(b)) : 0 };
+                })
+                .filter((x) => Math.abs(x.rowOff) > 1 || Math.abs(x.iconOff) > 1);
+            const mark = rail.querySelector('.brand-mark')?.getBoundingClientRect();
+            return { off, mark: mark ? Math.round(mid(mark) - railMid) : 0 };
+        })()`);
+    const isCentred = (m) => m.off?.length === 0 && Math.abs(m.mark) <= 1;
+    const folded = () => js(`'folded' in document.querySelector('.shell').dataset`);
+    await go('/discussions');
+    await until(`document.querySelector('.shell')?.dataset.layout === 'rail'`, 10000);
+    if (await folded()) await clickOn('.rail .rail-toggle');
+    await viewport(768, 1024);
+    await sleep(400);
+    const narrow = await centred();
+    await viewport(1280, 800);
+    await sleep(300);
+    await clickOn('.rail .rail-toggle');
+    await sleep(500);
+    const byChoice = await centred();
+    await viewport(768, 1024);
+    await sleep(400);
+    const both = await centred();
+    await viewport(1280, 800);
+    await sleep(300);
+    if (await folded()) await clickOn('.rail .rail-toggle');
+    check(S, 'the sidebar as icons alone centres every icon and the mark: under 1024 px, folded, and folded under 1024 px', isCentred(narrow) && isCentred(byChoice) && isCentred(both), { narrow, byChoice, both });
+
     // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
     // measures each open menu against the tokens it takes; every part must match in both.
     await viewport(1280, 800);

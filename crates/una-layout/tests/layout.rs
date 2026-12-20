@@ -4109,4 +4109,25 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     assert_eq!(up[1]["label"], "Guides");
     // A list page has none.
     assert!(posts["up"].is_null());
+
+    // A group's page leads back to the groups.
+    let bakers = app
+        .post(
+            "/api/v1/groups",
+            &boss.auth,
+            json!({ "display_name": "Bakers" }),
+        )
+        .await
+        .body;
+    let group = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!("/groups/{}", bakers["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    let up = group["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(up[0]["path"], "/groups");
 }

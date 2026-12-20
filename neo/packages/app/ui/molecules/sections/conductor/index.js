@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { View } from 'app/design/view'
+import { Platform } from 'react-native'
 import { deepEqual, isMenuHub } from 'app/lib/util'
 import {
     fillTabs,
@@ -400,6 +401,9 @@ export function Conductor({
         openFiltersSheet(setBottomSheetData, {
             t,
             snapPoints: ['60%', '60%'],
+            // Android's JS bottom sheet stalls partway open (its Reanimated animation stops
+            // until a layout change), so Filters opens in a modal there.
+            modal: Platform.OS === 'android',
             content: (
                 <LeftColumnContent
                     route={tabRoute}

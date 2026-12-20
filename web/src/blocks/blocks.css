@@ -363,3 +363,24 @@ ul.card-grid:empty { display: none; }
 .list-views-slug { display: flex; align-items: center; gap: var(--space-1); }
 .list-views-slug-root { color: var(--muted); white-space: nowrap; }
 .list-views-slug .ui-input { flex: 1; min-width: 0; }
+
+/* A list with nothing in it (lists/empty.tsx): a room of its own height in the column, its words in the middle. With
+   its filters changed, what nothing matches, and a report of what they hide with the way to reset them. */
+.list-empty {
+    display: grid; justify-items: center; align-content: center; gap: var(--space-4);
+    min-block-size: 320px; padding: var(--space-6) var(--space-4); text-align: center;
+}
+.list-empty .block-empty { margin: 0; }
+.list-empty-art {
+    display: grid; place-items: center; inline-size: 72px; block-size: 72px; border-radius: var(--radius-card);
+    border: 1.5px dashed var(--line-strong); color: var(--muted); rotate: -8deg;
+}
+.list-empty-art .icon { inline-size: var(--icon-md); block-size: var(--icon-md); rotate: 8deg; }
+.list-empty-title { margin: 0; font-size: var(--text-m); font-weight: 600; color: var(--muted); text-wrap: balance; }
+.list-empty-report {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+    inline-size: min(100%, 440px); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border: 1px solid var(--line); border-radius: var(--radius-m); font-size: var(--text-s);
+}
+.list-empty-hidden { text-align: start; }
+.list-empty-hidden strong { font-weight: 600; color: var(--fg); }

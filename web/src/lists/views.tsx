@@ -217,7 +217,7 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
 }
 export type Views = ReturnType<typeof useViews>;
 
-const FilterIcon = () => (
+export const FilterIcon = () => (
     <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 6h18M7 12h10M10 18h4" />
     </svg>
@@ -229,7 +229,7 @@ const DisplayIcon = () => (
         <circle cx="7" cy="7" r="3" />
     </svg>
 );
-const XIcon = () => (
+export const XIcon = () => (
     <svg class="icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
         <path d="M18 6 6 18M6 6l12 12" />
     </svg>

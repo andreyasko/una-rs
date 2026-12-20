@@ -674,6 +674,29 @@ export async function transitionChecks(ctx) {
         }
         await sleep(400);
 
+        // Filters that leave the list empty say so, with how many of the view's own they hide and a way to reset them, in
+        // a room of the list's height (lists/empty.tsx); Reset filters shows the view's own again. Help (seeded for the
+        // categories check) has no discussions.
+        await clickOn('[data-ui="page-tab"][href="/discussions"]');
+        await until(`location.pathname === '/discussions' && location.search === '' && document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
+        await clickOn('.categories-nav a[href$="category=9102"]');
+        const emptied = await until(`new URLSearchParams(location.search).get('category') === '9102' && Number(document.querySelector('[data-ui="list-empty-hidden"]')?.dataset.count) > 0 && document.querySelector('[data-ui="list-empty"][data-filtered]')`, 8000);
+        const empty = await js(`(() => {
+            const e = document.querySelector('[data-ui="list-empty"]');
+            return e && { text: e.innerText, height: Math.round(e.getBoundingClientRect().height), hidden: Number(document.querySelector('[data-ui="list-empty-hidden"]').dataset.count) };
+        })()`);
+        await clickOn('[data-ui="list-empty-reset"]');
+        const reset = await until(`location.pathname === '/discussions' && location.search === '' && !document.querySelector('[data-ui="list-empty"]') && document.querySelectorAll('[data-ui="list-views-change"]').length === 0`, 8000);
+        check(
+            S,
+            'filters that leave a list empty say no discussions match them, how many they hide, and Reset filters shows the view again',
+            !!emptied && empty && /No discussions matching the filters/.test(empty.text) && /hidden by filters/.test(empty.text) && empty.hidden > 0 && empty.height >= 320 && !!reset,
+            { empty, reset },
+        );
+        await clickOn('[data-ui="page-tab"][href="/discussions/popular"]');
+        await until(`location.pathname === '/discussions/popular' && location.search === ''`, 8000);
+        await sleep(400);
+
         // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;
         // it opens again from another tab, and its menu (Shift+F10 on the tab) deletes it, the list left as it was.
         await clickOn('[data-ui="list-filter-trigger"]');

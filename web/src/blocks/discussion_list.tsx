@@ -6,6 +6,7 @@ import { CardGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, profileHref, ScoreStatic, type BlockProps } from './parts';
 import { OrderBar, useMore } from '../lists/controls';
 import { ListBar } from '../lists/bar';
+import { ListEmpty } from '../lists/empty';
 
 type Data = Schemas['Page_Discussion'];
 type ControlsMod = typeof import('../cards/discussion-controls');
@@ -78,7 +79,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
             <Show
                 when={!isCards()}
                 fallback={
-                    <Frame block={props.block} renderer="discussion_list" surface="canvas">
+                    <Frame block={props.block} renderer="discussion_list" surface="canvas" empty={<ListEmpty {...props} noun="discussions" />}>
                         <ul class="card-grid" data-view="row">
                             <For each={items()}>
                                 {(x) => {
@@ -152,7 +153,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                     </Frame>
                 }
             >
-                <Frame block={props.block} renderer="discussion_list" surface="card">
+                <Frame block={props.block} renderer="discussion_list" surface="card" empty={<ListEmpty {...props} noun="discussions" />}>
                     <Show when={!props.block.hosted}>
                         <ListBar {...props} fallback={<OrderBar {...props} />} />
                     </Show>

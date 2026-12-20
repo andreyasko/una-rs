@@ -227,7 +227,7 @@ const XIcon = () => (
 );
 
 /** A menu button: its icon alone, named on hover, until it is pressed and its menu's code is in. */
-function MenuButton(props: { views: Views; which: 'filter' | 'display' }): JSX.Element {
+function MenuButton(props: { views: Views; which: 'filter' | 'display'; size: 'small' | 'mini' }): JSX.Element {
     const name = () => t(props.which === 'filter' ? 'web.lists.filter' : 'web.lists.display');
     const face = () => (
         <>
@@ -243,25 +243,25 @@ function MenuButton(props: { views: Views; which: 'filter' | 'display' }): JSX.E
         <OnIntent
             load={() => import('./view-menus')}
             button={(on) => (
-                <button type="button" class="button small ghost icon list-views-menu" aria-label={name()} title={name()} data-ui={`list-${props.which}-trigger`} aria-haspopup="dialog" {...on}>
+                <button type="button" class={`button ${props.size} ghost icon list-views-menu`} aria-label={name()} title={name()} data-ui={`list-${props.which}-trigger`} aria-haspopup="dialog" {...on}>
                     {face()}
                 </button>
             )}
         >
-            {(m) => <m.ViewMenu views={props.views} which={props.which} label={name()} face={face()} />}
+            {(m) => <m.ViewMenu views={props.views} which={props.which} label={name()} face={face()} size={props.size} />}
         </OnIntent>
     );
 }
 
 /** Filter and Display, at the end of the views' row. */
-export function ViewTools(props: { views: Views }): JSX.Element {
+export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX.Element {
     return (
         <div class="list-views-tools" data-ui="list-views-tools">
             <Show when={props.views.filters().length}>
-                <MenuButton views={props.views} which="filter" />
+                <MenuButton views={props.views} which="filter" size={props.size ?? 'small'} />
             </Show>
             <Show when={props.views.displays().length}>
-                <MenuButton views={props.views} which="display" />
+                <MenuButton views={props.views} which="display" size={props.size ?? 'small'} />
             </Show>
         </div>
     );

@@ -5,7 +5,7 @@
  * size). Driven by `ResolvedPage.header` in one round trip and shared by
  * member and guest pages.
  */
-import { createMemo, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -14,6 +14,7 @@ import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
+import { stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import { hasViews, menusWhen, PersonalTabs, useViews, ViewChanges, ViewTools, type ViewsBlock } from '../lists/views';
 
@@ -152,10 +153,26 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
         else navigate(action.href);
     };
 
+    // Scrolled, the header stays at the top, compact: its tabs and buttons a size down (head-stick.ts).
+    const [stuck, setStuck] = createSignal(false);
+    const control = () => (stuck() ? 'mini' : 'small');
+    const tabSize = () => (stuck() ? 'sm' : props.header.tabs_size);
+    const stick = (el: HTMLElement) => {
+        const stop = stickHead(el, setStuck);
+        onCleanup(stop);
+    };
+
     const showRow = () => props.header.title_visible || partitioned().visible.length > 0 || partitioned().overflow.length > 0;
 
     return (
-        <header class="page-head" data-ui="page-header" data-section={props.header.section ?? undefined} data-vt-skip="">
+        <header
+            ref={stick}
+            class="page-head"
+            data-ui="page-header"
+            data-section={props.header.section ?? undefined}
+            data-stuck={stuck() ? '' : undefined}
+            data-vt-skip=""
+        >
             <Show when={props.header.cover_visible}>
                 <div class="page-cover" data-ui="page-cover" data-hidden-on={coverHidden()} aria-hidden="true">
                     <Show when={coverSrc()}>{(src) => <img src={src()} alt="" />}</Show>
@@ -212,10 +229,10 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                                 {(action) => {
                                     const cls = () =>
                                         action.emphasis === 'primary'
-                                            ? 'button primary small'
+                                            ? `button primary ${control()}`
                                             : action.emphasis === 'icon'
-                                              ? 'button small icon'
-                                              : 'button small';
+                                              ? `button ${control()} icon`
+                                              : `button ${control()}`;
                                     return (
                                         <a
                                             href={action.href}
@@ -246,7 +263,7 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                                     button={(on) => (
                                         <button
                                             type="button"
-                                            class="button small icon"
+                                            class={`button ${control()} icon`}
                                             aria-label={t('web.nav.more')}
                                             aria-haspopup="menu"
                                             aria-expanded="false"
@@ -261,7 +278,7 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                                         <m.Menu
                                             label={t('web.nav.more')}
                                             pendingLabel={t('web.working')}
-                                            triggerClass="button small icon"
+                                            triggerClass={`button ${control()} icon`}
                                             trigger={<Icon name="ellipsis" />}
                                             entries={overflowEntries()}
                                             onAction={onOverflowSelect}
@@ -281,12 +298,12 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                     data-ui="page-header-tabs"
                     data-vt-skip=""
                     data-vt-tabs=""
-                    data-vt-indicator={props.header.tabs_variant === 'underline' ? 'line' : 'chip'}
+                    data-vt-indicator="none"
                     data-variant={props.header.tabs_variant}
-                    data-size={props.header.tabs_size}
+                    data-size={tabSize()}
                     aria-label={title() || t('web.page.sections')}
                 >
-                    <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
+                    <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={tabSize()}>
                         {/* Keyed by where a tab goes: the page read again (a tab renamed) keeps its tabs, and focus on one. */}
                         <For each={tabs()} keyed={(item: MenuItem) => `${item.id}:${hrefOf(item) ?? ''}`}>
                             {(item: () => MenuItem) => {
@@ -323,7 +340,7 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                     </div>
                     <Show when={listed()}>
                         <div class="page-head-tabs-end">
-                            <ViewTools views={views} />
+                            <ViewTools views={views} size={control()} />
                         </div>
                     </Show>
                 </nav>

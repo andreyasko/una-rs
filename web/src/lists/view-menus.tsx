@@ -41,10 +41,10 @@ function Chips(props: { views: Views; facet: Facet }): JSX.Element {
     );
 }
 
-export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; label: string; face: JSX.Element }): JSX.Element {
+export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
     const facets = () => (props.which === 'filter' ? props.views.filters() : props.views.displays());
     return (
-        <Popover title={props.label} label={props.label} tip={props.label} triggerClass="button small ghost icon list-views-menu" ui={`list-${props.which}`} wide openOnMount trigger={props.face}>
+        <Popover title={props.label} label={props.label} tip={props.label} triggerClass={`button ${props.size} ghost icon list-views-menu`} ui={`list-${props.which}`} wide openOnMount trigger={props.face}>
             <div class="list-views-panel">
                 <For each={facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
             </div>

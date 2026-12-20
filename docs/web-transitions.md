@@ -288,6 +288,15 @@ never does.
   tab reads the page again and runs none. The browser check covers all
   three (`scripts/e2e-transitions.mjs`; the for-everyone part runs as the
   owner, in the whole run).
+- **A section's tabs crossfade; its header turns compact with none.** The
+  header's tabs have no sliding mark: the chosen tab's fill crossfades in
+  place (200 ms, as the sidebar's, the "Crossfade, no slide" preset of
+  `/ui/tabs`'s lab), on the guests' page too. Scrolled, the header stays at
+  the top and turns compact (`member/head-stick.ts`): that follows the
+  scroll rather than something the viewer chose, so it runs no view
+  transition; only its background fades in (150 ms, none under reduced
+  motion), and the list under it never moves. The browser check covers
+  both.
 - **An item's Back bar**: the transition back, as the browser's Back
   (`app/back.ts` goes back in history past the item's own `#fragment`
   moves); opened from outside the app, its link to the nearest place runs

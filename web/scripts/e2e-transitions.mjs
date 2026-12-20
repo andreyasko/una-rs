@@ -520,6 +520,51 @@ export async function transitionChecks(ctx) {
         check(S, 'Top and Past month on All is Popular, at its path and its tab, with no change shown and no transition', onPopular && moved.length === 0, { onPopular, vts: moved.map((v) => v.vt) });
         await key('Escape');
 
+        // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab); scrolled, it stays at the top,
+        // compact (a smaller title, tabs and buttons a size down), its background and line across the content column,
+        // and the list under it doesn't move; back at the top it is full again (member/head-stick.ts).
+        const head = await js(`(async () => {
+            const sleep = (t) => new Promise((r) => setTimeout(r, t));
+            const h = document.querySelector('[data-ui="page-header"]');
+            const main = document.querySelector('.layout-main');
+            const pad = document.createElement('div');
+            pad.style.setProperty('block-size', '3000px');
+            main.append(pad);
+            const listY = () => Math.round(main.getBoundingClientRect().top + scrollY);
+            const title = () => parseFloat(getComputedStyle(h.querySelector('.page-head-title')).fontSize);
+            const tabs = h.querySelector('.u-tabs');
+            window.scrollTo(0, 0);
+            await sleep(300);
+            const at = { y: listY(), size: tabs.dataset.size, title: title() };
+            window.scrollTo(0, 600);
+            await sleep(400);
+            const box = h.getBoundingClientRect();
+            const column = h.closest('main').getBoundingClientRect();
+            const bg = getComputedStyle(h, '::before');
+            const down = {
+                stuck: h.hasAttribute('data-stuck'),
+                top: Math.round(box.top),
+                y: listY(),
+                size: tabs.dataset.size,
+                title: title(),
+                mini: [...h.querySelectorAll('.page-head-actions .button, .list-views-menu')].every((b) => b.classList.contains('mini')),
+                line: bg.boxShadow.includes('inset'),
+                from: Math.round(box.left + parseFloat(bg.insetInlineStart) - column.left),
+                to: Math.round(column.right - (box.right - parseFloat(bg.insetInlineEnd))),
+            };
+            window.scrollTo(0, 0);
+            await sleep(400);
+            const up = { stuck: h.hasAttribute('data-stuck'), size: tabs.dataset.size, title: title() };
+            pad.remove();
+            return { at, down, up, mark: !!h.querySelector('.nav-indicator'), fade: getComputedStyle(h.querySelector('.u-tab')).transitionProperty };
+        })()`);
+        check(
+            S,
+            "the section's tabs crossfade with no sliding mark; scrolled, its header stays at the top, compact, across the column with a line under it, the list not moved; back up it is full again",
+            head && !head.mark && /background/.test(head.fade) && !head.at.size?.includes('sm') && head.down.stuck && head.down.top === 0 && head.down.y === head.at.y && head.down.size === 'sm' && head.down.title < head.at.title && head.down.mini && head.down.line && head.down.from === 0 && head.down.to === 0 && !head.up.stuck && head.up.size === head.at.size && head.up.title === head.at.title,
+            head,
+        );
+
         // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;
         // it opens again from another tab, and its menu (Shift+F10 on the tab) deletes it, the list left as it was.
         await clickOn('[data-ui="list-filter-trigger"]');

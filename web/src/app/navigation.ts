@@ -35,6 +35,8 @@ export type Navigation = {
     rail: NavMenu;
     bar: NavMenu;
     account: NavMenu;
+    /** What the viewer can make, behind the sidebar's Create button (frame/create-menu.tsx); absent from a server before it. */
+    add?: NavMenu;
     /** The footer's menu and how much of it this viewer sees; absent from a server before the footer. */
     footer?: NavMenu;
     footer_style?: FooterStyle;

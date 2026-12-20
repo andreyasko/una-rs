@@ -4250,7 +4250,7 @@ export interface paths {
         };
         /**
          * The frame's navigation for the viewer on this platform: how each screen
-         *     size lays it out, and the main menu's, the phone bar's, the account's
+         *     size lays it out, and the main menu's, the phone bar's, the account's, the Create button's
          *     and the footer's menus (the members' or the guests' main menu, as the viewer is) with the
          *     viewer's roles, the platform and the switches applied, as `GET
          *     /layout/menus/{name}` answers each. Read from memory: no query.
@@ -9162,6 +9162,7 @@ export interface components {
         };
         GroupChanges: {
             display_name?: string | null;
+            /** @description `null` takes the group's handle away; it is then found by its name. */
             handle?: string | null;
             about?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;
@@ -10061,6 +10062,11 @@ export interface components {
             bar: components["schemas"]["Menu"];
             /** @description The account menu; empty when the menu it names is gone. */
             account: components["schemas"]["Menu"];
+            /**
+             * @description What the viewer can make (`add_menu`), behind the Create button:
+             *     empty for guests, and when the menu it names is gone.
+             */
+            add: components["schemas"]["Menu"];
             /** @description The footer's menu (`footer_menu`); empty when it is gone. */
             footer: components["schemas"]["Menu"];
             /**

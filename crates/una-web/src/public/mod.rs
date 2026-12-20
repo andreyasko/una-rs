@@ -484,7 +484,7 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
         cover_hidden: join_screens("cover_hidden_on"),
         breadcrumbs,
         tabs,
-        tabs_variant: h["tabs_variant"].as_str().unwrap_or("capsule").to_owned(),
+        tabs_variant: h["tabs_variant"].as_str().unwrap_or("underline").to_owned(),
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),

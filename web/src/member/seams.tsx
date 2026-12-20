@@ -29,10 +29,11 @@
  * where one is shown; the bar is on every card, so it comes with the
  * member's page.
  */
-import { createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { patient } from '../app/chunks';
+import { navigate, useLocation } from '../app/router';
 import { t } from '../app/i18n';
 import { activeProfile, me } from '../app/session';
 import { Comments } from '../blocks/comments';
@@ -71,6 +72,18 @@ export function PostBlock(props: { into: string | null }): JSX.Element {
     const why = createUniqueId();
     let root: HTMLDivElement | undefined;
     const who = () => activeProfile();
+    // The Create menu's Update opens the feed's box itself (`#compose`); the mark goes once it has, so choosing
+    // Update again while here opens it again.
+    const location = useLocation();
+    createEffect(
+        () => location.hash,
+        (hash) => {
+            if (hash !== '#compose' || props.into || limited()) return;
+            warm();
+            setOpen(true);
+            navigate(location.pathname + location.search, { replace: true, scroll: false });
+        },
+    );
     const close = () => {
         setOpen(false);
         queueMicrotask(() => root?.querySelector<HTMLElement>('[data-ui="compose-open"]')?.focus());
@@ -152,6 +165,12 @@ export function ItemActions(props: { shown: Shown; activity?: Activity; where: '
         return may && { reaction: props.shown.mine.reaction, vote: props.shown.mine.vote, favorited: props.shown.mine.favorited, can_react: may.react, can_comment: may.comment, can_edit: may.edit, can_delete: may.remove };
     };
     const href = () => itemPath(props.shown.kind, props.shown.id);
+    // A feed update is edited where it stands; every other kind on its edit page, the layout's form.
+    const edit = (): (() => void) | undefined => {
+        if (props.shown.kind === 'feed_post') return props.onEdit;
+        const at = href();
+        return at ? () => navigate(`${at}/edit`) : undefined;
+    };
     return (
         <div
             class="item-actions"
@@ -175,7 +194,7 @@ export function ItemActions(props: { shown: Shown; activity?: Activity; where: '
                         favorites
                         own={!!props.shown.author && props.shown.author.id === activeProfile()?.id}
                         commentsHref={props.where === 'page' ? '#comments' : href() ? `${href()}#comments` : undefined}
-                        onEdit={props.onEdit && props.shown.kind === 'feed_post' ? props.onEdit : undefined}
+                        onEdit={edit()}
                         remove={api.deletable(props.shown.kind) ? () => api.deleteItem(props.shown.kind, props.shown.id) : undefined}
                         onRemoved={() => tell({ type: 'deleted', item: props.shown.id })}
                     />

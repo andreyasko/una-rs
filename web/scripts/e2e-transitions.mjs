@@ -361,7 +361,8 @@ export async function transitionChecks(ctx) {
         // fades in at the top, as a new post does (`same list`); once a later try is answered, the server's card takes
         // its place with no transition at all.
         if (alone) {
-            await ready('/', '[data-ui="compose-open"]');
+            // The feed and its composer are at /feed: a member's / is their dashboard (layout_home_pages).
+            await ready('/feed', '[data-ui="compose-open"]');
             const text = `Kept for later ${Date.now()}`;
             let dropping = true;
             const restore = alone('Fetch.requestPaused', (p) =>

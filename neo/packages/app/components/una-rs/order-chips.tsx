@@ -46,7 +46,7 @@ export function OrderChips({ block }: { block: TypedBlock }) {
         return query ? `${address.path}?${query}` : address.path;
     };
     return (
-        <Row className="gap-1.5 flex-wrap px-4 sm:px-0" accessibilityRole="tablist" aria-label={t('Order')}>
+        <Row className="gap-1.5 flex-wrap px-4 web:sm:px-0" accessibilityRole="tablist" aria-label={t('Order')}>
             {category && (
                 <NeoButton
                     style="bordered"

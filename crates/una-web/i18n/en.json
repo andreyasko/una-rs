@@ -1486,6 +1486,7 @@
     "web.compose.remove": "Remove {name}",
     "web.compose.wait_uploads": "Wait for the files to finish uploading, then post.",
     "web.compose.poll": "Poll",
+    "web.compose.other": "More to create",
     "web.compose.poll.question": "Question",
     "web.compose.poll.option": "Answer {number}",
     "web.compose.poll.add_option": "Add an answer",

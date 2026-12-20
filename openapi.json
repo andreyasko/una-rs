@@ -42263,7 +42263,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "`null` takes the group's handle away; it is then found by its name."
           },
           "about": {
             "type": [

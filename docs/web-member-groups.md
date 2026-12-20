@@ -31,7 +31,7 @@ and delete it, all on the group's own page.
 | `web/src/groups/screen.tsx` | A group's About, Members, Content and Settings (`GroupSection`), which the group's page shows in its timeline's place; the app's own page: the invite link's landing. |
 | `web/src/groups/members.tsx` | Members, and for moderators Requests, Invited and Banned with the row's tools. |
 | `web/src/groups/content.tsx` | What was posted in the group, by kind. |
-| `web/src/groups/settings.tsx` | An existing group's form (its Settings), and deleting it. A new group is the layout's form, `groups.new` ([web-member-forms.md](web-member-forms.md)). |
+| `web/src/groups/settings.tsx` | A group's Settings: the layout's `groups.edit` form (`GET /forms/groups.edit?id=`), which stays in Settings after a save and keeps the answer so the header says the new name at once, and deleting the group under it. A new group is the layout's form too, `groups.new` ([web-member-forms.md](web-member-forms.md)). |
 | `web/src/groups/list.tsx` | The list of groups (`groups.list` in a page's main column). |
 | `web/src/member/page.tsx` | Puts them in the member's page: `groups.view` is the header, a section under it in the timeline's place, `groups.list` in the main column the list; the invite link's landing is shown before the layout is asked. |
 | `crates/una-web/src/lib.rs` | `MEMBER_ROUTES` gains `/groups`, `/groups/new`, `/groups/{id}/about`, `/members`, `/content`, `/edit` and `/join`. |
@@ -222,7 +222,11 @@ waits until it is. A role change doesn't ask: it is undone the same way.
   /groups/{id}/conversation`, which makes it the first time) and goes to
   `/messages/{id}` (`/messenger/{id}` until 4g), the messenger's conversation (4h).
 - **An edit sends only what changed**, so two admins changing different
-  fields don't undo each other.
+  fields don't undo each other. Since 19 December the form is the layout's
+  `groups.edit`, drawn by the shared renderer, which compares with what the
+  form opened with (and, after a save, with what was saved). Emptying the
+  handle takes it away (`"handle": null`, which una-rs took as "unchanged"
+  until then).
 
 ## Server changes
 

@@ -1486,6 +1486,7 @@
     "web.compose.remove": "Убрать: {name}",
     "web.compose.wait_uploads": "Дождитесь загрузки файлов и опубликуйте запись.",
     "web.compose.poll": "Опрос",
+    "web.compose.other": "Создать другое",
     "web.compose.poll.question": "Вопрос",
     "web.compose.poll.option": "Вариант {number}",
     "web.compose.poll.add_option": "Добавить вариант",

@@ -415,6 +415,20 @@ async fn roles_only_act_downwards(pool: PgPool) {
         .body["about"],
         "Ranked"
     );
+    // A handle is set, kept by a change that doesn't name it, and taken away by `null`.
+    let path = format!("/api/v1/groups/{id}");
+    let set = app
+        .patch(&path, &bob.auth, json!({ "handle": "Ranked_ones" }))
+        .await;
+    assert_eq!(set.body["handle"], "ranked_ones", "{}", set.body);
+    let kept = app
+        .patch(&path, &bob.auth, json!({ "about": "Still ranked" }))
+        .await;
+    assert_eq!(kept.body["handle"], "ranked_ones", "{}", kept.body);
+    let cleared = app.patch(&path, &bob.auth, json!({ "handle": null })).await;
+    assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
+    assert!(cleared.body["handle"].is_null(), "{}", cleared.body);
+    assert_eq!(cleared.body["about"], "Still ranked");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

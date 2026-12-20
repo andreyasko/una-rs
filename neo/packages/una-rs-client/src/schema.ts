@@ -9064,6 +9064,7 @@ export interface components {
         };
         GroupChanges: {
             display_name?: string | null;
+            /** @description `null` takes the group's handle away; it is then found by its name. */
             handle?: string | null;
             about?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;

@@ -15,6 +15,8 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: `updateGroup` takes `"handle": null` and takes the group's handle
+  away; before, `null` left it as it was, the same as leaving `handle` out.
 - New: `Navigation.add`, the menu of what the viewer can make (the
   settings group `navigation`'s `add_menu`, `add` by default, UNA's Plus
   menu), which the web app shows behind the sidebar's Create button. Empty

@@ -162,26 +162,6 @@ export function addPage<T>(list: Paged<T>, page: { items: T[]; next_cursor: stri
 /** The list after one row's change: gone from it, or replaced. */
 export const withoutRow = <T>(list: Paged<T>, key: (item: T) => string, id: string): Paged<T> => ({ ...list, items: list.items.filter((x) => key(x) !== id) });
 
-/** A group's fields for the create and edit forms, in the order they are shown. */
-export const POLICIES = {
-    visibility: ['public', 'closed', 'secret'],
-    join_policy: ['open', 'approval', 'invite'],
-    post_policy: ['members', 'admins'],
-} as const satisfies Record<string, readonly string[]>;
-
-export type Details = { display_name: string; handle: string; about: string; visibility: Group['visibility']; join_policy: Group['join_policy']; post_policy: Group['post_policy'] };
-
-/** What a form's fields change of `group`: only what differs, so an edit never writes what it didn't touch. A new group sends them all. */
-export function changes(group: Group, now: Details): Partial<Details> & { handle?: string } {
-    const handle = now.handle.trim().replace(/^@/, '');
-    const out: Partial<Details> & { handle?: string } = {};
-    if (now.display_name.trim() !== group.display_name) out.display_name = now.display_name.trim();
-    if (handle && handle !== (group.handle ?? '')) out.handle = handle;
-    if (now.about.trim() !== group.about) out.about = now.about.trim();
-    for (const k of ['visibility', 'join_policy', 'post_policy'] as const) if (now[k] !== group[k]) (out as Record<string, string>)[k] = now[k];
-    return out;
-}
-
 /** Whether a typed name confirms deleting the group: the same name, spaces at the ends and letter case aside. */
 export const confirmsName = (typed: string, name: string): boolean => typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && name.trim() !== '';
 

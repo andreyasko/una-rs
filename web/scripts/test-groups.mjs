@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { answers } from '../src/app/gate.ts';
 import {
     addPage,
-    changes,
     confirmsName,
     CONTENT_KINDS,
     contentPath,
@@ -187,14 +186,6 @@ test("a row is the item's title (else its summary), who posted it, when, and a l
     assert.equal(contentRow('discussions', { id: '6', title: '' }).title, '');
 });
 
-// ---------- Forms ----------
-const details = (more = {}) => ({ display_name: 'Readers', handle: '', about: '', visibility: 'public', join_policy: 'open', post_policy: 'members', ...more });
-test("an edit sends only what changed, so it never writes over another admin's change", () => {
-    assert.deepEqual(changes(group(), details()), {});
-    assert.deepEqual(changes(group(), details({ join_policy: 'approval', about: 'New' })), { about: 'New', join_policy: 'approval' });
-    assert.deepEqual(changes(group({ handle: 'readers' }), details({ handle: 'readers' })), {});
-    assert.deepEqual(changes(group({ handle: 'readers' }), details({ handle: 'books' })), { handle: 'books' });
-});
 test("deleting waits for the group's name, letter case and spaces at the ends aside", () => {
     assert.ok(confirmsName(' readers ', 'Readers'));
     assert.ok(!confirmsName('Reader', 'Readers'));

@@ -96,10 +96,16 @@ was reached only because it matched `/{kind}/{id}`, and an edit page said
   where it stands.
 - **The add menu's Update**: `/feed#compose`, which opens the feed's post box
   with focus in it and takes the hash off the address.
+- **A group's Settings** (`/groups/{id}/edit`): `groups.edit`, with
+  `onSaved`, which keeps the form where it is and hands the answer back (the
+  group's header takes the new name) in place of opening the item. Deleting
+  the group stays under it, in `groups/settings.tsx`.
+- **More to create** in the post box: a plus button beside Poll lists the
+  add menu's other kinds (`compose/kinds.ts`: all but Update, and no new
+  group inside a group), each a link to its form; in a group's box each
+  address carries `?context_id=`, so the form starts in that group.
 
 ## Not done
 
-- A group's Settings (`/groups/{id}/edit`) is still the groups module's own
-  form, with deleting the group and invite links beside it.
 - The `range`, `multi_select`, `checkboxes` and `password` widgets aren't
   drawn. None of the seven forms uses them.

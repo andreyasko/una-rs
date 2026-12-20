@@ -51,7 +51,11 @@ function keysOf(form: string, field: Field): string[] {
     return [`form.${form}.${field.name}`, `form.${module}.${field.name}`, `form.${field.name}`];
 }
 
-export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element {
+/**
+ * `onSaved`: the form stays where it is after a save and hands the answer over (a group's Settings keeps it), in
+ * place of opening the item; what was saved becomes what the next save compares with.
+ */
+export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (answer: unknown) => void }): JSX.Element {
     const form = props.form;
     const uid = createUniqueId();
     const [params] = useSearchParams();
@@ -210,8 +214,13 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         try {
             const answer = await send<unknown>(form.method === 'PATCH' ? 'PATCH' : form.method === 'PUT' ? 'PUT' : 'POST', actionPath(form.action), bodyOf(fields, now, start, editing));
             notify({ title: editing ? t('web.saved') : own('done', 'web.form.published'), kind: 'success' });
-            const to = madePath(form.name, answer);
-            if (to) navigate(to);
+            if (props.onSaved) {
+                Object.assign(start, now);
+                props.onSaved(answer);
+            } else {
+                const to = madePath(form.name, answer);
+                if (to) navigate(to);
+            }
         } catch (err) {
             setError(err);
             // Focus on the first field una-rs refused, which says why under it; else on what it said above the button.
@@ -229,6 +238,9 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
         const helpId = `${id}-help`;
         const described = () => [w.help ? helpId : '', wrong(field) ? errorId : ''].filter(Boolean).join(' ') || undefined;
         const invalid = () => (wrong(field) ? 'true' : undefined);
+        // A plain value, not an expression: written into the element once. Read in the JSX, it would be written again
+        // whenever the element's other attributes change (an error coming or going), undoing what was typed.
+        const initial = String(start[field.name] ?? '');
         const aria = {
             get 'aria-describedby'() {
                 return described();
@@ -282,7 +294,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                 return (
                     <div class="ui-field" data-ui={`form-field-${field.name}`}>
                         {label}
-                        <textarea class="ui-input" id={id} name={field.name} rows="3" maxlength={field.prop.maxLength} required={field.required} aria-describedby={described()} aria-invalid={invalid()} value={String(start[field.name] ?? '')} onInput={() => edit(field.name)} />
+                        <textarea class="ui-input" id={id} name={field.name} rows="3" maxlength={field.prop.maxLength} required={field.required} aria-describedby={described()} aria-invalid={invalid()} value={initial} onInput={() => edit(field.name)} />
                         {notes}
                     </div>
                 );
@@ -325,7 +337,7 @@ export function LayoutForm(props: { form: Form; heading?: string }): JSX.Element
                 return (
                     <div class="ui-field" data-ui={`form-field-${field.name}`}>
                         {label}
-                        <input class="ui-input" type="datetime-local" id={id} name={field.name} required={field.required} value={String(start[field.name] ?? '')} aria-describedby={described()} aria-invalid={invalid()} onInput={() => edit(field.name)} />
+                        <input class="ui-input" type="datetime-local" id={id} name={field.name} required={field.required} value={initial} aria-describedby={described()} aria-invalid={invalid()} onInput={() => edit(field.name)} />
                         {notes}
                     </div>
                 );

@@ -14,7 +14,7 @@ import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
-import { stickHead } from './head-stick';
+import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import { hasViews, menusWhen, PersonalTabs, useViews, ViewChanges, ViewTools, type ViewsBlock } from '../lists/views';
 
@@ -153,12 +153,13 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
         else navigate(action.href);
     };
 
-    // Scrolled, the header stays at the top, compact: its tabs and buttons a size down (head-stick.ts).
-    const [stuck, setStuck] = createSignal(false);
-    const control = () => (stuck() ? 'mini' : 'small');
-    const tabSize = () => (stuck() ? 'sm' : props.header.tabs_size);
+    // Compact, its tabs and buttons are a size down the scale; the reader's scrolling sets it, and a new page keeps it
+    // (head-stick.ts).
+    const [compact, setCompact] = createSignal(headCompact());
+    const control = () => (compact() ? 'mini' : 'small');
+    const tabSize = () => (compact() ? 'sm' : props.header.tabs_size);
     const stick = (el: HTMLElement) => {
-        const stop = stickHead(el, setStuck);
+        const stop = stickHead(el, setCompact);
         onCleanup(stop);
     };
 
@@ -170,7 +171,7 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
             class="page-head"
             data-ui="page-header"
             data-section={props.header.section ?? undefined}
-            data-stuck={stuck() ? '' : undefined}
+            data-compact={compact() ? '' : undefined}
             data-vt-skip=""
         >
             <Show when={props.header.cover_visible}>

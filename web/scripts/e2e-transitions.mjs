@@ -520,49 +520,83 @@ export async function transitionChecks(ctx) {
         check(S, 'Top and Past month on All is Popular, at its path and its tab, with no change shown and no transition', onPopular && moved.length === 0, { onPopular, vts: moved.map((v) => v.vt) });
         await key('Escape');
 
-        // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab); scrolled, it stays at the top,
-        // compact (a smaller title, tabs and buttons a size down), its background and line across the content column,
-        // and the list under it doesn't move; back at the top it is full again (member/head-stick.ts).
-        const head = await js(`(async () => {
-            const sleep = (t) => new Promise((r) => setTimeout(r, t));
+        // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab). Scrolled down by the reader it stays
+        // at the top, compact: every part a step down the token scale (mini buttons, `sm` tabs, --text-l, --icon-sm),
+        // its background and line across the content column, the list under it not moved, and every size changing
+        // with a transition. A tab keeps it compact, though the next page opens at the top; the reader pushing up there
+        // makes it full again, and the next tab keeps that (member/head-stick.ts).
+        const headAt = async () => js(`(() => {
             const h = document.querySelector('[data-ui="page-header"]');
-            const main = document.querySelector('.layout-main');
-            const pad = document.createElement('div');
-            pad.style.setProperty('block-size', '3000px');
-            main.append(pad);
-            const listY = () => Math.round(main.getBoundingClientRect().top + scrollY);
-            const title = () => parseFloat(getComputedStyle(h.querySelector('.page-head-title')).fontSize);
-            const tabs = h.querySelector('.u-tabs');
-            window.scrollTo(0, 0);
-            await sleep(300);
-            const at = { y: listY(), size: tabs.dataset.size, title: title() };
-            window.scrollTo(0, 600);
-            await sleep(400);
+            const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
+            const tall = (el) => Math.round(el.getBoundingClientRect().height);
             const box = h.getBoundingClientRect();
             const column = h.closest('main').getBoundingClientRect();
             const bg = getComputedStyle(h, '::before');
-            const down = {
-                stuck: h.hasAttribute('data-stuck'),
+            const buttons = [...h.querySelectorAll('.page-head-actions .button, .list-views-menu')];
+            return {
+                compact: h.hasAttribute('data-compact'),
+                path: location.pathname,
+                scrollY: Math.round(scrollY),
                 top: Math.round(box.top),
-                y: listY(),
-                size: tabs.dataset.size,
-                title: title(),
-                mini: [...h.querySelectorAll('.page-head-actions .button, .list-views-menu')].every((b) => b.classList.contains('mini')),
-                line: bg.boxShadow.includes('inset'),
+                y: Math.round(document.querySelector('.layout-main').getBoundingClientRect().top + scrollY),
+                size: h.querySelector('.u-tabs').dataset.size,
+                tab: tall(h.querySelector('.u-tab')),
+                buttons: buttons.map(tall),
+                mini: buttons.every((b) => b.classList.contains('mini')),
+                title: parseFloat(getComputedStyle(h.querySelector('.page-head-title')).fontSize),
+                icon: tall(h.querySelector('.page-head-icon')),
+                tokens: { xs: tok('--control-xs'), sm: tok('--control-sm'), l: tok('--text-l'), iconSm: tok('--icon-sm') },
+                line: bg.boxShadow.includes('inset') && bg.opacity === '1',
                 from: Math.round(box.left + parseFloat(bg.insetInlineStart) - column.left),
                 to: Math.round(column.right - (box.right - parseFloat(bg.insetInlineEnd))),
+                moves: {
+                    button: getComputedStyle(buttons[0]).transitionProperty,
+                    tab: getComputedStyle(h.querySelector('.u-tab')).transitionProperty,
+                    title: getComputedStyle(h.querySelector('.page-head-title')).transitionProperty,
+                },
+                mark: !!h.querySelector('.nav-indicator'),
             };
-            window.scrollTo(0, 0);
-            await sleep(400);
-            const up = { stuck: h.hasAttribute('data-stuck'), size: tabs.dataset.size, title: title() };
-            pad.remove();
-            return { at, down, up, mark: !!h.querySelector('.nav-indicator'), fade: getComputedStyle(h.querySelector('.u-tab')).transitionProperty };
         })()`);
+        const wheel = async (deltaY) => {
+            const at = await js(`(() => { const r = document.querySelector('.layout-main').getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(Math.min(innerHeight - 40, r.top + 200))]; })()`);
+            await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: Math.max(at[1], 200), deltaX: 0, deltaY });
+            await sleep(700);
+        };
+        await js(`(() => { const pad = document.createElement('div'); pad.id = 'e2e-head-pad'; pad.style.setProperty('block-size', '3000px'); document.querySelector('.layout-main').append(pad); window.scrollTo(0, 0); })()`);
+        await sleep(400);
+        const rest = await headAt();
+        await wheel(600);
+        const down = await headAt();
         check(
             S,
-            "the section's tabs crossfade with no sliding mark; scrolled, its header stays at the top, compact, across the column with a line under it, the list not moved; back up it is full again",
-            head && !head.mark && /background/.test(head.fade) && !head.at.size?.includes('sm') && head.down.stuck && head.down.top === 0 && head.down.y === head.at.y && head.down.size === 'sm' && head.down.title < head.at.title && head.down.mini && head.down.line && head.down.from === 0 && head.down.to === 0 && !head.up.stuck && head.up.size === head.at.size && head.up.title === head.at.title,
-            head,
+            "the section's tabs crossfade with no sliding mark; scrolled down, its header stays at the top, compact in the tokens' sizes, across the column with a line under it, the list not moved",
+            !rest.mark && /background/.test(rest.moves.tab) && !rest.compact && rest.size !== 'sm' && down.compact && down.scrollY > 0 && down.top === 0 && down.y === rest.y &&
+                down.size === 'sm' && down.tab === down.tokens.xs && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
+                down.title === down.tokens.l && down.icon === down.tokens.iconSm && down.title < rest.title && down.line && down.from === 0 && down.to === 0,
+            { rest, down },
+        );
+        check(
+            S,
+            "every size the header's parts change between full and compact moves with a transition",
+            ['block-size', 'inline-size', 'padding', 'font-size'].every((p) => down.moves.button.includes(p)) && ['block-size', 'padding', 'font-size'].every((p) => down.moves.tab.includes(p)) && down.moves.title.includes('font-size'),
+            down.moves,
+        );
+        await clickOn('[data-ui="page-tab"][href="/discussions"]');
+        await until(`location.pathname === '/discussions' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions'`, 8000);
+        await sleep(700);
+        const switched = await headAt();
+        await wheel(-300);
+        const pushed = await headAt();
+        await clickOn('[data-ui="page-tab"][href="/discussions/popular"]');
+        await until(`location.pathname === '/discussions/popular'`, 8000);
+        await sleep(700);
+        const afterNext = await headAt();
+        await js(`document.getElementById('e2e-head-pad')?.remove()`);
+        check(
+            S,
+            "a tab keeps the header compact though its page opens at the top; pushing up there makes it full again, and the next tab keeps it full",
+            switched.compact && switched.scrollY === 0 && switched.size === 'sm' && !pushed.compact && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
+            { switched, pushed, afterNext },
         );
 
         // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;

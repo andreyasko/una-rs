@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_terms SET starts_at = now() - interval '1 second',\n                               ends_at = now() + interval '30 days'\n         WHERE order_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0bac215e6398437c80ce262d006430f48fe25ea3a1a4b64b7f15718ec2aa1415"
+}

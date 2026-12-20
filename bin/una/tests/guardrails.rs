@@ -414,6 +414,20 @@ const BUDGETS: &[Budget] = &[
         cold: 2,
     },
     Budget {
+        operation: "listMyOrders",
+        viewer: As::Ana,
+        path: |_| "/api/v1/payments/orders".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listPaymentOrders",
+        viewer: As::Boss,
+        path: |_| "/api/v1/admin/payment-orders".into(),
+        warm: 2,
+        cold: 3,
+    },
+    Budget {
         operation: "listMySubscriptions",
         viewer: As::Ana,
         path: |_| "/api/v1/payments/subscriptions".into(),
@@ -1156,6 +1170,16 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .bind(ana.account_id.get())
         .bind(ana.profile_id.get())
         .bind(format!("sub_guardrail_{n}"))
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO payment_refunds (id, order_id, provider, provider_ref, amount, currency, status)
+             VALUES ($1, $2, 'stripe', $3, 100, 'EUR', 'succeeded')",
+        )
+        .bind(app.state().new_id().unwrap().get())
+        .bind(order)
+        .bind(format!("re_guardrail_{n}"))
         .execute(app.state().db().rw())
         .await
         .unwrap();
@@ -2407,6 +2431,12 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "modules/payments/src/lib.rs",
         1,
         "depends on the admin module, not a role",
+    ),
+    (
+        "modules/payments/src/terms.rs",
+        5,
+        "a profile's paid terms: whether the role a term gave is still held, and taking back \
+         from that role's hold what a refunded or replaced term gave",
     ),
 ];
 

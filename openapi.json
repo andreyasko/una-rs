@@ -8779,6 +8779,307 @@
         ]
       }
     },
+    "/admin/payment-orders": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every order, newest first, with its refunds: what members bought, what\ndidn't go through and what staff must settle (`failure`).",
+        "operationId": "listPaymentOrders",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only orders in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatus"
+            }
+          },
+          {
+            "name": "profile_id",
+            "in": "query",
+            "description": "Only orders bought for this profile.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminOrder"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.users"
+        ]
+      }
+    },
+    "/admin/payment-orders/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One order, with its refunds.",
+        "operationId": "getPaymentOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.users"
+        ]
+      }
+    },
+    "/admin/payment-orders/{id}/refund": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Gives back money for a paid order, all that is left of it unless\n`amount` says less. Refunding all of it takes back what the order gave\n(what is left of a role's term) and stops its subscription; a partial\nrefund is money only. Answers the order as it now is.",
+        "operationId": "refundPaymentOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOrderRefund"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`not_refundable`: not paid; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "description": "`out_of_range`: more than is left.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "description": "`payments_off`; `payment_provider_unavailable`: try again, and the same refund is sent.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.users"
+        ]
+      }
+    },
     "/admin/permissions": {
       "get": {
         "tags": [
@@ -29010,6 +29311,83 @@
         ]
       }
     },
+    "/payments/orders": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "The viewer's orders, newest first: paid, pending and those that didn't\ngo through.",
+        "operationId": "listMyOrders",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Order"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/payments/orders/{id}": {
       "get": {
         "tags": [
@@ -29229,7 +29607,7 @@
         "tags": [
           "payments"
         ],
-        "summary": "Stripe's webhook. The event must be signed with the endpoint's secret\n(`Stripe-Signature`). A checkout's event queues the settling of its\norder; a subscription's, or its invoice's, queues reading it back from\nStripe, or delivering a paid renewal; each once per event. Events of\nother kinds, of the other mode, or about what isn't this site's are\nanswered and dropped.",
+        "summary": "Stripe's webhook. The event must be signed with the endpoint's secret\n(`Stripe-Signature`). A checkout's event queues the settling of its\norder; a subscription's, or its invoice's, queues reading it back from\nStripe, or delivering a paid renewal; a refund's, reading it back and\napplying it to its order; each once per event. Events of\nother kinds, of the other mode, or about what isn't this site's are\nanswered and dropped.",
         "operationId": "receiveStripeEvent",
         "requestBody": {
           "description": "A Stripe event.",
@@ -36042,6 +36420,51 @@
               "$ref": "#/components/schemas/AdminList"
             },
             "description": "By key, at most 200."
+          }
+        }
+      },
+      "AdminOrder": {
+        "type": "object",
+        "description": "An order as Studio sees it: the buyer's view, who bought it, why it\nfailed, and its refunds.",
+        "required": [
+          "order",
+          "live",
+          "refunds",
+          "account_id",
+          "failure"
+        ],
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "account_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The buyer's account; `null` once it is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Paid in the provider's live mode, not its test mode."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a failed order failed, or why a paid one wasn't delivered: a\nstable code (`paid_mismatch`, `undelivered`,\n`duplicate_subscription`, …)."
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Refund"
+            },
+            "description": "Oldest first."
           }
         }
       },
@@ -45530,6 +45953,30 @@
         },
         "additionalProperties": false
       },
+      "NewOrderRefund": {
+        "type": "object",
+        "description": "A refund asked for in Studio.",
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In the order's minor unit; absent for all that is left. Refunding\nall of it takes back what the order gave."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefundReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "NewPhotos": {
         "type": "object",
         "description": "Photos to add, one for each upload.",
@@ -45909,6 +46356,10 @@
             "type": "integer",
             "format": "int32",
             "description": "Free days, 0 to 365, before a subscription's first charge, for a\nprofile that doesn't hold the role already."
+          },
+          "immediate": {
+            "type": "boolean",
+            "description": "Replace the buyer's other paid role at once, rather than start when\ntheir paid time ends (UNA's \"immediate\")."
           }
         }
       },
@@ -46589,10 +47040,13 @@
           "trial_days",
           "created_at",
           "expires_at",
+          "refunded_amount",
           "period",
           "subscription_id",
           "profile_id",
-          "paid_at"
+          "paid_at",
+          "starts_at",
+          "refunded_at"
         ],
         "properties": {
           "id": {
@@ -46678,6 +47132,27 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A subscription's checkout bought while paid time ran: its first\ncharge, and what it gives, start then."
+          },
+          "refunded_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What was given back of it, in the currency's minor unit: refunds\nthat went through or may still."
+          },
+          "refunded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was refunded in full and what it gave was taken back."
           }
         }
       },
@@ -47109,6 +47584,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminJob"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_AdminOrder": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminOrder"
             }
           },
           "next_cursor": {
@@ -47753,6 +48251,29 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OpenReport"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_Order": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
             }
           },
           "next_cursor": {
@@ -48791,6 +49312,7 @@
           "not_found",
           "not_pending",
           "not_ready",
+          "not_refundable",
           "not_repostable",
           "not_resolvable",
           "origin_not_allowed",
@@ -48804,6 +49326,7 @@
           "password_sign_in_off",
           "payload_too_large",
           "payment_provider_unavailable",
+          "payment_unknown",
           "payments_off",
           "permission_denied",
           "pin_limit",
@@ -48823,7 +49346,9 @@
           "push_service_unreachable",
           "quota_used_up",
           "rate_limited",
+          "refunded",
           "registration_closed",
+          "replaced",
           "requests_closed",
           "required_by",
           "revision_conflict",
@@ -49487,6 +50012,86 @@
             "description": "Shown once. Each works one time in place of an authenticator code."
           }
         }
+      },
+      "Refund": {
+        "type": "object",
+        "description": "Money given back for an order.",
+        "required": [
+          "id",
+          "order_id",
+          "amount",
+          "currency",
+          "status",
+          "created_at",
+          "reason",
+          "by_account"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "order_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          },
+          "status": {
+            "$ref": "#/components/schemas/RefundStatus"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefundReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by_account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Who refunded it in Studio; `null` for one made at the provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RefundReason": {
+        "type": "string",
+        "description": "Why money is given back, as the provider records it.",
+        "enum": [
+          "duplicate",
+          "fraudulent",
+          "requested_by_customer"
+        ]
+      },
+      "RefundStatus": {
+        "type": "string",
+        "description": "Where a refund stands.",
+        "enum": [
+          "opening",
+          "pending",
+          "requires_action",
+          "succeeded",
+          "failed",
+          "canceled"
+        ]
       },
       "RegisterPushDevice": {
         "type": "object",
@@ -50361,6 +50966,7 @@
           "currency",
           "recurring",
           "trial_days",
+          "immediate",
           "period"
         ],
         "properties": {
@@ -50405,6 +51011,10 @@
             "type": "integer",
             "format": "int32",
             "description": "Free days before a subscription's first charge, for a profile that\ndoesn't hold the role already."
+          },
+          "immediate": {
+            "type": "boolean",
+            "description": "It replaces the buyer's other paid role now, rather than starting\nwhen their paid time ends."
           }
         }
       },
@@ -50418,6 +51028,7 @@
           "currency",
           "recurring",
           "trial_days",
+          "immediate",
           "active",
           "ordered",
           "created_at",
@@ -50455,6 +51066,10 @@
             "type": "integer",
             "format": "int32",
             "description": "Free days before a subscription's first charge."
+          },
+          "immediate": {
+            "type": "boolean",
+            "description": "It replaces the buyer's other paid role now."
           },
           "active": {
             "type": "boolean",
@@ -51559,11 +52174,11 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "`cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for\na subscription."
+            "description": "`cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for\na subscription, `re_…` for a refund."
           },
           "object": {
             "type": "string",
-            "description": "`checkout.session`, `invoice` or `subscription`."
+            "description": "`checkout.session`, `invoice`, `subscription` or `refund`."
           },
           "parent": {
             "type": [
@@ -51684,6 +52299,7 @@
           "current_period_end",
           "created_at",
           "trial_end",
+          "starts_at",
           "profile_id",
           "ended_at"
         ],
@@ -51732,6 +52348,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Bought while paid time ran: its first charge, and what it gives,\nstart then. Until then Stripe calls it a trial, but it gives\nnothing free."
           },
           "profile_id": {
             "oneOf": [

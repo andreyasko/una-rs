@@ -63,6 +63,10 @@ pub struct Subscription {
     /// Paid, or free on trial, until.
     pub current_period_end: DateTime<Utc>,
     pub trial_end: Option<DateTime<Utc>>,
+    /// Bought while paid time ran: its first charge, and what it gives,
+    /// start then. Until then Stripe calls it a trial, but it gives
+    /// nothing free.
+    pub starts_at: Option<DateTime<Utc>>,
     /// The profile it holds the item for; `null` once that profile is
     /// gone.
     pub profile_id: Option<Id>,
@@ -90,6 +94,7 @@ pub(crate) struct SubscriptionRow {
     pub(crate) trial_end: Option<DateTime<Utc>>,
     pub(crate) created_at: DateTime<Utc>,
     pub(crate) ended_at: Option<DateTime<Utc>>,
+    pub(crate) starts_at: Option<DateTime<Utc>>,
 }
 
 impl SubscriptionRow {
@@ -109,6 +114,7 @@ impl SubscriptionRow {
             cancel_at_period_end: self.cancel_at_period_end,
             current_period_end: self.current_period_end,
             trial_end: self.trial_end,
+            starts_at: self.starts_at,
             profile_id: self.profile_id,
             created_at: self.created_at,
             ended_at: self.ended_at,
@@ -131,7 +137,7 @@ pub(crate) async fn load(
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                      current_period_end, trial_end, created_at, ended_at
+                      current_period_end, trial_end, created_at, ended_at, starts_at
                FROM payment_subscriptions
                WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)
                FOR UPDATE"#,
@@ -146,7 +152,7 @@ pub(crate) async fn load(
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                      current_period_end, trial_end, created_at, ended_at
+                      current_period_end, trial_end, created_at, ended_at, starts_at
                FROM payment_subscriptions
                WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)"#,
             id,
@@ -223,9 +229,9 @@ async fn start(
              (id, order_id, account_id, profile_id, item_kind, item_id, item_group, title, amount,
               currency, period_unit, period_count, provider, live, provider_ref, status,
               cancel_at_period_end, current_period_end, trial_end,
-              ended_at)
+              ended_at, starts_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'stripe', $13, $14, $15, $16,
-                 $17, $18, CASE WHEN $15 = 'ended' THEN now() END)
+                 $17, $18, CASE WHEN $15 = 'ended' THEN now() END, $19)
          ON CONFLICT DO NOTHING",
         id.get(),
         order.id.get(),
@@ -245,6 +251,7 @@ async fn start(
         remote.cancel_at_period_end,
         period_end,
         remote.trial_end(),
+        order.starts_at,
     )
     .execute(&mut *tx)
     .await?
@@ -498,6 +505,23 @@ pub(crate) async fn cancel_now(state: &AppState, reference: &str) -> Result<()> 
     Ok(())
 }
 
+/// Makes a subscription end with its paid period: what the buyer bought
+/// since starts then. One already ending or ended is left.
+pub(crate) async fn stop_renewing(state: &AppState, reference: &str) -> Result<()> {
+    let payments = state.ext::<Payments>();
+    let stripe = payments.stripe()?;
+    let remote = stripe.subscription(reference).await?;
+    if remote.cancel_at_period_end || local_status(&remote.status) == Some("ended") {
+        return Ok(());
+    }
+    let remote = stripe.cancel_at_period_end(reference, true).await?;
+    let db = state.db().rw();
+    if let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? {
+        apply(&mut *db.acquire().await?, row.id, &remote).await?;
+    }
+    Ok(())
+}
+
 /// A deleted profile's subscriptions stop renewing.
 pub(crate) async fn profile_deleted(state: &AppState, profile: Id) -> anyhow::Result<()> {
     let mut tx = state.db().rw().begin().await?;
@@ -540,9 +564,12 @@ pub(crate) async fn cancel(
         return row.view();
     }
     // Whether it is still in its trial is Stripe's to say: one charged a
-    // moment ago ends with its paid period.
+    // moment ago ends with its paid period. One waiting for the buyer's
+    // paid time to end is a trial at Stripe, and ends now too, but gave
+    // nothing to take back.
     let remote = stripe.subscription(&row.provider_ref).await?;
     let trial = remote.status == "trialing";
+    let deferred = trial && row.starts_at.is_some();
     if remote.cancel_at_period_end && !trial {
         return row.view();
     }
@@ -556,7 +583,10 @@ pub(crate) async fn cancel(
         .await?
         .ok_or(Error::not_found("subscription"))?;
     apply(&mut tx, row.id, &remote).await?;
-    if trial && let Some(holder) = row.profile_id {
+    if trial
+        && !deferred
+        && let Some(holder) = row.profile_id
+    {
         let ended = TrialEnded {
             subscription: row.id,
             item: row.item_id,
@@ -569,7 +599,7 @@ pub(crate) async fn cancel(
     Record {
         action: "payments.subscription_cancelled",
         target: row.id.to_string(),
-        details: json!({ "in_trial": trial }),
+        details: json!({ "in_trial": trial && !deferred, "before_start": deferred }),
         account: Some(account),
         profile: Some(profile),
         subject: Subject {
@@ -600,6 +630,24 @@ pub(crate) async fn resume(state: &AppState, account: Id, id: Id) -> Result<Subs
     }
     if !row.cancel_at_period_end {
         return row.view();
+    }
+    // A role bought since waits for this one's end, which renewing would
+    // put off for ever.
+    if let Some(profile) = row.profile_id {
+        let waiting = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM role_terms
+                              WHERE profile_id = $1 AND queued AND ended_at IS NULL) OR EXISTS (
+                       SELECT 1 FROM payment_subscriptions
+                       WHERE profile_id = $1 AND id <> $2 AND status <> 'ended'
+                         AND starts_at > now()) AS "waiting!""#,
+            profile.get(),
+            row.id.get(),
+        )
+        .fetch_one(state.db().rw())
+        .await?;
+        if waiting {
+            return Err(Error::conflict("replaced"));
+        }
     }
     let remote = stripe
         .cancel_at_period_end(&row.provider_ref, false)

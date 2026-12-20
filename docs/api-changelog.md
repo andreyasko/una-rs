@@ -15,6 +15,26 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
+  gives back money for a paid order from Studio, all that is left or an
+  `amount`; refunding all of it takes back what is left of the role's term
+  and ends the order's subscription. `listPaymentOrders` and
+  `getPaymentOrder` show Studio every order (`AdminOrder`) with its
+  `refunds`, and members list their own with `listMyOrders`. An `Order`
+  carries `refunded_amount`, `refunded_at` and `starts_at`. The webhook
+  takes `refund.created`, `refund.updated` and `refund.failed`. New codes:
+  `not_refundable`, `refunded`, `payment_unknown`.
+- Added: one paid role at a time (`docs/payments.md`, "One paid role at a
+  time"). A role bought while another paid role runs waits for its end;
+  a price with `immediate` (`RolePrice`, `RoleOffer`, `createRolePrice`)
+  replaces it now. A subscription bought while paid time runs is charged
+  first, and starts, when that time ends (`Subscription.starts_at`).
+  `resumeSubscription` answers `409 replaced` while a role bought since
+  waits for the subscription's end.
+- Changed: `createCheckout` answers `409 subscribed` for any price of a
+  role the profile has a live subscription to, a one-off term too; before,
+  only a second subscription was refused.
+
 - Changed: `/` is a page per audience. `resolvePage` at `/` answers the
   page the settings group `navigation` names for the viewer's audience
   (`guest_home`, `/home` by default; `member_home`, `/dashboard` by

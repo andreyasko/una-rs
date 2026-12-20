@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_refunds SET status = 'failed', updated_at = now()\n         WHERE id = $1 AND status = 'opening'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "447ccdc90887b3d33d97c697c1a8f90535fd7e4eb797ac40df0884b3a0e885e4"
+}

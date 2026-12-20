@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1949b836e14fce5ab57b43e050baf0dcc6b8c3daf183dbba9676e651e5e71a48"
+}

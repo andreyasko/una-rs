@@ -392,7 +392,7 @@ One registry, declared by modules as today, in three families:
   | `studio.appearance` | `use appearance`: designer, polyglot | `/admin/i18n/*` (13), `setBrandingImage`, `clearBrandingImage`; the designer's settings groups (`splash`, `branding`, `forms`) and `site`'s `default_locale` through `listSettings` and `updateSettings` |
   | `studio.structure` | `use structure`: pages, menus, forms | `/admin/fields/*` (15), `/admin/layout/*` (10, `previewPage` too) |
   | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
-  | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles` |
+  | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles`; members' orders: `listPaymentOrders`, `getPaymentOrder`, and `refundPaymentOrder` (a change: a recent confirmation, audited about the buyer) |
   | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
   | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
   | `studio.integrations` | `use integrations` | with `studio.configuration`: `listSignInProviders`; the `sign_in` settings group through `listSettings` and `updateSettings` |
@@ -875,6 +875,9 @@ pilot holds real members' data.
 - Whether staff seeing accounts' email addresses in Studio's accounts
   screen should be a sensitive read too (A5 left it to `studio.users`, as
   UNA's accounts app shows them).
+- Whether staff reading members' orders (`listPaymentOrders`,
+  `getPaymentOrder`) should be a sensitive read too, or audited per page:
+  PAY3 leaves it to `studio.users`, as UNA's payment apps show them.
 - Whether a holder without an open elevation should be told so (`403
   elevation_required`) rather than `404`, which A5 answers so as not to
   confirm that a private thing exists.

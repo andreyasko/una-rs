@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT queued, ended_why FROM role_terms WHERE order_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queued",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "queued"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ended_why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "ended_why"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "93421b0a126982ae36062965ec734c8a25351e9abbf7f9a2031c1a8eee0a5e37"
+}

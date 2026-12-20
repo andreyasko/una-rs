@@ -219,8 +219,8 @@ ul.card-grid:empty { display: none; }
 .block-discussion_list[data-compact='true'] { padding: var(--card-pad); }
 .block-discussion_list[data-compact='true'] > .block-title,
 .block-discussion_list[data-compact='true'] > .block-head { padding: 0; }
-.block ul.discussion-rows, ul.discussion-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
-.block ul.discussion-rows > li + li, ul.discussion-rows > li + li { border-block-start: 1px solid var(--line); }
+.block :is(ul, ol).discussion-rows, :is(ul, ol).discussion-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
+.block :is(ul, ol).discussion-rows > li + li, :is(ul, ol).discussion-rows > li + li { border-block-start: 1px solid var(--line); }
 .discussion-row {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
     min-block-size: 68px; padding: var(--space-3) var(--card-pad); transition: background var(--dur-fast);
@@ -315,7 +315,7 @@ ul.card-grid:empty { display: none; }
 }
 
 /* ---------- Archetype 4: Narrow Sidebar 44px Horizontal Rows (-8px pull) ---------- */
-.block ul.sidebar-rows, ul.sidebar-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.block :is(ul, ol).sidebar-rows, :is(ul, ol).sidebar-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .sidebar-row {
     display: flex; align-items: center; gap: var(--space-2);
     min-block-size: var(--row-menu-height); margin-inline: -8px; padding: 4px 8px;

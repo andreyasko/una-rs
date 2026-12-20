@@ -236,13 +236,13 @@ export async function signUpChecks(t) {
                 above: !!n && !!main && !!(n.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING) && n.getBoundingClientRect().bottom <= main.getBoundingClientRect().top + 1,
                 focused: !!n && document.activeElement === n,
                 empty: document.querySelector('[data-ui="feed-empty"]')?.dataset.reason ?? null,
-                feeds: [...document.querySelectorAll('[data-ui="feed"]')].map((f) => [f.dataset.feed, f.querySelectorAll('[data-ui="feed-card"]').length, !!f.querySelector('[data-ui="feed-empty"]')]),
+                feeds: [...document.querySelectorAll('[data-ui="feed"]')].map((f) => [f.dataset.feed, f.querySelectorAll('[data-ui="feed-card"], [data-ui="feed-row"]').length, !!f.querySelector('[data-ui="feed-empty"]')]),
                 compose: document.querySelector('[data-ui="compose-open"]')?.getAttribute('aria-disabled') ?? null,
                 composeWhy: document.querySelector('[data-ui="compose-limited"]')?.textContent.trim() ?? null,
                 described: document.querySelector('[data-ui="compose-open"]')?.getAttribute('aria-describedby') === document.querySelector('[data-ui="compose-limited"]')?.id,
             };
         })()`);
-    await until(`document.querySelector('[data-ui="feed-empty"], [data-ui="feed-card"]')`, 8000);
+    await until(`document.querySelector('[data-ui="feed-empty"], [data-ui="feed-card"], [data-ui="feed-row"]')`, 8000);
     const unconfirmed = await standing();
     check(
         s,

@@ -231,6 +231,25 @@ export async function transitionChecks(ctx) {
         const titled = (await records())[0];
         check(S, 'an article’s card title morphs into the item’s heading', has(titled?.old, 'vt-title', 'vt-who') && has(titled?.new, 'vt-title', 'vt-who') && titled.ready === 'ok', titled && { old: titled.old, new: titled.new, ready: titled.ready });
 
+        // ---------- A feed drawn as a list: the switch crossfades it in place, and a row's title morphs into its item ----------
+        await ready(`/people/${profile}`, cardOf(article.id));
+        const rowOf = (item) => `${feed} [data-ui="feed-row"][data-item="${item}"]`;
+        await clickOn(`${feed} [data-ui="feed-view-list"]`);
+        const listed = await until(`!!document.querySelector('${rowOf(article.id)}') && !document.querySelector('${cardOf(article.id)}')`, 5000);
+        await sleep(450);
+        const toList = await records();
+        check(S, 'Cards → List redraws the feed as rows in one transition (same), unique names', listed && ranOne(toList)?.vt === 'same' && unique(ranOne(toList)?.old) && unique(ranOne(toList)?.new), toList.map((v) => ({ vt: v.vt, ready: v.ready })));
+        await js(`window.__vts.length = 0`);
+        await clickOn(`${rowOf(article.id)} .feed-row-title a`);
+        await until(`${ui('item-view')}?.dataset.whole !== undefined`, 8000);
+        await sleep(450);
+        const fromRow = (await records())[0];
+        check(S, 'a list row’s title morphs into the item’s heading', has(fromRow?.old, 'vt-title') && has(fromRow?.new, 'vt-title') && fromRow.ready === 'ok' && unique(fromRow.old) && unique(fromRow.new), fromRow && { old: fromRow.old, new: fromRow.new, ready: fromRow.ready });
+        // The feed back to cards, as the checks after it read them.
+        await ready(`/people/${profile}`, `${feed} [data-ui="feed-view-cards"]`);
+        await clickOn(`${feed} [data-ui="feed-view-cards"]`);
+        await until(`!!document.querySelector('${cardOf(article.id)}')`, 5000);
+
         // ---------- The picture into the viewer, and back ----------
         await ready(`/feed-posts/${pictured.object.id}`, `${ui('item-view')}[data-whole] [data-ui="media-open"]`);
         await clickOn(`[data-ui="item-view"] [data-ui="media-open"]`);

@@ -33,15 +33,17 @@ const one = (selector: string): Element | null => {
     const all = document.querySelectorAll(`main ${selector}`);
     return all.length === 1 ? all[0]! : null;
 };
-const card = (id: string) => one(`[data-ui="feed-card"][data-id="${CSS.escape(id)}"]`);
+/** An activity as a feed draws it: its card, or its row in the list view. */
+const CARD = ':is([data-ui="feed-card"], [data-ui="feed-row"])';
+const card = (id: string) => one(`${CARD}[data-id="${CSS.escape(id)}"]`);
 const view = (id: string) => one(`[data-ui="item-view"][data-id="${CSS.escape(id)}"]`);
 const header = () => one(':is([data-ui="profile-header"], [data-ui="group-header"])');
 
 /** A card's or an item view's parts. */
 function item(el: Element | null): boolean {
     if (!el) return false;
-    tag(el.querySelector('.pictures img'), 'media');
-    tag(el.querySelector('.card-title, h1.item-title'), 'title');
+    tag(el.querySelector('.pictures img, .feed-row-thumb img'), 'media');
+    tag(el.querySelector('.card-title, .feed-row-title, h1.item-title'), 'title');
     tag(el.querySelector('.who-line'), 'who');
     return true;
 }
@@ -72,7 +74,7 @@ function rowKey(el: Element): string | null {
 
 /** What `link` was followed from: a card it is the item's link of, or a row with a picture. */
 function from(link: HTMLAnchorElement): Opened | undefined {
-    const c = link.closest<HTMLElement>('[data-ui="feed-card"]');
+    const c = link.closest<HTMLElement>(CARD);
     if (c && c.dataset.kind && c.dataset.item && itemPath(c.dataset.kind, c.dataset.item) === link.pathname) return { card: c.dataset.id!, item: c.dataset.item };
     const r = link.closest('[data-vt-row]');
     if (r?.querySelector(FACE) && link.textContent?.trim()) return { row: rowKey(r), path: link.pathname };
@@ -84,7 +86,7 @@ function from(link: HTMLAnchorElement): Opened | undefined {
  * there to be: a history entry the app's code reused since keeps no record of what it was opened from.
  */
 function plan(o: Opened, out: boolean, link?: Element): Plan {
-    const source = () => ('card' in o ? (link?.closest('[data-ui="feed-card"]') ?? card(o.card)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null)));
+    const source = () => ('card' in o ? (link?.closest(CARD) ?? card(o.card)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null)));
     const side = () => ('card' in o ? item(source()) : row(source(), o.path));
     const target = () => ('card' in o ? item(view(o.item)) : head(header()));
     let named = false;

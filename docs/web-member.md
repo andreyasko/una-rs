@@ -309,6 +309,22 @@ you left it.
   their size, a poll as it stands, link previews, the views in words, and
   the action bar, whose controls carry the other counts. A kind the app has no word for is the same plain
   card under a chip that names it ("Other: course").
+- **Cards or a list, the reader's choice.** The main column's feed has a
+  switch over it, Cards or List (`feed-density.ts`; kept per browser as
+  UNA's `bx-tl-feed-unit`, `default` or `compact`, the same in every tab).
+  List draws each activity as a row on one card, as Discussions draws its
+  threads and the messenger its conversations: the author's picture, the
+  title (else the start of the text, else the kind) as the item's link,
+  the kind and pinned or promoted as pills, who reposted it, the author,
+  when, the comments and reactions, and the item's first picture (an
+  image, a video's poster, a link's preview) at the row's end. What a
+  reader does with an item is on its page; a row carries no action bar.
+  This isn't the app-wide compact density (`data-density`), which only
+  tightens whatever is drawn, cards or rows. A side column's feed (Popular
+  now) has no switch: it is always that column's narrow rows, as the other
+  lists there, for guests (`templates/blocks/feed.html`, told it is in a
+  side column) and members alike. Posts not yet on the server take the
+  view's shape too, so the server's item takes their place without a move.
 - **New items wait behind "N new posts".** The home feed (`timeline.home`
   and `timeline.for_you`) tells the change stream its newest entry (`heads:
   { home }`); when a followed profile posts, una-rs's hint makes the socket

@@ -264,6 +264,9 @@ pub(crate) struct BlockView<'a> {
     /// The params the page's address sets on it (the resolved block's
     /// `address`): `sort` puts the order chips over a list.
     pub(crate) address: &'a Value,
+    /// In a side column, where a list draws its narrow rows (as the app's
+    /// `compact`, web/src/pages/resolved.tsx).
+    pub(crate) compact: bool,
 }
 
 /// The templates, ready to render. Made once per process.

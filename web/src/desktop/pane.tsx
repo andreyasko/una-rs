@@ -78,8 +78,8 @@ export const paneOpen = () => panePath() !== null && wide();
 const pane = () => document.querySelector<HTMLElement>('[data-ui="detail-pane"]');
 const article = () => pane()?.querySelector('[data-ui="item-view"]') ?? pane();
 const cardOf = (id: string) =>
-    document.querySelector(`main [data-ui="feed-card"][data-item="${CSS.escape(id)}"]`) ??
-    (opener?.isConnected ? opener.closest('[data-ui="feed-card"], [data-ui="notification"]') : null);
+    document.querySelector(`main :is([data-ui="feed-card"], [data-ui="feed-row"])[data-item="${CSS.escape(id)}"]`) ??
+    (opener?.isConnected ? opener.closest('[data-ui="feed-card"], [data-ui="feed-row"], [data-ui="notification"]') : null);
 
 async function load(path: string): Promise<Loaded> {
     try {
@@ -112,7 +112,7 @@ export async function openPane(path: string, from: HTMLElement | null) {
     const held = !!activityOfItem(target.id);
     await Promise.race([answer, pause(held ? 0 : READY_MS)]);
     pending = null;
-    const card = from?.closest('[data-ui="feed-card"], [data-ui="notification"]') ?? null;
+    const card = from?.closest('[data-ui="feed-card"], [data-ui="feed-row"], [data-ui="notification"]') ?? null;
     await swap(
         () => navigate(withPane(location, path), { replace: true, scroll: false }),
         'same',
@@ -239,7 +239,7 @@ export function takeClicks(): () => void {
     const press = (e: MouseEvent) => {
         if (!wide() || itemWindow() || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         const a = e.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement);
-        if (!a || a.target || a.hasAttribute('download') || !a.closest('main [data-ui="feed-card"], main [data-ui="notification"]')) return;
+        if (!a || a.target || a.hasAttribute('download') || !a.closest('main [data-ui="feed-card"], main [data-ui="feed-row"], main [data-ui="notification"]')) return;
         const url = new URL(a.href, document.baseURI);
         if (url.origin !== window.location.origin || url.search || member!.itemAt(window.location.pathname) || window.location.pathname.startsWith('/messages')) return;
         const path = url.pathname + url.hash;

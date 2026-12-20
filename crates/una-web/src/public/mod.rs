@@ -395,7 +395,12 @@ fn render_columns(
     let mut left = String::new();
     let mut right = String::new();
     for (cell, renderer, block) in shown {
-        let html = match pages.renderer.block(renderer, block) {
+        // A block beside the main column draws as the app draws it there.
+        let block = BlockView {
+            compact: layout != "single" && matches!(*cell, "side" | "left" | "right"),
+            ..block.clone()
+        };
+        let html = match pages.renderer.block(renderer, &block) {
             Ok(html) => html,
             Err(e) => {
                 tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
@@ -781,6 +786,7 @@ fn public_blocks<'a>(
                 target: None,
                 endpoint: None,
                 address: &Value::Null,
+                compact: false,
             },
         ));
     }
@@ -825,6 +831,7 @@ fn public_blocks<'a>(
                         target: block["target"].as_str(),
                         endpoint: block["endpoint"].as_str(),
                         address: &block["address"],
+                        compact: false,
                     },
                 ));
             }

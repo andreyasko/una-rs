@@ -192,6 +192,10 @@ item view's, which a card's item shows at once from what the feed held
 at its place in the restored feed, found by the activity's id, which the
 history entry remembers; Forward does it again.
 
+A feed's list view does the same from a row: its picture (`vt-media`)
+and its title (`vt-title`) into the item's. Switching a feed between
+Cards and List is a `same` swap: the feed crossfades in place.
+
 ### Person to profile
 
 A link to a person or a group from a row that shows them morphs the row's

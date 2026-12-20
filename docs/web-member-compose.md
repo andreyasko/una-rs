@@ -80,6 +80,12 @@ possible without rework: the component doesn't know what holds it, so a frame
 button can put it in the dialog wrapper later (an open question below). C is
 for the long post, which this slice doesn't build.
 
+Since 19 December a plus button in the box's row (More to create) lists the
+site's other kinds from its add menu, each a link to that kind's form
+(`compose/kinds.ts`); in a group's box the form opens in the group. The box
+stays the place for a short update, and anything longer is one press away
+from where one started writing. The draft stays, as when one scrolls away.
+
 ### The editor
 
 una-rs's sanitizer (`crates/una-content/src/html.rs`) defines the HTML: `p`,

@@ -23973,7 +23973,7 @@
         "tags": [
           "layout"
         ],
-        "summary": "The frame's navigation for the viewer on this platform: how each screen\nsize lays it out, and the main menu's, the phone bar's, the account's\nand the footer's menus (the members' or the guests' main menu, as the viewer is) with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
+        "summary": "The frame's navigation for the viewer on this platform: how each screen\nsize lays it out, and the main menu's, the phone bar's, the account's, the Create button's\nand the footer's menus (the members' or the guests' main menu, as the viewer is) with the\nviewer's roles, the platform and the switches applied, as `GET\n/layout/menus/{name}` answers each. Read from memory: no query.",
         "operationId": "getNavigation",
         "parameters": [
           {
@@ -42263,7 +42263,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "`null` takes the group's handle away; it is then found by its name."
           },
           "about": {
             "type": [
@@ -44574,6 +44575,7 @@
           "rail",
           "bar",
           "account",
+          "add",
           "footer",
           "footer_style",
           "header_width"
@@ -44604,6 +44606,10 @@
           "account": {
             "$ref": "#/components/schemas/Menu",
             "description": "The account menu; empty when the menu it names is gone."
+          },
+          "add": {
+            "$ref": "#/components/schemas/Menu",
+            "description": "What the viewer can make (`add_menu`), behind the Create button:\nempty for guests, and when the menu it names is gone."
           },
           "footer": {
             "$ref": "#/components/schemas/Menu",

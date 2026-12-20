@@ -97,6 +97,15 @@ export async function composeChecks(t) {
     const groupPost = (await api('GET', `/profiles/${club.id}/timeline`, undefined, writer.token)).items[0];
     check(s, 'a group the member may post into has it above its timeline, and what is written there is posted into the group and shows on top', inGroup && inFeed && groupPost?.object.context_id === club.id && (await js(`${ui('composer-slot')}.dataset.context`)) === club.id, { inGroup, inFeed, context: groupPost?.object.context_id });
     await api('DELETE', `/feed-posts/${groupPost.object.id}`, undefined, writer.token);
+    // More to create: the other kinds' forms, opened in this group.
+    await clickOn('[data-ui="compose-open"]');
+    await until(ui('editor-text'));
+    await clickOn('[data-ui="compose-form"] [data-ui="compose-other"]');
+    await until(q('[role="menu"] [role="menuitem"]'), 6000);
+    const kinds = await js(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((a) => a.getAttribute('href'))`);
+    check(s, 'More to create lists the other kinds, each form opened in the group, and no new group', kinds.length > 0 && kinds.every((h) => h.endsWith(`context_id=${club.id}`)) && kinds.includes(`/posts/new?context_id=${club.id}`) && !kinds.some((h) => h.startsWith('/groups/') || h.startsWith('/feed')), kinds);
+    await key('Escape');
+    await clickOn('[data-ui="compose-cancel"]');
 
     // ---------- The composer: where it is, who posts ----------
     await go(`/people/${profile}`);

@@ -344,6 +344,11 @@ mod tests {
             "/messages/12/details",
             "/search",
             "/search/",
+            // Each kind's layout forms: a new one and an edit.
+            "/posts/new",
+            "/posts/7/edit",
+            "/events/7/edit",
+            "/albums/new",
         ] {
             assert!(gate.answers(path), "{path}");
         }
@@ -359,7 +364,7 @@ mod tests {
             "/settings/password",
             "/settings/sessions",
             "/settings/delete",
-            "/posts/7/edit",
+            "/posts/7/edit/x",
             "/groups/12/files",
             "/messages/12/files",
             "/messenger",

@@ -46,6 +46,9 @@ export type Field = {
     many: boolean;
 };
 
+/** Whether a choice may be left empty: a nullable field, or an optional one with no default (una-rs then picks). One with a default starts on it, so an empty choice would mean nothing. */
+export const clearable = (field: Field): boolean => field.nullable || (!field.required && field.prop.default === undefined);
+
 /** Widgets this renderer draws. Others (a password, a range, a hidden field) aren't in the member's forms. */
 export const SHOWN: ReadonlySet<string> = new Set(['text', 'textarea', 'rich_text', 'email', 'number', 'toggle', 'date_time', 'date', 'select', 'radio', 'context', 'media', 'poll']);
 

@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { acceptOf, actionPath, applies, audiencesFor, bodyOf, bodyValue, describe, madePath, resolveProp, startValues, targetOf, toLocalInput } from '../src/forms/model.ts';
+import { acceptOf, actionPath, applies, audiencesFor, bodyOf, bodyValue, clearable, describe, madePath, resolveProp, startValues, targetOf, toLocalInput } from '../src/forms/model.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -27,6 +27,7 @@ const post = fixture('posts.new');
 const event = fixture('events.new');
 const photos = fixture('photos.new');
 const video = fixture('videos.new');
+const group = fixture('groups.new');
 const by = (fields, name) => fields.find((f) => f.name === name);
 
 test("a form's fields are its hints in order, with what the schema says of each", () => {
@@ -62,6 +63,14 @@ test("a form's fields are its hints in order, with what the schema says of each"
     assert.ok(!by(fields, 'selected_roles') && !by(fields, 'selected_profiles'));
 });
 
+test('a choice may be left empty only when nothing else would be chosen: never one with a default', () => {
+    const groupFields = describe(group);
+    for (const name of ['visibility', 'join_policy', 'post_policy']) assert.equal(clearable(by(groupFields, name)), false, name);
+    const postFields = describe(post);
+    assert.equal(clearable(by(postFields, 'status')), false);
+    assert.equal(clearable(by(postFields, 'audience')), true);
+    assert.equal(clearable(by(postFields, 'category_id')), true);
+});
 test('a property follows `$ref`s and folds `null` in, whichever way the schema says it', () => {
     const schema = { $defs: { Id: { type: 'string' }, S: { type: 'string', enum: ['a', 'b'] } } };
     assert.deepEqual(resolveProp(schema, { oneOf: [{ $ref: '#/$defs/Id' }, { type: 'null' }] }), { prop: { type: 'string' }, nullable: true });

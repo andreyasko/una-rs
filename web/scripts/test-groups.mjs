@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { answers } from '../src/app/gate.ts';
 import {
     addPage,
-    changes,
     confirmsName,
     CONTENT_KINDS,
     contentPath,
@@ -60,17 +59,16 @@ const group = (more = {}) => ({
 const member = (id, role, status = 'active') => ({ profile: { id }, role, status, since: '2026-11-01T10:00:00Z' });
 
 // ---------- Addresses ----------
-test("a group's sections are sections of its page; its invite link and a new group are the app's own screens", () => {
+test("a group's sections are sections of its page; its invite link is the app's own screen", () => {
     assert.deepEqual(groupSectionAt('/groups/7/about'), { id: '7', page: '/groups/7', section: 'about' });
     assert.deepEqual(groupSectionAt('/groups/7/members/'), { id: '7', page: '/groups/7', section: 'members' });
     assert.deepEqual(groupSectionAt('/groups/7/content'), { id: '7', page: '/groups/7', section: 'content' });
     assert.deepEqual(groupSectionAt('/groups/7/edit'), { id: '7', page: '/groups/7', section: 'settings' });
     for (const path of ['/groups/7/about', '/groups/7/members', '/groups/7/content', '/groups/7/edit']) assert.equal(screenAt(path), null, path);
     assert.deepEqual(screenAt('/groups/7/join'), { kind: 'join', id: '7' });
-    assert.deepEqual(screenAt('/groups/new'), { kind: 'new' });
 });
-test("the timeline and the list are the layout's pages, and anything else is no screen and no section", () => {
-    for (const path of ['/groups', '/groups/7', '/groups/7/', '/groups/7/files', '/groups/7/members/x', '/groups/abc/about', '/groups//about', '/profiles/7/about', '/', '/groups/new/x']) {
+test("the timeline, the list and a new group are the layout's pages, and anything else is no screen and no section", () => {
+    for (const path of ['/groups', '/groups/7', '/groups/7/', '/groups/7/files', '/groups/7/members/x', '/groups/abc/about', '/groups//about', '/profiles/7/about', '/', '/groups/new', '/groups/new/x']) {
         assert.equal(screenAt(path), null, path);
         assert.equal(groupSectionAt(path), null, path);
     }
@@ -188,18 +186,6 @@ test("a row is the item's title (else its summary), who posted it, when, and a l
     assert.equal(contentRow('discussions', { id: '6', title: '' }).title, '');
 });
 
-// ---------- Forms ----------
-const details = (more = {}) => ({ display_name: 'Readers', handle: '', about: '', visibility: 'public', join_policy: 'open', post_policy: 'members', ...more });
-test('a new group sends every field, a handle only when there is one, without its @', () => {
-    assert.deepEqual(changes(null, details({ display_name: '  Readers ', about: ' hi ' })), { display_name: 'Readers', about: 'hi', visibility: 'public', join_policy: 'open', post_policy: 'members' });
-    assert.equal(changes(null, details({ handle: '@readers' })).handle, 'readers');
-});
-test("an edit sends only what changed, so it never writes over another admin's change", () => {
-    assert.deepEqual(changes(group(), details()), {});
-    assert.deepEqual(changes(group(), details({ join_policy: 'approval', about: 'New' })), { about: 'New', join_policy: 'approval' });
-    assert.deepEqual(changes(group({ handle: 'readers' }), details({ handle: 'readers' })), {});
-    assert.deepEqual(changes(group({ handle: 'readers' }), details({ handle: 'books' })), { handle: 'books' });
-});
 test("deleting waits for the group's name, letter case and spaces at the ends aside", () => {
     assert.ok(confirmsName(' readers ', 'Readers'));
     assert.ok(!confirmsName('Reader', 'Readers'));

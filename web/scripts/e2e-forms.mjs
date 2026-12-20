@@ -1,8 +1,9 @@
 // The member pages that hold a form una-rs describes (`layout.form`: /posts/new, /events/new, /discussions/new…),
 // drawn by web/src/forms/form.tsx; run by scripts/e2e.mjs with its tools (`t`), and alone with `E2E_ONLY=forms`.
-// A guest is refused the page and the write; a member starts a discussion from its section header's action, is
-// shown what an empty form lacks, writes a post at 1280 px and creates an event at 375 px from theirs, each opening
-// the item made.
+// A guest is refused the page and the write, and has no Create button; a member starts a discussion from its section
+// header's action, is shown what an empty form lacks, writes a post at 1280 px, edits it from its ⋯ menu, finds every
+// kind behind the sidebar's Create button, writes in a group from its Content tab, opens the feed's post box from
+// the add menu's Update, and creates an event at 375 px from its header, each opening the item made.
 //
 // No accounts of its own: the run's writer (Wanda) signs in once, and the session the scenario found is put back
 // at the end.
@@ -35,6 +36,7 @@ export async function formChecks(t) {
     check(s, 'a guest at /posts/new is shown no form: the page is for members', (await js(`!!${ui('not-found')}`)) && !(await js(`!!${ui('layout-form')}`)), await js(`document.querySelector('h1')?.textContent`));
     const refused = await fetch(`${API}/posts`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ title: `A guest's post ${tag}`, body_html: '<p>Hello</p>' }) });
     check(s, "and una-rs refuses a guest's post", refused.status === 401, refused.status);
+    check(s, 'a guest has no Create button', !(await js(`!!document.querySelector('.rail-create')`)));
 
     // ---------- The section header's action ----------
     await signInAs(writer);
@@ -79,6 +81,51 @@ export async function formChecks(t) {
     const post = await madeAt('posts');
     const p = post ? await api('GET', `/posts/${post}`, undefined, writer.token) : null;
     check(s, 'the post is published once and opened, with its title, summary and text', p?.title === title && p?.summary === 'What we agreed.' && /We meet on Fridays\./.test(p?.body_html ?? '') && posted('/posts', mark).length === 1, { post, title: p?.title, sent: posted('/posts', mark).length });
+
+    // ---------- Editing it, from its ⋯ menu ----------
+    await go(`/posts/${post}`);
+    const more = '[data-ui="item-actions"] [data-ui="menu-trigger"]';
+    await until(q(more), 8000);
+    await clickOn(more);
+    const editItem = '[data-ui="menu-item"][data-value="edit"]';
+    await until(q(editItem), 5000);
+    await clickOn(editItem);
+    const editing = await until(`location.pathname === '/posts/${post}/edit' && ${ready('posts.edit')}`, 10000);
+    const kept = await js(`${q('[data-ui="layout-form"] input[name="title"]')}?.value ?? null`);
+    check(s, "the post's ⋯ menu has Edit, which opens its edit page with what it says", editing && kept === title, { at: await js('location.pathname'), kept });
+    const renamed = `${title} (edited)`;
+    await setValue('[data-ui="layout-form"] input[name="title"]', renamed);
+    await clickOn('[data-ui="form-submit"]');
+    const saved = await until(`location.pathname === '/posts/${post}'`, 10000);
+    const p2 = await api('GET', `/posts/${post}`, undefined, writer.token);
+    check(s, 'saving the edit changes the title and opens the post', saved && p2?.title === renamed, { title: p2?.title });
+
+    // ---------- The sidebar's Create button ----------
+    await go('/posts');
+    const create = '.rail-create';
+    const hasCreate = await until(q(create), 8000);
+    await clickOn(create);
+    await until(q('[data-ui="menu"] [data-ui="menu-item"][data-value="/events/new"]'), 8000);
+    const kinds = await js(`[...document.querySelectorAll('[data-ui="menu"] [data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+    const every = ['/posts/new', '/groups/new', '/discussions/new', '/feed#compose', '/photos/new', '/videos/new', '/files/new', '/albums/new', '/events/new'].every((k) => kinds?.includes(k));
+    check(s, "the sidebar's Create button opens a menu of every kind a member can make", hasCreate && every, kinds);
+    await clickOn('[data-ui="menu"] [data-ui="menu-item"][data-value="/discussions/new"]');
+    check(s, "and its Discussion opens the discussion's form", await until(`location.pathname === '/discussions/new' && ${ready('discussions.new')}`, 10000), await js('location.pathname'));
+
+    // ---------- In a group, from its Content tab ----------
+    const group = await api('POST', '/groups', { display_name: `Forms group ${tag}` }, writer.token);
+    await go(`/groups/${group?.id}/content`);
+    const addInGroup = '[data-ui="group-content-add"][data-kind="posts"]';
+    await until(q(addInGroup), 10000);
+    await clickOn(addInGroup);
+    const inGroup = await until(`location.pathname === '/posts/new' && ${ready('posts.new')}`, 10000);
+    const preset = await js(`${q('[data-ui="layout-form"] [name="context_id"]')}?.value ?? null`);
+    check(s, "a group's Content tab opens the post form with the group chosen", inGroup && !!group?.id && preset === group.id, { group: group?.id, preset });
+
+    // ---------- The add menu's Update: the feed's post box ----------
+    await go('/feed#compose');
+    const composing = await until(`location.pathname === '/feed' && location.hash === '' && !!document.activeElement?.closest('[data-ui="composer"]')`, 10000);
+    check(s, "/feed#compose opens the feed's post box with focus in it, and takes the hash off", composing, await js('location.href'));
 
     // ---------- An event, on a phone ----------
     await viewport(375, 812);

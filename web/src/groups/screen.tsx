@@ -2,9 +2,8 @@
  * A group's sections other than its timeline (About, Members, Content,
  * Settings), shown by the group's layout page in its timeline's place,
  * under the header that stays (`GroupSection`, docs/web-member-groups.md,
- * "One page per group"); and the pages the member app shows itself: the
- * landing of an invite link (`/groups/{id}/join?token=`) and a new group
- * (`/groups/new`).
+ * "One page per group"); and the page the member app shows itself: the
+ * landing of an invite link (`/groups/{id}/join?token=`).
  */
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -22,17 +21,7 @@ import { GroupForm } from './settings';
 import { groupOf, keepGroup } from './store';
 
 export function GroupScreen(props: { screen: Screen }): JSX.Element {
-    const id = () => (props.screen.kind === 'new' ? null : props.screen.id);
-    return (
-        <Switch>
-            <Match when={props.screen.kind === 'new'}>
-                <NewGroup />
-            </Match>
-            <Match when={props.screen.kind === 'join' && id()} keyed>
-                {(g) => <JoinByLink id={g} />}
-            </Match>
-        </Switch>
-    );
+    return <JoinByLink id={props.screen.id} />;
 }
 
 /**
@@ -170,16 +159,6 @@ function JoinByLink(props: { id: string }): JSX.Element {
                     </p>
                 </Show>
             </div>
-        </div>
-    );
-}
-
-function NewGroup(): JSX.Element {
-    useTitle(() => t('page.new_group'));
-    return (
-        <div class="page narrow group-page" data-ui="group-new">
-            <h1>{t('page.new_group')}</h1>
-            <GroupForm group={null} />
         </div>
     );
 }

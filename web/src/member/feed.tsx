@@ -8,7 +8,7 @@
  * Each activity is its prebuilt document as the feed answered it: a page
  * of twenty is one request, and a card asks for nothing.
  */
-import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
+import { createSignal, For, Match, onCleanup, onSettled, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
@@ -401,11 +401,27 @@ function PendingPost(props: { e: outbox.Entry; view: FeedView }): JSX.Element {
     );
 }
 
-/** The activity `id` as the feed draws it, while the store has it: one the viewer may no longer see is gone from the list by itself. */
+/**
+ * The activity `id` as the feed draws it, while the store has it: one the viewer may no longer see is gone from the list by
+ * itself. The view is chosen by `Match`, not inside `Show`'s callback, which runs untracked: there a change of view would
+ * leave every drawn item as it was and change only the list around it.
+ */
 function Held(props: { id: string; view: FeedView }): JSX.Element {
     return (
         <Show when={activity(props.id)}>
-            {(a) => (props.view === 'cards' ? <FeedCard a={a()} /> : props.view === 'list' ? <FeedRow a={a()} /> : <FeedSideRow a={a()} />)}
+            {(a) => (
+                <Switch>
+                    <Match when={props.view === 'cards'}>
+                        <FeedCard a={a()} />
+                    </Match>
+                    <Match when={props.view === 'list'}>
+                        <FeedRow a={a()} />
+                    </Match>
+                    <Match when={props.view === 'side'}>
+                        <FeedSideRow a={a()} />
+                    </Match>
+                </Switch>
+            )}
         </Show>
     );
 }
@@ -493,6 +509,7 @@ export function LiveFeed(props: { kind: string; title: string; endpoint: string 
                     <div class="feed-view-bar" data-ui="feed-view-bar">
                         <Segmented
                             ui="feed-view"
+                            iconOnly
                             label={t('web.feed.view.label')}
                             value={view()}
                             options={[

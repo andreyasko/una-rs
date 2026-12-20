@@ -389,6 +389,8 @@
     transition: color var(--dur-fast);
 }
 .ui-segmented-item svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); flex: none; }
+/* An icon alone is a square of the item's height. */
+.ui-segmented-item[data-icon-only] { padding: 0; inline-size: calc(var(--control-sm) - 8px); }
 .ui-segmented-item[data-checked] { color: var(--fg); }
 /* Inside the ring's 3px of padding, which clips what overflows: the focus ring is drawn inside the item. */
 .ui-segmented-item:focus-visible { outline-offset: -2px; }

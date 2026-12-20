@@ -310,7 +310,7 @@ you left it.
   the action bar, whose controls carry the other counts. A kind the app has no word for is the same plain
   card under a chip that names it ("Other: course").
 - **Cards or a list, the reader's choice.** The main column's feed has a
-  switch over it, Cards or List (`feed-density.ts`; kept per browser as
+  switch over it, two icons for Cards and List, named by their tooltips (`feed-density.ts`; kept per browser as
   UNA's `bx-tl-feed-unit`, `default` or `compact`, the same in every tab).
   List draws each activity as a row on one card, as Discussions draws its
   threads and the messenger its conversations: the author's picture, the

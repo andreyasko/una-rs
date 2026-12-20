@@ -235,7 +235,8 @@ export async function transitionChecks(ctx) {
         await ready(`/people/${profile}`, cardOf(article.id));
         const rowOf = (item) => `${feed} [data-ui="feed-row"][data-item="${item}"]`;
         await clickOn(`${feed} [data-ui="feed-view-list"]`);
-        const listed = await until(`!!document.querySelector('${rowOf(article.id)}') && !document.querySelector('${cardOf(article.id)}')`, 5000);
+        // Every item redrawn, not only the list around them: no card left among the rows.
+        const listed = await until(`!!document.querySelector('${rowOf(article.id)}') && !document.querySelector('${feed} [data-ui="feed-card"]')`, 5000);
         await sleep(450);
         const toList = await records();
         check(S, 'Cards → List redraws the feed as rows in one transition (same), unique names', listed && ranOne(toList)?.vt === 'same' && unique(ranOne(toList)?.old) && unique(ranOne(toList)?.new), toList.map((v) => ({ vt: v.vt, ready: v.ready })));
@@ -248,7 +249,8 @@ export async function transitionChecks(ctx) {
         // The feed back to cards, as the checks after it read them.
         await ready(`/people/${profile}`, `${feed} [data-ui="feed-view-cards"]`);
         await clickOn(`${feed} [data-ui="feed-view-cards"]`);
-        await until(`!!document.querySelector('${cardOf(article.id)}')`, 5000);
+        const carded = await until(`!!document.querySelector('${cardOf(article.id)}') && !document.querySelector('${feed} [data-ui="feed-row"]')`, 5000);
+        check(S, 'and List → Cards redraws every row as a card, none left behind', carded);
 
         // ---------- The picture into the viewer, and back ----------
         await ready(`/feed-posts/${pictured.object.id}`, `${ui('item-view')}[data-whole] [data-ui="media-open"]`);

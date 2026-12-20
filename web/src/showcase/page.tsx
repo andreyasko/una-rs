@@ -20,6 +20,7 @@ import { REFERENCE_SPECIMENS } from './sections/reference';
 import { SIZING_SPECIMENS } from './sections/sizing';
 import { TAB_SPECIMENS } from './sections/tabs';
 import { TOKEN_SPECIMENS } from './sections/tokens';
+import { VIEW_SPECIMENS } from './sections/views';
 import { WEBMCP_SPECIMENS } from './sections/webmcp';
 import type { SectionId, SpecimenMeta } from './specimen';
 import './showcase.css';
@@ -43,6 +44,7 @@ const TABS: TabDef[] = [
     { id: 'overlays', label: 'Overlays', path: '/ui/overlays' },
     { id: 'frame', label: 'Frame', path: '/ui/frame' },
     { id: 'tokens', label: 'Tokens', path: '/ui/tokens' },
+    { id: 'views', label: 'Views', path: '/ui/views' },
 ];
 
 const ALL_SPECIMENS: SpecimenMeta[] = [
@@ -58,6 +60,7 @@ const ALL_SPECIMENS: SpecimenMeta[] = [
     ...OVERLAY_SPECIMENS,
     ...FRAME_SPECIMENS,
     ...TOKEN_SPECIMENS,
+    ...VIEW_SPECIMENS,
 ];
 
 const CompactIcon = () => (

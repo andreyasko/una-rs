@@ -62,6 +62,10 @@ import { arrive, drawsLater, settled } from './morph';
 import { restore } from './scroll';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { PageHeader } from './page-header';
+import { hasViews, type ViewsBlock } from '../lists/views';
+
+/** A block as its views read it (lists/views.tsx). */
+const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views });
 import { UpBar } from '../blocks/parts';
 import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
@@ -209,7 +213,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
 }
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -611,6 +615,10 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
     // The section's tabs in the header stand for a block's own (the group browser's All and Yours).
     const hasHeaderTabs = () => (header()?.tabs?.length ?? 0) > 0;
+    // The page's list that shows as views (lists/views.tsx): the header draws its Filter and Display and its changes.
+    // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
+    const hostedBlock = blocksOf(props.page, false).find((b) => hasViews(asViews(b)));
+    const viewsList = () => (hostedBlock ? asViews(newest(hostedBlock)) : undefined);
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
     const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
@@ -649,7 +657,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} hosted={!!header() && b === hostedBlock} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -714,7 +722,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
                 data-pad-hidden={padHidden()}
                 data-gap-hidden={gapHidden()}
             >
-                <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
+                <Show when={header()}>{(h) => <PageHeader header={h()} list={viewsList()} submenu={props.page.submenu} refresh={(then?: () => void) => props.refresh(then)} />}</Show>
                 <Show when={currentPage().up?.length ? currentPage().up : null}>{(up) => <UpBar up={up()} />}</Show>
                 <Show when={!headed()}>
                     <h1 class="visually-hidden">{named()}</h1>
@@ -765,6 +773,8 @@ function BlockView(props: {
     hasSide: boolean;
     hasHeaderCreate?: boolean;
     hasHeaderTabs?: boolean;
+    /** The block is the list whose views the page's header shows. */
+    hosted?: boolean;
     browsing: boolean;
     /** The page's name, which a form's page shows as the form's heading. */
     heading?: string;
@@ -852,5 +862,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: b.target, address: props.newest().address ?? b.address, full, compact }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact }} search={location.search} basePath={location.pathname} /> : null;
 }

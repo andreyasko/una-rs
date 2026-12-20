@@ -22,6 +22,7 @@ una-social = { workspace = true }
 anyhow = { workspace = true }
 arc-swap = { workspace = true }
 axum = { workspace = true }
+chrono = { workspace = true }
 form_urlencoded = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }

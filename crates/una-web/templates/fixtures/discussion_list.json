@@ -1,6 +1,8 @@
 {
   "words": {
     "web.lists.order": "Order",
+        "web.lists.filter": "Filter",
+        "web.lists.display": "Display",
     "web.lists.sort.activity": "Latest activity",
     "web.lists.sort.recent": "Newest",
     "web.lists.sort.top": "Top",
@@ -14,7 +16,7 @@
       "sort",
       "category"
     ],
-    "endpoint": "/api/v1/discussions?sort=top&category=42",
+    "endpoint": "/api/v1/discussions",
     "data": {
       "items": [
         {

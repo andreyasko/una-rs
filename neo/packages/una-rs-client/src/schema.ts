@@ -1296,6 +1296,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/layout/tabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Makes a tab for everyone from the tab at `path`: a page like that tab's,
+         *     its list showing `params`, at the section's path and `slug`, and the
+         *     tab's item after the submenu's others.
+         */
+        post: operations["createListTab"];
+        /**
+         * Takes the tab at `path` away: its item is turned off, which Studio's
+         *     menus can turn on again, and its page stays, so a link to it still opens.
+         *     A section's first tab stays (`422` naming `path`, `first_tab`).
+         */
+        delete: operations["removeListTab"];
+        options?: never;
+        head?: never;
+        /** Renames the tab at `path`, or changes what its list shows. */
+        patch: operations["updateListTab"];
+        trace?: never;
+    };
     "/admin/modules": {
         parameters: {
             query?: never;
@@ -5023,6 +5050,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/saved-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The acting profile's views, every section's. */
+        get: operations["listSavedViews"];
+        put?: never;
+        /** Saves a view of a section's list for the acting profile. */
+        post: operations["createSavedView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/saved-views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes one of the acting profile's views. */
+        delete: operations["deleteSavedView"];
+        options?: never;
+        head?: never;
+        /** Renames one of the acting profile's views, or changes what it sets. */
+        patch: operations["updateSavedView"];
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -7572,7 +7635,7 @@ export interface components {
             blocks: components["schemas"]["ResolvedBlock"][];
         };
         /** @description An entity that changed, or a tombstone for one the viewer may no longer see. */
-        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"];
+        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"] | components["schemas"]["SavedViewsChange"];
         ChangeEmailRequest: {
             email: string;
             /**
@@ -9525,6 +9588,25 @@ export interface components {
             /** @description Every value of the list, each once, in the order they are to show. */
             values: string[];
         };
+        /** @description A tab as made or changed. */
+        ListTab: {
+            page_id: components["schemas"]["Id"];
+            path: string;
+        };
+        /** @description A change to the tab at `path`: what it is called, what its list shows, or both. */
+        ListTabChange: {
+            /** @example /discussions/popular */
+            path: string;
+            name?: string | null;
+            /**
+             * @description Replaces what its list shows of the params the address may set, as
+             *     [`NewListTab::params`]. On a section's first tab this is the list's
+             *     default view, its display included.
+             */
+            params?: {
+                [key: string]: string;
+            } | null;
+        };
         /** @description New entries at the top of a list the client shows. */
         ListUpdate: {
             /** @description Newer than the head sent, newest first, each with its `version`. */
@@ -10285,6 +10367,30 @@ export interface components {
             /** @description Its first values, in order; at most 200. */
             values?: components["schemas"]["NewListValue"][];
         };
+        /** @description A new tab for everyone, made from the tab at `path`. */
+        NewListTab: {
+            /**
+             * @description The tab it is made from: its page is copied.
+             * @example /discussions/popular
+             */
+            path: string;
+            /** @example Top this year */
+            name: string;
+            /**
+             * @description The last part of its path, beside the tab's: `top-this-year` makes
+             *     `/discussions/top-this-year`. Lowercase letters, digits and `-`, with a
+             *     letter, so it can't be an item's id.
+             * @example top-this-year
+             */
+            slug: string;
+            /**
+             * @description What its list shows: a value for each param the page's list lets the
+             *     address set, empty for the list's own default.
+             */
+            params?: {
+                [key: string]: string;
+            };
+        };
         NewListValue: {
             /** @description `^[A-Za-z0-9_-]{1,64}$`: what profiles store, fixed once added. */
             value: string;
@@ -10448,6 +10554,14 @@ export interface components {
              *     profile that doesn't hold the role already.
              */
             trial_days?: number;
+        };
+        NewSavedView: {
+            /** @description The section page whose list it changes: `/discussions`. */
+            path: string;
+            name: string;
+            params?: {
+                [key: string]: string;
+            };
         };
         NewStudioCategory: {
             /**
@@ -11491,7 +11605,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "revision_conflict" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -12137,6 +12251,47 @@ export interface components {
              */
             input?: string;
         };
+        /** @description A view a member saved of a section's list. */
+        SavedView: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description The section page it was saved on, as its tab links to it:
+             *     `/discussions`.
+             */
+            path: string;
+            name: string;
+            /**
+             * @description What the list shows in it: a value for each param the page's address
+             *     may change, empty for none. A client opens it at the section's tab
+             *     nearest to it, with what differs from that tab in the query, so a
+             *     change an admin makes to a tab leaves the view as it was saved.
+             */
+            params: {
+                [key: string]: string;
+            };
+            /**
+             * @description The tabs the page at `path` shows (`ResolvedPage.submenu`), read from
+             *     the layout as it is now: a client shows the view among them. `null`
+             *     when that page shows none or is gone.
+             */
+            submenu: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SavedViewChange: {
+            name?: string | null;
+            /** @description Replaces what the view sets. */
+            params?: {
+                [key: string]: string;
+            } | null;
+        };
+        /**
+         * @description The acting profile's views, every section's, in the order it saved
+         *     them: at most [`MAX_SAVED_VIEWS`].
+         */
+        SavedViews: {
+            items: components["schemas"]["SavedView"][];
+        };
         /**
          * @description A screen a block, or a part of its frame, can be hidden on: the web's
          *     three widths (phone below `sm`, tablet, desktop from `lg`), and the
@@ -12188,6 +12343,15 @@ export interface components {
             gap_hidden_on?: components["schemas"]["Screen"][];
             /** @default null */
             guest_layout?: components["schemas"]["GuestLayoutOverride"] | null;
+        };
+        /** @description One of a section's views of a list (`ResolvedBlock::section_views`). */
+        SectionView: {
+            /** @description The tab's path: `/discussions/popular`. */
+            path: string;
+            /** @description What the view's list sets of the params the address may change. */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * @description Who an item with the audience `selected` is shown to, as its author
@@ -12983,6 +13147,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13030,6 +13209,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13077,6 +13271,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13124,6 +13333,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -13171,6 +13395,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -13218,6 +13457,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -13265,6 +13519,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13312,6 +13581,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -13359,6 +13643,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -13406,6 +13705,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13453,6 +13767,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -13500,6 +13829,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -13547,6 +13891,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -13594,6 +13953,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -13641,6 +14015,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13688,6 +14077,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -13735,6 +14139,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -13782,6 +14201,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -13829,6 +14263,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -13876,6 +14325,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -13923,6 +14387,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -13970,6 +14449,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -14017,6 +14511,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -14064,6 +14573,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -14111,6 +14635,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -14158,6 +14697,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -14205,6 +14759,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -14252,6 +14821,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14299,6 +14883,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         PostsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -14346,6 +14945,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -14393,6 +15007,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14440,6 +15069,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -14487,6 +15131,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -14534,6 +15193,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -14581,6 +15255,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -14628,6 +15317,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -14675,6 +15379,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -14722,6 +15441,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -14769,6 +15503,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -14816,6 +15565,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -14863,6 +15627,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -14910,6 +15689,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -14957,6 +15751,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -15004,6 +15813,21 @@ export interface components {
              *     one the page's path already gives it.
              */
             address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {
@@ -15446,6 +16270,24 @@ export interface components {
              *     like `getActivity`'s answer). Absent on tombstones.
              */
             data: components["schemas"]["ResolvedPage"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
+        /** @description The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile. */
+        SavedViewsChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "saved_views";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["SavedViews"] | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
@@ -20292,6 +21134,156 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /** @description `permission_denied` or `two_factor_required`. */
             403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createListTab: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewListTab"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTab"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `uri_taken`: a page has that path. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeListTab: {
+        parameters: {
+            query: {
+                /** @description The tab's path: `/discussions/popular`. */
+                path: string;
+            };
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `not_found`: the page shows no such tab. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateListTab: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTabChange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTab"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `not_found`: the page shows no such tab. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -31233,6 +32225,162 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSavedViews: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViews"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSavedView"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `saved_views_full`: the profile keeps as many as it may. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewChange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

@@ -15,6 +15,7 @@ import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
 import type { MenuEntry } from '../ui/menu';
+import { hasViews, menusWhen, PersonalTabs, useViews, ViewChanges, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
@@ -116,15 +117,24 @@ function toHeaderActions(header: Header): HeaderAction[] {
     return out;
 }
 
-export function PageHeader(props: { header: Header }): JSX.Element {
+/** `list`, the page's list that shows as views: its Filter and Display end the tabs' row, and what changed sits under it. */
+export function PageHeader(props: { header: Header; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void }): JSX.Element {
     const location = useLocation();
+    const listed = () => hasViews(props.list);
+    const views = useViews(
+        () => props.list ?? { kind: '' },
+        () => location.pathname,
+        { search: () => location.search, submenu: () => props.submenu, refresh: (then?: () => void) => (props.refresh ? props.refresh(then) : then?.()) },
+    );
     const title = () => labelFor(props.header.title, props.header.title_key);
     const coverSrc = () => props.header.cover_image ?? branding()?.images?.cover ?? null;
     const coverHidden = () => props.header.cover_hidden_on?.join(' ') || undefined;
     const titleHidden = () => props.header.title_hidden_on?.join(' ') || undefined;
     const crumbs = () => props.header.breadcrumbs ?? [];
     const tabs = () => props.header.tabs ?? [];
-    const current = () => currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/'));
+    const menus = menusWhen(() => listed() && views.admin());
+    // On one of the member's own views, that tab is the page and none of the section's is.
+    const current = () => (listed() && views.here().id ? null : currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/')));
     const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(props.header), props.header.actions_max_visible ?? 3));
 
     const overflowEntries = (): MenuEntry[] =>
@@ -265,7 +275,7 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                 </div>
             </Show>
 
-            <Show when={tabs().length > 0}>
+            <Show when={tabs().length > 0 || listed()}>
                 <nav
                     class="page-head-tabs"
                     data-ui="page-header-tabs"
@@ -277,12 +287,14 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                     aria-label={title() || t('web.page.sections')}
                 >
                     <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={props.header.tabs_size}>
-                        <For each={tabs()}>
-                            {(item: MenuItem) => {
-                                const href = () => hrefOf(item) ?? '/';
-                                const ext = () => isExternal(item);
-                                return (
+                        {/* Keyed by where a tab goes: the page read again (a tab renamed) keeps its tabs, and focus on one. */}
+                        <For each={tabs()} keyed={(item: MenuItem) => `${item.id}:${hrefOf(item) ?? ''}`}>
+                            {(item: () => MenuItem) => {
+                                const href = () => hrefOf(item()) ?? '/';
+                                const ext = () => isExternal(item());
+                                const tab = (p: JSX.HTMLAttributes<HTMLAnchorElement> = {}) => (
                                     <a
+                                        {...p}
                                         href={href()}
                                         class="u-tab"
                                         aria-current={current() === href() ? 'page' : undefined}
@@ -290,14 +302,34 @@ export function PageHeader(props: { header: Header }): JSX.Element {
                                         target={ext() ? '_blank' : undefined}
                                         rel={ext() ? 'noopener noreferrer' : undefined}
                                     >
-                                        <Show when={item.icon}>{(name) => <Icon name={name()} />}</Show>
-                                        <span>{labelOf(item)}</span>
+                                        <Show when={item().icon}>{(name) => <Icon name={name()} />}</Show>
+                                        <span>{labelOf(item())}</span>
                                     </a>
+                                );
+                                // An admin's tab of the list has a menu that changes it for everyone, once its code is in.
+                                return (
+                                    <Show when={views.admin() && views.isTab(href()) ? menus() : null} fallback={tab()}>
+                                        {(m) => {
+                                            const Tab = m().SectionTab;
+                                            return <Tab views={views} path={href()} name={labelOf(item())} first={tabs()[0]?.id === item().id} render={tab} />;
+                                        }}
+                                    </Show>
                                 );
                             }}
                         </For>
+                        <Show when={listed()}>
+                            <PersonalTabs views={views} />
+                        </Show>
                     </div>
+                    <Show when={listed()}>
+                        <div class="page-head-tabs-end">
+                            <ViewTools views={views} />
+                        </div>
+                    </Show>
                 </nav>
+            </Show>
+            <Show when={listed()}>
+                <ViewChanges views={views} />
             </Show>
         </header>
     );

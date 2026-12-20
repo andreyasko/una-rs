@@ -28,6 +28,11 @@ export type Block = {
     target?: string | null;
     /** The params the page's address sets on it (`sort`, `category`): what the list offers as chips. */
     address?: string[];
+    /** What the page's own view sets of `address`, and the section's views of the list (lists/views.tsx). */
+    preset?: Record<string, unknown>;
+    views?: { path: string; params: Record<string, unknown> }[];
+    /** The page's header shows the list's views, so the list draws no bar of its own. */
+    hosted?: boolean;
     compact?: boolean;
     full?: boolean;
 };

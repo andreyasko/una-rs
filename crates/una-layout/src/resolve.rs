@@ -98,6 +98,26 @@ pub struct ResolvedBlock {
     /// one the page's path already gives it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub address: Vec<String>,
+    /// What the block itself sets of the params in `address` (Popular's
+    /// `sort` and `period`): the view the page is, which a changed list is
+    /// told apart from and reset to.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub preset: BTreeMap<String, Value>,
+    /// The section's views of this list: each tab whose page holds the same
+    /// list, with what that list sets of the params in `address`. A list
+    /// changed until it is one of them is that view, at its path. (Not
+    /// `views`: a held page's version leaves every `views` out, as a count.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub section_views: Vec<SectionView>,
+}
+
+/// One of a section's views of a list (`ResolvedBlock::section_views`).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct SectionView {
+    /// The tab's path: `/discussions/popular`.
+    pub path: String,
+    /// What the view's list sets of the params the address may change.
+    pub params: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -631,6 +651,8 @@ async fn resolve(
     } else {
         resolve_header(&state, &cache, &viewer, query.platform, &page)
     };
+    let mut cells = cells;
+    point_views(&cache, &mut cells, header.as_ref());
     let up = item_up(&state, &cache, &roles, &cells).await?;
     let resolved = ResolvedPage {
         id: page.id,
@@ -828,6 +850,8 @@ async fn fill(
         design: row.design.clone(),
         target: None,
         address: Vec::new(),
+        preset: BTreeMap::new(),
+        section_views: Vec::new(),
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -864,6 +888,7 @@ async fn fill(
             from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
             if row.url_overrides {
                 block.address = address(spec, &with_path);
+                block.preset = only(&with_path.params, &block.address);
             }
             let params = with_query(spec, row.url_overrides, with_path, asked);
             let url = spec
@@ -959,6 +984,104 @@ fn address(spec: &BlockSpec, filled: &Filled) -> Vec<String> {
         })
         .map(|name| (*name).to_owned())
         .collect()
+}
+
+/// The params the address may set on the list of the section page at
+/// `path` (its first list whose `url_overrides` is on); none when the path
+/// is no such page, or one about something (`/people/{id}`).
+pub(crate) fn list_at(state: &AppState, path: &str) -> Option<ListAt> {
+    let cache = state.ext::<LayoutCache>();
+    let pages = cache.pages();
+    let (page, captured) = find_page(&pages, &segments(path)?)?;
+    if !captured.is_empty() {
+        return None;
+    }
+    let address = cache.blocks(page.id).iter().find_map(|row| {
+        let Some(Kind::Data(spec)) = row.url_overrides.then(|| kind(state, &row.kind)).flatten()
+        else {
+            return None;
+        };
+        (!spec.address.is_empty()).then(|| spec.address.iter().map(|n| (*n).to_owned()).collect())
+    })?;
+    Some(ListAt {
+        page: page.id,
+        address,
+        submenu: effective_submenu(&cache, &page),
+    })
+}
+
+/// The list a page's address changes ([`list_at`]): what the address may set, and the tabs the page shows.
+pub(crate) struct ListAt {
+    pub page: Id,
+    pub address: Vec<String>,
+    pub submenu: Option<String>,
+}
+
+/// The submenu a page shows as tabs: its own, else its section's, unless its header hides them.
+fn effective_submenu(cache: &LayoutCache, page: &PageRow) -> Option<String> {
+    if page.design.header.submenu_disabled {
+        return None;
+    }
+    page.submenu.clone().or_else(|| {
+        page.section
+            .as_deref()
+            .and_then(|s| cache.page_section(s))
+            .and_then(|s| s.submenu.clone())
+    })
+}
+
+/// The values of `params` named in `names`.
+fn only(params: &serde_json::Map<String, Value>, names: &[String]) -> BTreeMap<String, Value> {
+    names
+        .iter()
+        .filter_map(|name| Some((name.clone(), params.get(name)?.clone())))
+        .collect()
+}
+
+/// Fills in each list's `section_views` from the page's tabs: a tab is a view of the
+/// list when its page holds a list of the same kind that the address may
+/// change. Read from the layout in memory, so it costs no query.
+fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&ResolvedPageHeader>) {
+    let Some(header) = header else {
+        return;
+    };
+    let pages = cache.pages();
+    let tabs: Vec<(&str, Vec<BlockRow>)> = header
+        .tabs
+        .iter()
+        .filter_map(|tab| {
+            let Target::Route { path } = &tab.link.target else {
+                return None;
+            };
+            // A tab with a query (Groups' `?show=mine`) is a page's filter, not a view of its own.
+            if path.contains('?') {
+                return None;
+            }
+            let (page, _) = find_page(&pages, &segments(path)?)?;
+            Some((path.as_str(), cache.blocks(page.id)))
+        })
+        .collect();
+    for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+        if block.address.is_empty() {
+            continue;
+        }
+        block.section_views = tabs
+            .iter()
+            .filter_map(|(path, rows)| {
+                let row = rows
+                    .iter()
+                    .find(|row| row.kind == block.kind && row.url_overrides)?;
+                let params = match &row.params {
+                    Value::Object(map) => only(map, &block.address),
+                    _ => BTreeMap::new(),
+                };
+                Some(SectionView {
+                    path: (*path).to_owned(),
+                    params,
+                })
+            })
+            .collect();
+    }
 }
 
 /// A parameter written as `"{name}"` takes the path segment `name`, so a
@@ -1434,13 +1557,7 @@ fn resolve_header(
 ) -> (Option<String>, Option<ResolvedPageHeader>) {
     let sec = page.section.as_deref().and_then(|s| cache.page_section(s));
     let ph = &page.design.header;
-    let effective_submenu = (!ph.submenu_disabled)
-        .then(|| {
-            page.submenu
-                .clone()
-                .or_else(|| sec.as_ref().and_then(|s| s.submenu.clone()))
-        })
-        .flatten();
+    let effective_submenu = effective_submenu(cache, page);
     let configured = sec.is_some()
         || effective_submenu.is_some()
         || page.actions_menu.is_some()

@@ -18,7 +18,9 @@ mod forms;
 pub mod model;
 mod navigation;
 mod resolve;
+mod saved;
 mod splash;
+mod tabs;
 mod views;
 
 use serde::{Deserialize, Serialize};
@@ -76,6 +78,11 @@ impl Module for LayoutModule {
             views::PAGE,
             "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about.",
         ));
+        // A member's own views of the lists (saved.rs).
+        r.sync_type(una_kernel::PayloadSpec::of::<saved::SavedViews>(
+            saved::SAVED_VIEWS,
+            "The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile.",
+        ));
         r.install(|state: AppState| async move {
             views::install(&state);
             Ok(())
@@ -116,6 +123,8 @@ impl Module for LayoutModule {
                 .merge(resolve::routes())
                 .merge(forms::routes())
                 .merge(navigation::routes())
+                .merge(saved::routes())
+                .merge(tabs::routes())
                 .merge(admin::routes()),
         );
     }

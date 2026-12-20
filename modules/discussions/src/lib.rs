@@ -183,7 +183,7 @@ fn blocks(r: &mut Registrar<'_>) {
             "/discussions",
             true,
         )
-        .address_params(&["sort", "category"]),
+        .address_params(&["sort", "category", "filter", "period"]),
     );
     r.block(
         BlockSpec::new::<ItemParams>(

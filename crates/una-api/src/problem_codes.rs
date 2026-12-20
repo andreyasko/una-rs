@@ -140,6 +140,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "requests_closed",
     "required_by",
     "revision_conflict",
+    "saved_views_full",
     "revision_digest_mismatch",
     "revision_not_draft",
     "revision_not_published",

@@ -28,6 +28,7 @@ import { BLOCKS, SPLASH } from '../blocks/registry';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
 import { UpBar } from '../blocks/parts';
+import { hasViews, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
@@ -209,6 +210,13 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const width = () => resolveWidth(props.page.design, effectiveLayout());
     const fullMain = () => effectiveLayout() === 'single';
 
+    // The page's list that shows as views (lists/views.tsx): the header draws its Filter and Display and its changes.
+    // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
+    const hostedOf = () => mainBlocks().find((b) => 'address' in b && hasViews({ kind: b.kind, address: b.address }));
+    const viewsList = (): ViewsBlock | undefined => {
+        const b = hostedOf();
+        return b && 'address' in b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views } : undefined;
+    };
     const header = createMemo(() => (!props.page.splash ? (props.page.header ?? null) : null), {
         equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     });
@@ -222,7 +230,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
             data-pad-hidden={padHidden()}
             data-gap-hidden={gapHidden()}
         >
-            <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
+            <Show when={header()}>{(h) => <PageHeader header={h()} list={viewsList()} submenu={props.page.submenu} />}</Show>
             <Show when={!props.page.splash && props.page.up?.length ? props.page.up : null}>{(up) => <UpBar up={up()} />}</Show>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
             <Show
@@ -236,7 +244,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
                         </Show>
                         <div class="layout-main">
                             <For each={effectiveLayout() === 'single' ? props.page.cells.flatMap((c) => c.blocks) : mainBlocks()}>
-                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} full={fullMain()} />}
+                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} full={fullMain()} hosted={!!header() && b === hostedOf()} />}
                             </For>
                         </div>
                         <Show when={(effectiveLayout() === 'sidebar_left' || effectiveLayout() === 'sidebar_right') && sideBlocks().length}>
@@ -264,7 +272,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
 /** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
-function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; compact?: boolean }): JSX.Element {
+function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; compact?: boolean; hosted?: boolean }): JSX.Element {
     const location = useLocation();
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
@@ -273,7 +281,10 @@ function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; comp
     const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
     const target = 'target' in props.block ? props.block.target : undefined;
     const address = 'address' in props.block ? props.block.address : undefined;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    const preset = 'preset' in props.block ? props.block.preset : undefined;
+    const views = 'section_views' in props.block ? props.block.section_views : undefined;
+    const hosted = !!props.hosted;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, preset, views, hosted, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

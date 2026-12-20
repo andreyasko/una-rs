@@ -626,7 +626,7 @@ async fn write_blocks(
     Ok(())
 }
 
-async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
+pub(crate) async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     let page = sqlx::query!(
         r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to,
                   section, submenu, actions_menu, icon, cover_media_id AS "cover_media_id: Id", design
@@ -1061,7 +1061,7 @@ pub async fn insert_menu_item(
     insert_link(conn, id, menu, None, position, link).await
 }
 
-async fn insert_link(
+pub(crate) async fn insert_link(
     conn: &mut PgConnection,
     id: Id,
     menu: &str,

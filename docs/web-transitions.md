@@ -280,6 +280,14 @@ never does.
   marked at once and the rows are replaced in place, as a filter's are
   (`app/transition.ts`, `go`). A crossfade of the whole list on every
   press read as a page load.
+- **Saving a list's view: none for one's own, at most one for everyone.**
+  A member's saved view is the same page under another address, so it
+  swaps in place like a filter. A tab saved for everyone is a new page,
+  reached by replacing the address, so it runs at most one transition, the
+  same one any move between a section's tabs gets. Renaming or removing a
+  tab reads the page again and runs none. The browser check covers all
+  three (`scripts/e2e-transitions.mjs`; the for-everyone part runs as the
+  owner, in the whole run).
 - **An item's Back bar**: the transition back, as the browser's Back
   (`app/back.ts` goes back in history past the item's own `#fragment`
   moves); opened from outside the app, its link to the nearest place runs

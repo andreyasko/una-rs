@@ -245,6 +245,9 @@ pub(crate) struct PageHeaderView {
     pub(crate) tabs_size: String,
     pub(crate) actions: Vec<HeaderActionView>,
     pub(crate) search_scope: Option<String>,
+    /// The page's list shows as views: Filter and Display end the tabs' row
+    /// (`hosted_list`, as web/src/lists/views.tsx).
+    pub(crate) views: bool,
 }
 
 /// A block as its template gets it: the kind, the title in words (the
@@ -267,6 +270,8 @@ pub(crate) struct BlockView<'a> {
     /// In a side column, where a list draws its narrow rows (as the app's
     /// `compact`, web/src/pages/resolved.tsx).
     pub(crate) compact: bool,
+    /// The page's header shows this list's views, so it draws no bar of its own.
+    pub(crate) hosted: bool,
 }
 
 /// The templates, ready to render. Made once per process.

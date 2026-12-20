@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\" FROM menu_items\n           WHERE menu = $1 AND parent_id IS NULL AND target->>'type' = 'route' AND target->>'path' = $2\n             AND (enabled OR NOT $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "menu_items",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8907c68e888a691e6f66b80434a3b017a859b0658362700b73eeb7a0b9a2b7ea"
+}

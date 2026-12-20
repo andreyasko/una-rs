@@ -15,6 +15,33 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a section's tabs from its list. `createListTab`, `updateListTab` and
+  `removeListTab` (`/admin/layout/tabs`, Studio's `studio.structure`) save
+  what a list shows as a tab of its section for everyone (a copy of the
+  page at `path` with the list's `params`, at the section's path and `slug`,
+  after the submenu's other tabs; `409 uri_taken` when a page has that
+  path), rename a tab or change what its list shows, and turn a tab's item
+  off, keeping its page; a section's first tab isn't removed. `422
+  invalid_input` names `path` (`no_list`, `no_tabs`, `first_tab`), `slug`,
+  `name` (neither a name nor params to change) or `params`
+  (`not_in_address`).
+- New: saved views. `listSavedViews`, `createSavedView`, `updateSavedView`
+  and `deleteSavedView` (`/me/saved-views`) keep a member's own views of a
+  section's list: a name, the section page's `path` it was saved on and the
+  `params` the list shows in it, a value (empty for none) for each param the
+  page's list lets the address set (`ResolvedBlock.address`), checked when
+  saved (`422 invalid_input`). A client opens one at the section's tab nearest
+  to it, so an admin's change to a tab leaves it as saved. `submenu` names the
+  tabs it shows among, read from the layout as it is now. A profile keeps at
+  most 50 (`409 saved_views_full`). Clients hold them in the change stream as
+  `saved_views`, named by the acting profile.
+- New: `ResolvedBlock.preset`, what the block itself sets of the params in
+  its `address` (the view its page is), and `ResolvedBlock.section_views`,
+  each of the section's tabs whose page holds the same list, with its path
+  and what it sets, so a client can tell a changed list from its view and
+  show a change that makes it another tab's view as that tab. The
+  discussions list's address may now set `filter` and `period` as well as
+  `sort` and `category`, so `/discussions/unanswered?filter=` is All.
 - New: a page's address can change a block's settings. A block saved with
   `url_overrides` (`BlockInput`) takes the values of `resolvePage`'s query
   string over its own for the settings its kind lets the address set (a

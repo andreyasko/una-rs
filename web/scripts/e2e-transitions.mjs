@@ -113,7 +113,7 @@ const median = (xs) => {
 };
 
 export async function transitionChecks(ctx) {
-    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, me, other, transitionChunk, alone } = ctx;
+    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, typeText, nextCode, media, errors, logs, me, other, transitionChunk, alone } = ctx;
     const S = 'transitions';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const form = new FormData();
@@ -493,17 +493,157 @@ export async function transitionChecks(ctx) {
         check(S, 'with reduced motion no transition runs', still.every((r) => r.opened.vts.length === 0 && r.back.vts.length === 0), still.map((r) => [r.opened.vts.length, r.back.vts.length]));
         check(S, 'focus after the item opens and after Back is where it is without transitions', first.opened.focus === still[0].opened.focus && first.back.focus === still[0].back.focus, { with: [first.opened.focus, first.back.focus], without: [still[0].opened.focus, still[0].back.focus] });
 
-        // ---------- The discussions list's order, a link in the address: no transition (data-vt-skip) ----------
+        // ---------- The discussions list's views (docs/list-navigation.md): a change swaps in place, no transition ----------
         await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
-        await ready('/discussions', '[data-ui="list-order"] a[aria-current="true"]');
-        const order = (s) => `[data-ui="list-order"] a[href$="sort=${s}"]`;
-        await js(`window.__sortNav = document.querySelector('[data-ui="list-order"]')`);
-        await clickOn(order('recent'));
-        const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${order('recent')}')?.getAttribute('aria-current') === 'true'`, 8000);
+        await ready('/discussions', '[data-ui="list-display-trigger"]');
+        const choice = (name, value) => `.list-views-facet[data-name="${name}"] [data-ui="list-views-choice"][data-value="${value}"]`;
+        await js(`window.__tabsNav = document.querySelector('[data-ui="page-header-tabs"]')`);
+        await clickOn('[data-ui="list-display-trigger"]');
+        await until(`document.querySelector('${choice('sort', 'recent')}')`, 8000);
+        await clickOn(choice('sort', 'recent'));
+        const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${choice('sort', 'recent')}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-views-change"]')`, 8000);
         await sleep(450);
         const sorted = await records();
-        const kept = await js(`document.querySelector('[data-ui="list-order"]') === window.__sortNav`);
-        check(S, 'an order chip puts its order in the address and marks it, the list redrawn in place: no transition, the chips the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
+        const kept = await js(`document.querySelector('[data-ui="page-header-tabs"]') === window.__tabsNav`);
+        check(S, 'Display puts the order in the address, marks it and shows the change under the tabs, the list redrawn in place: no transition, the tabs the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
+        // A change that makes the list another tab's view is that tab, at its path, still in place.
+        await clickOn(choice('sort', 'top'));
+        await until(`location.search === '?sort=top'`, 8000);
+        await key('Escape');
+        await clickOn('[data-ui="list-filter-trigger"]');
+        await until(`document.querySelector('${choice('period', 'month')}')`, 8000);
+        await js(`window.__vts.length = 0`);
+        await clickOn(choice('period', 'month'));
+        const onPopular = await until(`location.pathname === '/discussions/popular' && location.search === '' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions/popular' && !document.querySelector('[data-ui="list-views-change"]')`, 8000);
+        await sleep(450);
+        const moved = await records();
+        check(S, 'Top and Past month on All is Popular, at its path and its tab, with no change shown and no transition', onPopular && moved.length === 0, { onPopular, vts: moved.map((v) => v.vt) });
+        await key('Escape');
+
+        // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;
+        // it opens again from another tab, and its menu (Shift+F10 on the tab) deletes it, the list left as it was.
+        await clickOn('[data-ui="list-filter-trigger"]');
+        await until(`document.querySelector('${choice('period', 'year')}')`, 8000);
+        await clickOn(choice('period', 'year'));
+        await until(`location.search === '?period=year'`, 8000);
+        await key('Escape');
+        await clickOn('[data-ui="list-views-save"]');
+        await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
+        await send('Input.insertText', { text: 'Top this year' });
+        await js(`window.__vts.length = 0`);
+        await key('Enter');
+        const mine = `[data-ui="page-tab"][data-saved-view]`;
+        const saved = await until(`(() => { const t = document.querySelector('${mine}'); return t && t.textContent === 'Top this year' && t.getAttribute('aria-current') === 'page' && location.pathname === '/discussions/popular' && new URLSearchParams(location.search).get('period') === 'year' && new URLSearchParams(location.search).get('v') === t.dataset.savedView && !document.querySelector('[data-ui="list-views-change"]') && !document.querySelector('[data-ui="page-tab"]:not([data-saved-view])[aria-current]') ? t.dataset.savedView : null; })()`, 8000);
+        await sleep(450);
+        const savedVts = await records();
+        check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown and no transition', !!saved && savedVts.length === 0, { saved, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
+        // On Popular, the page it opens on: the address changes, the page doesn't.
+        await ready('/discussions/popular', mine);
+        // Its menu is the menus' code, loaded once the page is idle; until then the tab is a link alone.
+        await until(`document.querySelector('${mine}[data-menu]')`, 8000);
+        // Opened from the keyboard, the tab keeps focus: the row isn't drawn again when the address changes.
+        await js(`document.querySelector('${mine}').focus()`);
+        await key('Enter');
+        const reopened = await until(`document.querySelector('${mine}')?.getAttribute('aria-current') === 'page' && new URLSearchParams(location.search).get('period') === 'year' && document.activeElement === document.querySelector('${mine}')`, 8000);
+        // On touch, a long press on it opens its menu.
+        await viewport(390, 844);
+        await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+        await sleep(300);
+        const tabAt = await js(`(() => { const t = document.querySelector('${mine}'); t.scrollIntoView({ block: 'center', inline: 'center' }); const r = t.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tabAt[0], y: tabAt[1] }] });
+        await sleep(750);
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const pressed = await until(`document.querySelector('[data-ui="context-menu"] [role="menuitem"]') && new URLSearchParams(location.search).get('period') === 'year'`, 4000);
+        await key('Escape');
+        await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await viewport(1280, 800);
+        check(S, 'on touch a long press on a saved tab opens its menu', pressed, tabAt);
+        await until(`!document.querySelector('[data-ui="context-menu"] [role="menuitem"]')`, 4000);
+        await js(`document.querySelector('${mine}').focus()`);
+        await key('F10', { shift: true });
+        await until(`document.querySelector('[role="menuitem"]')`, 8000);
+        const menu = await js(`[...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent.trim()).join('|')`);
+        await js(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => /Delete/.test(m.textContent)).focus()`);
+        await key('Enter');
+        await until(`document.querySelector('[data-ui="list-views-dialog-confirm"]')`, 8000);
+        await clickOn('[data-ui="list-views-dialog-confirm"]');
+        const gone = await until(`!document.querySelector('${mine}') && document.activeElement?.dataset.ui === 'list-filter-trigger'`, 8000);
+        const left = await api('GET', '/me/saved-views', undefined, me.token);
+        check(S, 'the saved tab opens again from its page’s own tab, keeping focus, and its menu deletes it, focus on Filter', !!reopened && /Rename/.test(menu || '') && gone && left.items.length === 0, { reopened, menu, gone, left: left.items.length });
+
+        // ---------- An admin's tab for everyone (docs/list-navigation.md): saved from the list, taken away from its menu ----------
+        // As the owner, as the whole run has it (a member alone, E2E_ONLY=transitions, has no such choice).
+        const whoami = await api('GET', '/me', undefined, me.token);
+        const confirmIt = async () => {
+            if (!(await until(`document.querySelector('[data-ui="confirm-form"]') && document.activeElement?.getAttribute('name') === 'password'`, 3000))) return;
+            await typeText(me.password);
+            await js(`document.querySelector('[data-ui="confirm-form"] input[name=code]').focus()`);
+            await typeText(await nextCode(me));
+            await key('Enter');
+        };
+        if (whoami.permissions.includes('studio.structure') && whoami.account.two_factor) {
+            // Its own path each run: a removed tab's page stays, so a second run's would be taken.
+            const stamp = Date.now().toString(36);
+            const path = `/discussions/best-${stamp}`;
+            const tab = `[data-ui="page-tab"][href="${path}"]`;
+            // What a guest is served as HTML, read once before so a stale copy would show.
+            const guestHtml = () => fetch(API.replace(/\/api\/v1$/, '') + '/discussions', { headers: { accept: 'text/html' } }).then((r) => r.text());
+            await guestHtml();
+            await ready('/discussions/popular?period=year', '[data-ui="list-views-save"]');
+            await clickOn('[data-ui="list-views-save"]');
+            await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
+            await send('Input.insertText', { text: `Best ${stamp}` });
+            await clickOn('[data-ui="list-views-for"][data-value="everyone"]');
+            const slug = await until(`document.querySelector('[data-ui="list-views-slug"]')?.value === 'best-${stamp}' && !document.querySelector('[data-ui="two-factor-notice"]')`, 4000);
+            await js(`window.__vts.length = 0`);
+            await clickOn('[data-ui="list-views-dialog-confirm"]');
+            // A change for everyone asks the session to confirm it's the owner first, as Studio's do.
+            await confirmIt();
+            const made = await until(`location.pathname === '${path}' && document.querySelector('${tab}')?.getAttribute('aria-current') === 'page' && !document.querySelector('[data-ui="list-views-change"]') && !document.querySelector('[data-ui="page-tab"][data-saved-view]')`, 10000);
+            await sleep(450);
+            const madeVts = await records();
+            const guest = await fetch(`${API}/layout/resolve?path=/discussions`).then((r) => r.json());
+            const forGuests = (guest.header?.tabs ?? []).some((t) => t.target?.path === path) && (await guestHtml()).includes(`href="${path}"`);
+            check(S, 'an admin saves the list as a tab for everyone: it opens, current, in at most one transition, and guests see it among the section’s tabs, as HTML too', !!slug && !!made && forGuests && madeVts.length <= 1 && madeVts.every((v) => v.ready === 'ok'), { slug, made, at: await js('location.pathname + location.search'), forGuests, vts: madeVts.map((v) => ({ vt: v.vt, ready: v.ready })) });
+            const menuOf = async () => {
+                await until(`document.querySelector('${tab}[data-menu]')`, 8000);
+                await js(`document.querySelector('${tab}').focus()`);
+                await key('F10', { shift: true });
+                await until(`document.querySelector('[role="menuitem"]')`, 8000);
+                return js(`[...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent.trim()).join('|')`);
+            };
+            const pick = async (what) => {
+                await js(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => ${what}.test(m.textContent)).focus()`);
+                await key('Enter');
+            };
+            // The first tab is renamed, never taken away.
+            await js(`document.querySelector('[data-ui="page-tab"]').focus()`);
+            await key('F10', { shift: true });
+            await until(`document.querySelector('[role="menuitem"]')`, 8000);
+            const firstMenu = await js(`[...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent.trim()).join('|')`);
+            await key('Escape');
+            await until(`!document.querySelector('[role="menuitem"]')`, 4000);
+            // Renamed from its menu, the tab and the guests' HTML say the new name, and focus stays on it.
+            const tabMenu = await menuOf();
+            await pick('/Rename/');
+            await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
+            await js(`document.activeElement.select()`);
+            await send('Input.insertText', { text: `Top ${stamp}` });
+            await key('Enter');
+            await confirmIt();
+            const renamed = await until(`document.querySelector('${tab}')?.textContent === 'Top ${stamp}' && document.activeElement === document.querySelector('${tab}')`, 10000);
+            const renamedForGuests = (await guestHtml()).includes(`Top ${stamp}`);
+            check(S, 'an admin renames a tab for everyone from its menu, focus kept on it, the first tab offering no Remove', /Rename/.test(firstMenu || '') && !/Remove/.test(firstMenu || '') && /Remove/.test(tabMenu || '') && !!renamed && renamedForGuests, { firstMenu, tabMenu, renamed, renamedForGuests, text: await js(`document.querySelector('${tab}')?.textContent`), focused: await js(`document.activeElement?.outerHTML.slice(0, 120)`) });
+            await menuOf();
+            await pick('/Remove/');
+            await until(`document.querySelector('[data-ui="list-views-dialog-confirm"]:not([disabled])')`, 8000);
+            await clickOn('[data-ui="list-views-dialog-confirm"]');
+            await confirmIt();
+            const removed = await until(`!document.querySelector('${tab}') && document.activeElement?.dataset.ui === 'list-filter-trigger'`, 10000);
+            const still = await fetch(`${API}/layout/resolve?path=${path}`).then((r) => r.status);
+            const goneForGuests = !(await guestHtml()).includes(`href="${path}"`);
+            check(S, 'its menu takes the tab away for everyone, focus on Filter, gone from the guests’ HTML, and its address still opens', !!removed && still === 200 && goneForGuests, { removed, still, goneForGuests });
+        }
 
         // ---------- An item's Back (docs/list-navigation.md): past its own #fragment moves, to the list as it was ----------
         const talk = await api('POST', '/discussions', { title: 'A discussion to go back from', body_html: '<p>Its body.</p>' }, me.token);

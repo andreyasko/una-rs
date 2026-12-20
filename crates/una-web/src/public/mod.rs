@@ -441,6 +441,25 @@ fn render_columns(
     Some(out)
 }
 
+/// Kinds of list that show as views (web/src/lists/views.tsx, `FACETS`).
+const VIEW_KINDS: &[&str] = &["discussions.list"];
+
+/// The list whose views the page's header shows: the main column's first
+/// list of a kind with views whose address the page may change, on a page
+/// with a header. As the app picks it (web/src/pages/resolved.tsx).
+fn hosted_list(resolved: &Value) -> Option<&Value> {
+    resolved.get("header").filter(|h| h.is_object())?;
+    resolved["cells"]
+        .as_array()?
+        .iter()
+        .filter(|cell| !matches!(cell["name"].as_str(), Some("side" | "left" | "right")))
+        .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
+        .find(|block| {
+            VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
+                && block["address"].as_array().is_some_and(|a| !a.is_empty())
+        })
+}
+
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
     let up = render_up(&pages.renderer, resolved);
     let Some(h) = resolved.get("header").filter(|v| v.is_object()) else {
@@ -494,6 +513,7 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),
+        views: hosted_list(resolved).is_some(),
     };
     match words.page_header(&view) {
         Ok(html) => Some(html + &up),
@@ -787,6 +807,7 @@ fn public_blocks<'a>(
                 endpoint: None,
                 address: &Value::Null,
                 compact: false,
+                hosted: false,
             },
         ));
     }
@@ -794,6 +815,7 @@ fn public_blocks<'a>(
         .as_object()
         .is_some_and(|params| !params.is_empty());
     let mut subject_seen = false;
+    let hosted = hosted_list(resolved);
     if let Some(cells) = resolved["cells"].as_array() {
         for cell in cells {
             let cell_name = cell["name"].as_str().unwrap_or("main");
@@ -832,6 +854,7 @@ fn public_blocks<'a>(
                         endpoint: block["endpoint"].as_str(),
                         address: &block["address"],
                         compact: false,
+                        hosted: hosted.is_some_and(|h| std::ptr::eq(h, block)),
                     },
                 ));
             }

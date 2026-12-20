@@ -5,6 +5,7 @@ import { t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, profileHref, ScoreStatic, type BlockProps } from './parts';
 import { OrderBar, useMore } from '../lists/controls';
+import { ListBar } from '../lists/bar';
 
 type Data = Schemas['Page_Discussion'];
 type ControlsMod = typeof import('../cards/discussion-controls');
@@ -152,7 +153,9 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                 }
             >
                 <Frame block={props.block} renderer="discussion_list" surface="card">
-                    <OrderBar {...props} />
+                    <Show when={!props.block.hosted}>
+                        <ListBar {...props} fallback={<OrderBar {...props} />} />
+                    </Show>
                     <ul class="discussion-rows" aria-busy={busy() ? 'true' : undefined}>
                         <For each={items()}>
                             {(x) => {

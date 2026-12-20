@@ -86,6 +86,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 endpoint: fixture.block.endpoint.as_deref(),
                 address: &fixture.block.address,
                 compact: fixture.block.compact,
+                hosted: false,
             },
         )
         .unwrap_or_else(|e| panic!("{renderer}: {e:#}"));

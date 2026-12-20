@@ -341,3 +341,24 @@ ul.card-grid:empty { display: none; }
 .block[data-surface='canvas'] > .list-order { padding-inline: 0; padding-block-start: 0; }
 .list-more { display: flex; justify-content: center; padding: var(--space-3); }
 .block:not([data-surface='canvas']) > .list-more { border-block-start: 1px solid var(--line); }
+
+/* A list's views (lists/views.tsx, docs/list-navigation.md): Filter and Display end the tabs' row, a count on Filter
+   says how many filters are on, and what changed sits under the row as chips, each undoing its change, and Reset. */
+.list-views-tools { display: flex; align-items: center; gap: var(--space-1); }
+.list-views-menu { position: relative; }
+.list-views-count { position: absolute; inset-block-start: -4px; inset-inline-end: -4px; min-inline-size: 16px; block-size: 16px; pointer-events: none; }
+.list-views-bar { display: flex; justify-content: flex-end; }
+.list-views-changes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-2); }
+.list-views-change { gap: var(--space-1); }
+.list-views-end { display: flex; gap: var(--space-1); margin-inline-start: auto; }
+/* A saved tab's long press opens its menu, not the system's link preview or a text selection. */
+.u-tab[data-menu] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.list-views-dialog { display: grid; gap: var(--space-4); }
+.list-views-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.list-views-panel { display: grid; gap: var(--space-3); }
+.list-views-facet { display: grid; gap: var(--space-1); }
+.list-views-facet-label { font-size: var(--text-s); color: var(--muted); }
+.list-views-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.list-views-slug { display: flex; align-items: center; gap: var(--space-1); }
+.list-views-slug-root { color: var(--muted); white-space: nowrap; }
+.list-views-slug .ui-input { flex: 1; min-width: 0; }

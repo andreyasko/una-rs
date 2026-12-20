@@ -1,0 +1,429 @@
+/**
+ * The Filter and Display menus of a list's views (`views.tsx`), loaded when one is first pressed: each a popover of
+ * its facets, every facet a row of chips. A chip shows the list with that value at once; the popover stays open, so
+ * several can be changed in a row.
+ */
+import { createSignal, For, merge, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { t } from '../app/i18n';
+import { notify } from '../app/notify';
+import { problemText } from '../app/problems';
+import { navigate } from '../app/router';
+import { me } from '../app/session';
+import { send } from '../app/send';
+import { Prompt } from '../ui/dialog';
+import { ContextArea, ContextMenu, createContextMenu, type MenuEntry } from '../ui/menu';
+import { Popover } from '../ui/popover';
+import { changeSaved, type Facet, type SavedView, type View, type Views } from './views';
+
+function Chips(props: { views: Views; facet: Facet }): JSX.Element {
+    const value = () => props.views.now()[props.facet.name] ?? '';
+    const chip = (v: string, label: string) => (
+        <button
+            type="button"
+            class="button chip mini"
+            aria-pressed={value() === v ? 'true' : 'false'}
+            data-ui="list-views-choice"
+            data-value={v}
+            onClick={() => props.views.show({ [props.facet.name]: v })}
+        >
+            {label}
+        </button>
+    );
+    return (
+        <div class="list-views-facet" role="group" aria-label={props.facet.label} data-name={props.facet.name}>
+            <span class="list-views-facet-label">{props.facet.label}</span>
+            <div class="list-views-chips">
+                <Show when={props.facet.any}>{(any) => chip('', any())}</Show>
+                <For each={props.views.offered(props.facet)}>{(c) => chip(c.value, c.label)}</For>
+            </div>
+        </div>
+    );
+}
+
+export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; label: string; face: JSX.Element }): JSX.Element {
+    const facets = () => (props.which === 'filter' ? props.views.filters() : props.views.displays());
+    return (
+        <Popover title={props.label} label={props.label} tip={props.label} triggerClass="button small ghost icon list-views-menu" ui={`list-${props.which}`} wide openOnMount trigger={props.face}>
+            <div class="list-views-panel">
+                <For each={facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
+            </div>
+        </Popover>
+    );
+}
+
+/** Words for a write that didn't go. */
+const failedWrite = (e: unknown) => notify({ kind: 'error', title: problemText(e) });
+
+/**
+ * Saves what the list shows as one of the member's own views: a name, asked for in a dialog that opens as this mounts
+ * (its button pressed), and the view's tab, opened.
+ */
+export function SaveView(props: { views: Views; label: string }): JSX.Element {
+    const [open, setOpen] = createSignal(true);
+    const [name, setName] = createSignal('');
+    const [busy, setBusy] = createSignal(false);
+    /** An admin's choice: a view of their own, or a tab of the section for everyone. */
+    const [everyone, setEveryone] = createSignal(false);
+    const [slug, setSlug] = createSignal<string | null>(null);
+    const root = () => `/${props.views.here().path.split('/').find(Boolean) ?? ''}/`;
+    /** The tab's path as its name makes it, until the admin types one. */
+    const slugNow = () => slug() ?? slugOf(name());
+    let button: HTMLButtonElement | undefined;
+    const save = async () => {
+        const n = name().trim();
+        if (!n || busy()) return;
+        setBusy(true);
+        try {
+            const { path, params } = props.views.toSave();
+            if (everyone()) {
+                const tab = await send<{ path: string }>('POST', '/admin/layout/tabs', { path, name: n, slug: slugNow(), params });
+                setOpen(false);
+                navigate(tab.path, { replace: true, scroll: false });
+                notify({ kind: 'success', title: t('web.lists.tab.added') });
+                return;
+            }
+            const saved = await send<SavedView>('POST', '/me/saved-views', { path, name: n, params });
+            changeSaved((items) => [...items, saved]);
+            setOpen(false);
+            setName('');
+            navigate(props.views.hrefOf(saved), { replace: true, scroll: false });
+            notify({ kind: 'success', title: t('web.lists.view.saved') });
+        } catch (e) {
+            failedWrite(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    const choice = (value: boolean, label: string) => (
+        <button type="button" class="button chip small" aria-pressed={everyone() === value ? 'true' : 'false'} data-ui="list-views-for" data-value={value ? 'everyone' : 'me'} onClick={() => void setEveryone(value)}>
+            {label}
+        </button>
+    );
+    return (
+        <>
+            <button type="button" class="button ghost mini" data-ui="list-views-save" ref={(el: HTMLButtonElement) => (button = el)} onClick={() => setOpen(true)}>
+                {props.label}
+            </button>
+            <Prompt open={open()} title={t('web.lists.view.save_title')} closeLabel={t('web.close')} finalFocus={button} onDismiss={() => setOpen(false)}>
+                <NameForm name={name()} setName={setName} busy={busy()} confirm={t('web.save')} onConfirm={save} onCancel={() => setOpen(false)} ready={!everyone() || (twoFactor() && /^[a-z0-9-]*[a-z][a-z0-9-]*$/.test(slugNow()))} forEveryone={everyone()}>
+                    <Show when={props.views.admin()}>
+                        <div class="list-views-facet" role="group" aria-label={t('web.lists.view.for')}>
+                            <span class="list-views-facet-label">{t('web.lists.view.for')}</span>
+                            <div class="list-views-chips">
+                                {choice(false, t('web.lists.view.for.me'))}
+                                {choice(true, t('web.lists.view.for.everyone'))}
+                            </div>
+                        </div>
+                        <Show when={everyone()}>
+                            <TwoFactorNotice />
+                            <label class="list-views-facet">
+                                <span class="list-views-facet-label">{t('web.lists.view.slug')}</span>
+                                <span class="list-views-slug">
+                                    <span class="list-views-slug-root" aria-hidden="true">{root()}</span>
+                                    <input class="ui-input" maxlength={40} value={slugNow()} data-ui="list-views-slug" onInput={(e) => setSlug(e.currentTarget.value.toLowerCase())} />
+                                </span>
+                                <small class="muted">{t('web.lists.view.slug.help')}</small>
+                            </label>
+                        </Show>
+                    </Show>
+                </NameForm>
+            </Prompt>
+        </>
+    );
+}
+
+/** Whether the account may change the site's structure now: Studio's writes need two-factor. */
+const twoFactor = () => !!me()?.account.two_factor;
+
+/** What a change for everyone needs first, where the account lacks it. */
+function TwoFactorNotice(): JSX.Element {
+    return (
+        <Show when={!twoFactor()}>
+            <p class="notice warn" role="note" data-ui="two-factor-notice">
+                {t('problem.two_factor_required')}{' '}
+                <a href="/settings/security#two-factor" data-ui="two-factor-set-up">
+                    {t('web.settings.two_factor.set_up')}
+                </a>
+            </p>
+        </Show>
+    );
+}
+
+/** A tab's path from its name: lowercase Latin letters, digits and `-`. */
+const slugOf = (name: string) =>
+    name
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40)
+        .replace(/-+$/, '');
+
+function NameForm(props: { name: string; setName: (v: string) => void; busy: boolean; confirm: string; onConfirm: () => void; onCancel: () => void; children?: JSX.Element; ready?: boolean; forEveryone?: boolean }): JSX.Element {
+    return (
+        <div class="list-views-dialog" data-ui="list-views-dialog">
+            <label class="list-views-facet">
+                <span class="list-views-facet-label">{t('web.lists.view.name')}</span>
+                <input
+                    class="ui-input"
+                    maxlength={40}
+                    value={props.name}
+                    data-ui="list-views-name"
+                    onInput={(e) => props.setName(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') props.onConfirm();
+                    }}
+                />
+            </label>
+            {props.children}
+            <div class="list-views-actions">
+                <button type="button" class="button" data-ui="list-views-dialog-cancel" onClick={() => props.onCancel()}>
+                    {t('web.cancel')}
+                </button>
+                <button type="button" class="button primary" data-ui="list-views-dialog-confirm" data-agent-confirm={props.forEveryone ? '' : undefined} disabled={props.busy || !props.name.trim() || props.ready === false} onClick={() => props.onConfirm()}>
+                    {props.confirm}
+                </button>
+            </div>
+        </div>
+    );
+}
+
+const EditIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+);
+const LinkIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+        <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </svg>
+);
+const CopyIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="9" width="13" height="13" rx="2" />
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+);
+const TrashIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+    </svg>
+);
+
+/**
+ * The member's own views as tabs of the section, each with its menu on a right-click, a long press or Shift+F10:
+ * Rename, Copy link, Duplicate and Delete. They are links like the section's tabs; only the menu is this chunk's.
+ */
+export function PersonalTabs(props: { views: Views }): JSX.Element {
+    const menu = createContextMenu<View>();
+    const [dialog, setDialog] = createSignal<{ kind: 'rename' | 'duplicate' | 'delete'; view: View; opener: HTMLElement | null } | null>(null);
+    const [name, setName] = createSignal('');
+    const [busy, setBusy] = createSignal(false);
+    const entries = (): MenuEntry[] => [
+        { kind: 'action', value: 'rename', label: t('web.lists.view.rename'), icon: EditIcon },
+        { kind: 'separator' },
+        { kind: 'action', value: 'copy', label: t('web.lists.view.copy_link'), icon: LinkIcon },
+        { kind: 'action', value: 'duplicate', label: t('web.lists.view.duplicate'), icon: CopyIcon },
+        { kind: 'separator' },
+        { kind: 'action', value: 'delete', label: t('web.lists.view.delete'), icon: TrashIcon, destructive: true },
+    ];
+    const onAction = async (value: string, v: View) => {
+        if (value === 'copy') {
+            // Its settings alone: `v` names it for its owner only.
+            await navigator.clipboard?.writeText(location.origin + v.link).catch(() => {});
+            notify({ kind: 'success', title: t('web.lists.view.copied') });
+            return;
+        }
+        if (value !== 'rename' && value !== 'duplicate' && value !== 'delete') return;
+        setName(value === 'duplicate' ? t('web.lists.view.copy_name', { name: v.name ?? '' }).slice(0, 40) : (v.name ?? ''));
+        // Once the menu has closed and given focus back to the tab, which the dialog then returns it to.
+        setTimeout(() => setDialog({ kind: value, view: v, opener: document.activeElement as HTMLElement | null }), 0);
+    };
+    const close = () => setDialog(null);
+    /**
+     * Focus after a write: the tabs are drawn again from the new list, so the tab the menu opened on may be gone.
+     * The renamed tab, the copy, or after a delete the Filter button, once the dialog has let go of focus.
+     */
+    const focusAfter = (id: string | null) =>
+        setTimeout(() => {
+            const to = id ? document.querySelector<HTMLElement>(`[data-saved-view="${CSS.escape(id)}"]`) : document.querySelector<HTMLElement>('[data-ui="list-filter-trigger"]');
+            to?.focus();
+        }, 0);
+    const confirm = async () => {
+        const d = dialog();
+        if (!d?.view.id || busy()) return;
+        setBusy(true);
+        try {
+            if (d.kind === 'rename') {
+                const saved = await send<SavedView>('PATCH', `/me/saved-views/${d.view.id}`, { name: name().trim() });
+                changeSaved((items) => items.map((i) => (i.id === saved.id ? saved : i)));
+                close();
+                focusAfter(saved.id);
+                return;
+            } else if (d.kind === 'duplicate') {
+                const saved = await send<SavedView>('POST', '/me/saved-views', { path: d.view.path, name: name().trim(), params: d.view.params });
+                changeSaved((items) => [...items, saved]);
+                close();
+                focusAfter(saved.id);
+                return;
+            } else {
+                await send('DELETE', `/me/saved-views/${d.view.id}`);
+                changeSaved((items) => items.filter((i) => i.id !== d.view.id));
+                // The list stays as it is, at the address the view had: only the tab is gone.
+            }
+            close();
+            focusAfter(null);
+        } catch (e) {
+            failedWrite(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <>
+            <For each={props.views.personal()} keyed={(v) => v.id}>
+                {(v) => (
+                    <ContextArea<View, HTMLAnchorElement>
+                        menu={menu}
+                        payload={v()}
+                        render={(p) => (
+                            <a {...p} href={v().href} class="u-tab" aria-current={props.views.here().id === v().id ? 'page' : undefined} data-ui="page-tab" data-saved-view={v().id} data-menu="">
+                                <span>{v().name}</span>
+                            </a>
+                        )}
+                    />
+                )}
+            </For>
+            <ContextMenu menu={menu} entries={entries} onAction={onAction} pendingLabel={t('web.pending')} />
+            <Show when={dialog()}>
+                {(d) => (
+                    <Prompt
+                        open
+                        title={
+                            d().kind === 'rename'
+                                ? t('web.lists.view.rename_title')
+                                : d().kind === 'duplicate'
+                                  ? t('web.lists.view.duplicate_title', { name: d().view.name ?? '' })
+                                  : t('web.lists.view.delete_title', { name: d().view.name ?? '' })
+                        }
+                        description={d().kind === 'delete' ? t('web.lists.view.delete_help') : undefined}
+                        closeLabel={t('web.close')}
+                        initialFocus={d().kind === 'delete' ? '[data-ui="list-views-dialog-cancel"]' : undefined}
+                        finalFocus={d().opener}
+                        onDismiss={close}
+                    >
+                        <Show
+                            when={d().kind !== 'delete'}
+                            fallback={
+                                <div class="list-views-dialog" data-ui="list-views-dialog">
+                                    <div class="list-views-actions">
+                                        <button type="button" class="button" data-ui="list-views-dialog-cancel" onClick={close}>
+                                            {t('web.cancel')}
+                                        </button>
+                                        <button type="button" class="button danger" data-ui="list-views-dialog-confirm" disabled={busy()} onClick={() => void confirm()}>
+                                            {t('web.lists.view.delete_confirm')}
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        >
+                            <NameForm
+                                name={name()}
+                                setName={setName}
+                                busy={busy()}
+                                confirm={d().kind === 'rename' ? t('web.save') : t('web.lists.view.duplicate_confirm')}
+                                onConfirm={() => void confirm()}
+                                onCancel={close}
+                            />
+                        </Show>
+                    </Prompt>
+                )}
+            </Show>
+        </>
+    );
+}
+
+/**
+ * One of the section's tabs, for an admin: its menu (right-click, a long press or Shift+F10) renames it or takes it
+ * away for everyone. `render` draws the tab as the header does, with what its menu needs.
+ */
+export function SectionTab(props: { views: Views; path: string; name: string; first: boolean; render: (p: JSX.HTMLAttributes<HTMLAnchorElement>) => JSX.Element }): JSX.Element {
+    const menu = createContextMenu<string>();
+    const [dialog, setDialog] = createSignal<{ kind: 'rename' | 'remove'; opener: HTMLElement | null } | null>(null);
+    const [name, setName] = createSignal('');
+    const [busy, setBusy] = createSignal(false);
+    // The first tab is where the section opens: it is renamed, never taken away.
+    const entries = (): MenuEntry[] => [
+        { kind: 'action', value: 'rename', label: t('web.lists.view.rename'), icon: EditIcon },
+        ...(props.first ? [] : ([{ kind: 'separator' }, { kind: 'action', value: 'remove', label: t('web.lists.tab.remove'), icon: TrashIcon, destructive: true }] as MenuEntry[])),
+    ];
+    const onAction = (value: string) => {
+        if (value !== 'rename' && value !== 'remove') return;
+        setName(props.name);
+        setTimeout(() => setDialog({ kind: value, opener: document.activeElement as HTMLElement | null }), 0);
+    };
+    const close = () => setDialog(null);
+    const confirm = async () => {
+        const d = dialog();
+        if (!d || busy()) return;
+        setBusy(true);
+        try {
+            const path = props.path;
+            if (d.kind === 'rename') await send('PATCH', '/admin/layout/tabs', { path, name: name().trim() });
+            else await send('DELETE', `/admin/layout/tabs?path=${encodeURIComponent(path)}`);
+            close();
+            notify({ kind: 'success', title: t(d.kind === 'rename' ? 'web.lists.tab.updated' : 'web.lists.tab.removed') });
+            // The page again, with its tabs as they are now; focus on the renamed tab, or on Filter.
+            props.views.refresh(() => {
+                const to = d.kind === 'rename' ? document.querySelector<HTMLElement>(`[data-ui="page-tab"][href="${CSS.escape(path)}"]`) : null;
+                (to ?? document.querySelector<HTMLElement>('[data-ui="list-filter-trigger"]'))?.focus();
+            });
+        } catch (e) {
+            failedWrite(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <>
+            <ContextArea<string, HTMLAnchorElement> menu={menu} payload={props.path} render={(p) => props.render(merge(p, { 'data-menu': '' }) as JSX.HTMLAttributes<HTMLAnchorElement>)} />
+            <ContextMenu menu={menu} entries={entries} onAction={onAction} pendingLabel={t('web.pending')} />
+            <Show when={dialog()}>
+                {(d) => (
+                    <Prompt
+                        open
+                        title={d().kind === 'rename' ? t('web.lists.tab.rename_title') : t('web.lists.tab.remove_title', { name: props.name })}
+                        description={d().kind === 'remove' ? t('web.lists.tab.remove_help') : undefined}
+                        closeLabel={t('web.close')}
+                        initialFocus={d().kind === 'remove' ? '[data-ui="list-views-dialog-cancel"]' : undefined}
+                        finalFocus={d().opener}
+                        onDismiss={close}
+                    >
+                        <Show
+                            when={d().kind === 'rename'}
+                            fallback={
+                                <div class="list-views-dialog" data-ui="list-views-dialog">
+                                    <TwoFactorNotice />
+                                    <div class="list-views-actions">
+                                        <button type="button" class="button" data-ui="list-views-dialog-cancel" onClick={close}>
+                                            {t('web.cancel')}
+                                        </button>
+                                        <button type="button" class="button danger" data-ui="list-views-dialog-confirm" data-agent-confirm="" disabled={busy() || !twoFactor()} onClick={() => void confirm()}>
+                                            {t('web.lists.tab.remove_confirm')}
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        >
+                            <NameForm name={name()} setName={setName} busy={busy()} confirm={t('web.save')} onConfirm={() => void confirm()} onCancel={close} ready={twoFactor()} forEveryone>
+                                <TwoFactorNotice />
+                            </NameForm>
+                        </Show>
+                    </Prompt>
+                )}
+            </Show>
+        </>
+    );
+}

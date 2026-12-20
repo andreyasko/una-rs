@@ -1,7 +1,7 @@
 <section class="block block-categories" data-kind="discussions.categories">
   <h2 class="block-title">
     "Categories"
-  <nav aria-label="Categories" class="categories-nav u-menu">
+  <nav aria-label="Categories" class="categories-nav u-menu" data-vt-indicator="none">
     <a class="categories-item u-menu-row" href="/discussions/popular">
       <span class="u-menu-row-label">
         "All discussions"

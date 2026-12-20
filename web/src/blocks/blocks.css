@@ -85,9 +85,10 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 /* Discussions categories block: vertical MenuRow sidebar on desktop (concentric 8px/6px inset + 32px/28px icon chips), horizontal filter chips on mobile and guest single-column pages. */
 .categories-icon { flex: none; }
 .categories-item[data-child='true'] { padding-inline-start: var(--space-6); }
-@media (min-width: 961px) {
-    .member-page .categories-nav[data-has-indicator] .categories-item[aria-current='page'],
-    .member-page .categories-nav[data-has-indicator] .categories-item[aria-current='page']:hover { background: transparent; color: var(--accent-strong); }
+/* Choosing a category crossfades the rows' fills in place, as the sidebar and a section's tabs do: no pill slides to
+   the chosen row and none follows the pointer (`data-vt-indicator="none"`, /ui/tabs's lab, "Crossfade, no slide"). */
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .categories-nav .categories-item { transition: color 200ms ease, background 200ms ease; }
 }
 @media (max-width: 960px) {
     .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }

@@ -135,10 +135,19 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
         }
         return out;
     };
-    const now = createMemo(() => read(Object.fromEntries(new URLSearchParams(block().endpoint?.split('?')[1] ?? ''))));
     /** What the section page at `path` shows: its tab's, or this page's own. */
     const presetOf = (path: string) =>
         read((block().views ?? []).find((v) => trim(v.path) === trim(path))?.params ?? (trim(path) === trim(basePath()) ? (block().preset ?? {}) : {}));
+    /**
+     * What the list shows, as its address says: the page's own and what the query changes (`at` writes every
+     * difference into it). Not the drawn list's endpoint: on another tab's first visit that is the last tab's list
+     * until the new one comes, and every way the two tabs differ would show for that moment as a change.
+     */
+    const now = createMemo(() => {
+        const query = new URLSearchParams(search());
+        const base = presetOf(basePath());
+        return read(Object.fromEntries(facets().map((f) => [f.name, query.has(f.name) ? query.get(f.name) : base[f.name]])));
+    });
     const itself = (): View => ({ path: trim(basePath()), params: read(block().preset ?? {}), href: trim(basePath()), link: trim(basePath()) });
     const views = createMemo<View[]>(() => (block().views ?? []).map((v) => ({ path: trim(v.path), params: read(v.params), href: trim(v.path), link: trim(v.path) })));
     const differences = (a: Record<string, string>, b: Record<string, string>) => facets().filter((f) => a[f.name] !== b[f.name]).length;

@@ -599,6 +599,80 @@ export async function transitionChecks(ctx) {
             { switched, pushed, afterNext },
         );
 
+        // A tab whose page this tab doesn't hold yet: until it comes the last tab's list stays, and nothing of it shows as
+        // a change of the new tab's (the chips under the tabs read what the address says, lists/views.tsx). Its page is
+        // asked for slowly here, so that moment is long enough to see.
+        const ghosts = await js(`(async () => {
+            const sleep = (t) => new Promise((r) => setTimeout(r, t));
+            const fetchWas = window.fetch;
+            window.fetch = async (...a) => {
+                if (String(a[0]?.url ?? a[0]).includes('/layout/resolve')) await sleep(900);
+                return fetchWas(...a);
+            };
+            const seen = [];
+            const watch = new MutationObserver(() => {
+                const chips = [...document.querySelectorAll('[data-ui="list-views-change"]')].map((c) => c.textContent);
+                if (chips.length) seen.push({ at: location.pathname + location.search, chips });
+            });
+            watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+            const visited = [];
+            for (const href of ['/discussions/unanswered', '/discussions/popular']) {
+                document.querySelector('[data-ui="page-tab"][href="' + href + '"]').click();
+                await sleep(1600);
+                visited.push(location.pathname);
+            }
+            watch.disconnect();
+            window.fetch = fetchWas;
+            return { seen, visited };
+        })()`);
+        check(
+            S,
+            "a tab not visited yet shows none of the last tab's list as a change while its own comes",
+            ghosts && ghosts.seen.length === 0 && ghosts.visited.join() === '/discussions/unanswered,/discussions/popular',
+            ghosts,
+        );
+
+        // The discussions' categories menu: choosing one crossfades the rows' fills in place, as the sidebar does, with no
+        // pill sliding to it and none following the pointer (blocks/categories.tsx).
+        await until(`document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
+        const cats = await js(`(async () => {
+            const sleep = (t) => new Promise((r) => setTimeout(r, t));
+            const nav = document.querySelector('.categories-nav');
+            const rows = () => [...nav.querySelectorAll('.categories-item')];
+            const fills = () => rows().map((r) => getComputedStyle(r).backgroundColor);
+            const was = rows().findIndex((r) => r.getAttribute('aria-current') === 'page');
+            const to = was === 1 ? 2 : 1;
+            const target = rows()[to];
+            target.click();
+            await sleep(70);
+            const mid = fills();
+            await sleep(700);
+            const end = fills();
+            return {
+                was, to, mid, end,
+                current: rows().findIndex((r) => r.getAttribute('aria-current') === 'page'),
+                same: document.querySelector('.categories-nav') === nav && rows()[to] === target,
+                slides: !!nav.querySelector('.nav-indicator, .u-menu-glider') || nav.hasAttribute('data-glider'),
+                moves: getComputedStyle(target).transition,
+            };
+        })()`);
+        const clear = 'rgba(0, 0, 0, 0)';
+        check(
+            S,
+            "choosing a discussions category crossfades the rows' fills in place, with no sliding pill",
+            cats && !cats.slides && cats.same && cats.current === cats.to && /background 0\.2s/.test(cats.moves) &&
+                cats.end[cats.to] !== clear && cats.mid[cats.to] !== clear && cats.mid[cats.to] !== cats.end[cats.to] &&
+                (cats.was < 0 || (cats.mid[cats.was] !== clear && cats.end[cats.was] === clear)),
+            cats,
+        );
+        await clickOn('.categories-nav .categories-item:first-of-type');
+        await until(`!new URLSearchParams(location.search).has('category')`, 8000);
+        if ((await js('location.pathname')) !== '/discussions/popular') {
+            await clickOn('[data-ui="page-tab"][href="/discussions/popular"]');
+            await until(`location.pathname === '/discussions/popular' && location.search === ''`, 8000);
+        }
+        await sleep(400);
+
         // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;
         // it opens again from another tab, and its menu (Shift+F10 on the tab) deletes it, the list left as it was.
         await clickOn('[data-ui="list-filter-trigger"]');

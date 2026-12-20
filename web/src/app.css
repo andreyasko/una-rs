@@ -115,11 +115,10 @@ main:focus, main h1:focus { outline: none; }
 .actions.center { justify-content: center; }
 
 /* Pages & unified server-driven multi-column layout grid (shared by SSR, guest takeover, and member pages). */
-/* 16 px all around on mobile and tablet; 24 px all around on large desktop (>= 1024 px). */
+/* 16 px all around at every width. */
 .page { padding: var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
 @media (min-width: 1024px) {
-    .page { padding: var(--space-5); }
-    :root:not([data-bar='hidden']) { --sticky-top: calc(var(--bar-visible-height) + var(--space-5)); }
+    :root:not([data-bar='hidden']) { --sticky-top: calc(var(--bar-visible-height) + var(--space-4)); }
 }
 .page.narrow { max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
 .layout-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }

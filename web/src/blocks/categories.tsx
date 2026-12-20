@@ -7,10 +7,9 @@
  * the same semantic list into horizontal soft-accent filter chips with
  * focus-ring clearance.
  */
-import { createMemo, For, onCleanup, onSettled, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { attachGlider } from '../app/glider';
 import { t } from '../app/i18n';
 import { CardGlyph, categoryGlyph } from '../cards/glyphs';
 import { Frame, type BlockProps } from './parts';
@@ -19,7 +18,7 @@ type Category = Schemas['DiscussionCategory'] & { icon?: string | null; count?: 
 
 export function Categories(props: BlockProps): JSX.Element {
     // Keep stable item references across /layout/resolve refreshes so Solid's <For> never tears down or
-    // recreates the category links (or snaps the sliding active indicator) when switching categories.
+    // recreates the category links when switching categories, which would cut their fills' crossfade short.
     const categories = createMemo<Category[]>((prev = []) => {
         const next = Array.isArray(props.block.data) ? (props.block.data as Category[]) : [];
         if (
@@ -50,12 +49,6 @@ export function Categories(props: BlockProps): JSX.Element {
         const query = q.toString();
         return query ? `${target()}?${query}` : target();
     };
-    let navRef: HTMLElement | undefined;
-    let detach: (() => void) | undefined;
-    onSettled(() => {
-        if (navRef) detach = attachGlider(navRef, '.u-menu-row');
-    });
-    onCleanup(() => detach?.());
 
     return (
         <Show when={categories().length > 0}>
@@ -65,7 +58,7 @@ export function Categories(props: BlockProps): JSX.Element {
                 aria-label={t('web.categories')}
                 data-vt-nav={here() ? '' : undefined}
                 data-vt-skip={here() ? '' : undefined}
-                ref={(el: HTMLElement) => (navRef = el)}
+                data-vt-indicator="none"
             >
                 <a
                     class="u-menu-row categories-item"

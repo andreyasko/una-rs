@@ -38,8 +38,21 @@ const LAYOUTS: Record<string, string> = {
     three_columns: 'layout_3_columns',
 };
 
-/** Views of one item: a 404 there is the page's 404. */
-const ITEM_VIEWS = ['posts.view', 'discussions.view', 'groups.view', 'identity.profile'];
+/**
+ * Views of one item, one per kind that has item pages: the page takes the item's title,
+ * shows no cover title over the item's own heading, and a 404 there is the page's 404.
+ */
+const ITEM_VIEWS = [
+    'posts.view',
+    'discussions.view',
+    'events.view',
+    'photos.view',
+    'videos.view',
+    'albums.view',
+    'files.view',
+    'groups.view',
+    'identity.profile',
+];
 
 /** una-rs pages that take UNA's URI, for NEO's layout of that page. */
 const UNA_URIS: Record<string, string> = { '/login': 'login', '/register': 'create-account' };

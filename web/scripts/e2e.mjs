@@ -3661,6 +3661,8 @@ else {
     from = sent.length;
     await press();
     const denied = await settled('denied');
+    // The way to try again comes with the providers the page asks for, which can be a moment after the outcome.
+    await until(`document.querySelector('${button}')`, 6000);
     const cancelled = await js(`[document.querySelector('[data-ui="external"] h1')?.textContent, ${ui('external-denied')}?.textContent.trim(), ${ui('external-denied')}?.getAttribute('role'), document.querySelector('${button}')?.textContent.trim(), ${ui('back-to-sign-in')}?.getAttribute('href'), location.search]`);
     check(s, 'a sign-in refused at the provider says so, posts no callback, and offers the provider again and the way back', denied && cancelled[0] === words['web.external.denied.title'] && cancelled[1] === fill('web.external.denied.text', { name: offeredHere.name }) && cancelled[2] === 'alert' && cancelled[3] === fill('web.external.again', { name: offeredHere.name }) && cancelled[4] === '/sign-in?next=%2Fposts' && cancelled[5] === '' && posts(from, '/callback') === 0 && (await focusOnHeading()), cancelled);
     idp.deny = false;

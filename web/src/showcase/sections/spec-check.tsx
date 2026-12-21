@@ -4,10 +4,12 @@
  * to `[data-sizing='proposed']` (showcase.css), which the bar's "Proposed sizing" toggle also puts on every other
  * specimen of the lab, so the buttons, the tab lab and the rest render under it for review.
  *
- * The proposal (the owner's second, same day): an icon is half its control's height and its corners a quarter, so
- * they step down with the height and controls nest concentrically. Standard mini 28 / 14 / 7, small 36 / 18 / 9,
- * regular 44 / 22 / 11, large 52 / 26 / 13; compact mini 24 / 12 / 6, small 32 / 16 / 8, regular 40 / 20 / 10,
- * large 48 / 24 / 12 (height / icon / corner radius). Xlarge wasn't given: it keeps today's values.
+ * The proposal (the owner's, same day, with the review's four answers): heights on a pure +8 ladder, an icon half its
+ * control's height and its corners a quarter. Standard mini 28 / 14 / 7, small 36 / 18 / 9, regular 44 / 22 / 11,
+ * large 52 / 26 / 13, xlarge 60 / 30 / 15; compact 24 / 12 / 6, 32 / 16 / 8, 40 / 20 / 10, 48 / 24 / 12,
+ * 56 / 28 / 14 (height / icon / corner radius). Beside a label an icon is at most 20 (compact 18), 1.25 times the
+ * text. A part nested in another (a segmented control's plate) takes the outer corners less the gap between them.
+ * A field takes the corners of the button of its height.
  *
  * Every part below is the app's own control (controls.css), measured as it draws; a cell is ✗ where it isn't the spec.
  */
@@ -17,15 +19,18 @@ import { Segmented } from '../../ui/segmented';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
 type Density = 'standard' | 'compact';
-type Size = 'mini' | 'small' | 'regular' | 'large';
+type Size = 'mini' | 'small' | 'regular' | 'large' | 'xlarge';
 /** Height, icon, and corners: a number, a pill's, or a nested pair (outer / inner). */
 type Metric = { h: number; i: number; r: number | 'round' | string };
 
 /** The proposal, per density. */
 export const PROPOSED: Record<Density, Record<Size, Metric>> = {
-    standard: { mini: { h: 28, i: 14, r: 7 }, small: { h: 36, i: 18, r: 9 }, regular: { h: 44, i: 22, r: 11 }, large: { h: 52, i: 26, r: 13 } },
-    compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 }, large: { h: 48, i: 24, r: 12 } },
+    standard: { mini: { h: 28, i: 14, r: 7 }, small: { h: 36, i: 18, r: 9 }, regular: { h: 44, i: 22, r: 11 }, large: { h: 52, i: 26, r: 13 }, xlarge: { h: 60, i: 30, r: 15 } },
+    compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 }, large: { h: 48, i: 24, r: 12 }, xlarge: { h: 56, i: 28, r: 14 } },
 };
+
+/** Beside a label an icon is at most 1.25 times the text (16 px, compact 15). */
+const LABEL_ICON_CAP: Record<Density, number> = { standard: 20, compact: 18 };
 
 /**
  * UNA's and NEO's numbers for the same parts (height · icon · corners), read from their sources on 2026-12-21:
@@ -39,6 +44,7 @@ export const OTHERS: Record<string, Record<Density, { una: string; neo: string }
     'btn-small': { standard: { una: '36 · 20 · 10', neo: '36 · 20 · 10 (neo/ here: 8)' }, compact: { una: '32 · 20 · 10', neo: '32 · 20 · 10' } },
     'btn-regular': { standard: { una: '44 · 24 · 12', neo: '44 · 24 · 12' }, compact: { una: '36 · 24 · 12', neo: '36 · 24 · 12' } },
     'btn-large': { standard: { una: '52 · 24 · 12', neo: '52 · 24 · 12' }, compact: { una: '44 · 24 · 12', neo: '44 · 24 · 12' } },
+    'btn-xlarge': { standard: { una: '64 · 28 · 14', neo: '64 · 28 · 16' }, compact: { una: '52 · 28 · 14', neo: '52 · 28 · 16' } },
     'icon-mini': { standard: { una: '28 · 16 · round', neo: '28 · 16 · round' }, compact: { una: '24 · 16 · round', neo: '24 · 16 · round' } },
     'icon-small': { standard: { una: '36 · 20 · round', neo: '36 · 20 · round' }, compact: { una: '32 · 20 · round', neo: '32 · 20 · round' } },
     'icon-regular': { standard: { una: '44 · 24 · round', neo: '44 · 24 · round' }, compact: { una: '36 · 24 · round', neo: '36 · 24 · round' } },
@@ -54,6 +60,10 @@ type Part = {
     /** Which of the proposal's sizes it should take, and whether its corners are a pill's by decision rather than the size's. */
     size: Size;
     round?: boolean;
+    /** Has a label beside its icon, which caps the icon. */
+    labelled?: boolean;
+    /** Has no icon (a field). */
+    bare?: boolean;
     /** Nested: a track around a plate 4 px in, whose corners are the track's less that gap, so the two are concentric. */
     nested?: boolean;
     /** Corners not compared (an underline tab's are its hover's). */
@@ -72,16 +82,20 @@ const Plus = () => (
 const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
 
 const PARTS: Part[] = [
-    { id: 'btn-mini', label: 'Button, mini', size: 'mini', draw: () => <button type="button" class="button mini"><Plus />Mini</button> },
-    { id: 'btn-small', label: 'Button, small', size: 'small', draw: () => <button type="button" class="button small"><Plus />Small</button> },
-    { id: 'btn-regular', label: 'Button, regular', size: 'regular', draw: () => <button type="button" class="button"><Plus />Regular</button> },
-    { id: 'btn-large', label: 'Button, large', size: 'large', draw: () => <button type="button" class="button large"><Plus />Large</button> },
+    { id: 'btn-mini', labelled: true, label: 'Button, mini', size: 'mini', draw: () => <button type="button" class="button mini"><Plus />Mini</button> },
+    { id: 'btn-small', labelled: true, label: 'Button, small', size: 'small', draw: () => <button type="button" class="button small"><Plus />Small</button> },
+    { id: 'btn-regular', labelled: true, label: 'Button, regular', size: 'regular', draw: () => <button type="button" class="button"><Plus />Regular</button> },
+    { id: 'btn-large', labelled: true, label: 'Button, large', size: 'large', draw: () => <button type="button" class="button large"><Plus />Large</button> },
+    { id: 'btn-xlarge', labelled: true, label: 'Button, xlarge', size: 'xlarge', draw: () => <button type="button" class="button xlarge"><Plus />Xlarge</button> },
+    { id: 'field-small', bare: true, label: 'Field, small', size: 'small', draw: () => <input class="ui-input small" aria-label="Small field sample" placeholder="Field" /> },
+    { id: 'field', bare: true, label: 'Field', size: 'large', note: 'A field is a large control’s height by default.', draw: () => <input class="ui-input" aria-label="Field sample" placeholder="Field" /> },
     { id: 'icon-mini', label: 'Icon button, mini', size: 'mini', round: true, note: 'Round by decision (/ui/reference, Buttons).', draw: () => <button type="button" class="button icon mini" aria-label="Mini icon button"><Plus /></button> },
     { id: 'icon-small', label: 'Icon button, small', size: 'small', round: true, draw: () => <button type="button" class="button icon small" aria-label="Small icon button"><Plus /></button> },
     { id: 'icon-regular', label: 'Icon button, regular', size: 'regular', round: true, draw: () => <button type="button" class="button icon" aria-label="Regular icon button"><Plus /></button> },
-    { id: 'chip', label: 'Filter chip', size: 'small', round: true, note: 'A pill by decision.', draw: () => <button type="button" class="button chip" aria-pressed="false"><Plus />Chip</button> },
+    { id: 'chip', label: 'Filter chip', size: 'small', round: true, labelled: true, note: 'A pill by decision.', draw: () => <button type="button" class="button chip" aria-pressed="false"><Plus />Chip</button> },
     {
         id: 'cap-sm',
+        labelled: true,
         label: 'Capsule tab, sm',
         size: 'mini',
         round: true,
@@ -94,6 +108,7 @@ const PARTS: Part[] = [
     },
     {
         id: 'cap-md',
+        labelled: true,
         label: 'Capsule tab, md',
         size: 'small',
         round: true,
@@ -114,6 +129,7 @@ const PARTS: Part[] = [
     },
     {
         id: 'underline-md',
+        labelled: true,
         label: 'Underline tab, md',
         size: 'regular',
         flat: true,
@@ -126,9 +142,10 @@ const PARTS: Part[] = [
     },
     {
         id: 'sidebar',
+        labelled: true,
         label: 'Sidebar row',
         size: 'regular',
-        note: 'Asked for earlier today as 44 · 24 (10 around), compact 36 · 20 (8 around); its row height is the regular control’s and its icon the regular icon, so the proposal moves it to 44 · 22 (11 around) and 40 · 20 (10 around).',
+        note: 'Asked for earlier today as 44 · 24 (10 around), compact 36 · 20 (8 around). A regular control’s height with a label, so the proposal makes it 44 · 20 (12 around) and 40 · 18 (11 around), folded or not, so folding doesn’t resize the icons.',
         draw: () => (
             <div class="u-tabs rail-items" {...RAIL_TABS}>
                 <span class="u-tab nav-item">
@@ -140,7 +157,7 @@ const PARTS: Part[] = [
     },
 ];
 
-const fmt = (m: Metric | null, flat = false): string => (m ? `${m.h} · ${m.i} · ${flat ? '—' : m.r === 'round' ? 'round' : m.r}` : '—');
+const fmt = (m: Metric | null, flat = false): string => (m ? `${m.h} · ${m.i || '—'} · ${flat ? '—' : m.r === 'round' ? 'round' : m.r}` : '—');
 
 function read(el: HTMLElement | null): Metric | null {
     if (!el) return null;
@@ -160,7 +177,8 @@ function read(el: HTMLElement | null): Metric | null {
 function want(part: Part, density: Density): Metric {
     const m = PROPOSED[density][part.size];
     if (part.nested) return { h: m.h, i: PROPOSED[density].mini.i, r: `${m.r} / ${(m.r as number) - 4}` };
-    return part.round ? { ...m, r: 'round' } : m;
+    const i = part.bare ? 0 : part.labelled ? Math.min(m.i, LABEL_ICON_CAP[density]) : m.i;
+    return { ...m, i, r: part.round ? 'round' : m.r };
 }
 
 type Row = { part: Part; spec: Metric; now: Metric | null; proposed: Metric | null };
@@ -170,7 +188,7 @@ function Column(props: { density: Density }): JSX.Element {
     const [rows, setRows] = createSignal<Row[]>([]);
     const probe = (which: 'now' | 'proposed', id: string) => {
         const host = box?.querySelector<HTMLElement>(`[data-probe="${which}"] [data-part="${id}"]`);
-        return host?.querySelector<HTMLElement>('.ui-segmented, .button, .u-tab') ?? null;
+        return host?.querySelector<HTMLElement>('.ui-segmented, .button, .u-tab, .ui-input') ?? null;
     };
     const measure = () => setRows(PARTS.map((p) => ({ part: p, spec: want(p, props.density), now: read(probe('now', p.id)), proposed: read(probe('proposed', p.id)) })));
     onSettled(() => {
@@ -251,7 +269,7 @@ function SpecCheck(): JSX.Element {
         <Specimen
             id="sizing-spec-check"
             title="Proposed button sizing: spec, now and proposed, UNA and NEO"
-            description="Height · icon · corner radius in px. Icons half the control's height and corners a quarter, so controls nest concentrically. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10, large 48 · 24 · 12. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the target. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
+            description="Height · icon · corner radius in px. Heights on a +8 ladder, icons half the height and corners a quarter. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13, xlarge 60 · 30 · 15; compact 24 · 12 · 6, 32 · 16 · 8, 40 · 20 · 10, 48 · 24 · 12, 56 · 28 · 14. Beside a label an icon is at most 20 (compact 18); a nested part takes the outer corners less the gap; a field takes the corners of the button of its height. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the target. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
             source="controls.css + tokens.css"
             tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo']}
         >

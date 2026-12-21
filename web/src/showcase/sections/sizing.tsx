@@ -335,7 +335,7 @@ const SCALE_MATRIX = [
     { group: 'Controls', token: '--control-xl (xlarge)', std: '64 px · h-16', cmp: '52 px · h-13', notes: 'Hero CTAs; UNA’s and NEO’s xlarge (UNA’s compact 52)' },
     { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 36 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/9 (cmp)' },
     { group: 'Avatars', token: '--avatar-lg / xl / 2xl / 3xl', std: '64 / 96 / 160 / 320 px', cmp: '56 / 80 / 128 / 256 px', notes: 'Display tier · size-16/24/40/80 (std) · size-14/20/32/64 (cmp)' },
-    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 20 / 24 / 24 / 28 px', cmp: '14 / 18 / 20 / 20 / 24 px', notes: 'A button’s icon by its size (mini 16, small 20, regular 24). Proposed: half the height, 14 / 18 / 22 / 26 (compact 12 / 16 / 20 / 24), corners a quarter; the spec check above' },
+    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 20 / 24 / 24 / 28 px', cmp: '14 / 18 / 20 / 20 / 24 px', notes: 'A button’s icon by its size (mini 16, small 20, regular 24). Proposed: half the height, 14 / 18 / 22 / 26 / 30 (compact 12 / 16 / 20 / 24 / 28), at most 20 (compact 18) beside a label, corners a quarter; the spec check above' },
     { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 15 / 17 / 22 / 28', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
     { group: 'Spacing', token: '--space-1 .. --space-7', std: '4 / 8 / 12 / 16 / 24 / 32 / 48', cmp: '4 / 6 / 10 / 12 / 16 / 24 / 36', notes: 'All even integers; bar 56 → 48 px, card pad 20 → 16 px' },
 ];

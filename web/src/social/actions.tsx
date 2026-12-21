@@ -1,8 +1,11 @@
 /**
- * The bar under an item or a comment: react, vote, repost, save, and a menu
- * with Edit, Delete and Report. What the viewer may do is the API's word
- * (`viewer.can_react`, `can_edit`, `can_delete`, `can_repost`); every write
- * is still checked there.
+ * The bar under an item or a comment: react, vote, repost, save, and a menu.
+ * What the viewer may do is the API's word (`viewer.can_react`, `can_edit`,
+ * `can_delete`, `can_repost`); every write is still checked there. An item's
+ * menu is what una-rs offers the viewer on it (`actions`: `feed_row` on a
+ * card, its kind's row menu on its page, which Studio edits), worded as it
+ * words them, Delete last; a comment's is Edit, Delete and Report by its
+ * `viewer`.
  *
  * A press shows at once and is taken back with a toast if una-rs refuses
  * (state.ts, `attempt`); the counts are then the server's
@@ -18,17 +21,20 @@
  */
 import { createEffect, createSignal, For, Show, lazy, Loading, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { get } from '../app/api';
 import { patient } from '../app/chunks';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { needsNetwork } from '../app/online';
-import { queue } from '../app/send';
+import { queue, send } from '../app/send';
 import { OnIntent } from '../frame/intent';
+import { performed, rowEntries, rowEntry } from '../rows/entries';
+import { LOCAL, shown as inState, step, type RowAction } from '../rows/logic';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
-import { onItems } from './bus';
+import { onItems, tell } from './bus';
 import { attempt, favorite, react, repost, settled, vote, type Social } from './state';
 import './social.css';
 
@@ -182,6 +188,13 @@ export type BarProps = {
     /** Where the comments are, for the count's link. */
     commentsHref?: string;
     onEdit?: () => void;
+    /**
+     * What una-rs offers the viewer in the item's menu, in its order; none for a comment, whose menu is Edit, Delete
+     * and Report by `viewer`. Edit and Delete are left out where `onEdit` or `remove` is.
+     */
+    actions?: RowAction[];
+    /** The item's name, for what a write from its menu says. */
+    name?: string;
     /** The delete, when this app knows how; asked for after the question. */
     remove?: () => Promise<unknown>;
     onRemoved?: () => void;
@@ -217,6 +230,12 @@ export function ItemBar(props: BarProps): JSX.Element {
     const [picking, setPicking] = createSignal(false);
     const [asking, setAsking] = createSignal<'delete' | 'report' | null>(null);
     const [listing, setListing] = createSignal(false);
+    // The menu as una-rs offered it, and as a write from it left it until una-rs answers the item anew.
+    const [offered, setOffered] = createSignal<RowAction[] | undefined>(props.actions);
+    createEffect(
+        () => props.actions,
+        (now) => void setOffered(now),
+    );
     let bar: HTMLDivElement | undefined;
     let gone = false;
     onCleanup(() => (gone = true));
@@ -343,11 +362,40 @@ export function ItemBar(props: BarProps): JSX.Element {
     };
 
     const entries = (): MenuEntry[] => {
+        const actions = offered();
+        if (actions) {
+            // Edit and Delete where this app knows how; Save is the bar's own button, not repeated in its menu.
+            const may = (a: RowAction) => (a.action !== 'social.edit' || !!props.onEdit) && (a.action !== 'social.delete' || !!props.remove) && (a.action !== 'social.favorite' || !props.favorites);
+            // The client's own actions keep the values a comment's menu has.
+            const entry = (a: RowAction) => rowEntry(a, LOCAL.includes(a.action) ? a.action.slice('social.'.length) : a.action);
+            return rowEntries([], performed(actions, props.id).filter(may), entry);
+        }
         const list: MenuEntry[] = [];
         if (props.onEdit && props.viewer.can_edit) list.push({ kind: 'action', value: 'edit', label: t('web.social.edit') });
         if (props.remove && props.viewer.can_delete) list.push({ kind: 'action', value: 'delete', label: t('web.social.delete'), destructive: true });
         if (!props.own) list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
         return list;
+    };
+    /**
+     * One of una-rs's actions with a write of its own (rows/logic.ts): the menu says it is pending until una-rs
+     * answers, and then where it stands. Its own write, so a reaction on its way doesn't hold it up. On a card, the
+     * activity is read anew and every open list told, so a card drawn again from the store says the same.
+     */
+    const press = async (value: string) => {
+        const a = offered()?.find((x) => x.action === value);
+        const s = a && step(a.action, a.state, props.id);
+        if (!a || !s) return;
+        try {
+            const after = s.settle(await send<unknown>(s.method, s.path, s.body));
+            setOffered((all) => all && (after === null || after === 'gone' ? all.filter((x) => x.action !== value) : all.map((x) => (x.action === value ? inState(x, after) : x))));
+            notify({ title: t('web.rows.done', { name: props.name ?? '' }), kind: 'success' });
+            const activity = props.activity?.id;
+            // Done either way: a read that fails leaves the store until the stream says.
+            const now = activity && (await get<api.Activity>(`/activities/${encodeURIComponent(activity)}`).catch(() => null));
+            if (now) tell({ type: 'changed', activity: now });
+        } catch (e) {
+            notify({ title: problemText(e), kind: 'error' });
+        }
     };
     const act = (value: string) => {
         // Editing, deleting and reporting need the network: said, not started.
@@ -355,6 +403,7 @@ export function ItemBar(props: BarProps): JSX.Element {
         if (why) return notify({ title: why });
         if (value === 'edit') props.onEdit?.();
         else if (value === 'delete' || value === 'report') setAsking(value);
+        else return press(value);
     };
     const waiting = () => (busy() ? 'true' : undefined);
     // Votes, reposts and saves need the network (only reactions wait in the outbox): disabled offline, with why.

@@ -1070,9 +1070,8 @@ the list.
 
 **Not done, and open.**
 
-- Other kinds: posts, files, events and the feed's cards still build
-  their menus in the client (`social/actions.tsx`, edit, delete, report).
-- NEO Studio doesn't edit action menus yet.
+- Other kinds: done in slice M3, below.
+- NEO Studio: done in slice M3, below (`neo/apps/studio/lib/row-menus.ts`).
 - "Remind me", which needs a reminder to be sent at a time.
 
 Closed is Locked (decided 21 December 2026): a discussion's status is
@@ -1090,6 +1089,56 @@ own, no migration and no second menu item.
   copy: back on the list, a pinned row on its first page shows as it was
   until the list is read again. A deleted row stays gone (the bus's
   `deleted`, as every list hears it).
+
+### Every kind's row actions (slice M3, 21 December 2026)
+
+The user's ask: the discussions' manage menu on the other kinds too.
+
+**Server.** One menu per kind, so a site narrows each on its own in
+Studio: `post_row` (`/posts`, `/me/posts`), `media_row` (photos, videos,
+files and an album's items, which mix photos and videos), `album_row`,
+`event_row`, and `feed_row` for the feed's cards. A migration seeds each
+with edit, favorite, feature, report and delete, `event_row` with
+`events.rsvp` first. Two actions are new: `social.feature` (feature,
+featured: `PUT`/`DELETE /content/{id}/featured`, for whoever holds
+`social.feature`) and `events.rsvp` (attend, attending: `PUT` with going,
+`DELETE` to take it back; offered while the event is published, not over
+and has places, taking it back always). Every kind's answer carries
+`actions` as discussions do, decided from what its page already read; the
+feed's are in `Item.actions`, never in the cached document.
+
+**Client.** The discussions' menu is now every content list's
+(`rows/content-menu.tsx`, `ContentRowsMenu`; `DiscussionRowsMenu` is it on
+the discussions list), loaded once the page is idle
+(`lists/row-menu.tsx`): the lists of posts, photos, videos, files, albums,
+an album's items and events. Its entries are `rows/entries.tsx`'s, which
+the item's bar (`social/actions.tsx`) shares: a card's menu, and an item's
+on its page, is what una-rs offers there, so Report is gone where the
+viewer may not report or a site took it out. The bar holds the actions
+every kind shares (`social.*`); a kind's own are its page's controls.
+Favorite is left out of the bar's menu where the bar has its own Save
+button, so the two never disagree.
+A comment's menu is still Edit, Delete and Report by its `viewer`.
+
+The same menu drives an item's page: an action a site takes out of
+`post_row` is gone from a post's page too, which Studio says beside each
+row menu (`row_menu.<name>`). There is no fallback to the old entries: una-rs
+leaves an empty `actions` out, so absent and emptied can't be told apart.
+An account acting as no profile is offered what needs none (Delete,
+Feature, Pin, Lock), not what does (Edit, Favorite, Report, Going,
+Subscribe, Mark read, Resolve). An item opened by id only for reading
+(`content.view_unpublished`, report access, an elevation) offers nothing
+that takes part in it (`una_social::rows::for_reading`), since those routes
+would refuse it; taking one back (favorited, going, subscribed) stays. A press of Feature from a feed card's menu reads the
+activity anew and tells the store (`tell`), so a card drawn again says the
+same.
+
+**Not done, and open.**
+
+- A feed card's menu changes no more than its words after a write (no
+  card shows a featured mark), so it has no transition
+  ([web-transitions.md](web-transitions.md), "A row's menu").
+- Approve and reject, and removing an item from an album (no route yet).
 
 ## The boot's resilience
 

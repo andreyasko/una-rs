@@ -85,5 +85,11 @@
   "row_action.social.report": "Report",
   "row_action.social.report.help": "Report the item to the moderators. Not offered on the member's own items.",
   "row_action.social.report.report": "Report",
-  "row_action.social.report.report.named": "Report {name}"
+  "row_action.social.report.report.named": "Report {name}",
+  "row_action.social.feature": "Feature",
+  "row_action.social.feature.help": "Show the item among the featured, or take it out. Offered to whoever may feature content.",
+  "row_action.social.feature.feature": "Feature",
+  "row_action.social.feature.feature.named": "Feature {name}",
+  "row_action.social.feature.featured": "Remove from featured",
+  "row_action.social.feature.featured.named": "Remove from featured: {name}"
 }

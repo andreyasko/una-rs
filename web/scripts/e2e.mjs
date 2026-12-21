@@ -2568,6 +2568,60 @@ await signUpScenarios();
         check(s, 'row menus: Add an action offers Report back, not an action of people’s or groups’ rows; moved above Delete and saved, the menu is as it was', picked === words['row_action.social.report'] && restored.join() === was.join() && (await offered()).includes('social.report'), { picked, restored });
     }
 
+    // A post row's menu (post_row), seeded with the five actions every kind shares: Report switched off leaves every
+    // post row's menu for a member, and Add an action offers it back.
+    {
+        const storedPost = async () => ((await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'post_row')?.items ?? []).map((i) => i.target.action ?? i.target.type);
+        const was = await storedPost();
+        await api('POST', '/posts', { title: 'A post for the row menu check', body_html: '<p>Its body.</p>', audience: 'public' }, admin.token);
+        const offered = async () => (await api('GET', '/posts?limit=5', undefined, member.token)).items.flatMap((p) => (p.actions ?? []).map((a) => a.action));
+        const before = await offered();
+        await go('/studio/pages/menu/post_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'post_row' && ${ui('menu-rows')}`, 8000);
+        const about = await js(`${ui('menu-rows')}.textContent`);
+        const rows = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((r) => ({ key: r.dataset.itemKey, text: r.textContent }))`);
+        const report = rows.find((r) => r.text.includes(words['row_action.social.report']));
+        check(
+            s,
+            'row menus: post_row says which rows it is for and holds the five actions every kind shares, Delete last',
+            was.join() === 'social.edit,social.favorite,social.feature,social.report,social.delete' && about.includes(words['row_menu.post_row']) && rows.length === 5 && !!report && before.includes('social.report'),
+            { was, rows: rows.map((r) => r.text.trim().slice(0, 40)), before },
+        );
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-open"]`);
+        await until(`document.querySelector('[data-item-key="${report.key}"] [data-ui="item-remove"]')`, 4000);
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-remove"]`);
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const without = await offered();
+        check(s, 'row menus: Report switched off in post_row leaves every post row’s menu', !(await storedPost()).includes('social.report') && without.length > 0 && !without.includes('social.report'), { without });
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
+        const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
+        const back = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        await js(`document.querySelector('[data-move="item-${back}"]').focus()`);
+        await key('Enter');
+        await key('ArrowUp');
+        await sleep(150);
+        await key('Enter');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const restored = await storedPost();
+        // What the editor picks from is the catalog's actions for the menu's lists (studio/menus.tsx, `actionsFor`).
+        const catalog = await api('GET', '/admin/layout/row-actions', undefined, admin.token);
+        const spec = catalog.menus.find((m) => m.name === 'post_row');
+        const takes = catalog.actions.filter((x) => x.subject === spec.subject && (!spec.lists.length || !x.lists.length || x.lists.some((l) => spec.lists.includes(l)))).map((x) => x.name);
+        check(
+            s,
+            'row menus: Add an action offers Report back, not a discussion’s or an event’s own; moved above Delete and saved, the menu is as it was',
+            picked === words['row_action.social.report'] && takes.includes('social.report') && !takes.some((n) => n.startsWith('discussions.') || n.startsWith('events.')) && restored.join() === was.join() && (await offered()).includes('social.report'),
+            { picked, takes, restored },
+        );
+    }
+
     // Modules: what each brings, and one switched off and on again.
     const modules = await api('GET', '/admin/modules', undefined, admin.token);
     const free = modules.find((m) => !m.core && m.enabled && !modules.some((x) => x.enabled && x.depends_on.includes(m.name)));

@@ -65,7 +65,9 @@ export const repost = (activity: string) => send<Activity>('POST', `/activities/
 /** Undoes a repost, by the repost's own activity. */
 export const unrepost = (repostActivity: string) => send('DELETE', `/activities/${id(repostActivity)}`);
 
-export const deleteItem = (kind: string, item: string) => send('DELETE', `${BASES[kind]}/${id(item)}`);
+/** An item's own route: read with `GET`, deleted with `DELETE`. */
+export const itemUrl = (kind: string, item: string) => `${BASES[kind]}/${id(item)}`;
+export const deleteItem = (kind: string, item: string) => send('DELETE', itemUrl(kind, item));
 export const editFeedPost = (item: string, body_html: string) => send<Activity>('PATCH', `/feed-posts/${id(item)}`, { body_html });
 
 export const comments = (target: string, cursor: string | null) => get<CommentPage>(`/content/${id(target)}/comments${cursor ? `?cursor=${id(cursor)}` : ''}`);

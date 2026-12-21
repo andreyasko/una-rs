@@ -267,10 +267,13 @@ never does.
 - **Mark all read** (`same`): one short crossfade as the rows lose their
   unread look.
 - **A row's menu** (`same`, the row named `row`): after a write from a
-  discussion row's manage menu (pin, lock, subscribe and the others) the row
-  as una-rs now answers it crossfades over the one it was, its badges and
-  its menu with it, and focus goes back to its title. Delete is removing a
-  row, below.
+  content row's manage menu (a discussion's pin, lock, subscribe; a post's,
+  a photo's, an album's or an event's favorite, feature, going) the row as
+  una-rs now answers it crossfades over the one it was, its badges and its
+  menu with it, and focus goes back to its title. Delete is removing a row,
+  below. A feed card's menu (the item's bar) has none: a write from it
+  changes only the menu's own words, as no card shows a featured mark, and
+  focus stays on the menu's button.
 - **Removing an item or a comment: dropped.** A transition can't close the
   gap the row leaves without naming every row under it: the rows below
   jump into its place under its fading picture, which reads worse than the

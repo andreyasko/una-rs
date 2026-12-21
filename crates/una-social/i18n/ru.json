@@ -85,5 +85,11 @@
   "row_action.social.report": "Пожаловаться",
   "row_action.social.report.help": "Сообщить модераторам о записи. На своих записях не предлагается.",
   "row_action.social.report.report": "Пожаловаться",
-  "row_action.social.report.report.named": "Пожаловаться: {name}"
+  "row_action.social.report.report.named": "Пожаловаться: {name}",
+  "row_action.social.feature": "Рекомендовать",
+  "row_action.social.feature.help": "Показать запись среди рекомендуемых или убрать оттуда. Доступно тем, кто может рекомендовать контент.",
+  "row_action.social.feature.feature": "Рекомендовать",
+  "row_action.social.feature.feature.named": "Рекомендовать: {name}",
+  "row_action.social.feature.featured": "Убрать из рекомендуемых",
+  "row_action.social.feature.featured.named": "Убрать из рекомендуемых: {name}"
 }

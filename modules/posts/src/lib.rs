@@ -24,6 +24,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{POST_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,
     NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
@@ -85,6 +86,13 @@ impl Module for PostsModule {
 fn install_kind(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare_menu(RowMenuSpec {
+                name: POST_ROW,
+                subject: subjects::CONTENT,
+                lists: &[lists::POSTS],
+            });
         state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::PostsExport))?;

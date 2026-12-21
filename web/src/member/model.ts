@@ -11,6 +11,7 @@ export type Media = Schemas['Media'];
 export type Poll = Schemas['Poll'];
 export type LinkPreview = Schemas['LinkPreview'];
 export type Profile = Schemas['Profile'];
+export type RowAction = Schemas['RowAction'];
 
 // ---------- Feeds ----------
 
@@ -184,6 +185,11 @@ export type Shown = {
     may: May | null;
     /** What the viewer did with it: their reaction, and whether they saved it. */
     mine: Mine;
+    /**
+     * What its menu offers the viewer, in its order (`feed_row` on a card, its kind's row menu on its page): none for
+     * a guest, or where una-rs offers nothing.
+     */
+    actions: RowAction[];
     /** An event's time and place, and whether the viewer is in its chat (its organizer, or going or maybe). */
     event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number; chat: boolean } | null;
     /** A discussion's state: `locked`, `resolved`, `pinned`. */
@@ -225,6 +231,7 @@ export function fromActivity(a: Activity, whole = false): Shown {
         counts: counts(o.stats),
         may: may(o.viewer),
         mine: mine(o.viewer),
+        actions: o.actions ?? [],
         event: null,
         marks: [],
         whole,
@@ -251,6 +258,7 @@ type AnyItem = {
     links?: LinkPreview[];
     stats?: StatsLike;
     viewer?: ViewerLike;
+    actions?: RowAction[];
     starts_at?: string;
     ends_at?: string | null;
     all_day?: boolean;
@@ -292,6 +300,7 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
         counts: counts(d.stats),
         may: may(d.viewer),
         mine: mine(d.viewer),
+        actions: d.actions ?? [],
         event:
             typeof d.starts_at === 'string'
                 ? {

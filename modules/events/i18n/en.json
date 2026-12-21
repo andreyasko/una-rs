@@ -26,5 +26,12 @@
   "form.events.moderate_new_events": "Approve new events first",
   "form.events.moderate_new_events.help": "New events wait for a moderator before others can see them.",
   "form.events.max_attachments": "Attachments per event",
-  "form.events.max_attachments.help": "Uploads one event may have, its cover included."
+  "form.events.max_attachments.help": "Uploads one event may have, its cover included.",
+  "row_menu.event_row": "On each event in the events list and the blocks that list events: what a right-click on a row offers. The menu on an event's own page offers the same, so an action taken out here is gone there too.",
+  "row_action.events.rsvp": "Going",
+  "row_action.events.rsvp.help": "Say the member is going, or take it back. Offered while the event is published, not over and has places left; taking it back, always.",
+  "row_action.events.rsvp.attend": "Going",
+  "row_action.events.rsvp.attend.named": "Going to {name}",
+  "row_action.events.rsvp.attending": "Not going",
+  "row_action.events.rsvp.attending.named": "Not going to {name}"
 }

@@ -138,15 +138,15 @@ const actionsFor = (catalog: Catalog, name: string): ActionInfo[] | null => {
     return menu ? catalog.actions.filter((a) => a.subject === menu.subject && shows(a)) : null;
 };
 const actionOf = (link: Link): string | null => (link.target.type === 'row_action' ? link.target.action : null);
-/** An action menu's item for `action`: worded by the catalog, as una-rs words it on rows. */
+/** An action menu's item for `action`, worded by the catalog as una-rs words it on rows, keeping who sees `from`, where and whether. */
 const actionLink = (action: string, from?: Link): Link => ({
     label: (has(`row_action.${action}`) ? t(`row_action.${action}`) : action).slice(0, 100),
     label_key: `row_action.${action}`,
     icon: null,
     target: { type: 'row_action', action },
     visible_to: from?.visible_to ?? null,
-    platforms: null,
-    hidden_on: [],
+    platforms: from?.platforms ?? null,
+    hidden_on: from?.hidden_on ?? [],
     enabled: from?.enabled ?? true,
 });
 
@@ -166,8 +166,11 @@ function Editor(props: { name: string; menu: MenuDef | undefined; catalog: Catal
     const changed = () => JSON.stringify(inputOf(items())) !== saved() || !exists();
     useUnsaved(() => JSON.stringify(inputOf(items())) !== saved());
     const editable = () => may(me(), 'putMenu');
-    /** For a row menu, the actions its rows can offer; `null` for a menu of links. */
-    const choices = actionsFor(props.catalog, props.name);
+    /**
+     * For a row menu, the actions its rows can offer; `null` for a menu of links. An action menu this site's modules
+     * don't declare (its module isn't in the build) offers none, and is never edited as links.
+     */
+    const choices = actionsFor(props.catalog, props.name) ?? (props.menu?.kind === 'actions' ? [] : null);
     const unused = () => (choices ?? []).filter((a) => !items().some((i) => actionOf(i.link) === a.name));
     /** Where each item is: its list (top level, or under a parent) and its place there. */
     const where = (key: string) => {
@@ -377,7 +380,7 @@ function Editor(props: { name: string; menu: MenuDef | undefined; catalog: Catal
                 </Show>
                 <Show when={choices} fallback={<p class="muted">{t('web.studio.menus.how')}</p>}>
                     <p class="muted" data-ui="menu-rows">
-                        {t(`row_menu.${props.name}`)} {t('web.studio.menus.actions_how')}
+                        {has(`row_menu.${props.name}`) ? `${t(`row_menu.${props.name}`)} ` : ''}{t('web.studio.menus.actions_how')}
                     </p>
                 </Show>
                 <MoveHow />

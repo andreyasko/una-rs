@@ -113,6 +113,7 @@ fn extensions(r: &mut Registrar<'_>) {
     r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
     r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
+    r.extension(|_state: AppState| async { Ok(kind::Specs::default()) });
     r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
     r.extension(|state: AppState| async move {

@@ -19,7 +19,7 @@
   "form.discussions.subscribe_repliers.help": "People are subscribed to the discussions they reply to.",
   "form.discussions.max_pinned": "Pinned discussions",
   "form.discussions.max_pinned.help": "Shown above the first page.",
-  "row_menu.discussion_row": "On each discussion in the discussions list, its tabs and blocks: what a right-click on a row offers.",
+  "row_menu.discussion_row": "On each discussion in the discussions list, its tabs and blocks: what a right-click on a row offers. The menu on a discussion's own page offers the same, so an action taken out here is gone there too.",
   "row_action.discussions.subscribe": "Subscribe",
   "row_action.discussions.subscribe.help": "Be notified of new replies, or stop.",
   "row_action.discussions.subscribe.subscribe": "Subscribe",

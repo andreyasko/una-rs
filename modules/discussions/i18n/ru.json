@@ -19,7 +19,7 @@
   "form.discussions.subscribe_repliers.help": "Люди подписываются на обсуждения, в которых отвечают.",
   "form.discussions.max_pinned": "Закреплённых обсуждений",
   "form.discussions.max_pinned.help": "Показываются над первой страницей.",
-  "row_menu.discussion_row": "У каждого обсуждения в списке обсуждений, его вкладках и блоках: что предлагает правый щелчок по строке.",
+  "row_menu.discussion_row": "У каждого обсуждения в списке обсуждений, его вкладках и блоках: что предлагает правый щелчок по строке. То же предлагает меню на странице обсуждения, поэтому убранное здесь действие пропадёт и там.",
   "row_action.discussions.subscribe": "Подписка",
   "row_action.discussions.subscribe.help": "Получать уведомления о новых ответах или перестать.",
   "row_action.discussions.subscribe.subscribe": "Подписаться",

@@ -608,6 +608,10 @@ export async function transitionChecks(ctx) {
             const stillGone = await js(`!document.querySelector('.discussion-rows .discussion-row[data-id="${myTalk.id}"]')`);
             check(S, 'a row deleted from its menu stays gone after opening another discussion and coming Back', stillGone, { stillGone });
         }
+        // Every kind's rows (docs/web-frame.md, "Every kind's row actions"): the posts list's and the events list's menus
+        // are what una-rs offers `me` on each row; a write crossfades the row in place, focus back on its title; Going
+        // is read back and taken back; and a feed card's menu is what the feed offers on the item.
+        await contentRowMenus({ api, js, until, check, send, sleep, key, clickOn, ready, records, me, other });
         // The list is the main column's last block: past its first page it reads on as its end is scrolled to, says how
         // many came, and keeps the site's footer aside while there is more (two people, as one may start 20 an hour).
         for (let i = 0; i < 22; i++) await api('POST', '/discussions', { title: `A discussion to scroll to, ${i + 1}`, body_html: '<p>Its body.</p>' }, i % 2 ? me.token : other.token);
@@ -1073,4 +1077,133 @@ export async function transitionChecks(ctx) {
         await media();
         await viewport(1280, 800);
     }
+}
+
+/** What una-rs's content actions are worded as in English (the catalog's `row_action.*`), by action and state. */
+const CONTENT_WORDS = {
+    'social.edit/edit': 'Edit',
+    'social.favorite/favorite': 'Add to favorites',
+    'social.favorite/favorited': 'Remove from favorites',
+    'social.feature/feature': 'Feature',
+    'social.feature/featured': 'Remove from featured',
+    'social.report/report': 'Report',
+    'social.delete/delete': 'Delete',
+    'events.rsvp/attend': 'Going',
+    'events.rsvp/attending': 'Not going',
+};
+
+/** `actions` worded as a menu words them: `lead` first, Delete last. */
+const menuWords = (actions, lead = []) => {
+    const words = (actions ?? []).map((a) => CONTENT_WORDS[`${a.action}/${a.state}`] ?? `${a.action}/${a.state}`);
+    return [...lead, ...words.filter((w) => w !== 'Delete'), ...words.filter((w) => w === 'Delete')];
+};
+
+/**
+ * The posts and events lists' row menus and a feed card's menu (docs/web-frame.md, "Every kind's row actions"), as
+ * `me`, on items `me` and `other` make for it: each menu is what the item's GET answer offers; a write from a row's
+ * menu crossfades the row into where it now stands (one transition, `same`, the row alone named `vt-row` on each
+ * side) and focus is back on its title; Going is read back, then taken back; Delete asks first and the row leaves.
+ */
+async function contentRowMenus({ api, js, until, check, send, sleep, key, clickOn, ready, records, me, other }) {
+    const S = 'transitions';
+    const unique = (names) => !!names && new Set(names).size === names.length;
+    const card = (id) => `.card-grid .content-card[data-id="${id}"]`;
+    const items = `[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')]`;
+    const menuOf = async (id) => {
+        // On the card's foot, past its author: no link there.
+        const at = await js(`(() => { const c = document.querySelector('${card(id)}'); c.scrollIntoView({ block: 'center' }); const r = (c.querySelector('.content-card-foot') ?? c).getBoundingClientRect(); return [r.right - 8, r.y + r.height / 2]; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'right', clickCount: 1, buttons: 2 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'right', clickCount: 1 });
+        await until(`document.querySelector('[data-ui="context-menu"] [role="menuitem"]')`, 4000);
+        return js(`${items}.map((e) => e.textContent.trim())`);
+    };
+    const choose = (label) => js(`${items}.find((e) => e.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+    /** The one transition a write from a row's menu ran, and whether focus is back on the row's title. */
+    const crossfaded = async (id) => {
+        await sleep(600);
+        const vts = await records();
+        const one = vts.length === 1 && vts[0].ready === 'ok' ? vts[0] : null;
+        const faded = !!one && one.vt === 'same' && one.old.includes('vt-row') && one.new.includes('vt-row') && unique(one.old) && unique(one.new);
+        const focus = await js(`document.activeElement?.matches('.content-card-title a') && document.activeElement.closest('.content-card')?.dataset.id === ${JSON.stringify(id)}`);
+        return { faded, focus, vts: vts.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })) };
+    };
+    const soon = new Date(Date.now() + 2 * 86400_000).toISOString();
+    const mine = await api('POST', '/posts', { title: 'A post of the row menu check', body_html: '<p>Its body.</p>', audience: 'public' }, me.token);
+    const theirs = await api('POST', '/posts', { title: 'Another member’s post of the row menu check', body_html: '<p>Its body.</p>', audience: 'public' }, other.token);
+    const meetup = await api('POST', '/events', { title: 'A meetup of the row menu check', body_html: '<p>Come along.</p>', starts_at: soon, timezone: 'UTC', location: 'The hall' }, other.token);
+
+    // ---------- Posts ----------
+    await ready('/posts', `document.querySelector('${card(theirs.id)}[data-slot="menu-context-trigger"]')`);
+    const postWant = async (id) => menuWords((await api('GET', `/posts/${id}`, undefined, me.token)).actions, ['Copy link']);
+    const ownWant = await postWant(mine.id);
+    const theirWant = await postWant(theirs.id);
+    const ownMenu = await menuOf(mine.id);
+    await key('Escape');
+    const theirMenu = await menuOf(theirs.id);
+    await js(`window.__vts.length = 0`);
+    await choose('Add to favorites');
+    const told = await until(`document.querySelector('[data-ui="toast"], .toast')`, 4000);
+    const post = await crossfaded(theirs.id);
+    check(S, 'a write from a post row’s menu crossfades the row into where it now stands, once, with unique names, and focus is back on its title', !!told && post.faded && post.focus, post);
+    const afterMenu = await menuOf(theirs.id);
+    await key('Escape');
+    const favorited = (await api('GET', `/posts/${theirs.id}`, undefined, me.token)).viewer?.favorited === true;
+    await menuOf(mine.id);
+    await choose('Delete');
+    const asked = await until(`document.querySelector('[data-ui="delete-confirm"]')`, 4000);
+    if (asked) await clickOn('[data-ui="delete-confirm"]');
+    const gone = await until(`!document.querySelector('${card(mine.id)}')`, 6000);
+    check(
+        S,
+        'a post row’s menu is what una-rs offers on it: one’s own edits and deletes, another’s saves; a write is read back and Delete asks first',
+        ownMenu.join('|') === ownWant.join('|') && theirMenu.join('|') === theirWant.join('|') && ['Edit', 'Delete'].every((w) => ownMenu.includes(w)) && !ownMenu.includes('Report') && theirMenu.includes('Add to favorites') && afterMenu.includes('Remove from favorites') && favorited && !!asked && gone,
+        { ownMenu, ownWant, theirMenu, theirWant, afterMenu, favorited, asked, gone },
+    );
+    await api('DELETE', `/content/${theirs.id}/favorite`, undefined, me.token);
+
+    // ---------- Events: Going, read back, and taken back ----------
+    await ready('/events', `document.querySelector('${card(meetup.id)}[data-slot="menu-context-trigger"]')`);
+    const eventOf = () => api('GET', `/events/${meetup.id}`, undefined, me.token);
+    const eventWant = menuWords((await eventOf()).actions, ['Copy link']);
+    const eventMenu = await menuOf(meetup.id);
+    await js(`window.__vts.length = 0`);
+    await choose('Going');
+    const going = await until(`document.querySelector('[data-ui="toast"], .toast')`, 4000);
+    const event = await crossfaded(meetup.id);
+    const answered = await eventOf();
+    const goingMenu = await menuOf(meetup.id);
+    await choose('Not going');
+    let withdrawn = null;
+    for (let i = 0; i < 30 && withdrawn?.viewer?.rsvp !== null; i++, await sleep(200)) withdrawn = await eventOf();
+    await sleep(600);
+    const backMenu = await menuOf(meetup.id);
+    await key('Escape');
+    check(
+        S,
+        'an event row’s menu offers Going, as una-rs does; pressed, the row crossfades, una-rs has the answer and the menu offers Not going, which takes it back',
+        eventMenu.join('|') === eventWant.join('|') &&
+            eventMenu.includes('Going') &&
+            !!going &&
+            event.faded &&
+            event.focus &&
+            answered.viewer?.rsvp === 'going' &&
+            (answered.actions ?? []).some((a) => a.action === 'events.rsvp' && a.state === 'attending') &&
+            goingMenu.includes('Not going') &&
+            withdrawn?.viewer?.rsvp === null &&
+            backMenu.includes('Going'),
+        { eventMenu, eventWant, event, rsvp: answered.viewer?.rsvp, goingMenu, withdrawn: withdrawn?.viewer?.rsvp, backMenu },
+    );
+
+    // ---------- A feed card's menu: what the feed offers on the item, Save being the bar's own button ----------
+    const theirProfile = (await api('GET', '/me', undefined, other.token)).active_profile_id;
+    const cardOf = (id) => `[data-ui="feed"][data-feed="timeline.profile"] [data-ui="feed-card"][data-item="${id}"]`;
+    await ready(`/people/${theirProfile}`, `document.querySelector('${cardOf(theirs.id)} [data-ui="item-bar"] [data-ui="menu-trigger"]')`);
+    const activity = (await api('GET', `/profiles/${theirProfile}/timeline?limit=20`, undefined, me.token)).items.find((a) => a.object.id === theirs.id);
+    const feedWant = menuWords((activity?.object.actions ?? []).filter((a) => a.action.startsWith('social.') && a.action !== 'social.favorite'));
+    await clickOn(`${cardOf(theirs.id)} [data-ui="item-bar"] [data-ui="menu-trigger"]`);
+    await until(`document.querySelector('[data-ui="menu-item"]')`, 4000);
+    const feedMenu = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.textContent.trim())`);
+    await key('Escape');
+    check(S, 'a feed card’s menu is what the feed offers on the item, worded as una-rs words it, with no Save beside the bar’s', !!activity && feedMenu.length > 0 && feedMenu.join('|') === feedWant.join('|') && feedMenu.includes('Report') && !feedMenu.includes('Add to favorites'), { feedMenu, feedWant, offered: activity?.object.actions?.map((a) => a.action) });
 }

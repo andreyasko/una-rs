@@ -72,10 +72,36 @@ impl Paths {
     }
 }
 
-/// Says where the kind's items have their page ([`KindSpec::path`]); for
-/// `Registrar::install`.
+/// The kinds' rules, by kind, for what shows items of many kinds (a feed's
+/// row menu): who may edit and delete anyone's.
+#[derive(Default)]
+pub struct Specs {
+    kinds: RwLock<HashMap<String, KindSpec>>,
+}
+
+impl Specs {
+    pub fn install(&self, spec: &KindSpec) {
+        self.kinds
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(spec.kind.to_owned(), *spec);
+    }
+
+    /// The rules of content kind `kind`, if one installed them.
+    pub fn get(&self, kind: &str) -> Option<KindSpec> {
+        self.kinds
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(kind)
+            .copied()
+    }
+}
+
+/// Says where the kind's items have their page ([`KindSpec::path`]) and
+/// what its rules are ([`Specs`]); for `Registrar::install`.
 pub fn install_path(state: &AppState, spec: &KindSpec) {
     state.ext::<Paths>().install_item(spec.kind, spec.path);
+    state.ext::<Specs>().install(spec);
 }
 
 /// The viewer as content rules see them, for a handler that needs both.
@@ -303,6 +329,22 @@ pub async fn visible(
         return Err(Error::not_found(spec.noun));
     }
     Ok(item)
+}
+
+/// [`visible`], also answering whether the viewer may take part in the
+/// item ([`una_content::opened`]): a single item's answer offers nothing
+/// that takes part (`rows::for_reading`) when they may only read it.
+pub async fn opened(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    spec: &KindSpec,
+    id: Id,
+) -> Result<una_content::Opened> {
+    let opened = una_content::opened(state, ctx, id).await?;
+    if opened.item.kind != spec.kind {
+        return Err(Error::not_found(spec.noun));
+    }
+    Ok(opened)
 }
 
 /// The item `id` of this kind, if the viewer may take part in it

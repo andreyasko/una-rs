@@ -8,6 +8,7 @@ use una_content::{ViewerCtx, push_visible};
 use una_core::{Error, Id, Page, PageRequest};
 use una_files::FileItem;
 use una_identity::MaybeViewer;
+use una_identity::row_actions::lists;
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
 use una_social::kind::{self, Period, SortKey};
@@ -187,7 +188,7 @@ async fn album_items(
     });
     let ids: Vec<Id> = page.items.iter().map(|k| Id::from_raw(k.id)).collect();
     Ok(Json(Page {
-        items: una_files::items(&state, &ctx, &ids).await?,
+        items: una_files::items(&state, &ctx, &ids, lists::ALBUM_ITEMS).await?,
         next_cursor: page.next_cursor,
     }))
 }

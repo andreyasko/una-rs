@@ -10,7 +10,7 @@ use una_identity::row_actions::{
     subjects,
 };
 use una_kernel::{AppState, Registrar};
-use una_social::ItemViewer;
+use una_social::rows::ItemFacts;
 
 /// `POST` or `DELETE /discussions/{id}/pin`.
 pub const PIN: &str = "discussions.pin";
@@ -22,6 +22,10 @@ pub const RESOLVE: &str = "discussions.resolve";
 pub const SUBSCRIBE: &str = "discussions.subscribe";
 /// `PUT /discussions/{id}/read`.
 pub const MARK_READ: &str = "discussions.mark_read";
+
+/// A discussion's own actions that take part in it
+/// (`una_social::rows::for_reading`).
+pub(crate) const TAKING_PART: &[&str] = &[SUBSCRIBE];
 
 const ACTIONS: &[RowActionSpec] = &[
     RowActionSpec {
@@ -71,11 +75,8 @@ pub(crate) fn install(r: &mut Registrar<'_>) {
 
 /// What decides a discussion's row actions for the viewer.
 pub(crate) struct Facts<'a> {
-    pub viewer: &'a ItemViewer,
-    /// They wrote it.
-    pub own: bool,
-    /// They hold `social.report`.
-    pub may_report: bool,
+    /// What decides the actions every kind shares.
+    pub item: ItemFacts<'a>,
     /// Staff, or a moderator of its group: pin, lock, resolve.
     pub moderates: bool,
     pub pinned: bool,
@@ -89,7 +90,7 @@ pub(crate) struct Facts<'a> {
 }
 
 impl RowFacts for Facts<'_> {
-    fn decide(&self, action: &str, row: &RowSubject) -> Option<RowState> {
+    fn decide(&self, action: &str, _row: &RowSubject) -> Option<RowState> {
         let toggle = |on: bool, off_state, on_state, icon| RowState {
             state: if on { on_state } else { off_state },
             icon,
@@ -102,17 +103,20 @@ impl RowFacts for Facts<'_> {
             LOCK => self
                 .moderates
                 .then(|| toggle(self.locked, "lock", "locked", "lock")),
-            RESOLVE => (self.resolvable && (self.own || self.moderates))
+            // Resolving, following and marking read are a profile's.
+            RESOLVE => (self.item.acting && self.resolvable && (self.item.own || self.moderates))
                 .then(|| toggle(self.resolved, "resolve", "resolved", "circle-check")),
             // Following replies is taking part; stopping is always allowed.
-            SUBSCRIBE => (self.subscribed || self.viewer.can_comment)
+            SUBSCRIBE => (self.item.acting && (self.subscribed || self.item.viewer.can_comment))
                 .then(|| toggle(self.subscribed, "subscribe", "subscribed", "bell")),
-            MARK_READ => (!self.seen || self.unread > 0).then_some(RowState {
-                state: "mark_read",
-                icon: "check-check",
-                pressed: None,
-            }),
-            _ => una_social::rows::decide(action, self.viewer, row.own, self.may_report),
+            MARK_READ => {
+                (self.item.acting && (!self.seen || self.unread > 0)).then_some(RowState {
+                    state: "mark_read",
+                    icon: "check-check",
+                    pressed: None,
+                })
+            }
+            _ => una_social::rows::decide(action, &self.item),
         }
     }
 }
@@ -120,13 +124,14 @@ impl RowFacts for Facts<'_> {
 #[cfg(test)]
 mod tests {
     use una_core::Id;
+    use una_social::ItemViewer;
 
     use super::*;
 
     fn decided(facts: &Facts<'_>) -> Vec<&'static str> {
         let row = RowSubject {
             id: Id::from_raw(1),
-            own: facts.own,
+            own: facts.item.own,
         };
         [
             una_social::rows::EDIT,
@@ -146,9 +151,14 @@ mod tests {
 
     fn facts(viewer: &ItemViewer) -> Facts<'_> {
         Facts {
-            viewer,
-            own: false,
-            may_report: true,
+            item: ItemFacts {
+                viewer,
+                own: false,
+                acting: true,
+                may_report: true,
+                may_feature: false,
+                featured: false,
+            },
             moderates: false,
             pinned: false,
             locked: false,
@@ -191,10 +201,14 @@ mod tests {
             can_delete: true,
             ..ItemViewer::default()
         };
+        let theirs = facts(&author);
         let mine = Facts {
-            own: true,
+            item: ItemFacts {
+                own: true,
+                ..theirs.item
+            },
             subscribed: true,
-            ..facts(&author)
+            ..theirs
         };
         assert_eq!(
             decided(&mine),
@@ -205,6 +219,16 @@ mod tests {
             ..mine
         };
         assert!(!decided(&plain).contains(&"resolve"));
+        // Acting as no profile: what needs one goes, deleting stays.
+        let no_profile = Facts {
+            item: ItemFacts {
+                acting: false,
+                ..mine.item
+            },
+            unread: 2,
+            ..mine
+        };
+        assert_eq!(decided(&no_profile), ["delete"]);
     }
 
     #[test]

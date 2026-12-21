@@ -330,6 +330,7 @@ function PendingPost(props: { e: outbox.Entry; view: FeedView }): JSX.Element {
         counts: { reactions: 0, comments: 0, reposts: null, views: null, score: null },
         may: null,
         mine: { reaction: null, vote: null, favorited: false },
+        actions: [],
         event: null,
         marks: [],
         whole: false,

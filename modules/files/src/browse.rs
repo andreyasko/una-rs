@@ -120,7 +120,7 @@ async fn list(
     .await?;
     let ids = page.items;
     Ok(Page {
-        items: view::items(state, &ctx, &ids).await?,
+        items: view::items(state, &ctx, &ids, family.list()).await?,
         next_cursor: page.next_cursor,
     })
 }

@@ -542,7 +542,14 @@ async fn create(
     tx.commit().await?;
 
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer))).await?;
-    view::hydrate(state, &ctx, view::rows(state, &ids).await?, true).await
+    view::hydrate(
+        state,
+        &ctx,
+        view::rows(state, &ids).await?,
+        true,
+        family.list(),
+    )
+    .await
 }
 
 /// Locks the draft's uploads, checks they are what the family takes, and
@@ -701,11 +708,21 @@ async fn load_item(
     id: Id,
     with_text: bool,
 ) -> Result<FileItem> {
-    kind::visible(state, ctx, &family.spec(), id).await?;
-    view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
-        .await?
-        .pop()
-        .ok_or(Error::not_found(family.kind()))
+    let opened = kind::opened(state, ctx, &family.spec(), id).await?;
+    let mut item = view::hydrate(
+        state,
+        ctx,
+        view::rows(state, &[id]).await?,
+        with_text,
+        family.list(),
+    )
+    .await?
+    .pop()
+    .ok_or(Error::not_found(family.kind()))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut item.actions, &[]);
+    }
+    Ok(item)
 }
 
 async fn get(state: &AppState, viewer: &MaybeViewer, family: Family, id: Id) -> Result<FileItem> {

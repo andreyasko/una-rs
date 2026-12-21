@@ -34,6 +34,7 @@ use una_content::{Card, CardSource, Cards, ItemPublished, PicksAdded};
 use una_core::{FieldError, Id, IdGenerator, Result};
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
+use una_identity::row_actions::{FEED_ROW, RowActions, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams,
     Job, ListParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget,
@@ -123,6 +124,11 @@ fn extensions(r: &mut Registrar<'_>) {
     r.extension(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
         una_social::kind::install_path(&state, &SPEC);
+        state.ext::<RowActions>().declare_menu(RowMenuSpec {
+            name: FEED_ROW,
+            subject: subjects::CONTENT,
+            lists: &[lists::FEED],
+        });
         state
             .ext::<una_realtime::SyncSources>()
             .install(Arc::new(stream::TimelineSync));

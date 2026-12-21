@@ -37647,6 +37647,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`album_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "published_at": {
             "type": [
               "string",
@@ -41268,6 +41275,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`event_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "published_at": {
             "type": [
               "string",
@@ -42538,6 +42552,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`media_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "published_at": {
             "type": [
               "string",
@@ -43671,6 +43692,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the item's menu (`feed_row`, which Studio edits) offers the\nviewer, in its order, editing and deleting as the item's own module\ndecides them: none for guests."
           }
         }
       },
@@ -49245,6 +49273,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`post_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
           },
           "published_at": {
             "type": [

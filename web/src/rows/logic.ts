@@ -70,11 +70,21 @@ export function step(action: string, state: string, row: string): Step | null {
         // Only a group that approves members has requests: withdrawn, it is asked again.
         case 'groups.join/requested':
             return { method: 'DELETE', path: group, ...same('ask') };
-        // Content's rows (`discussion_row`).
+        // Content's rows (`discussion_row`, `post_row`, `media_row`, `album_row`, `event_row`, `feed_row`).
         case 'social.favorite/favorite':
             return { method: 'PUT', path: `/content/${id(row)}/favorite`, ...same('favorited') };
         case 'social.favorite/favorited':
             return { method: 'DELETE', path: `/content/${id(row)}/favorite`, ...same('favorite') };
+        case 'social.feature/feature':
+            return { method: 'PUT', path: `/content/${id(row)}/featured`, ...same('featured') };
+        case 'social.feature/featured':
+            return { method: 'DELETE', path: `/content/${id(row)}/featured`, ...same('feature') };
+        // An event's row (`event_row`): going, or taking it back. Taken back from a full or ended event, una-rs offers
+        // nothing more; the row read again says so.
+        case 'events.rsvp/attend':
+            return { method: 'PUT', path: `/events/${id(row)}/rsvp`, body: { status: 'going' }, ...same('attending') };
+        case 'events.rsvp/attending':
+            return { method: 'DELETE', path: `/events/${id(row)}/rsvp`, ...same('attend') };
         case 'discussions.subscribe/subscribe':
             return { method: 'PUT', path: `${discussion}/subscription`, ...same('subscribed') };
         case 'discussions.subscribe/subscribed':
@@ -105,6 +115,8 @@ const PRESSED: Record<string, Record<string, boolean>> = {
     'graph.friend': { requested: true, friends: true },
     'groups.join': { requested: true },
     'social.favorite': { favorite: false, favorited: true },
+    'social.feature': { feature: false, featured: true },
+    'events.rsvp': { attend: false, attending: true },
     'discussions.subscribe': { subscribe: false, subscribed: true },
     'discussions.resolve': { resolve: false, resolved: true },
     'discussions.pin': { pin: false, pinned: true },

@@ -28,9 +28,10 @@
 //! A page costs one query for each source its menu's actions need, however
 //! many rows it has: none for guests, who are offered nothing.
 //!
-//! Rows of content (a discussion in the discussions list) are decided from
-//! what the list read for them anyway (the viewer's marks and what they may
-//! do, the item's flags), so they cost nothing more: their actions are
+//! Rows of content (a discussion in the discussions list, a post, a photo,
+//! an album, an event, an item of a feed) are decided from what the list
+//! read for them anyway (the viewer's marks and what they may do, the
+//! item's flags), so they cost nothing more: their actions are
 //! declared ([`RowActions::declare`]) rather than installed with a source,
 //! and the list asks [`RowActions::offered`] which of them the menu offers
 //! this viewer and decides each row with its own [`RowFacts`]
@@ -56,6 +57,17 @@ pub const GROUP_ROW: &str = "group_row";
 /// The menu on rows of discussions: the discussions list, its tabs and
 /// blocks.
 pub const DISCUSSION_ROW: &str = "discussion_row";
+/// The menu on rows of posts: the posts list and a member's own posts.
+pub const POST_ROW: &str = "post_row";
+/// The menu on rows of photos, videos and files, and on an album's items.
+pub const MEDIA_ROW: &str = "media_row";
+/// The menu on rows of albums.
+pub const ALBUM_ROW: &str = "album_row";
+/// The menu on rows of events.
+pub const EVENT_ROW: &str = "event_row";
+/// The menu on the items of feeds: home, public, hot, for-you and a
+/// profile's or group's timeline.
+pub const FEED_ROW: &str = "feed_row";
 
 /// What a row is about: what an action acts on.
 pub mod subjects {
@@ -86,6 +98,22 @@ pub mod lists {
     pub const GROUPS: &str = "groups";
     /// `GET /discussions` and the blocks and tabs that list discussions.
     pub const DISCUSSIONS: &str = "discussions";
+    /// `GET /posts`, `GET /me/posts` and the blocks that list posts.
+    pub const POSTS: &str = "posts";
+    /// `GET /photos` and the blocks that list photos.
+    pub const PHOTOS: &str = "photos";
+    /// `GET /videos` and the blocks that list videos.
+    pub const VIDEOS: &str = "videos";
+    /// `GET /files` and the blocks that list files.
+    pub const FILES: &str = "files";
+    /// `GET /albums` and the blocks that list albums.
+    pub const ALBUMS: &str = "albums";
+    /// `GET /albums/{id}/items`: an album's photos and videos.
+    pub const ALBUM_ITEMS: &str = "album_items";
+    /// `GET /events` and the blocks that list events.
+    pub const EVENTS: &str = "events";
+    /// The feeds: home, public, hot, for-you and timelines.
+    pub const FEED: &str = "feed";
 }
 
 /// The action that hides a person from the viewer's People.

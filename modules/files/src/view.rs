@@ -6,6 +6,7 @@ use serde::Serialize;
 use una_content::{Audience, ContentState, Moderation, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
+use una_identity::row_actions::{MEDIA_ROW, RowAction};
 use una_kernel::AppState;
 use una_media::Media;
 use una_social::ItemViewer;
@@ -56,6 +57,10 @@ pub struct FileItem {
     pub stats: FileStats,
     /// What the viewer did with it and may do; absent for guests.
     pub viewer: Option<ItemViewer>,
+    /// What the row's menu (`media_row`, which Studio edits) offers the
+    /// viewer, in its order: none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -124,12 +129,14 @@ pub(crate) async fn rows(state: &AppState, ids: &[Id]) -> Result<Vec<Row>> {
 }
 
 /// Turns rows into items with authors, media, links and the viewer's
-/// marks, in a fixed number of queries.
+/// marks, in a fixed number of queries. `list` is the list they are rows
+/// of (`row_actions::lists`), which decides what their menu offers.
 pub(crate) async fn hydrate(
     state: &AppState,
     ctx: &ViewerCtx,
     rows: Vec<Row>,
     with_text: bool,
+    list: &str,
 ) -> Result<Vec<FileItem>> {
     let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
     let needs = Needs {
@@ -138,6 +145,7 @@ pub(crate) async fn hydrate(
         ..Needs::default()
     };
     let mut loaded = kind::load(state, ctx, &subjects, &[], needs).await?;
+    let menu = una_social::rows::Menu::new(state, ctx, MEDIA_ROW, list);
 
     Ok(rows
         .into_iter()
@@ -148,6 +156,8 @@ pub(crate) async fn hydrate(
             let upload = r
                 .media_id
                 .and_then(|m| loaded.media(r.id).into_iter().find(|a| a.id == m));
+            let viewer = loaded.viewer(&spec, &subject, r.comments_enabled);
+            let actions = menu.shared(viewer.as_ref(), r.id, loaded.owns(&subject), r.featured);
             FileItem {
                 id: r.id,
                 excerpt: excerpt(&r.text),
@@ -170,7 +180,8 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
-                viewer: loaded.viewer(&spec, &subject, r.comments_enabled),
+                viewer,
+                actions,
                 published_at: r.published_at,
                 created_at: r.created_at,
                 updated_at: r.updated_at,
@@ -181,7 +192,13 @@ pub(crate) async fn hydrate(
 }
 
 /// Items for `ids` the caller has already checked visibility of, in that
-/// order, without their descriptions' HTML.
-pub async fn items(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Result<Vec<FileItem>> {
-    hydrate(state, ctx, rows(state, ids).await?, false).await
+/// order, without their descriptions' HTML, as rows of `list`
+/// (`row_actions::lists`).
+pub async fn items(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    ids: &[Id],
+    list: &str,
+) -> Result<Vec<FileItem>> {
+    hydrate(state, ctx, rows(state, ids).await?, false, list).await
 }

@@ -156,8 +156,10 @@ export function ItemEdit(props: { shown: Shown; done: () => void }): JSX.Element
 }
 
 /**
- * An item's actions: react, vote (a discussion, on its page), comment, repost, save, and its menu (edit, delete,
- * report). The row says what the API allows this viewer; the bar shows by the same answers.
+ * An item's actions: react, vote (a discussion, on its page), comment, repost, save, and its menu: what una-rs offers
+ * the viewer on it (`actions`). The row says what the API allows this viewer; the bar shows by the same answers. The
+ * menu holds the actions every kind shares (`social.*`): a kind's own (an event's going, a discussion's pin) are its
+ * page's own controls, which a press in the bar's menu would leave as they were.
  */
 export function ItemActions(props: { shown: Shown; activity?: Activity; where: 'card' | 'page'; onEdit?: () => void }): JSX.Element {
     const viewer = (): api.ItemViewer | null => {
@@ -195,6 +197,8 @@ export function ItemActions(props: { shown: Shown; activity?: Activity; where: '
                         own={!!props.shown.author && props.shown.author.id === activeProfile()?.id}
                         commentsHref={props.where === 'page' ? '#comments' : href() ? `${href()}#comments` : undefined}
                         onEdit={edit()}
+                        actions={props.shown.actions.filter((a) => a.action.startsWith('social.'))}
+                        name={props.shown.title || props.shown.author?.display_name || ''}
                         remove={api.deletable(props.shown.kind) ? () => api.deleteItem(props.shown.kind, props.shown.id) : undefined}
                         onRemoved={() => tell({ type: 'deleted', item: props.shown.id })}
                     />

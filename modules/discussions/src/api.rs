@@ -289,8 +289,12 @@ async fn get_discussion(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    kind::visible(&state, &ctx, &SPEC, id).await?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    let opened = kind::opened(&state, &ctx, &SPEC, id).await?;
+    let mut discussion = load(&state, &ctx, id, true).await?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut discussion.actions, crate::rows::TAKING_PART);
+    }
+    Ok(Json(discussion))
 }
 
 /// Fields to change; omitted ones stay.

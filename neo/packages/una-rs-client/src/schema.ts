@@ -7288,6 +7288,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["AlbumStats"];
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`album_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -8540,6 +8545,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["EventStats"];
             viewer: components["schemas"]["EventViewer"] | null;
+            /**
+             * @description What the row's menu (`event_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -8977,6 +8987,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["FileStats"];
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`media_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -9391,6 +9406,12 @@ export interface components {
             /** Format: date-time */
             published_at: string | null;
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the item's menu (`feed_row`, which Studio edits) offers the
+             *     viewer, in its order, editing and deleting as the item's own module
+             *     decides them: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
         };
         /**
          * @description Where a client reads the count it shows on a menu item. No count needs
@@ -11533,6 +11554,11 @@ export interface components {
             /** Format: int32 */
             revision: number;
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`post_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */

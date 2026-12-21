@@ -69,12 +69,6 @@ const CompactIcon = () => (
     </svg>
 );
 
-const RulerIcon = () => (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 15 15 3l6 6L9 21zM7 11l2 2M10 8l2 2M13 5l2 2" />
-    </svg>
-);
-
 const MoonIcon = () => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
@@ -145,8 +139,6 @@ export function UiShowcase(): JSX.Element {
     const [query, setQuery] = createSignal('');
     const [dir, setDir] = createSignal<'ltr' | 'rtl'>('ltr');
     const [width, setWidth] = createSignal<WidthMode>('full');
-    // The owner's proposed button sizing (sections/spec-check.tsx), on every specimen but the check that compares it.
-    const [proposed, setProposed] = createSignal(new URLSearchParams(location.search).get('sizing') === 'proposed');
     const [dark, setDark] = createSignal<boolean>(isCurrentlyDark());
 
     const prevTheme = document.documentElement.dataset.theme;
@@ -202,9 +194,6 @@ export function UiShowcase(): JSX.Element {
                             onPressedChange={(p) => setDensity(p ? 'compact' : 'standard')}
                         >
                             <CompactIcon />
-                        </IconToggle>
-                        <IconToggle label="Proposed sizing" pressed={proposed()} onPressedChange={setProposed}>
-                            <RulerIcon />
                         </IconToggle>
                         <IconToggle label="Dark theme" pressed={dark()} onPressedChange={toggleDark}>
                             <MoonIcon />
@@ -262,7 +251,7 @@ export function UiShowcase(): JSX.Element {
                 >
                     <For each={visible()}>
                         {(item) => (
-                            <section class="ui-lab-section" data-sizing={proposed() && item.id !== 'sizing-spec-check' ? 'proposed' : undefined}>
+                            <section class="ui-lab-section">
                                 {item.render()}
                             </section>
                         )}

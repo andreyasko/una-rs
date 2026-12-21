@@ -1,17 +1,13 @@
 /**
- * The owner's proposed button sizing (2026-12-21), checked against what the controls draw today and under the proposal,
- * with UNA's and NEO's numbers beside them. Nothing here is adopted: the proposal is a set of token overrides scoped
- * to `[data-sizing='proposed']` (showcase.css), which the bar's "Proposed sizing" toggle also puts on every other
- * specimen of the lab, so the buttons, the tab lab and the rest render under it for review.
+ * The control scale (adopted 2026-12-21), checked on the app's own controls as they draw, with UNA's and NEO's numbers
+ * beside it. Heights are a +8 ladder anchored at 44, an icon is half its control's height and its corners a quarter:
+ * standard mini 28 / 14 / 7, small 36 / 18 / 9, regular 44 / 22 / 11, large 52 / 26 / 13, xlarge 60 / 30 / 15; compact
+ * 24 / 12 / 6, 32 / 16 / 8, 40 / 20 / 10, 48 / 24 / 12, 56 / 28 / 14 (height / icon / corner radius). Beside a label an
+ * icon is at most 20 (compact 18), 1.25 times the text. A part nested in another (a segmented control's plate) takes
+ * the outer corners less the gap between them. A field takes the corners of the button of its height. A section
+ * header's title line and icon box are its actions' height, the glyph 8 px inside.
  *
- * The proposal (the owner's, same day, with the review's four answers): heights on a pure +8 ladder, an icon half its
- * control's height and its corners a quarter. Standard mini 28 / 14 / 7, small 36 / 18 / 9, regular 44 / 22 / 11,
- * large 52 / 26 / 13, xlarge 60 / 30 / 15; compact 24 / 12 / 6, 32 / 16 / 8, 40 / 20 / 10, 48 / 24 / 12,
- * 56 / 28 / 14 (height / icon / corner radius). Beside a label an icon is at most 20 (compact 18), 1.25 times the
- * text. A part nested in another (a segmented control's plate) takes the outer corners less the gap between them.
- * A field takes the corners of the button of its height.
- *
- * Every part below is the app's own control (controls.css), measured as it draws; a cell is ✗ where it isn't the spec.
+ * Every part below is the app's own control (controls.css), measured as it draws; a cell is ✗ where it isn't the scale.
  */
 import { createSignal, For, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -23,8 +19,8 @@ type Size = 'mini' | 'small' | 'regular' | 'large' | 'xlarge';
 /** Height, icon, and corners: a number, a pill's, or a nested pair (outer / inner). */
 type Metric = { h: number; i: number; r: number | 'round' | string };
 
-/** The proposal, per density. */
-export const PROPOSED: Record<Density, Record<Size, Metric>> = {
+/** The scale, per density. */
+export const SCALE: Record<Density, Record<Size, Metric>> = {
     standard: { mini: { h: 28, i: 14, r: 7 }, small: { h: 36, i: 18, r: 9 }, regular: { h: 44, i: 22, r: 11 }, large: { h: 52, i: 26, r: 13 }, xlarge: { h: 60, i: 30, r: 15 } },
     compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 }, large: { h: 48, i: 24, r: 12 }, xlarge: { h: 56, i: 28, r: 14 } },
 };
@@ -57,13 +53,15 @@ export const OTHERS: Record<string, Record<Density, { una: string; neo: string }
 type Part = {
     id: string;
     label: string;
-    /** Which of the proposal's sizes it should take, and whether its corners are a pill's by decision rather than the size's. */
+    /** Which of the scale's sizes it should take, and whether its corners are a pill's by decision rather than the size's. */
     size: Size;
     round?: boolean;
     /** Has a label beside its icon, which caps the icon. */
     labelled?: boolean;
     /** Has no icon (a field). */
     bare?: boolean;
+    /** A section header's icon box: the glyph 8 px inside it. */
+    header?: boolean;
     /** Nested: a track around a plate 4 px in, whose corners are the track's less that gap, so the two are concentric. */
     nested?: boolean;
     /** Corners not compared (an underline tab's are its hover's). */
@@ -145,13 +143,29 @@ const PARTS: Part[] = [
         labelled: true,
         label: 'Sidebar row',
         size: 'regular',
-        note: 'Asked for earlier today as 44 · 24 (10 around), compact 36 · 20 (8 around). A regular control’s height with a label, so the proposal makes it 44 · 20 (12 around) and 40 · 18 (11 around), folded or not, so folding doesn’t resize the icons.',
+        note: 'A regular control’s height with a label, folded or not, so folding doesn’t resize its icon.',
         draw: () => (
             <div class="u-tabs rail-items" {...RAIL_TABS}>
                 <span class="u-tab nav-item">
                     <span class="nav-icon"><Plus /></span>
                     <span class="nav-label">Sidebar</span>
                 </span>
+            </div>
+        ),
+    },
+    {
+        id: 'head',
+        label: 'Section header icon',
+        size: 'small',
+        flat: true,
+        header: true,
+        note: 'Its box and the title’s line are the actions’ height (small), the glyph 8 px inside; scrolled, both go to mini (28 · 20, compact 24 · 16).',
+        draw: () => (
+            <div class="page-head" style={{ position: 'static' }}>
+                <div class="page-head-lead">
+                    <span class="page-head-icon" aria-hidden="true"><Plus /></span>
+                    <span class="page-head-title">Title</span>
+                </div>
             </div>
         ),
     },
@@ -175,22 +189,23 @@ function read(el: HTMLElement | null): Metric | null {
 }
 
 function want(part: Part, density: Density): Metric {
-    const m = PROPOSED[density][part.size];
-    if (part.nested) return { h: m.h, i: PROPOSED[density].mini.i, r: `${m.r} / ${(m.r as number) - 4}` };
+    const m = SCALE[density][part.size];
+    if (part.nested) return { h: m.h, i: SCALE[density].mini.i, r: `${m.r} / ${(m.r as number) - 4}` };
+    if (part.header) return { h: m.h, i: m.h - 8, r: 0 };
     const i = part.bare ? 0 : part.labelled ? Math.min(m.i, LABEL_ICON_CAP[density]) : m.i;
     return { ...m, i, r: part.round ? 'round' : m.r };
 }
 
-type Row = { part: Part; spec: Metric; now: Metric | null; proposed: Metric | null };
+type Row = { part: Part; spec: Metric; got: Metric | null };
 
 function Column(props: { density: Density }): JSX.Element {
     let box: HTMLDivElement | undefined;
     const [rows, setRows] = createSignal<Row[]>([]);
-    const probe = (which: 'now' | 'proposed', id: string) => {
-        const host = box?.querySelector<HTMLElement>(`[data-probe="${which}"] [data-part="${id}"]`);
-        return host?.querySelector<HTMLElement>('.ui-segmented, .button, .u-tab, .ui-input') ?? null;
+    const probe = (id: string) => {
+        const host = box?.querySelector<HTMLElement>(`[data-probe] [data-part="${id}"]`);
+        return host?.querySelector<HTMLElement>('.page-head-icon, .ui-segmented, .button, .u-tab, .ui-input') ?? null;
     };
-    const measure = () => setRows(PARTS.map((p) => ({ part: p, spec: want(p, props.density), now: read(probe('now', p.id)), proposed: read(probe('proposed', p.id)) })));
+    const measure = () => setRows(PARTS.map((p) => ({ part: p, spec: want(p, props.density), got: read(probe(p.id)) })));
     onSettled(() => {
         const frame = requestAnimationFrame(measure);
         const later = window.setTimeout(measure, 600);
@@ -200,9 +215,8 @@ function Column(props: { density: Density }): JSX.Element {
         };
     });
     const ok = (spec: Metric, got: Metric | null, part: Part) => got !== null && got.h === spec.h && got.i === spec.i && (part.flat || got.r === spec.r);
-    const strip = (which: 'now' | 'proposed') => (
-        <div class="ui-spec-probe" data-probe={which} data-sizing={which === 'proposed' ? 'proposed' : undefined} data-density={which === 'proposed' ? props.density : undefined}>
-            <span class="ui-spec-probe-name">{which === 'now' ? 'Now' : 'Proposed'}</span>
+    const strip = () => (
+        <div class="ui-spec-probe" data-probe>
             <For each={PARTS}>
                 {(p) => (
                     <span class="ui-spec-probe-part" data-part={p.id} title={p.label}>
@@ -220,8 +234,7 @@ function Column(props: { density: Density }): JSX.Element {
                     Measure again
                 </button>
             </div>
-            {strip('now')}
-            {strip('proposed')}
+            {strip()}
             <div class="ui-ref-scroll">
             <table class="ui-ref-table ui-spec-table">
                 <caption class="visually-hidden">Height · icon · corner radius, in px</caption>
@@ -229,8 +242,7 @@ function Column(props: { density: Density }): JSX.Element {
                     <tr>
                         <th scope="col">Part</th>
                         <th scope="col">Target</th>
-                        <th scope="col">Today, measured</th>
-                        <th scope="col">Proposed, measured</th>
+                        <th scope="col">Measured</th>
                         <th scope="col">UNA</th>
                         <th scope="col">NEO</th>
                     </tr>
@@ -241,8 +253,7 @@ function Column(props: { density: Density }): JSX.Element {
                             <tr data-part={r.part.id}>
                                 <th scope="row">{r.part.label}</th>
                                 <td>{fmt(r.spec, r.part.flat)}</td>
-                                <td data-ok={String(ok(r.spec, r.now, r.part))}>{fmt(r.now, r.part.flat)}</td>
-                                <td data-ok={String(ok(r.spec, r.proposed, r.part))}>{fmt(r.proposed, r.part.flat)}</td>
+                                <td data-ok={String(ok(r.spec, r.got, r.part))}>{fmt(r.got, r.part.flat)}</td>
                                 <td>{OTHERS[r.part.id]?.[props.density].una ?? '—'}</td>
                                 <td>{OTHERS[r.part.id]?.[props.density].neo ?? '—'}</td>
                             </tr>
@@ -268,10 +279,10 @@ function SpecCheck(): JSX.Element {
     return (
         <Specimen
             id="sizing-spec-check"
-            title="Proposed button sizing: spec, now and proposed, UNA and NEO"
-            description="Height · icon · corner radius in px. Heights on a +8 ladder, icons half the height and corners a quarter. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13, xlarge 60 · 30 · 15; compact 24 · 12 · 6, 32 · 16 · 8, 40 · 20 · 10, 48 · 24 · 12, 56 · 28 · 14. Beside a label an icon is at most 20 (compact 18); a nested part takes the outer corners less the gap; a field takes the corners of the button of its height. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the target. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
+            title="Control sizing: the scale, measured, UNA and NEO"
+            description="Height · icon · corner radius in px. Heights on a +8 ladder, icons half the height and corners a quarter. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13, xlarge 60 · 30 · 15; compact 24 · 12 · 6, 32 · 16 · 8, 40 · 20 · 10, 48 · 24 · 12, 56 · 28 · 14. Beside a label an icon is at most 20 (compact 18); a nested part takes the outer corners less the gap; a field takes the corners of the button of its height. A section header's title line and icon box are its actions' height, the glyph 8 px inside. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the scale."
             source="controls.css + tokens.css"
-            tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo']}
+            tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'scale', 'una-php', 'neo']}
         >
             <div class="ui-spec-grid">
                 <For each={['standard', 'compact'] as Density[]}>{(d) => <Column density={d} />}</For>
@@ -283,9 +294,9 @@ function SpecCheck(): JSX.Element {
 export const SPEC_CHECK_SPECIMEN: SpecimenMeta = {
     id: 'sizing-spec-check',
     section: 'sizing',
-    title: 'Proposed button sizing: spec, now and proposed, UNA and NEO',
-    description: 'The proposed heights, icons and corners measured on the app’s own controls, today and under the proposal, beside UNA and NEO.',
+    title: 'Control sizing: the scale, measured, UNA and NEO',
+    description: 'The scale’s heights, icons and corners measured on the app’s own controls, beside UNA and NEO.',
     source: 'controls.css + tokens.css',
-    tags: ['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo'],
+    tags: ['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'scale', 'una-php', 'neo'],
     render: () => <SpecCheck />,
 };

@@ -389,64 +389,7 @@
 .vm-table :is(th, td) { text-align: start; vertical-align: top; padding: var(--space-2); border-block-end: 1px solid var(--line); }
 .vm-table thead th { color: var(--muted); font-weight: 600; }
 
-/*
- * The owner's proposed button sizing (sections/spec-check.tsx), not adopted: tokens only, scoped to
- * `[data-sizing='proposed']` (a strip of the spec check, or the whole lab under the bar's toggle). An icon is half its
- * control's height (at most 20, compact 18, beside a label) and its corners a quarter of it, xlarge included. A box of either density
- * inside the scope (the lab's side-by-side columns), or a scope that names its own density, takes the proposal's values
- * for that density.
- */
-[data-sizing='proposed'],
-[data-sizing='proposed'][data-density='standard'],
-[data-sizing='proposed'] [data-density='standard'] {
-    --icon-xs: 14px;
-    --icon-sm: 18px;
-    --icon-md: 22px;
-    --icon-lg: 26px;
-    --control-xl: 60px;
-    --icon-xl: 30px;
-    --icon-cap: 20px;
-    --radius-control-xl: 15px;
-    --radius-control-xs: calc(7px * var(--radius-scale));
-    --radius-control-sm: calc(9px * var(--radius-scale));
-    --radius-control: 11px;
-    --radius-control-lg: 13px;
-    --row-menu-height: var(--control-md);
-    /* Nested 4 px in its track: the track's corners less that gap, so the two are concentric. */
-    --segmented-plate-radius: calc(var(--radius-control-sm) - 4px);
-}
-/* Icons keep a 2 px line at every size instead of thinning as they shrink from their 24 px drawing. */
-[data-sizing='proposed'] .button svg * { vector-effect: non-scaling-stroke; }
-/* Beside a label an icon is at most 1.25 times the text: 20, compact 18. Icon-only controls keep half the height. */
-[data-sizing='proposed'] .button:not(.icon, .chip, .mini, .small, .large, .xlarge) { --icon: min(var(--icon-md), var(--icon-cap)); }
-[data-sizing='proposed'] .button.large:not(.icon) { --icon: min(var(--icon-lg), var(--icon-cap)); }
-[data-sizing='proposed'] .button.xlarge:not(.icon) { --icon: min(var(--icon-xl), var(--icon-cap)); }
-[data-sizing='proposed'] .u-tabs:is([data-variant='underline']:not([data-size='sm']), [data-variant='capsule'][data-size='lg']) .u-tab { --tab-icon: min(var(--icon-md), var(--icon-cap)); }
-/* Toolbars' small buttons take the scale's icon, not a 16 px of their own. */
-[data-sizing='proposed'] :is(.toolbar, .filters, .jobs-filters, .manage-bulk-bar) .button.small { --icon: var(--icon-sm); }
-@media (pointer: fine) {
-    :root[data-density='compact'] [data-sizing='proposed']:not([data-density]),
-    [data-sizing='proposed'][data-density='compact'],
-    [data-sizing='proposed'] [data-density='compact'] {
-        --control-md: 40px;
-        --control-lg: 48px;
-        --icon-xs: 12px;
-        --icon-sm: 16px;
-        --icon-md: 20px;
-        --icon-lg: 24px;
-        --control-xl: 56px;
-        --icon-xl: 28px;
-        --icon-cap: 18px;
-        --radius-control-xl: 14px;
-        --radius-control-xs: calc(6px * var(--radius-scale));
-        --radius-control-sm: calc(8px * var(--radius-scale));
-        --radius-control: 10px;
-        --radius-control-lg: 12px;
-        --row-menu-height: var(--control-md);
-    }
-}
-
-/* The spec check: two columns, standard and compact, each with a strip of today's controls and one of the proposal's. */
+/* The spec check: two columns, standard and compact, each with a strip of the app's controls measured against the scale. */
 .ui-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: var(--space-4); }
 .ui-spec-col { display: grid; gap: var(--space-3); align-content: start; }
 .ui-spec-probe { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px dashed var(--line); border-radius: var(--radius-row); }

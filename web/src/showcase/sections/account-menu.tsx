@@ -15,14 +15,19 @@ import { Specimen, type SpecimenMeta } from '../specimen';
 type Density = 'standard' | 'compact';
 
 /** A part of the menu, the token it takes, and how to read it on the open menu. */
-type Part = { part: string; token: string; read: (menu: HTMLElement) => string | null };
+type Part = { part: string; token: string; read: (menu: HTMLElement) => string | null; want?: (box: HTMLElement) => string };
 
 const px = (el: Element | null, prop: 'inline-size' | 'block-size' | 'font-size'): string | null => (el ? getComputedStyle(el).getPropertyValue(prop) : null);
 const height = (el: HTMLElement | null): string | null => (el ? `${el.offsetHeight}px` : null);
 
 const PARTS: Part[] = [
     { part: 'Row height', token: '--row-menu-height', read: (m) => height(m.querySelector<HTMLElement>('.ui-menu-item:not(:has(.ui-avatar-sm))')) },
-    { part: 'Row icon', token: '--icon-md', read: (m) => px(m.querySelector('.u-menu-row-icon > svg'), 'inline-size') },
+    {
+        part: 'Row icon',
+        token: '--icon-md (at most --icon-cap)',
+        // Beside its label a row's icon is a labelled regular control's: half the height, at most the cap.
+        want: (box) => `${Math.min(parseFloat(getComputedStyle(box).getPropertyValue('--icon-md')), parseFloat(getComputedStyle(box).getPropertyValue('--icon-cap')))}px`,
+        read: (m) => px(m.querySelector('.u-menu-row-icon > svg'), 'inline-size') },
     { part: 'Row label', token: '--text-s', read: (m) => px(m.querySelector('.ui-menu-item'), 'font-size') },
     { part: 'Profile avatar', token: '--avatar-sm', read: (m) => px(m.querySelector('.ui-menu-profile .ui-avatar-sm'), 'inline-size') },
     { part: 'Chevron', token: '--icon-xs', read: (m) => px(m.querySelector('.ui-menu-switch-icon > svg'), 'inline-size') },
@@ -37,7 +42,7 @@ type Row = { part: string; token: string; want: string; got: string | null };
 
 function Column(props: { density: Density; onAction: (density: Density, value: string) => void }): JSX.Element {
     let box: HTMLDivElement | undefined;
-    const want = (): Row[] => PARTS.map((p) => ({ part: p.part, token: p.token, want: box ? getComputedStyle(box).getPropertyValue(p.token).trim() : '', got: null }));
+    const want = (): Row[] => PARTS.map((p) => ({ part: p.part, token: p.token, want: !box ? '' : p.want ? p.want(box) : getComputedStyle(box).getPropertyValue(p.token).trim(), got: null }));
     const [rows, setRows] = createSignal<Row[]>([]);
     const measure = () => {
         const menu = box?.querySelector<HTMLElement>('.ui-menu-account');

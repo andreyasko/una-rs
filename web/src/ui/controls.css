@@ -48,6 +48,9 @@
     -webkit-tap-highlight-color: transparent;
 }
 .button svg { inline-size: var(--icon); block-size: var(--icon); flex: none; }
+/* An icon is half its control's height (the tokens); beside a label at most --icon-cap, 1.25 times the text, so a
+   regular, large or xlarge button's icon doesn't outweigh its words. The sizes below that keep theirs. */
+.button:where(:not(.icon)) { --icon: min(var(--icon-md), var(--icon-cap)); }
 /* :where keeps these at .button's weight, so a variant or a page's own padding (an icon button, the bar's search button when it is a square) still wins. */
 .button:where(:has(> svg:first-child)) { padding-inline-start: calc(var(--pad) - 2px); }
 .button:where(:has(> svg:last-child)) { padding-inline-end: calc(var(--pad) - 2px); }
@@ -76,17 +79,18 @@
     --icon: var(--icon-sm); --pad: var(--control-pad-sm);
     block-size: var(--control-sm); border-radius: var(--radius-control-sm); font-size: var(--text-s); line-height: 20px;
 }
-:is(.toolbar, .filters, .jobs-filters, .manage-bulk-bar) .button.small { --icon: 16px; }
 .button.small::after { content: ''; position: absolute; inset-block: calc(var(--hit-sm) * -1); inset-inline: 0; }
 .button.large {
-    --icon: var(--icon-lg); --pad: var(--control-pad-lg);
+    --icon: min(var(--icon-lg), var(--icon-cap)); --pad: var(--control-pad-lg);
     block-size: var(--control-lg); border-radius: var(--radius-control-lg);
 }
 .button.xlarge {
-    --icon: var(--icon-xl); --pad: var(--control-pad-xl);
+    --icon: min(var(--icon-xl), var(--icon-cap)); --pad: var(--control-pad-xl);
     block-size: var(--control-xl); border-radius: var(--radius-control-xl); font-size: var(--text-l);
 }
 .button.icon { flex: none; inline-size: var(--control-md); padding: 0; font-size: var(--icon); line-height: 1; border-radius: var(--radius-full); }
+.button.icon.large { --icon: var(--icon-lg); inline-size: var(--control-lg); }
+.button.icon.xlarge { --icon: var(--icon-xl); inline-size: var(--control-xl); }
 .button.pill { border-radius: var(--radius-full); }
 /* The top bar's buttons are pills, as UNA's and NEO's header. */
 .bar .button { border-radius: var(--radius-full); }
@@ -457,7 +461,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-menu:not([data-glider]) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active { background: var(--row-press); }
 .u-menu-row[data-destructive] { color: var(--danger-text); }
 .u-menu-row-icon {
-    flex: none; display: inline-grid; place-items: center; inline-size: var(--icon-md); block-size: var(--icon-md);
+    --row-icon: min(var(--icon-md), var(--icon-cap));
+    flex: none; display: inline-grid; place-items: center; inline-size: var(--row-icon); block-size: var(--row-icon);
     color: var(--muted); transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .u-menu-row-chip {
@@ -466,9 +471,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .u-menu-row-chip > svg { inline-size: var(--menu-chip-icon); block-size: var(--menu-chip-icon); }
-/* The icon is the slot's size, whatever its own width says: a 44 px row's, as a button's of that height and the
- * sidebar's rows (24 px; 20 compact). */
-.u-menu-row-icon > svg { inline-size: var(--icon-md); block-size: var(--icon-md); }
+/* The icon is the slot's size, whatever its own width says: a labelled 44 px row's, as a button's of that height and
+ * the sidebar's rows (20 px; 18 compact). */
+.u-menu-row-icon > svg { inline-size: var(--row-icon); block-size: var(--row-icon); }
 .u-menu-row:is([aria-current='page'], [data-current]) .u-menu-row-icon { color: var(--accent-strong); }
 .u-menu-row:is([aria-current='page'], [data-current]) .u-menu-row-chip,
 .u-menu-row:is([aria-current='page'], [data-current]):is(:hover, :active) .u-menu-row-chip { background: var(--accent); color: var(--on-accent); }
@@ -561,7 +566,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-variant='underline'] { gap: var(--space-5); box-shadow: inset 0 -1px 0 var(--line); }
 .u-tabs[data-variant='underline'][data-size='sm'] { gap: var(--space-4); }
 .u-tabs[data-variant='underline'] .u-tab {
-    --tab-icon: var(--icon-md);
+    --tab-icon: min(var(--icon-md), var(--icon-cap));
     min-block-size: var(--control-md); padding-inline: 0; border: 0;
     border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: transparent;
     color: var(--muted); font-size: var(--text-s);
@@ -606,10 +611,10 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     inset-block: calc(var(--hit-xs) * -1);
 }
 /* Large capsules, a sidebar's rows: a regular control's height, so a finger needs no taller hit area. The icon sits
-   in a square of that height, the same space around it on every side (44 px: 24 and 10s; compact 36 px: 20 and 8s),
+   in a square of that height, the same space around it on every side (44 px: 20 and 12s; compact 40 px: 18 and 11s),
    with the label or without it; the 1 px border is inside that space, not added to it. */
 .u-tabs[data-variant='capsule'][data-size='lg'] .u-tab {
-    --tab-icon: var(--icon-md);
+    --tab-icon: min(var(--icon-md), var(--icon-cap));
     block-size: var(--control-md); padding: 0 calc((var(--control-md) - var(--tab-icon)) / 2 - 1px);
     font-size: var(--text-m); gap: var(--space-3);
 }
@@ -690,12 +695,17 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     flex-wrap: wrap; min-inline-size: 0;
 }
 .page-head-lead { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; flex: 1 1 auto; }
+/* The title's line, its icon's box and the actions are one height, the actions' (small: 36, compact 32; scrolled, mini:
+   28 and 24), the glyph 8 px inside its box (28 and 24; 20 and 16), so the row's parts line up on one grid. */
+.page-head { --head-size: var(--control-sm); }
+.page-head[data-compact] { --head-size: var(--control-xs); }
 .page-head-icon {
-    flex: none; inline-size: var(--icon-xl); block-size: var(--icon-xl); display: inline-grid; place-items: center; color: var(--fg);
+    flex: none; inline-size: var(--head-size); block-size: var(--head-size); display: inline-grid; place-items: center; color: var(--fg);
 }
-.page-head-icon > svg { inline-size: var(--icon-xl); block-size: var(--icon-xl); }
+/* size-exception: a header's glyph is 8 px inside its box, the actions' height, not a control's half (28 and 24; 20 and 16). */
+.page-head-icon > svg { inline-size: calc(var(--head-size) - 8px); block-size: calc(var(--head-size) - 8px); }
 .page-head-title {
-    margin: 0; font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem); line-height: 1.2;
+    margin: 0; font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem); line-height: var(--head-size);
     font-weight: 700; letter-spacing: -0.02em; color: var(--fg); min-inline-size: 0; overflow-wrap: anywhere;
 }
 .page-head-crumbs {
@@ -758,7 +768,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /*
  * Scrolled, the header stays at the top: under the phone's bar while it shows, at the very top once it hides. It has
  * two sizes (member/head-stick.ts sets `data-compact` as the reader scrolls): compact, every part is a step down the
- * token scale. The tabs go to `sm` and the buttons to `mini` (page-header.tsx), the icon to --icon-sm, the title to
+ * token scale. The tabs go to `sm` and the buttons to `mini` (page-header.tsx), the icon's box and the title's line with them, the title to
  * --text-l, the crumbs to --text-s, and the gaps and padding to the 4 px steps. On the page's background across the
  * content column, with the sidebar's line under it. While compact after a scroll it keeps its full size's room in the
  * page as a margin (`--head-hold`), so nothing under it moves.
@@ -781,7 +791,6 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head[data-compact]::before { opacity: 1; }
 .page-head[data-compact] .page-cover { display: none; }
 .page-head[data-compact] .page-head-lead { gap: var(--space-2); }
-.page-head[data-compact] :is(.page-head-icon, .page-head-icon > svg) { inline-size: var(--icon-sm); block-size: var(--icon-sm); }
 .page-head[data-compact] .page-head-title { font-size: var(--text-l); }
 .page-head[data-compact] .page-head-crumb { font-size: var(--text-s); }
 /* On a phone a header action is its icon, an icon button's size: a mini one's when compact. */
@@ -801,7 +810,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     }
     :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
     :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb, .u-tabs) {
-        transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease);
+        transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head .button {
         transition: background 100ms ease, border-color 100ms ease, color 100ms ease, scale var(--dur-fast) ease-out,

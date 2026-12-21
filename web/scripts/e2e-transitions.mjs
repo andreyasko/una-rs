@@ -521,7 +521,8 @@ export async function transitionChecks(ctx) {
         await key('Escape');
 
         // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab). Scrolled down by the reader it stays
-        // at the top, compact: every part a step down the token scale (mini buttons, `sm` tabs, --text-l, --icon-sm),
+        // at the top, compact: every part a step down the token scale (mini buttons, `sm` tabs, --text-l), its title's line
+        // and its icon's box the buttons' height at both sizes with the glyph 8 px inside (36 · 28 full, 28 · 20 compact),
         // its background and line across the content column, the list under it not moved, and every size changing
         // with a transition. A tab keeps it compact, though the next page opens at the top, and keeps it where it was: at
         // the top, not the page's padding lower, with the list under it where a full header's would be. The reader
@@ -547,7 +548,9 @@ export async function transitionChecks(ctx) {
                 mini: buttons.every((b) => b.classList.contains('mini')),
                 title: parseFloat(getComputedStyle(h.querySelector('.page-head-title')).fontSize),
                 icon: tall(h.querySelector('.page-head-icon')),
-                tokens: { xs: tok('--control-xs'), sm: tok('--control-sm'), l: tok('--text-l'), iconSm: tok('--icon-sm') },
+                glyph: tall(h.querySelector('.page-head-icon svg')),
+                lineHeight: parseFloat(getComputedStyle(h.querySelector('.page-head-title')).lineHeight),
+                tokens: { xs: tok('--control-xs'), sm: tok('--control-sm'), l: tok('--text-l') },
                 line: bg.boxShadow.includes('inset') && bg.opacity === '1',
                 from: Math.round(box.left + parseFloat(bg.insetInlineStart) - column.left),
                 to: Math.round(column.right - (box.right - parseFloat(bg.insetInlineEnd))),
@@ -571,16 +574,18 @@ export async function transitionChecks(ctx) {
         const down = await headAt();
         check(
             S,
-            "the section's tabs crossfade with no sliding mark; scrolled down, its header stays at the top, compact in the tokens' sizes, across the column with a line under it, the list not moved",
+            "the section's tabs crossfade with no sliding mark; its title's line and icon box are its buttons' height; scrolled down, its header stays at the top, compact in the tokens' sizes, across the column with a line under it, the list not moved",
             !rest.mark && /background/.test(rest.moves.tab) && !rest.compact && rest.size !== 'sm' && down.compact && down.scrollY > 0 && down.top === 0 && down.y === rest.y &&
                 rest.variant === 'capsule' && down.variant === 'capsule' && down.size === 'sm' && down.tab === down.tokens.xs && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
-                down.title === down.tokens.l && down.icon === down.tokens.iconSm && down.title < rest.title && down.line && down.from === 0 && down.to === 0,
+                down.title === down.tokens.l && down.title < rest.title && down.line && down.from === 0 && down.to === 0 &&
+                rest.buttons.every((b) => b === rest.tokens.sm) && rest.icon === rest.tokens.sm && rest.glyph === rest.tokens.sm - 8 && rest.lineHeight === rest.tokens.sm &&
+                down.icon === down.tokens.xs && down.glyph === down.tokens.xs - 8 && down.lineHeight === down.tokens.xs,
             { rest, down },
         );
         check(
             S,
             "every size the header's parts change between full and compact moves with a transition",
-            ['block-size', 'inline-size', 'padding', 'font-size'].every((p) => down.moves.button.includes(p)) && ['block-size', 'padding', 'font-size'].every((p) => down.moves.tab.includes(p)) && down.moves.title.includes('font-size'),
+            ['block-size', 'inline-size', 'padding', 'font-size'].every((p) => down.moves.button.includes(p)) && ['block-size', 'padding', 'font-size'].every((p) => down.moves.tab.includes(p)) && ['font-size', 'line-height'].every((p) => down.moves.title.includes(p)),
             down.moves,
         );
         await clickOn('[data-ui="page-tab"][href="/discussions"]');
@@ -675,25 +680,25 @@ export async function transitionChecks(ctx) {
         }
         await sleep(400);
 
-        // An icon is a button's of the same height (/ui/buttons): 24 px in the sidebar's 44 px rows, 20 in the header's
-        // 36 px tabs and buttons.
+        // An icon is half its control's height, at most --icon-cap beside a label (/ui/sizing): 20 px in the sidebar's
+        // 44 px rows, 18 in the header's 36 px buttons.
         const icons = await js(`(() => {
             const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
             const tall = (el) => el && Math.round(el.getBoundingClientRect().height);
             return {
-                tokens: { md: tok('--control-md'), sm: tok('--control-sm'), iconMd: tok('--icon-md'), iconSm: tok('--icon-sm') },
+                tokens: { md: tok('--control-md'), sm: tok('--control-sm'), iconMd: Math.min(tok('--icon-md'), tok('--icon-cap')), iconSm: tok('--icon-sm') },
                 rail: [tall(document.querySelector('.rail .nav-item.u-tab')), tall(document.querySelector('.rail .nav-item .nav-icon svg'))],
                 button: [tall(document.querySelector('.page-head-actions .button:not(.icon)')), tall(document.querySelector('.page-head-actions .button:not(.icon) svg'))],
             };
         })()`);
         check(
             S,
-            "a sidebar row's icon is a 44 px button's (24 px), a 36 px button's 20",
+            "a sidebar row's icon is a labelled 44 px button's (20 px), a 36 px button's 18",
             icons.rail[0] === icons.tokens.md && icons.rail[1] === icons.tokens.iconMd && icons.button[0] === icons.tokens.sm && icons.button[1] === icons.tokens.iconSm,
             icons,
         );
         // A sidebar row's icon sits in a square of the row's height, the same space on every side, its 1 px border inside
-        // that space (44 px: 24 and 10s; compact 36 px: 20 and 8s), and the Create button's icon where the rows' are.
+        // that space (44 px: 20 and 12s; compact 40 px: 18 and 11s), and the Create button's icon where the rows' are.
         const insets = async (density) => js(`(async () => {
             const root = document.documentElement;
             const was = root.dataset.density;
@@ -706,14 +711,14 @@ export async function transitionChecks(ctx) {
                 const i = el.querySelector('svg').getBoundingClientRect();
                 return [Math.round(r.height), Math.round(i.height), +(i.left - r.left).toFixed(1), +(i.top - r.top).toFixed(1), +(r.bottom - i.bottom).toFixed(1)];
             };
-            const out = { md: tok('--control-md'), icon: tok('--icon-md'), row: room(document.querySelector('.rail .nav-item.u-tab')), create: room(document.querySelector('.rail .rail-create')) };
+            const out = { md: tok('--control-md'), icon: Math.min(tok('--icon-md'), tok('--icon-cap')), row: room(document.querySelector('.rail .nav-item.u-tab')), create: room(document.querySelector('.rail .rail-create')) };
             if (was === undefined) delete root.dataset.density;
             else root.dataset.density = was;
             return out;
         })()`);
         const roomy = [await insets('standard'), await insets('compact')];
         const even = (m) => [m.row, m.create].every(([h, i, ...sides]) => h === m.md && i === m.icon && sides.every((x) => x === (m.md - m.icon) / 2));
-        check(S, "a sidebar row's icon has the same space on every side, border included (10 px at 44, 8 at 36 compact), the Create button's too", roomy.every(even), roomy);
+        check(S, "a sidebar row's icon has the same space on every side, border included (12 px at 44, 11 at 40 compact), the Create button's too", roomy.every(even), roomy);
         // Every tab bar is capsules whose chosen fill crossfades in place: a profile's sections and search's kinds, as
         // the header's, have no sliding mark.
         const bar = (sel) => js(`(() => {

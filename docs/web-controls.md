@@ -17,12 +17,12 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button floating` | Orthogonal **floating surface** for overlay chrome above scrolling content or media (FABs, media overlays, sticky pills). Composes with `primary`, `danger`, `ghost`, `icon`, and sizes; never mix next to flat controls inside in-flow cards. |
 | `floating-bar` | Shared floating glass capsule grouping sibling overlay controls so they share one continuous backdrop without mixed glass/non-glass neighbors. |
 | `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent, primary, or `floating`), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
-| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 64 px tall (44 px with none); `compact` (`@media (pointer: fine)`) takes UNA's compact steps, 24 / 32 / 44 / 52 px (36 px with none). |
+| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) is the same ladder 4 px down, 24 / 32 / 48 / 56 px (40 px with none). |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
 | `chip` | On a `<span>`, a static label: NEO's badge, 28 px (`--control-xs`), 8 px corners, 14 px 500 on `--surface-2`. With `button` (`button chip`), a filter or toggle: a 36 px pill (`--control-sm`) on the secondary fill (ink 8%, 12% hovered, 16% pressed). Square corners mark a label, a pill a filter. |
 | `chip-x` | The remove button inside a chip. |
-| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 44 compact) with 12 px corners and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692). With more contrast it is `--control-border-more`, 80% on a white field (3.3:1) and full on the dark one (3.1:1): when a person turns on Increase contrast (the Accessibility menu in the footer and the account menu, or Settings → Account, kept per browser as `data-contrast="more"`), or the device asks for it (`prefers-contrast: more`) and they haven't turned it off here (`data-contrast="less"`). Reduce motion, beside it, sets `data-motion="reduce"`, which stops what `prefers-reduced-motion` stops. The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. A `<select>` draws Lucide's chevron in `--muted` (`--select-chevron`) where the system's arrow was, at the inline end, and the system's own in forced-colours mode. `mini` and `small` match those control heights, and a one-line field is exactly its size's height (`--field-size`), whatever holds it: an `<input>`, a `<select>` and the UI SDK fields (`size` on `TextControl`, `PasswordControl`, `ChoiceControl` and `DateControl`) of one size line up, and a grid or flex row can't stretch one past the others (`/ui/inputs`, "Field heights"). Its words are `--text` and its placeholder `--placeholder`: text is WCAG AA by default and AAA with more contrast (zinc-700, 10.4:1, and zinc-900, 17.7:1; in dark zinc-300 and zinc-50), meta text (`--muted`) 6:1 and 10.4:1, and a placeholder, which only shows an example, fainter (3.3:1 and 4.8:1; 3.1:1 and 4.6:1 in dark): over 3:1 by default and AA with more contrast. Each scheme's more-contrast colours are its `-more` tokens. A `small` field keeps 16 px text in standard density (15 px compact), so iOS Safari doesn't zoom on focus. |
+| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 48 compact) with a large button's corners (13 px, 12 compact) and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692). With more contrast it is `--control-border-more`, 80% on a white field (3.3:1) and full on the dark one (3.1:1): when a person turns on Increase contrast (the Accessibility menu in the footer and the account menu, or Settings → Account, kept per browser as `data-contrast="more"`), or the device asks for it (`prefers-contrast: more`) and they haven't turned it off here (`data-contrast="less"`). Reduce motion, beside it, sets `data-motion="reduce"`, which stops what `prefers-reduced-motion` stops. The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. A `<select>` draws Lucide's chevron in `--muted` (`--select-chevron`) where the system's arrow was, at the inline end, and the system's own in forced-colours mode. `mini` and `small` match those control heights, and a one-line field is exactly its size's height (`--field-size`), whatever holds it: an `<input>`, a `<select>` and the UI SDK fields (`size` on `TextControl`, `PasswordControl`, `ChoiceControl` and `DateControl`) of one size line up, and a grid or flex row can't stretch one past the others (`/ui/inputs`, "Field heights"). Its words are `--text` and its placeholder `--placeholder`: text is WCAG AA by default and AAA with more contrast (zinc-700, 10.4:1, and zinc-900, 17.7:1; in dark zinc-300 and zinc-50), meta text (`--muted`) 6:1 and 10.4:1, and a placeholder, which only shows an example, fainter (3.3:1 and 4.8:1; 3.1:1 and 4.6:1 in dark): over 3:1 by default and AA with more contrast. Each scheme's more-contrast colours are its `-more` tokens. A `small` field keeps 16 px text in standard density (15 px compact), so iOS Safari doesn't zoom on focus. |
 | `wide` | Fills its row. |
 
 Checkboxes and radios (`<input type="checkbox">`, `type="radio"`) need no
@@ -32,19 +32,19 @@ accent with a white tick or dot when checked. A `role="switch"` checkbox with
 `ui-switch` is left to the switch. Their label wraps them and is the touch
 target. Forced colours get the system's own.
 
-Sizes (shared with UNA PHP Artificer and NEO), with the icon each holds (any
+Sizes, with the icon each holds (any
 `<svg>` in a `.button` is sized by it, whatever its `width` says), padding,
 radius, and the optional `compact` override (`@media (pointer: fine)` only):
 
 | Size | Standard height (touch hit) | Compact (`pointer: fine`) | Icon (Std / Cmp) | Padding (Std / Cmp) | Radius (Std / Cmp) | Text (Std / Cmp) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 14 px | 10 / 8 px | 6 / 6 px | 12 / 12 px |
-| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 18 px | 12 / 10 px | 10 / 8 px | 14 / 13 px |
-| (regular) | 44 px (`--control-md`, native 44 px) | 36 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 15 px |
-| `large` | 52 px (`--control-lg`) | 44 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 15 px |
-| `xlarge` | 64 px (`--control-xl`) | 52 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 17 px |
+| `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 14 / 12 px | 10 / 8 px | 7 / 6 px | 12 / 12 px |
+| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 18 / 16 px | 12 / 10 px | 9 / 8 px | 14 / 13 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 22 / 20 px (20 / 18 with a label) | 16 / 14 px | 11 / 10 px | 16 / 15 px |
+| `large` | 52 px (`--control-lg`) | 48 px | 26 / 24 px (20 / 18 with a label) | 24 / 20 px | 13 / 12 px | 16 / 15 px |
+| `xlarge` | 60 px (`--control-xl`) | 56 px | 30 / 28 px (20 / 18 with a label) | 32 / 28 px | 15 / 14 px | 18 / 17 px |
 
-Heights, icons and padding are UNA's and NEO's: the same five steps (`--bx-control-mini` to `--bx-control-xlarge`), and in compact UNA's compact steps. NEO has no compact density.
+One rule makes the table: heights are a `+8` ladder anchored at 44 (compact the same ladder 4 px down, on the 8 px grid), an icon is half its control's height and its corners a quarter. Beside a label an icon is at most `--icon-cap` (20, compact 18: 1.25 times the 16 and 15 px text), so a regular or larger button's icon doesn't outweigh its words; an icon button keeps half its height. An icon's line scales with it, as drawn on its 24 px grid (2 px at 24, 1.2 px at 14), so a small icon stays as light as a large one. A part nested in a control (a segmented control's plate, 4 px in) takes the control's corners less that gap, so the two are concentric. `/ui/sizing`'s spec check measures every part against the scale, beside UNA's and NEO's numbers: they share the heights up to large (UNA's compact regular and large are 36 and 44, its xlarge 64, compact 52), with 16 · 20 · 24 icons and 6 · 10 · 12 corners.
 
 Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
 stepping cleanly across UNA PHP and NEO:
@@ -54,7 +54,7 @@ stepping cleanly across UNA PHP and NEO:
 | `--avatar-2xs` | 20 px | 16 px | Micro / inline / stacked |
 | `--avatar-xs` | 28 px | 24 px | Topbar / tight row (`mini` button) |
 | `--avatar-sm` | 36 px | 32 px | Comment / reply / menu (`small` button) |
-| `--avatar-md` | 44 px | 36 px | Default: feed, list, card (`regular` button) |
+| `--avatar-md` | 44 px | 40 px | Default: feed, list, card (`regular` button) |
 | `--avatar-lg` | 64 px | 56 px | Card / mobile header / group / preview (geometric bridge `√(44×96)`) |
 | `--avatar-xl` | 96 px | 80 px | Desktop profile / group header (UNA `.bx-def-ava-size`, NEO `2xl`) |
 | `--avatar-2xl` | 160 px | 128 px | Profile hero / cover overlap (NEO `3xl`) |
@@ -63,8 +63,7 @@ stepping cleanly across UNA PHP and NEO:
 Rules:
 
 - **Shapes, as UNA's and NEO's.** A control is a rectangle with
-  `--radius-control` corners (12 px at 44 px, as UNA's primary and form
-  buttons); an `icon` button, a `pill` (the top bar's buttons), a `floating`
+  `--radius-control` corners (a quarter of its height: 11 px at 44 px); an `icon` button, a `pill` (the top bar's buttons), a `floating`
   control and a chip are pills. Nothing else rounds a control.
 - **Two orthogonal axes (`variant` × `surface`).** Intent (`secondary`,
   `primary`, `ghost`, `danger`, `link`) never carries glass or elevation.
@@ -206,7 +205,7 @@ Ask what the choice changes (UI SDK's
 - **Capsules for a sidebar.** `chrome="text"` (`data-chrome="text"`) leaves
   the tabs not chosen as words alone; `shape="rounded"` gives them a
   control's corners rather than a pill's; `size="lg"` makes them as tall as a
-  regular control (44 px, 20 px icons, 16 px words), so a finger needs no
+  regular control (44 px, 20 px icons, 16 px words; compact 40, 18, 15), so a finger needs no
   taller hit area. The app's sidebar (`frame/nav.tsx`, the rail) is vertical
   capsule links with all three, under the sliding mark: a page's sections and
   the site's sections are one component, styled alike, but they are links in
@@ -269,11 +268,13 @@ density follows by itself:
 
 - **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
   slot that holds it sizes it. A button sizes its icon by the button's size
-  (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab take
-  `--icon-sm` (20 px, 18 compact) at 44 px and `--icon-xs` (16, 14) at 36
-  and 28; a chip-framed row icon takes `--menu-chip-icon`; a page header's
-  `--icon-xl`. The ladder is 16 · 20 · 24 · 24 · 28 (14 · 18 · 20 · 20 · 24
-  compact); 18 px is a compact size only. The account menu drew 18 px icons
+  (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab beside
+  their words take a labelled regular control's (20 px, 18 compact) at 44 px
+  and the small and mini icons at 36 and 28; a chip-framed row icon takes
+  `--menu-chip-icon`. A page header's title line and icon box are its
+  actions' height (36, 32 compact; scrolled, 28 and 24) with the glyph 8 px
+  inside (28 and 24; 20 and 16). The ladder is 14 · 18 · 22 · 26 · 30
+  (12 · 16 · 20 · 24 · 28 compact), capped at 20 (18) beside a label. The account menu drew 18 px icons
   in standard density beside the sidebar's 20 because it passed `size={18}`
   to a copy of `Icon`; rules 4 and 5 above now refuse both.
 - **Avatars** take `--avatar-*` (a menu's, a comment's: `--avatar-sm`).

@@ -244,7 +244,7 @@ function Bar(): JSX.Element {
  * The top bar's sections: capsule tabs, words alone until hovered or chosen, as UNA's guest menu (`sys_site_visitor`,
  * Small, Capsule): 36 px pills (32 compact) with 14 px words, 8 px apart.
  */
-export const BAR_TABS = { 'data-variant': 'capsule', 'data-chrome': 'text', 'data-vt-indicator': 'chip' } as const;
+export const BAR_TABS = { 'data-variant': 'capsule', 'data-chrome': 'text', 'data-vt-indicator': 'none' } as const;
 
 function Sections(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));

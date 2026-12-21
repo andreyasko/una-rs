@@ -48,6 +48,7 @@ export function OrderBar(props: BlockProps): JSX.Element {
                 aria-label={t('web.lists.order')}
                 data-ui="list-order"
                 data-vt-nav={props.basePath !== undefined ? '' : undefined}
+                data-vt-indicator={props.basePath !== undefined ? 'none' : undefined}
                 data-vt-skip={props.basePath !== undefined ? '' : undefined}
             >
                 <For each={orders()}>

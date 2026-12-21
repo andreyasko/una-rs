@@ -339,7 +339,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                     </div>
                 </header>
                 <Show when={!profile().restricted || mine()}>
-                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav>
+                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav data-vt-indicator="none">
                         <For each={nav}>
                             {(s) => (
                                 <a href={sectionHref(pageOf(location.pathname), s)} {...KEEP_SCROLL} data-section={s ?? 'timeline'} aria-current={section() === s ? 'page' : undefined}>

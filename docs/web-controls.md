@@ -159,14 +159,15 @@ Ask what the choice changes (UI SDK's
 | --- | --- | --- | --- |
 | Use | `Tabs` (`ui/tabs.tsx`, `@ui-sdk/solid/tabs`) | `<nav>` of `<a class="u-tab">`, the current one `aria-current="page"` | `Segmented` (`ui/segmented.tsx`) |
 | Looks | `variant`: `capsule` (default) or `underline`; `size`: `sm`, `lg`; `chrome="text"`; `shape="rounded"` | `class="u-tabs" data-variant data-size data-chrome data-shape` | A track with a thumb that slides |
-| Marks the choice | A soft accent capsule (`capsule`) or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="chip"` or `"line"` | The thumb |
+| Marks the choice | A soft accent capsule (`capsule`) that crossfades in place, or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="none"` (capsules) or `"line"` | The thumb |
 
 - **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
-  every tab. A page header's tabs are `underline` by default, padded, with a
-  hover fill inside each tab and the lab's Bounce on the line (the rules are
-  under `.page-head-tabs` in `controls.css`); a section an admin sets to
-  `capsule` in Studio takes capsules. `capsule` is the default elsewhere: a
-  group's sections, a card's panels, Studio's, search's kinds. The
+  every tab. Tab bars are `capsule` across the board: a page header's (a section an
+  admin sets to `underline` in Studio keeps a line), a group's and a
+  profile's sections, a card's panels, Studio's, search's kinds. A capsule's
+  chosen fill crossfades from tab to tab in place over 200 ms, with no mark
+  sliding to it (`/ui/tabs`'s "Crossfade, no slide"; `<Tabs slide>` brings
+  the sliding chip back where a lab wants it). The
   chosen capsule is the accent's soft fill and its strong text, with no edge.
   A pressed toggle button or chip (Like, a filter) keeps its accent edge: the
   edge says it's on and can be turned off, which a chosen tab never is.

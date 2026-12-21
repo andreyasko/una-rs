@@ -162,7 +162,7 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean; h
                 </div>
                 {/* A site whose Groups section has no tabs of its own: All and Yours here instead. */}
                 <Show when={!props.hasHeaderTabs}>
-                    <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
+                    <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="none">
                         <a class="u-tab" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
                             <span>{t('web.groups.list.all')}</span>
                         </a>

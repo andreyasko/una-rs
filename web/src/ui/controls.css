@@ -644,6 +644,15 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
  * never laid over a grey of its own. */
 .u-tabs[data-has-indicator] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) { transition: color var(--ind-dur) var(--ind-ease), scale var(--dur-fast) ease-out; }
 
+/* Capsules with no sliding mark (ui/tabs.tsx's and every navigator's default, `data-vt-indicator="none"`): the chosen
+ * fill crossfades from tab to tab in place, as /ui/tabs's lab "Crossfade, no slide". `:where` leaves a place's own
+ * transitions (a header's sizes) the stronger rule. */
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) :where(.u-tabs[data-variant='capsule']:not([data-has-indicator])) .u-tab {
+        transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out;
+    }
+}
+
 /* Vertical tabs: a column, the line beside the tabs rather than under them. */
 .u-tabs[data-orientation='vertical'] { flex-direction: column; align-items: stretch; overflow: visible; }
 .u-tabs[data-orientation='vertical'] .u-tab { justify-content: flex-start; }

@@ -39,7 +39,7 @@ export function Content(props: { group: Group; kind: string | undefined }): JSX.
     return (
         <section class="group-section" data-ui="group-content" data-kind={kind()}>
             <h2 class="visually-hidden">{t('web.groups.section.content')}</h2>
-            <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds" data-vt-nav data-vt-indicator="chip">
+            <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds" data-vt-nav data-vt-indicator="none">
                 <For each={CONTENT_KINDS}>
                     {(k) => (
                         <a class="u-tab" href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>

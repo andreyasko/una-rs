@@ -572,7 +572,7 @@ export async function transitionChecks(ctx) {
             S,
             "the section's tabs crossfade with no sliding mark; scrolled down, its header stays at the top, compact in the tokens' sizes, across the column with a line under it, the list not moved",
             !rest.mark && /background/.test(rest.moves.tab) && !rest.compact && rest.size !== 'sm' && down.compact && down.scrollY > 0 && down.top === 0 && down.y === rest.y &&
-                down.size === 'sm' && down.tab === (down.variant === 'underline' ? down.tokens.sm : down.tokens.xs) && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
+                rest.variant === 'capsule' && down.variant === 'capsule' && down.size === 'sm' && down.tab === down.tokens.xs && down.mini && down.buttons.every((b) => b === down.tokens.xs) &&
                 down.title === down.tokens.l && down.icon === down.tokens.iconSm && down.title < rest.title && down.line && down.from === 0 && down.to === 0,
             { rest, down },
         );
@@ -673,6 +673,25 @@ export async function transitionChecks(ctx) {
             await until(`location.pathname === '/discussions/popular' && location.search === ''`, 8000);
         }
         await sleep(400);
+
+        // Every tab bar is capsules whose chosen fill crossfades in place: a profile's sections and search's kinds, as
+        // the header's, have no sliding mark.
+        const bar = (sel) => js(`(() => {
+            const nav = document.querySelector('${sel}');
+            const chosen = nav?.querySelector('[aria-current="page"]');
+            return nav && chosen && { mark: !!nav.querySelector('.nav-indicator') || nav.hasAttribute('data-has-indicator'), fill: getComputedStyle(chosen).backgroundColor, moves: getComputedStyle(chosen).transition };
+        })()`);
+        await ready(`/people/${profile}`, `document.querySelector('[data-ui="profile-sections"] [aria-current="page"]')`);
+        const profileBar = await bar('[data-ui="profile-sections"]');
+        await ready('/search?q=an', `document.querySelector('[data-ui="search-kinds"] [aria-current="page"]')`);
+        const searchBar = await bar('[data-ui="search-kinds"]');
+        check(
+            S,
+            "a profile's sections and search's kinds crossfade their chosen fill in place, with no sliding mark",
+            [profileBar, searchBar].every((b) => b && !b.mark && b.fill !== 'rgba(0, 0, 0, 0)' && /background 0\.2s/.test(b.moves)),
+            { profileBar, searchBar },
+        );
+        await ready('/discussions/popular', `document.querySelector('[data-ui="page-tab"][aria-current="page"]')`);
 
         // Filters that leave the list empty say so, with how many of the view's own they hide and a way to reset them, in
         // a room of the list's height (lists/empty.tsx); Reset filters shows the view's own again. Help (seeded for the

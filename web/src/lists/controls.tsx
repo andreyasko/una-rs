@@ -1,9 +1,10 @@
 /**
  * What every list block shares (docs/list-navigation.md): the order chips, as the server's `order_bar` macro
- * (crates/una-web/templates/macros.html) draws them, and "Show more", which reads the next page in place and keeps
- * the pages read for the history entry, so Back to the list shows the same rows and the scroll lands where it was.
+ * (crates/una-web/templates/macros.html) draws them, and the next page: read as the list's end comes into view when
+ * the list is the main column's last block, else by "Show more", and kept for the history entry, so Back to the list
+ * shows the same rows and the scroll lands where it was.
  */
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { arrival } from '../app/router';
@@ -86,6 +87,10 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
     const [more, setMore] = createSignal<T[]>([]);
     const [next, setNext] = createSignal<string | null>(null);
     const [busy, setBusy] = createSignal(false);
+    const [failed, setFailed] = createSignal(false);
+    const [said, setSaid] = createSignal('');
+    /** Looks at the list's end again: a page that left it in view asks for the next. */
+    let rewatch = () => {};
 
     // Kept pages come back only on Back or Forward to the entry: a new visit that lands on the same entry index (Back
     // to the page before, then a link to the list again) starts from the first page.
@@ -105,32 +110,69 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
         return [...head, ...more().filter((x) => !ids.has(x.id))];
     };
 
-    const load = async () => {
+    /** The next page. By the button, focus moves to its first row (the button has moved below); by scrolling, nothing moves. */
+    const load = async (pressed: boolean) => {
         const cursor = next();
-        if (!cursor || busy()) return;
+        if (!cursor || busy() || (failed() && !pressed)) return;
         setBusy(true);
+        setFailed(false);
         const { morePage } = await import('./more-page');
         const page = await morePage<T>(props.block.endpoint, cursor);
         setBusy(false);
-        if (!page) return;
+        // A page that failed stops reading by scrolling: the button says to try again.
+        if (!page) return void setFailed(true);
         // Kept from what was read, not from the signals: a write isn't read back before the next flush.
         const rows = [...(kept.get(key())?.items ?? more()), ...page.items] as T[];
         const after = page.next_cursor ?? null;
         kept.set(key(), { items: rows, next: after });
         setMore(() => rows);
         setNext(after);
+        setSaid(t('web.lists.loaded', { count: page.items.length }));
+        const firstNew = page.items[0]?.id;
+        if (pressed && firstNew)
+            queueMicrotask(() =>
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-id="${CSS.escape(firstNew)}"]`)?.querySelector<HTMLElement>('a[href]')?.focus()),
+            );
+        else rewatch();
     };
 
-    /** The button under the list, on a page (not in a snapshot), while there is more. */
+    /** The button under the list, on a page (not in a snapshot), while there is more; the main column's last list also reads on as it is scrolled. */
     const More = (): JSX.Element => (
-        <Show when={props.search !== undefined && next()}>
-            <div class="list-more">
-                <button type="button" class="button ghost small" disabled={busy()} onClick={() => void load()} data-ui="list-more">
-                    {t('web.lists.more')}
+        <>
+            <Show when={props.search !== undefined}>
+                <p class="visually-hidden" role="status" aria-live="polite" data-ui="list-status">
+                    {said()}
+                </p>
+            </Show>
+            <Show when={props.search !== undefined && next()}>
+                <MoreButton />
+            </Show>
+        </>
+    );
+
+    function MoreButton(): JSX.Element {
+        let at: HTMLDivElement | undefined;
+        // The next page is asked for as the list's end comes within a screen of the view; the button stays for keyboards.
+        onSettled(() => {
+            if (!props.block.endless || !at || typeof IntersectionObserver === 'undefined') return;
+            const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void load(false), { rootMargin: '600px 0px' });
+            watch.observe(at);
+            rewatch = () => at && (watch.unobserve(at), watch.observe(at));
+            return () => {
+                watch.disconnect();
+                rewatch = () => {};
+            };
+        });
+        // While the list reads on by itself the site's footer steps aside (frame/footer.tsx): it comes at the list's end.
+        return (
+            <div class="list-more" ref={(el) => (at = el)} data-endless={props.block.endless ? '' : undefined}>
+                {/* aria-disabled, not disabled, while loading: a disabled button drops focus. */}
+                <button type="button" class="button ghost small" aria-disabled={busy() ? 'true' : undefined} onClick={() => void load(true)} data-ui="list-more">
+                    {busy() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.lists.more')}
                 </button>
             </div>
-        </Show>
-    );
+        );
+    }
 
     return { items, busy, More };
 }

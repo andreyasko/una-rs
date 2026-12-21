@@ -45,13 +45,12 @@
             <span class="score-static-icon">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
-          <span class="discussion-replies score-capsule">
-            <a class="button ghost mini pill" data-ui="discussion-replies" href="/discussions/202#comments">
-              <span class="visually-hidden">
-                "web.discussions.reply"
-              <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
-                <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
-              <span class="num">
+          <a class="button ghost mini" data-ui="discussion-replies" href="/discussions/202#comments">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
+              <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="visually-hidden">
+              "web.discussions.replies_label"
+            <span class="num">
     <li>
       <article class="discussion discussion-row item" data-id="205">
         <div class="discussion-row-main">
@@ -78,10 +77,9 @@
             <span class="score-static-icon">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
-          <span class="discussion-replies score-capsule">
-            <a class="button ghost mini pill" data-ui="discussion-replies" href="/discussions/205#comments">
-              <span class="visually-hidden">
-                "web.discussions.reply"
-              <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
-                <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
-              <span class="num">
+          <a class="button ghost mini" data-ui="discussion-replies" href="/discussions/205#comments">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
+              <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="visually-hidden">
+              "web.discussions.replies_label"
+            <span class="num">

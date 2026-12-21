@@ -1,0 +1,1753 @@
+[
+  {
+    "title": "Community guidelines: please read before you post",
+    "category": "announcements",
+    "author": "ana",
+    "age_days": 118,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": true,
+    "locked": true,
+    "body": [
+      "These are the few rules that keep this forum useful. They apply to everyone, moderators included.",
+      "Be kind, and argue with ideas rather than people. Search before you post a help question, and include your version, how you host, and what you already tried. Screenshots help more than adjectives.",
+      "No advertising outside the Showcase category, and no sharing other people's private data, even if it appeared in a bug report. Moderators may edit titles to make them easier to search for; we will always say so in a reply.",
+      "If something here feels wrong, report the post or message Mira or me directly. This thread is locked so it stays short, but feedback on the rules is welcome in Ideas & feedback."
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "Adding one thing from the moderation side: when we move a thread to another category we leave a note, so nothing disappears silently.",
+        "parent": null,
+        "minutes_after": 35
+      },
+      {
+        "author": "nora",
+        "body": "Thanks for keeping it short. Is it fine to post the same question in English and in Swedish, or should I stick to one?",
+        "parent": null,
+        "minutes_after": 410
+      },
+      {
+        "author": "ana",
+        "body": "Post it once in English so more people can help, and feel free to add a Swedish summary underneath. Duplicates get merged.",
+        "parent": 1,
+        "minutes_after": 455
+      },
+      {
+        "author": "ivan",
+        "body": "Good rules. Maybe add that logs should be cut before posting, I once pasted 4000 lines and nobody read them :)",
+        "parent": null,
+        "minutes_after": 1290
+      },
+      {
+        "author": "oliver",
+        "body": "Seconded. The first error and the twenty lines around it are usually all anyone needs.",
+        "parent": 3,
+        "minutes_after": 1335
+      },
+      {
+        "author": "ana",
+        "body": "Added a line about trimming logs and redacting tokens. Locking this now; thanks everyone for the suggestions.",
+        "parent": null,
+        "minutes_after": 2880
+      }
+    ],
+    "votes": 38
+  },
+  {
+    "title": "Version 2.4 is out: faster feeds and a new moderation queue",
+    "category": "announcements",
+    "author": "ana",
+    "age_days": 3,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "2.4 is tagged and the upgrade notes are in the docs. The headline is feed performance: the home feed now reads prebuilt cards, and on our own test site a page went from about 180 ms to 40 ms.",
+      "Moderators get a single queue for reports, held posts and flagged media, with keyboard shortcuts. Translators get plural forms that finally work for Russian and Polish.",
+      "Upgrading runs three migrations. On a site with a million posts the longest took under two minutes for us, but please take a backup first. Details: https://example.com/docs/upgrade-2-4"
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Upgraded two sites already, both on Debian 12 with Postgres 16. Migrations took 40 seconds on the bigger one. The feed feels noticeably snappier.",
+        "parent": null,
+        "minutes_after": 22
+      },
+      {
+        "author": "jonas",
+        "body": "The moderation queue is exactly what I wanted. Last month I was jumping between three pages to clear spam after every weekend hike announcement.",
+        "parent": null,
+        "minutes_after": 64
+      },
+      {
+        "author": "diego",
+        "body": "Is it safe to upgrade straight from 2.2 or do I need to go through 2.3 first?",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "theo",
+        "body": "Straight from 2.2 is fine. The migrations are cumulative and run in order; the ones from 2.3 are included.",
+        "parent": 2,
+        "minutes_after": 138
+      },
+      {
+        "author": "diego",
+        "body": "Perfect, doing it tonight after the shop closes.",
+        "parent": 3,
+        "minutes_after": 150
+      },
+      {
+        "author": "ivan",
+        "body": "Plural forms for Russian work now, thank you! One small thing: '1 новых сообщений' still appears in the digest email, looks like that template was missed.",
+        "parent": null,
+        "minutes_after": 240
+      },
+      {
+        "author": "yuki",
+        "body": "I can confirm the digest template wasn't converted. I'll open an issue and list the key names.",
+        "parent": 5,
+        "minutes_after": 275
+      },
+      {
+        "author": "mira",
+        "body": "Tip for moderators: press J and K to move through the queue and A to approve. The full list of shortcuts opens with the question mark key.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "priya",
+        "body": "We'll make the shortcut hint visible on first use too; right now almost nobody finds it.",
+        "parent": 7,
+        "minutes_after": 330
+      },
+      {
+        "author": "fatima",
+        "body": "Upgrade went fine, but my custom theme's sidebar is now about 20 pixels wider. Did the layout grid change?",
+        "parent": null,
+        "minutes_after": 610
+      },
+      {
+        "author": "priya",
+        "body": "Yes, the sidebar moved to the shared spacing scale. If you set a width in your theme, it now needs to be 280 instead of 260. Sorry, that should have been in the notes.",
+        "parent": 9,
+        "minutes_after": 640
+      },
+      {
+        "author": "fatima",
+        "body": "Changed it to 280 and it lines up again. Thanks for the quick answer.",
+        "parent": 10,
+        "minutes_after": 700
+      },
+      {
+        "author": "sam",
+        "body": "Mobile app users will see the new queue after the next app release, probably next week. Until then moderators on phones get the old pages.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "nora",
+        "body": "Silly question maybe: do I need to restart anything after running the migrations, or does the server pick them up?",
+        "parent": null,
+        "minutes_after": 1400
+      },
+      {
+        "author": "oliver",
+        "body": "Not silly at all. Restart the server and the workers after migrating.\n\nThe server actually refuses to start while migrations are pending, so you'll notice if you forget.",
+        "parent": 13,
+        "minutes_after": 1425
+      },
+      {
+        "author": "hana",
+        "body": "Upgraded our school site during lunch break. The teachers immediately noticed the feed loading faster on the old library computers, which is the best review I could ask for.",
+        "parent": null,
+        "minutes_after": 2100
+      },
+      {
+        "author": "theo",
+        "body": "Patch release 2.4.1 is coming tomorrow with the digest plural fix Ivan found, plus a fix for a slow query on sites with many hidden groups.",
+        "parent": null,
+        "minutes_after": 2900
+      },
+      {
+        "author": "ana",
+        "body": "Thanks Theo. I'll update the top post when 2.4.1 is tagged.",
+        "parent": 16,
+        "minutes_after": 2950
+      }
+    ],
+    "votes": 34
+  },
+  {
+    "title": "Scheduled maintenance on Saturday, 06:00 to 08:00 UTC",
+    "category": "announcements",
+    "author": "mira",
+    "age_days": 9,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "The forum and the demo site will be offline on Saturday between 06:00 and 08:00 UTC while we move to a new database server.",
+      "Nothing should be lost: posts written in the hours before will be there afterwards. If you rely on the demo for a workshop that morning, let me know and we'll try to shift the window."
+    ],
+    "replies": [
+      {
+        "author": "hana",
+        "body": "We had a teacher training planned on the demo at 09:00 Central European time, which is 08:00 UTC. Should be fine if you finish on schedule, it's just cutting it close.",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "mira",
+        "body": "Noted. We'll aim to be done by 07:30 and I'll post here the moment it's back.",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "oliver",
+        "body": "Curious what you're moving to. Managed Postgres or your own box?",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "mira",
+        "body": "All done at 07:12 UTC, thanks for your patience. Oliver, it's our own box with streaming replication; Ana promised a write-up.",
+        "parent": null,
+        "minutes_after": 4380
+      }
+    ],
+    "votes": 6
+  },
+  {
+    "title": "Welcome thread: introduce yourself and the community you run",
+    "category": "announcements",
+    "author": "mira",
+    "age_days": 60,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "New here or been lurking for a while? Tell us who you are, what kind of community you run, and what you hope to get from this forum.",
+      "There's no wrong answer. Clubs, classes, companies, side projects and plain curiosity are all welcome."
+    ],
+    "replies": [
+      {
+        "author": "jonas",
+        "body": "Jonas from Bergen. I run a site for a hiking club of about 400 members. Mostly trip sign-ups, photo albums and arguing about which trail is muddiest.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "lea",
+        "body": "Hi, I'm Léa, an illustrator in Lyon. I'm building a small site for a group of comic artists to share sketches and critique each other's pages.",
+        "parent": null,
+        "minutes_after": 95
+      },
+      {
+        "author": "jonas",
+        "body": "Léa, if you ever want to draw a mascot for a hiking club, I know someone who would pay in coffee.",
+        "parent": 1,
+        "minutes_after": 130
+      },
+      {
+        "author": "lea",
+        "body": "Coffee is a perfectly valid currency. Send me a photo of the muddiest trail.",
+        "parent": 2,
+        "minutes_after": 160
+      },
+      {
+        "author": "hana",
+        "body": "Hana here, I teach biology in Brno. Our school community has students, parents and staff, which makes permissions the most interesting part of my week.",
+        "parent": null,
+        "minutes_after": 260
+      },
+      {
+        "author": "diego",
+        "body": "Diego, I own a climbing gym in Valencia. Members book classes and get a newsletter through the site. I am not technical, so be patient with me.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "oliver",
+        "body": "Diego, the non-technical people ask the best questions. Welcome aboard.",
+        "parent": 5,
+        "minutes_after": 430
+      },
+      {
+        "author": "fatima",
+        "body": "Fatima from Casablanca. I organise volunteers for a food bank network, around 900 people across six cities. We moved off a chat app because nothing could be found after a week.",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "yuki",
+        "body": "Yuki, a translator based in Osaka. I work on the Japanese translation and occasionally help a tea ceremony school with their members area.",
+        "parent": null,
+        "minutes_after": 980
+      },
+      {
+        "author": "ivan",
+        "body": "Hello all, Ivan from Kazan. I am developer, I make modules for clients, mostly marketplaces and one big forum for fishermen.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "mira",
+        "body": "A forum for fishermen sounds like it has excellent photo threads. Glad you're here, Ivan.",
+        "parent": 9,
+        "minutes_after": 1530
+      },
+      {
+        "author": "ivan",
+        "body": "Photos and lies about fish size, yes. Very active community.",
+        "parent": 10,
+        "minutes_after": 1600
+      },
+      {
+        "author": "sam",
+        "body": "Sam, mobile developer in Lagos. I work on the iOS and Android apps, so if push notifications misbehave, I'm probably already looking at it.",
+        "parent": null,
+        "minutes_after": 2300
+      },
+      {
+        "author": "priya",
+        "body": "Priya, product designer. I spend my days on the web app and on making settings pages less frightening.",
+        "parent": null,
+        "minutes_after": 3100
+      },
+      {
+        "author": "nora",
+        "body": "Hi! Nora from Uppsala. I'm setting up a site for our choir. I've never run a server before, so expect many beginner questions from me.",
+        "parent": null,
+        "minutes_after": 5200
+      },
+      {
+        "author": "ana",
+        "body": "Welcome Nora. Beginner questions are the reason this forum exists, ask away.",
+        "parent": 14,
+        "minutes_after": 5260
+      },
+      {
+        "author": "theo",
+        "body": "Theo, backend. I write most of the Rust you're running and read every bug report, even the angry ones.",
+        "parent": null,
+        "minutes_after": 7900
+      },
+      {
+        "author": "fatima",
+        "body": "Especially the angry ones, I hope. Those usually come with the best reproduction steps.",
+        "parent": 16,
+        "minutes_after": 7950
+      },
+      {
+        "author": "jonas",
+        "body": "Update from Bergen: the club voted to keep the site after the trial season, 61 to 3. The three wanted a paper newsletter.",
+        "parent": null,
+        "minutes_after": 12000
+      },
+      {
+        "author": "mira",
+        "body": "Congratulations! Maybe print the digest email for those three.",
+        "parent": 18,
+        "minutes_after": 12100
+      }
+    ],
+    "votes": 29
+  },
+  {
+    "title": "Translation sprint for Japanese and Russian this month",
+    "category": "announcements",
+    "author": "yuki",
+    "age_days": 14,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "About 340 strings are untranslated in Japanese and about 120 in Russian, mostly in the new moderation queue and the membership plans.",
+      "I'd like to close both gaps before the end of the month. If you speak either language, pick a section in the sheet and write your name next to it so we don't translate the same thing twice.",
+      "Please keep the vocabulary consistent with the glossary. 'Group' and 'community' are different words in both languages, and mixing them confuses people."
+    ],
+    "replies": [
+      {
+        "author": "ivan",
+        "body": "I take the moderation queue for Russian. For a 'held' post I propose 'на проверке', not 'задержан', the second sounds like police.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "yuki",
+        "body": "Agreed, 'на проверке' reads much better. Please add it to the glossary so the next person doesn't use the police version.",
+        "parent": 0,
+        "minutes_after": 95
+      },
+      {
+        "author": "theo",
+        "body": "Heads up: plan names in memberships accept plural forms now, so a key like 'months' has one, few, many and other for Russian.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "Good, I saw. Four forms done for all duration keys.",
+        "parent": 2,
+        "minutes_after": 340
+      },
+      {
+        "author": "hana",
+        "body": "I don't speak Japanese or Russian, but I can review Czech if you ever run one of these for it.",
+        "parent": null,
+        "minutes_after": 1100
+      },
+      {
+        "author": "yuki",
+        "body": "Czech would be lovely next. Let's talk after this one finishes.",
+        "parent": 4,
+        "minutes_after": 1160
+      },
+      {
+        "author": "yuki",
+        "body": "Status: Japanese is down to 60 strings, Russian is complete. Thank you Ivan for doing most of it in two evenings.",
+        "parent": null,
+        "minutes_after": 8600
+      },
+      {
+        "author": "mira",
+        "body": "Impressive work, both of you. I'll mention the sprint in the next newsletter.",
+        "parent": 6,
+        "minutes_after": 8700
+      }
+    ],
+    "votes": 17
+  },
+  {
+    "title": "The old v0 REST endpoints will be switched off on 1 March",
+    "category": "announcements",
+    "author": "theo",
+    "age_days": 25,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "The v0 endpoints under /api/v0 have been deprecated since spring, and every response already carries a Sunset header. On 1 March they will start answering 410 Gone.",
+      "Everything they did is available in v1, usually with fewer requests. The mapping table is in the API changelog. If you maintain an integration that still calls v0, now is the time to move it."
+    ],
+    "replies": [
+      {
+        "author": "ivan",
+        "body": "Two of my client sites still use /api/v0/members for a CRM export. Is there a v1 endpoint that returns custom profile fields too?",
+        "parent": null,
+        "minutes_after": 50
+      },
+      {
+        "author": "theo",
+        "body": "Yes, the v1 members list includes typed profile fields when the caller is allowed to see them. You'll need a token with the members.read scope.",
+        "parent": 0,
+        "minutes_after": 90
+      },
+      {
+        "author": "ivan",
+        "body": "Ok, I will migrate this week. Thanks for the long notice period, it helps when the client pays slowly.",
+        "parent": 1,
+        "minutes_after": 130
+      },
+      {
+        "author": "sam",
+        "body": "The mobile app stopped using v0 two releases ago, so anyone on a current app version is unaffected.",
+        "parent": null,
+        "minutes_after": 260
+      },
+      {
+        "author": "diego",
+        "body": "I have no idea what my booking plugin calls. How do I check?",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "oliver",
+        "body": "Grep your access log for '/api/v0'. If nothing shows up over a week of normal traffic, you're fine.",
+        "parent": 4,
+        "minutes_after": 735
+      },
+      {
+        "author": "diego",
+        "body": "Found three calls a day, all from the booking plugin. I emailed its developer.",
+        "parent": 5,
+        "minutes_after": 1300
+      },
+      {
+        "author": "theo",
+        "body": "If they get stuck, point them at this thread and I'll help.",
+        "parent": 6,
+        "minutes_after": 1340
+      },
+      {
+        "author": "ana",
+        "body": "Starting in February we'll also show a banner to admins whose sites received v0 calls in the past week.",
+        "parent": null,
+        "minutes_after": 3000
+      }
+    ],
+    "votes": 12
+  },
+  {
+    "title": "Emails stuck in the queue after moving to a new VPS",
+    "category": "help",
+    "author": "diego",
+    "age_days": 2,
+    "resolvable": true,
+    "resolved_by_reply": 6,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I moved our gym's site to a new VPS on Sunday. Everything works except email: password resets and booking confirmations sit in the queue and never leave.",
+      "The admin page shows 214 pending messages. I copied una.toml from the old server, so the SMTP settings should be identical. The worker log repeats 'connection refused' every few seconds."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Connection refused on which port? Many VPS providers block outgoing port 25 on new accounts to stop spam.",
+        "parent": null,
+        "minutes_after": 25
+      },
+      {
+        "author": "diego",
+        "body": "The log says port 587. Is that one blocked as well?",
+        "parent": 0,
+        "minutes_after": 70
+      },
+      {
+        "author": "oliver",
+        "body": "Usually 587 is open, but it depends on the provider. Run 'nc -vz' against your SMTP host on port 587 from the server and paste what it says.",
+        "parent": 1,
+        "minutes_after": 90
+      },
+      {
+        "author": "diego",
+        "body": "It says 'Connection to smtp.mailprovider.example 587 port [tcp/submission] succeeded!' So the port is open?",
+        "parent": 2,
+        "minutes_after": 140
+      },
+      {
+        "author": "theo",
+        "body": "Then the worker is probably not reading the file you think it is. The systemd unit might point at /etc/una/una.toml while you edited the copy in your home folder.",
+        "parent": null,
+        "minutes_after": 170
+      },
+      {
+        "author": "diego",
+        "body": "You are right. The unit file points to /etc/una, and that one still has 'host = localhost' from the default install.",
+        "parent": 4,
+        "minutes_after": 230
+      },
+      {
+        "author": "theo",
+        "body": "That explains the refusal: nothing listens on localhost:587. Fix the file in /etc/una and restart the worker.\n\nThe queue should drain by itself, since failed deliveries are retried.",
+        "parent": 5,
+        "minutes_after": 245
+      },
+      {
+        "author": "diego",
+        "body": "Done, the queue went from 214 to zero in about a minute. Thank you both, I was about to reinstall everything.",
+        "parent": 6,
+        "minutes_after": 300
+      },
+      {
+        "author": "mira",
+        "body": "Glad it's sorted. I marked Theo's reply as the answer so the next person moving servers finds it.",
+        "parent": 7,
+        "minutes_after": 340
+      }
+    ],
+    "votes": 8
+  },
+  {
+    "title": "How do I let only members see the events calendar?",
+    "category": "help",
+    "author": "jonas",
+    "age_days": 6,
+    "resolvable": true,
+    "resolved_by_reply": 2,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our club posts trip meeting points on the events calendar, and some members don't want those visible to the whole internet.",
+      "Ideally guests would see that events exist, maybe just the title and date, and only signed-in members would see the details and location. Is that possible without a custom module?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "Partly. Each event has an audience, and you can set the calendar's default to members only. Guests then see nothing, not even titles.",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "jonas",
+        "body": "Nothing at all is fine for now, honestly. Where is that default?",
+        "parent": 0,
+        "minutes_after": 75
+      },
+      {
+        "author": "mira",
+        "body": "Studio, then Modules, Events, Defaults. Set Audience to Members. New events take it automatically; existing ones keep theirs, so you may want to bulk-edit the upcoming ones.",
+        "parent": 1,
+        "minutes_after": 90
+      },
+      {
+        "author": "jonas",
+        "body": "Found it and bulk-edited 14 upcoming trips. Checked in a private window and the calendar is empty for guests. Perfect.",
+        "parent": 2,
+        "minutes_after": 160
+      },
+      {
+        "author": "priya",
+        "body": "The 'show title, hide details' version comes up often. I've added it to the ideas list as a teaser audience, no promises on timing.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "jonas",
+        "body": "That would be ideal for recruiting new members. I'll vote for it when it shows up.",
+        "parent": 4,
+        "minutes_after": 430
+      }
+    ],
+    "votes": 11
+  },
+  {
+    "title": "Avatar uploads fail with 413 behind nginx",
+    "category": "help",
+    "author": "fatima",
+    "age_days": 0,
+    "resolvable": true,
+    "resolved_by_reply": 1,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Volunteers keep telling me their profile photos won't upload. In the browser console I see 413 Request Entity Too Large. Small images work; anything straight from a phone camera fails.",
+      "The site runs behind nginx on Ubuntu 24.04. Media settings in Studio allow 10 MB."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "That's nginx, not the app. Its default client_max_body_size is 1 MB, so phone photos never reach the server.",
+        "parent": null,
+        "minutes_after": 18
+      },
+      {
+        "author": "oliver",
+        "body": "Add 'client_max_body_size 12m;' to the server block, slightly above the Studio limit, then run 'sudo nginx -t' and reload nginx.",
+        "parent": 0,
+        "minutes_after": 22
+      },
+      {
+        "author": "fatima",
+        "body": "That was it, a 6 MB photo uploads now. Why 12 and not exactly 10?",
+        "parent": 1,
+        "minutes_after": 95
+      },
+      {
+        "author": "oliver",
+        "body": "So a file just over 10 MB still reaches the app, which explains the limit in the volunteer's own language. With 10 in nginx they'd get a blank 413 page again.",
+        "parent": 2,
+        "minutes_after": 120
+      },
+      {
+        "author": "fatima",
+        "body": "Makes sense. Thank you, Oliver, you saved my afternoon.",
+        "parent": 3,
+        "minutes_after": 150
+      }
+    ],
+    "votes": 4
+  },
+  {
+    "title": "Where do I change the text on the sign-up page?",
+    "category": "help",
+    "author": "nora",
+    "age_days": 1,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our choir site's sign-up page says 'Join the community', but we'd like it to say something like 'Join the choir' and add a line about rehearsal times.",
+      "I looked in Studio under Pages but the sign-up page isn't listed there. Am I looking in the wrong place?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "The heading comes from the translation catalog, so you can override it under Studio, Languages: search for 'join'. The extra line is a separate setting.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "nora",
+        "body": "I found the heading and changed it, thank you! But I can't find the setting for the extra line. Is it under Languages too?",
+        "parent": 0,
+        "minutes_after": 300
+      },
+      {
+        "author": "lea",
+        "body": "I think it's under Settings, Accounts, Sign-up intro, but I'm on an older version, so the menu might have moved.",
+        "parent": 1,
+        "minutes_after": 520
+      }
+    ],
+    "votes": 2
+  },
+  {
+    "title": "Importing 3,000 members from a spreadsheet without sending invites",
+    "category": "help",
+    "author": "hana",
+    "age_days": 18,
+    "resolvable": true,
+    "resolved_by_reply": 4,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our school is moving from a shared spreadsheet to the site. I have about 3,000 rows with names, emails, class and whether the person is a student, parent or staff.",
+      "I want to create the accounts and put people in the right groups, but I do not want 3,000 emails to go out on the same morning. Parents will panic and the head teacher will call me.",
+      "Is there a way to import quietly and send invitations later, class by class?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "The CSV import in Studio has a 'Don't notify' option. Accounts are created without a password and nobody gets an email until you invite them.",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "hana",
+        "body": "Does it handle the class column? Our classes are named like 7B and 9A.",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "theo",
+        "body": "Map the class column to the group field and it'll add people to groups with matching names. Create the groups first, otherwise those rows are reported as errors.",
+        "parent": 1,
+        "minutes_after": 110
+      },
+      {
+        "author": "hana",
+        "body": "Created 42 groups. Testing with 50 rows first.",
+        "parent": 2,
+        "minutes_after": 200
+      },
+      {
+        "author": "theo",
+        "body": "Good plan. After that: Members, filter by group, select all, Send invitation. That's how you go class by class.",
+        "parent": 3,
+        "minutes_after": 230
+      },
+      {
+        "author": "hana",
+        "body": "Test import worked. Two rows failed because the email had a space at the end, and I'm grateful it caught that.",
+        "parent": 4,
+        "minutes_after": 900
+      },
+      {
+        "author": "oliver",
+        "body": "Tip for the big run: rate-limit invitations in the mail settings if your provider caps you. Mine allows 500 an hour.",
+        "parent": null,
+        "minutes_after": 960
+      },
+      {
+        "author": "hana",
+        "body": "Our school's provider allows 300 an hour, so I'll invite one year group per day.",
+        "parent": 6,
+        "minutes_after": 1000
+      },
+      {
+        "author": "fatima",
+        "body": "Saving this thread. We'll do the same for 900 volunteers next month.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "hana",
+        "body": "Final report: all 3,012 imported, invitations went out over a week, and the head teacher did not call me once.",
+        "parent": null,
+        "minutes_after": 14000
+      },
+      {
+        "author": "mira",
+        "body": "The best possible outcome. Thanks for coming back to tell us.",
+        "parent": 9,
+        "minutes_after": 14060
+      }
+    ],
+    "votes": 15
+  },
+  {
+    "title": "Push notifications stopped arriving on iPhone after the app update",
+    "category": "help",
+    "author": "lea",
+    "age_days": 4,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Since updating to the latest app version on my iPhone, I get no push notifications at all. Replies, mentions, messages: nothing until I open the app, then they all appear at once.",
+      "Notifications are enabled in iOS settings and in my account. Android users in our group say theirs are fine. iPhone 13, iOS 18.2."
+    ],
+    "replies": [
+      {
+        "author": "jonas",
+        "body": "Same here on an iPhone 15. Two of our trip leaders missed a change of meeting point because of it.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "sam",
+        "body": "Thanks for the reports, I'm on it. Could you both check whether the app lists your phone under Settings, Notifications, Devices?",
+        "parent": null,
+        "minutes_after": 55
+      },
+      {
+        "author": "lea",
+        "body": "It lists my iPad from last year but not my iPhone.",
+        "parent": 1,
+        "minutes_after": 80
+      },
+      {
+        "author": "jonas",
+        "body": "Same pattern: an old phone, not the current one.",
+        "parent": 1,
+        "minutes_after": 95
+      },
+      {
+        "author": "sam",
+        "body": "That's the clue. The new version sends the device token only after you accept a prompt on first launch. If you'd allowed notifications before, the prompt never shows, so the token is never sent.",
+        "parent": 3,
+        "minutes_after": 140
+      },
+      {
+        "author": "nora",
+        "body": "Is there something I can do in the meantime? Our choir leader relies on these.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "sam",
+        "body": "Workaround: in the app, sign out and sign back in. That forces registration. Not elegant, but it works until the fix ships.",
+        "parent": 5,
+        "minutes_after": 220
+      },
+      {
+        "author": "lea",
+        "body": "Signed out and in, my iPhone shows up in the device list now, and I just got a test mention. Thank you.",
+        "parent": 6,
+        "minutes_after": 300
+      },
+      {
+        "author": "nora",
+        "body": "Worked for me too!",
+        "parent": 6,
+        "minutes_after": 330
+      },
+      {
+        "author": "diego",
+        "body": "I'd rather not ask 400 gym members to sign out and back in. Can the fix be pushed quickly?",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "sam",
+        "body": "The fix is in review with Apple, which usually takes a day or two. I'll post here as soon as it's live.",
+        "parent": 9,
+        "minutes_after": 640
+      },
+      {
+        "author": "oliver",
+        "body": "Could the server log a warning when an account had a device and suddenly has none? Would have caught this sooner.",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "theo",
+        "body": "Reasonable. We already count registrations per platform; an alert when iOS registrations drop to near zero after a release would be cheap to add.",
+        "parent": 11,
+        "minutes_after": 760
+      },
+      {
+        "author": "priya",
+        "body": "We could also show a small banner in the app when the system allows notifications but no device is registered. People would fix it themselves.",
+        "parent": null,
+        "minutes_after": 1200
+      },
+      {
+        "author": "sam",
+        "body": "I like that, it also catches people who restored their phone from a backup. Adding it to the next release.",
+        "parent": 13,
+        "minutes_after": 1260
+      },
+      {
+        "author": "jonas",
+        "body": "Still waiting on Apple, I guess? Two days now.",
+        "parent": null,
+        "minutes_after": 3400
+      },
+      {
+        "author": "sam",
+        "body": "Yes, it was rejected once over an unrelated screenshot in the store listing. Resubmitted this morning.",
+        "parent": 15,
+        "minutes_after": 3450
+      },
+      {
+        "author": "diego",
+        "body": "The screenshot police strike again. Thanks for keeping us posted.",
+        "parent": 16,
+        "minutes_after": 3500
+      }
+    ],
+    "votes": 21
+  },
+  {
+    "title": "Can a teacher moderate one group without being a site moderator?",
+    "category": "help",
+    "author": "hana",
+    "age_days": 33,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Each class has its own group. I'd like the class teacher to be able to hide or delete posts in their class, but not anywhere else on the site.",
+      "If I give them the Moderator role they can see reports from the whole school, including other classes, which is not okay for privacy reasons."
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "Group admins can do this. Make the teacher an admin of that group only, and they can hide, delete and pin within it without any site-wide role.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "hana",
+        "body": "Do group admins see reports from their group, or do reports still go to site moderators only?",
+        "parent": 0,
+        "minutes_after": 110
+      },
+      {
+        "author": "mira",
+        "body": "Reports about content in a group go to that group's admins and to site moderators. You can take site moderators out of that loop per group if you prefer.",
+        "parent": 1,
+        "minutes_after": 150
+      },
+      {
+        "author": "fatima",
+        "body": "We do the same for city coordinators. One warning: group admins can also remove members, which surprised one of ours.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "hana",
+        "body": "Good to know. Can I give them moderation without the member management part?",
+        "parent": 3,
+        "minutes_after": 440
+      },
+      {
+        "author": "theo",
+        "body": "Not today, the group admin role is all or nothing. A separate group moderator role has been discussed; I'll link this thread to it.",
+        "parent": 4,
+        "minutes_after": 600
+      },
+      {
+        "author": "hana",
+        "body": "Thanks. For now I'll make teachers admins and write them a short guide about not removing students.",
+        "parent": 5,
+        "minutes_after": 650
+      }
+    ],
+    "votes": 9
+  },
+  {
+    "title": "Backups: is pg_dump enough, or do I need the media folder too?",
+    "category": "help",
+    "author": "jonas",
+    "age_days": 45,
+    "resolvable": true,
+    "resolved_by_reply": 1,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I've been running a nightly pg_dump for our club site and copying it to a NAS at home. A member asked what would happen if the server died, and I realised I'm not sure the dump has the photos.",
+      "Is the database dump enough to restore everything, or are uploads stored somewhere else?"
+    ],
+    "replies": [
+      {
+        "author": "ana",
+        "body": "Uploads are not in the database, only their metadata is. The files live in the media directory, or in object storage if you configured S3.",
+        "parent": null,
+        "minutes_after": 35
+      },
+      {
+        "author": "oliver",
+        "body": "So you need both: the pg_dump and a copy of the media directory. I use restic for the files because it deduplicates, and the dump goes into the same repository.\n\nThen test a restore on a spare machine at least once. A backup you never restored is a hope, not a backup.",
+        "parent": 0,
+        "minutes_after": 70
+      },
+      {
+        "author": "jonas",
+        "body": "The media folder is 38 GB. Will restic handle that to a home NAS over a slow upload?",
+        "parent": 1,
+        "minutes_after": 140
+      },
+      {
+        "author": "oliver",
+        "body": "The first run will be slow; after that only new photos go up. Run it at night and cap the bandwidth with --limit-upload.",
+        "parent": 2,
+        "minutes_after": 170
+      },
+      {
+        "author": "jonas",
+        "body": "First run finished after 19 hours. Restored on an old laptop this weekend and the site came up with all albums.",
+        "parent": 3,
+        "minutes_after": 2900
+      },
+      {
+        "author": "ivan",
+        "body": "Also good to keep una.toml in the backup, but not with secrets in plain text. I learned this the hard way.",
+        "parent": null,
+        "minutes_after": 3100
+      },
+      {
+        "author": "oliver",
+        "body": "Or encrypt the repository, which restic does by default. Then the config can go in as well.",
+        "parent": 5,
+        "minutes_after": 3150
+      },
+      {
+        "author": "nora",
+        "body": "Bookmarking this for when our choir has more than ten photos.",
+        "parent": null,
+        "minutes_after": 9000
+      }
+    ],
+    "votes": 19
+  },
+  {
+    "title": "Dark mode makes our logo disappear",
+    "category": "help",
+    "author": "lea",
+    "age_days": 11,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our logo is black line art on a transparent background. In dark mode it's black on almost-black, so basically invisible.",
+      "Can I upload a second logo for dark mode, or do I have to give the logo a white background?"
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "There's no separate dark logo yet. If your logo is an SVG, use currentColor for the strokes and it'll follow the text color in both themes.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "lea",
+        "body": "It's an SVG, so that might work, I'll try it tonight. Still, a second upload field would be friendlier for people who only have a PNG.",
+        "parent": 0,
+        "minutes_after": 180
+      },
+      {
+        "author": "priya",
+        "body": "Agreed. I'll write it up as an idea with a mockup.",
+        "parent": 1,
+        "minutes_after": 220
+      },
+      {
+        "author": "jonas",
+        "body": "We had the same problem and added a thin white outline in Inkscape. Not pretty up close, but you can't tell at header size.",
+        "parent": null,
+        "minutes_after": 1000
+      }
+    ],
+    "votes": 5
+  },
+  {
+    "title": "Stripe webhooks return 401 since switching to live keys",
+    "category": "help",
+    "author": "diego",
+    "age_days": 27,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Members can pay, Stripe takes the money, but their plan never becomes active. In the Stripe dashboard every webhook to our site shows a 401.",
+      "I followed the setup guide and pasted the signing secret into Studio. Test mode worked last week. The only difference now is that we switched to live keys."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Live and test mode have separate webhook endpoints in Stripe, each with its own signing secret. Did you create a new endpoint for live mode and copy its secret?",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "diego",
+        "body": "I created the live endpoint but I think I copied the secret from the test one. They look the same to me.",
+        "parent": 0,
+        "minutes_after": 90
+      },
+      {
+        "author": "theo",
+        "body": "That would do it. Copy the secret from the live endpoint's page, paste it in Studio, and resend one failed event from the Stripe dashboard to check.",
+        "parent": 1,
+        "minutes_after": 110
+      },
+      {
+        "author": "diego",
+        "body": "Pasted the live secret. Resent an event and it's still 401.",
+        "parent": 2,
+        "minutes_after": 200
+      },
+      {
+        "author": "oliver",
+        "body": "Is there a proxy or firewall in front that rewrites requests? Cloudflare rules sometimes do odd things to POST bodies.",
+        "parent": 3,
+        "minutes_after": 230
+      },
+      {
+        "author": "diego",
+        "body": "Yes, we have Cloudflare, my nephew set it up. I don't know what rules he made.",
+        "parent": 4,
+        "minutes_after": 300
+      },
+      {
+        "author": "theo",
+        "body": "If a rule changes the body, the signature check fails even with the right secret. The server log says whether the signature or the timestamp failed, without printing the secret.",
+        "parent": 5,
+        "minutes_after": 340
+      },
+      {
+        "author": "diego",
+        "body": "The log says 'timestamp outside tolerance'. Does that mean the clock?",
+        "parent": 6,
+        "minutes_after": 1500
+      },
+      {
+        "author": "oliver",
+        "body": "Very likely. Check 'timedatectl' on the server. If the clock is off by more than five minutes, Stripe signatures are rejected, so enable NTP sync.",
+        "parent": 7,
+        "minutes_after": 1540
+      },
+      {
+        "author": "diego",
+        "body": "It says 'System clock synchronized: no'. My nephew is coming over on Thursday; I'll have him fix it and report back.",
+        "parent": 8,
+        "minutes_after": 1600
+      }
+    ],
+    "votes": 7
+  },
+  {
+    "title": "Search finds nothing for Russian words written with ё",
+    "category": "help",
+    "author": "ivan",
+    "age_days": 70,
+    "resolvable": true,
+    "resolved_by_reply": 3,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "On the forum for fishermen, a search for 'ёрш' gives nothing, but posts with this word exist. A search for 'ерш' finds posts where people wrote it without the dots.",
+      "In Russian many people write е instead of ё, so search should treat them the same. Is there a setting for this, or I need to patch?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Search uses Postgres full-text with the language's dictionary, and the Russian one doesn't fold ё to е. That's a gap, not a setting.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "yuki",
+        "body": "Japanese has a similar issue with full-width and half-width characters. A normalisation step per language before indexing would cover both.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "ivan",
+        "body": "I can write normalisation in a migration for my client, but better if it is in core. I can send a patch.",
+        "parent": 0,
+        "minutes_after": 260
+      },
+      {
+        "author": "theo",
+        "body": "A patch would be welcome. Normalise in the indexing function and in the query, then reindex in batches. I'll review it.",
+        "parent": 2,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "Patch is merged, thanks for review. Searching 'ёрш' and 'ерш' gives the same 37 posts now.",
+        "parent": 3,
+        "minutes_after": 9000
+      },
+      {
+        "author": "yuki",
+        "body": "Nice. I'll try the same approach for half-width katakana next.",
+        "parent": 4,
+        "minutes_after": 9100
+      }
+    ],
+    "votes": 10
+  },
+  {
+    "title": "Let members snooze a discussion instead of unsubscribing",
+    "category": "ideas",
+    "author": "priya",
+    "age_days": 8,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "People unsubscribe from busy threads and then miss the one reply that mattered, like the decision at the end of a long planning discussion.",
+      "What if you could snooze a thread for a day, a week, or until someone mentions you? When the snooze ends you get one summary notification instead of forty."
+    ],
+    "replies": [
+      {
+        "author": "jonas",
+        "body": "Yes please. Trip planning threads get 80 replies in two days, and then the final meeting point gets lost.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "fatima",
+        "body": "Would 'until someone mentions you' also count a reply to my own post? For coordinators that's the important one.",
+        "parent": null,
+        "minutes_after": 130
+      },
+      {
+        "author": "priya",
+        "body": "Good question. I'd say replies to your posts always come through, snoozed or not.",
+        "parent": 1,
+        "minutes_after": 170
+      },
+      {
+        "author": "oliver",
+        "body": "Isn't this just per-thread digest frequency with a nicer name?",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "priya",
+        "body": "Close, but a digest keeps going forever. A snooze ends on its own, which is the point: people forget to turn things back on.",
+        "parent": 3,
+        "minutes_after": 340
+      },
+      {
+        "author": "oliver",
+        "body": "Fair, I'm guilty of exactly that with half my mailing lists.",
+        "parent": 4,
+        "minutes_after": 380
+      },
+      {
+        "author": "mira",
+        "body": "Moderators would love it too. I'll tag this for the next roadmap review.",
+        "parent": null,
+        "minutes_after": 800
+      }
+    ],
+    "votes": 22
+  },
+  {
+    "title": "A simpler editor for people who never use formatting",
+    "category": "ideas",
+    "author": "lea",
+    "age_days": 40,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Half of our members are artists who just want to write two sentences and attach a drawing. The editor toolbar with fourteen buttons scares them, and some think they have to use it.",
+      "Proposal: a plain mode with a text box, an attach button and a link to 'more formatting'. Markdown shortcuts could still work for those who know them."
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "I've watched people in testing hover over the heading button for ten seconds and then give up. A collapsed toolbar is already on my list.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "ivan",
+        "body": "Please don't remove the toolbar for everyone. On my clients' sites people use tables and they don't know markdown.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "lea",
+        "body": "Not remove, just hide it behind one button until someone needs it. Your table people would click once more.",
+        "parent": 1,
+        "minutes_after": 240
+      },
+      {
+        "author": "ivan",
+        "body": "One click more is ok. Maybe remember the choice per user?",
+        "parent": 2,
+        "minutes_after": 280
+      },
+      {
+        "author": "priya",
+        "body": "Yes, it should remember whether you last had it open.",
+        "parent": 3,
+        "minutes_after": 320
+      },
+      {
+        "author": "hana",
+        "body": "Students would benefit from this. They paste from Google Docs and end up with three fonts and a yellow background.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "theo",
+        "body": "Pasting is a separate problem. We already strip most of it, but fonts from Docs still slip through as spans; I'll take a look.",
+        "parent": 5,
+        "minutes_after": 650
+      },
+      {
+        "author": "hana",
+        "body": "Please do. The yellow background is my personal enemy.",
+        "parent": 6,
+        "minutes_after": 700
+      },
+      {
+        "author": "sam",
+        "body": "On mobile the toolbar takes a third of the screen above the keyboard, so a collapsed version would help even more there.",
+        "parent": null,
+        "minutes_after": 1300
+      },
+      {
+        "author": "diego",
+        "body": "I would use it. I never use anything besides bold, and only by accident.",
+        "parent": null,
+        "minutes_after": 3000
+      },
+      {
+        "author": "priya",
+        "body": "Shipped in 2.3 as the compact editor. Admins can make it the default in Studio, under Editor. Thanks for the push, Léa.",
+        "parent": null,
+        "minutes_after": 20000
+      },
+      {
+        "author": "lea",
+        "body": "Turned it on for our site, and nobody asked me how to post a drawing this week. Small miracle.",
+        "parent": 10,
+        "minutes_after": 20200
+      }
+    ],
+    "votes": 16
+  },
+  {
+    "title": "Please add per-category notification defaults",
+    "category": "ideas",
+    "author": "fatima",
+    "age_days": 19,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our Announcements category should notify every volunteer, but General chat should notify nobody unless they opt in. Right now the default is the same for the whole site.",
+      "Could admins set a default per category, with members still able to change their own?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "We do this by hand here: I subscribe new members to Announcements every Monday. A default would save me that chore.",
+        "parent": null,
+        "minutes_after": 100
+      },
+      {
+        "author": "theo",
+        "body": "This fits how subscriptions are stored. A category could carry a default level that applies whenever a member hasn't made an explicit choice.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "diego",
+        "body": "Would existing members get the new default, or only new ones? I wouldn't want to suddenly email 400 people.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "theo",
+        "body": "Only members without an explicit choice. Changing the default would also show how many people it affects before you save.",
+        "parent": 2,
+        "minutes_after": 950
+      },
+      {
+        "author": "fatima",
+        "body": "That preview is a great idea. Nobody wants an accidental mass mailing.",
+        "parent": 3,
+        "minutes_after": 1000
+      }
+    ],
+    "votes": 11
+  },
+  {
+    "title": "Reactions are nice, but ideas need a proper upvote",
+    "category": "ideas",
+    "author": "jonas",
+    "age_days": 55,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "In this category people react with a heart, a thumbs up or a party popper, and there's no way to tell which ideas are actually wanted most.",
+      "Ideas should have a single upvote and a sort by votes. Reactions can stay for everything else."
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "Agree on the problem. Reactions mix 'I like this' with 'I need this', and those are different signals.",
+        "parent": null,
+        "minutes_after": 50
+      },
+      {
+        "author": "oliver",
+        "body": "Disagree a bit. Pure vote counts reward whoever has the most friends online. I'd rather read the comments and judge.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "jonas",
+        "body": "Comments are great, but nobody reads 60 of them to compare two ideas.",
+        "parent": 1,
+        "minutes_after": 160
+      },
+      {
+        "author": "oliver",
+        "body": "Fair point. Maybe votes plus a visible count of distinct sites voting, so one big community can't swing everything.",
+        "parent": 2,
+        "minutes_after": 200
+      },
+      {
+        "author": "ivan",
+        "body": "On my fishermen forum we have votes on ideas and moderators still decide. People understand a vote is a signal, not a law.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "mira",
+        "body": "That's how we'd use it here too. The roadmap review looks at votes, but also at who's asking and why.",
+        "parent": 4,
+        "minutes_after": 520
+      },
+      {
+        "author": "sam",
+        "body": "Mobile note: a separate upvote button next to reactions gets crowded. Long-press for reactions and tap to vote, maybe?",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "priya",
+        "body": "Hidden gestures are hard to discover. I'd rather replace reactions with the vote in this category only.",
+        "parent": 6,
+        "minutes_after": 740
+      },
+      {
+        "author": "sam",
+        "body": "Fine by me if it's per category. One button is easier to hit on a phone anyway.",
+        "parent": 7,
+        "minutes_after": 780
+      },
+      {
+        "author": "yuki",
+        "body": "Would the vote be anonymous? In Japanese communities people are less likely to vote if their name appears next to it.",
+        "parent": null,
+        "minutes_after": 1200
+      },
+      {
+        "author": "jonas",
+        "body": "Anonymous to members, visible to admins seems like a good middle ground.",
+        "parent": 9,
+        "minutes_after": 1240
+      },
+      {
+        "author": "hana",
+        "body": "Visible to admins matters for schools, otherwise one student votes from five accounts.",
+        "parent": 10,
+        "minutes_after": 1300
+      },
+      {
+        "author": "diego",
+        "body": "Can downvotes stay out of it, please? The last forum I used turned burying people into a sport.",
+        "parent": null,
+        "minutes_after": 2200
+      },
+      {
+        "author": "priya",
+        "body": "Upvote only. Nobody gets buried.",
+        "parent": 12,
+        "minutes_after": 2240
+      },
+      {
+        "author": "ana",
+        "body": "We'll pilot a single upvote in this category next month, anonymous to members and visible to moderators. Thanks for the thoughtful arguments, including the disagreements.",
+        "parent": null,
+        "minutes_after": 6000
+      },
+      {
+        "author": "oliver",
+        "body": "Fine, I'll vote for the vote.",
+        "parent": 14,
+        "minutes_after": 6050
+      }
+    ],
+    "votes": 14
+  },
+  {
+    "title": "Read-only archive mode for groups that have ended",
+    "category": "ideas",
+    "author": "hana",
+    "age_days": 90,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Every summer our classes graduate and their groups go quiet. Deleting them loses years of shared work, but leaving them open invites spam and the odd late-night argument.",
+      "An archive switch would be ideal: everything stays readable for members, nobody can post, and the group drops out of the main lists."
+    ],
+    "replies": [
+      {
+        "author": "fatima",
+        "body": "Same need for finished projects. Volunteers like to look back at what they did, but nobody should be organising in there anymore.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "theo",
+        "body": "You can already lock every discussion in a group with bulk actions, but that doesn't stop new posts. An archived state on the group itself makes more sense.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "hana",
+        "body": "Exactly. Bulk locking each June is what I do now, and someone always finds a way to start a new thread.",
+        "parent": 1,
+        "minutes_after": 1600
+      }
+    ],
+    "votes": 8
+  },
+  {
+    "title": "Idea: show a member's local time before you message them",
+    "category": "ideas",
+    "author": "yuki",
+    "age_days": 12,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our translators are spread from Osaka to São Paulo. Before I message someone I'd like to see whether it's 3 in the morning where they are.",
+      "An optional field on the profile, showing the current local time, would be enough. Off by default, of course."
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "Our team chat does this and I check it constantly. Lagos is an hour off from half the team and eight hours from Yuki.",
+        "parent": null,
+        "minutes_after": 70
+      },
+      {
+        "author": "fatima",
+        "body": "Please keep it optional. For some of our volunteers, location is sensitive even at the level of a time zone.",
+        "parent": null,
+        "minutes_after": 180
+      },
+      {
+        "author": "yuki",
+        "body": "Agreed, it should be opt-in, and only the time should show, never the city.",
+        "parent": 1,
+        "minutes_after": 220
+      },
+      {
+        "author": "priya",
+        "body": "It could also appear in the message composer, as in 'It's 02:40 for Yuki'. That's where it matters.",
+        "parent": null,
+        "minutes_after": 500
+      },
+      {
+        "author": "ivan",
+        "body": "In the composer is better, I never open profiles before writing.",
+        "parent": 3,
+        "minutes_after": 560
+      },
+      {
+        "author": "yuki",
+        "body": "Composer first, profile later sounds right to me.",
+        "parent": 4,
+        "minutes_after": 600
+      }
+    ],
+    "votes": 9
+  },
+  {
+    "title": "AI summaries of long threads: yes or no?",
+    "category": "ideas",
+    "author": "diego",
+    "age_days": 22,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": true,
+    "body": [
+      "Some of our threads go past 100 replies. A button that summarises the discussion so far would help members who come in late.",
+      "I know this is a sensitive topic, so I'm curious what everyone thinks before I ask for it as a feature."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Who runs the model? If it sends our members' posts to a third-party API, that's a hard no for me.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "diego",
+        "body": "No idea, to be honest. I assumed some cloud service, but I don't know what's possible.",
+        "parent": 0,
+        "minutes_after": 70
+      },
+      {
+        "author": "theo",
+        "body": "If we did it, it would be a provider you configure, including one running on your own hardware. Nothing would be sent anywhere by default.",
+        "parent": 0,
+        "minutes_after": 110
+      },
+      {
+        "author": "fatima",
+        "body": "Our volunteers write about families they help. Even a self-hosted model processing that makes me nervous without clear consent.",
+        "parent": null,
+        "minutes_after": 180
+      },
+      {
+        "author": "jonas",
+        "body": "I'd use it for trip planning threads, honestly. Nobody's privacy is at stake when we argue about tents.",
+        "parent": null,
+        "minutes_after": 260
+      },
+      {
+        "author": "lea",
+        "body": "Summaries flatten tone. Half of a critique thread is how people say things, not just what they say.",
+        "parent": null,
+        "minutes_after": 330
+      },
+      {
+        "author": "jonas",
+        "body": "Then don't use it in your critique group. It doesn't have to be on everywhere.",
+        "parent": 5,
+        "minutes_after": 370
+      },
+      {
+        "author": "lea",
+        "body": "Sure, but defaults spread. Once it exists, someone will turn it on for the whole site.",
+        "parent": 6,
+        "minutes_after": 410
+      },
+      {
+        "author": "ivan",
+        "body": "Technically it is easy, I did this for a client with a local model. Quality was ok for long boring threads, bad for jokes.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "hana",
+        "body": "For a school it's a no unless it can be disabled per group and parents are told. We would need to update our data protection notice.",
+        "parent": null,
+        "minutes_after": 800
+      },
+      {
+        "author": "priya",
+        "body": "From a design point of view, a summary should link each point back to the reply it came from, so people can check it.",
+        "parent": null,
+        "minutes_after": 950
+      },
+      {
+        "author": "oliver",
+        "body": "Citations would make me less grumpy about it. Still self-hosted only.",
+        "parent": 10,
+        "minutes_after": 990
+      },
+      {
+        "author": "sam",
+        "body": "On mobile, a summary at the top of a long thread would be a real improvement. Scrolling through 120 replies on a phone is miserable.",
+        "parent": null,
+        "minutes_after": 1300
+      },
+      {
+        "author": "fatima",
+        "body": "A 'jump to the last thing you read' button would solve most of that without any model.",
+        "parent": 12,
+        "minutes_after": 1350
+      },
+      {
+        "author": "sam",
+        "body": "We have that, it's the unread marker. But fair, it could be more visible.",
+        "parent": 13,
+        "minutes_after": 1380
+      },
+      {
+        "author": "nora",
+        "body": "As a beginner, I'd find summaries helpful in the long help threads. I often can't tell which reply actually fixed the problem.",
+        "parent": null,
+        "minutes_after": 1700
+      },
+      {
+        "author": "mira",
+        "body": "That's exactly why we mark accepted answers. If one is missing on a solved thread, report it and I'll add it.",
+        "parent": 15,
+        "minutes_after": 1740
+      },
+      {
+        "author": "jonas",
+        "body": "Honestly, this got more heated than I expected for a button.",
+        "parent": null,
+        "minutes_after": 2500
+      },
+      {
+        "author": "lea",
+        "body": "Because it's not about the button. It's about who reads our words and what they do with them.",
+        "parent": 17,
+        "minutes_after": 2560
+      },
+      {
+        "author": "oliver",
+        "body": "Well put. I'd add: and who keeps them afterwards.",
+        "parent": 18,
+        "minutes_after": 2600
+      },
+      {
+        "author": "ana",
+        "body": "Thanks, everyone. Some want it, several have serious concerns about consent and tone, and nobody wants it on by default. We'll write up a proposal with those conditions and post it for comments.",
+        "parent": null,
+        "minutes_after": 3200
+      },
+      {
+        "author": "mira",
+        "body": "Locking this so the conversation continues on the proposal itself. Nothing here was out of line; it has just gone in circles for a day.",
+        "parent": 20,
+        "minutes_after": 3240
+      }
+    ],
+    "votes": 3
+  }
+]

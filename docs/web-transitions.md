@@ -272,6 +272,10 @@ never does.
   cut.
 - **What the stream brings**: never. New posts wait behind "N new posts",
   rows change in place, and nothing interrupts the reader.
+- **A list's next page: none.** Whether it comes as the list's end is
+  scrolled to or by its "Show more" button, its rows are added under the
+  others in place and the scroll doesn't move: a transition would freeze
+  the list the reader is scrolling.
 - **A list's filters in the address: none** (`data-vt-skip`). A list's
   categories and its order chips (`?category=`, `?sort=`, every module's
   list, docs/list-navigation.md)

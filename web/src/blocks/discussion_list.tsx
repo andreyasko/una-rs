@@ -223,13 +223,11 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                                         </div>
                                         <div class="discussion-row-aside">
                                             {ScoreFor(x)}
-                                            <span class="score-capsule discussion-replies">
-                                                <a class="button ghost mini pill" data-ui="discussion-replies" href={`${href()}#comments`}>
-                                                    <span class="visually-hidden">{t('web.discussions.reply')}</span>
-                                                    <CardGlyph name="msg" size={16} />
-                                                    <span class="num">{x.stats.replies}</span>
-                                                </a>
-                                            </span>
+                                            <a class="button ghost mini" data-ui="discussion-replies" href={`${href()}#comments`}>
+                                                <CardGlyph name="msg" size={16} />
+                                                <span class="visually-hidden">{t('web.discussions.replies_label')} </span>
+                                                <span class="num">{x.stats.replies}</span>
+                                            </a>
                                         </div>
                                     </article>
                                 );

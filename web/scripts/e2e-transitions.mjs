@@ -529,6 +529,21 @@ export async function transitionChecks(ctx) {
         if (menued) await clickOn('[data-ui="context-menu"] [role="menuitem"]');
         const copied = await until(`window.__copied === location.origin + ${JSON.stringify(rowHref)}`, 4000);
         check(S, "right-click on a discussion row opens its menu, whose Copy link copies the row's address", menued && copied, { menued, copied: await js('window.__copied'), rowHref });
+        await key('Escape');
+        // The list is the main column's last block: past its first page it reads on as its end is scrolled to, says how
+        // many came, and keeps the site's footer aside while there is more (two people, as one may start 20 an hour).
+        for (let i = 0; i < 22; i++) await api('POST', '/discussions', { title: `A discussion to scroll to, ${i + 1}`, body_html: '<p>Its body.</p>' }, i % 2 ? me.token : other.token);
+        await ready('/discussions', '[data-ui="list-display-trigger"]');
+        const rowsAt = () => js(`document.querySelectorAll('.discussion-rows .discussion-row').length`);
+        const firstRows = await rowsAt();
+        const endless = await until(`document.querySelector('.list-more[data-endless] [data-ui="list-more"]') && ((f) => !f || getComputedStyle(f).display === 'none')(document.querySelector('.shell > .site-footer'))`, 4000);
+        await js(`document.querySelector('.list-more').scrollIntoView({ block: 'end' })`);
+        const grown = await until(`document.querySelectorAll('.discussion-rows .discussion-row').length > ${firstRows}`, 8000);
+        const told = await until(`(document.querySelector('[data-ui="list-status"]')?.textContent ?? '').trim().length > 0`, 4000);
+        const ids = await js(`[...document.querySelectorAll('.discussion-rows .discussion-row')].map((r) => r.dataset.id)`);
+        check(S, 'the main column\'s discussions list reads its next page as its end is scrolled to, once, says how many came, and keeps the footer aside while there is more', firstRows === 20 && endless && grown && told && new Set(ids).size === ids.length, { firstRows, endless, grown, told, rows: ids.length });
+        // Scrolled, the header went compact: the checks after start from the page as it opens.
+        await ready('/discussions', '[data-ui="list-display-trigger"]');
         const choice = (name, value) => `.list-views-facet[data-name="${name}"] [data-ui="list-views-choice"][data-value="${value}"]`;
         await js(`window.__tabsNav = document.querySelector('[data-ui="page-header-tabs"]')`);
         await clickOn('[data-ui="list-display-trigger"]');

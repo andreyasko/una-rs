@@ -656,8 +656,10 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     })();
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
+    // The main column's last block that shows: a list there reads on as it is scrolled; one with blocks under it keeps its button.
+    const lastMain = () => blocksOf(props.page, false).filter((b) => !b.error && b.data != null).at(-1);
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} hosted={!!header() && b === hostedBlock} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} endless={main && b === lastMain()} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} hosted={!!header() && b === hostedBlock} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -770,6 +772,8 @@ function BlockView(props: {
     /** The block's newest answer, for what a page puts in place (its comments). */
     newest: () => Block;
     main: boolean;
+    /** The main column's last block (lists read on as they are scrolled). */
+    endless?: boolean;
     hasSide: boolean;
     hasHeaderCreate?: boolean;
     hasHeaderTabs?: boolean;
@@ -862,5 +866,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
 }

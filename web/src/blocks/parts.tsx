@@ -35,6 +35,8 @@ export type Block = {
     hosted?: boolean;
     compact?: boolean;
     full?: boolean;
+    /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
+    endless?: boolean;
 };
 export type BlockProps = { block: Block; search?: string; basePath?: string };
 

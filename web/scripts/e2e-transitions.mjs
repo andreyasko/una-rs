@@ -692,6 +692,28 @@ export async function transitionChecks(ctx) {
             icons.rail[0] === icons.tokens.md && icons.rail[1] === icons.tokens.iconMd && icons.button[0] === icons.tokens.sm && icons.button[1] === icons.tokens.iconSm,
             icons,
         );
+        // A sidebar row's icon sits in a square of the row's height, the same space on every side, its 1 px border inside
+        // that space (44 px: 24 and 10s; compact 36 px: 20 and 8s), and the Create button's icon where the rows' are.
+        const insets = async (density) => js(`(async () => {
+            const root = document.documentElement;
+            const was = root.dataset.density;
+            if (${JSON.stringify(density)} === 'compact') root.dataset.density = 'compact';
+            else delete root.dataset.density;
+            await new Promise((r) => setTimeout(r, 400));
+            const tok = (n) => parseFloat(getComputedStyle(root).getPropertyValue(n));
+            const room = (el) => {
+                const r = el.getBoundingClientRect();
+                const i = el.querySelector('svg').getBoundingClientRect();
+                return [Math.round(r.height), Math.round(i.height), +(i.left - r.left).toFixed(1), +(i.top - r.top).toFixed(1), +(r.bottom - i.bottom).toFixed(1)];
+            };
+            const out = { md: tok('--control-md'), icon: tok('--icon-md'), row: room(document.querySelector('.rail .nav-item.u-tab')), create: room(document.querySelector('.rail .rail-create')) };
+            if (was === undefined) delete root.dataset.density;
+            else root.dataset.density = was;
+            return out;
+        })()`);
+        const roomy = [await insets('standard'), await insets('compact')];
+        const even = (m) => [m.row, m.create].every(([h, i, ...sides]) => h === m.md && i === m.icon && sides.every((x) => x === (m.md - m.icon) / 2));
+        check(S, "a sidebar row's icon has the same space on every side, border included (10 px at 44, 8 at 36 compact), the Create button's too", roomy.every(even), roomy);
         // Every tab bar is capsules whose chosen fill crossfades in place: a profile's sections and search's kinds, as
         // the header's, have no sliding mark.
         const bar = (sel) => js(`(() => {

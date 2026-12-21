@@ -605,10 +605,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-tabs[data-variant='capsule'][data-size='sm'] .u-tab::after {
     inset-block: calc(var(--hit-xs) * -1);
 }
-/* Large capsules, a sidebar's rows: a regular control's height, so a finger needs no taller hit area. */
+/* Large capsules, a sidebar's rows: a regular control's height, so a finger needs no taller hit area. The icon sits
+   in a square of that height, the same space around it on every side (44 px: 24 and 10s; compact 36 px: 20 and 8s),
+   with the label or without it; the 1 px border is inside that space, not added to it. */
 .u-tabs[data-variant='capsule'][data-size='lg'] .u-tab {
     --tab-icon: var(--icon-md);
-    block-size: var(--control-md); padding: 0 var(--control-pad-sm); font-size: var(--text-m); gap: var(--space-3);
+    block-size: var(--control-md); padding: 0 calc((var(--control-md) - var(--tab-icon)) / 2 - 1px);
+    font-size: var(--text-m); gap: var(--space-3);
 }
 .u-tabs[data-variant='capsule'][data-size='lg'] .u-tab::after { content: none; }
 /* Rounded: a control's corners of the same height rather than a pill's (long labels, a sidebar). */

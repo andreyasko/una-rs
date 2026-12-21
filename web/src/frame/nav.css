@@ -58,7 +58,7 @@
    puts its icon in the middle (every icon in a box of the rows' icon size). The site's mark keeps its place. */
 .rail .nav-icon { min-inline-size: var(--tab-icon, var(--icon-md)); }
 .shell:is([data-folded], [data-studio]) .rail { --rail-side: calc((var(--rail-icons) - var(--control-md)) / 2); padding-inline: var(--rail-side); }
-.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { padding-inline: calc((var(--control-md) - var(--tab-icon, var(--icon-md))) / 2 - 1px) 0; }
+.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { padding-inline-end: 0; }
 .shell:is([data-folded], [data-studio]) .rail .rail-head { padding-inline: calc((var(--rail-icons) - 32px) / 2 - var(--rail-side)) 0; }
 .shell:is([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { opacity: 0; }
 .rail :is(.nav-label, .brand-name) { transition: opacity 120ms ease; }
@@ -155,7 +155,9 @@
 .rail .rail-head + .rail-items { margin-block-start: calc(var(--control-md) + var(--space-2)); }
 .rail .rail-create-slot { flex: none; display: flex; min-block-size: var(--control-md); }
 .rail .rail-create-slot[hidden] { display: none; }
-.rail .rail-create { flex: 1 1 auto; inline-size: 100%; justify-content: flex-start; }
+/* Its icon where the rows' icons are: the space a row leaves around its icon, less the 2 px a button's icon side
+   gives back, plus its 1 px border (ui/controls.css). */
+.rail .rail-create { flex: 1 1 auto; inline-size: 100%; justify-content: flex-start; --pad: calc((var(--control-md) - var(--icon-md)) / 2 + 1px); }
 .shell:is([data-folded], [data-studio]) .rail .rail-create { flex: none; inline-size: var(--control-md); --pad: 0; justify-content: center; }
 .shell:is([data-folded], [data-studio]) .rail .rail-create .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 1023px) {

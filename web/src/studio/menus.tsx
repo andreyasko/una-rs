@@ -133,7 +133,9 @@ export function MenuEditor(props: { name: string }): JSX.Element {
 /** The actions an action menu picks from: those declared for its rows. */
 const actionsFor = (catalog: Catalog, name: string): ActionInfo[] | null => {
     const menu = catalog.menus.find((m) => m.name === name);
-    return menu ? catalog.actions.filter((a) => a.subject === menu.subject) : null;
+    // Of its subject, those that show in a list that uses the menu (una-rs's `RowMenuSpec::takes`).
+    const shows = (a: ActionInfo) => !menu?.lists?.length || !a.lists.length || a.lists.some((l) => menu.lists.includes(l));
+    return menu ? catalog.actions.filter((a) => a.subject === menu.subject && shows(a)) : null;
 };
 const actionOf = (link: Link): string | null => (link.target.type === 'row_action' ? link.target.action : null);
 /** An action menu's item for `action`: worded by the catalog, as una-rs words it on rows. */

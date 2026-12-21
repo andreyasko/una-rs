@@ -20,6 +20,7 @@ mod browse;
 mod categories;
 pub mod events;
 mod export;
+mod rows;
 mod view;
 
 use std::collections::HashMap;
@@ -85,6 +86,7 @@ impl Module for DiscussionsModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.settings::<DiscussionsSettings>();
         install_kind(r);
+        rows::install(r);
         declare_permissions(r);
         blocks(r);
         forms(r);

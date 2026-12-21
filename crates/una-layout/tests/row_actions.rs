@@ -1,6 +1,7 @@
 //! Action menus on the rows of lists (`una_identity::row_actions`): what
-//! each row of People, a profile's connections, a group's members, search
-//! and the groups list offers the viewer, and Studio composing the menus.
+//! each row of People, a profile's connections, a group's members, search,
+//! the groups list and the discussions list offers the viewer, and Studio
+//! composing the menus.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -26,6 +27,7 @@ async fn app(pool: &PgPool) -> TestApp {
         Arc::new(una_search::SearchModule),
         Arc::new(una_groups::GroupsModule),
         Arc::new(una_posts::PostsModule),
+        Arc::new(una_discussions::DiscussionsModule),
     ];
     let app = TestApp::new(pool, modules).await;
     app.state()
@@ -710,4 +712,224 @@ async fn row_actions_cost_a_query_a_source_not_a_row(pool: PgPool) {
     assert_eq!(emptied.status, StatusCode::OK);
     let (without_ties, _) = cost(3).await;
     assert_eq!(without_ties + 1, three, "the ties are one query");
+}
+
+/// `action/state` of each action on the discussion `id` of a page.
+fn discussion(page: &Value, id: &str) -> Vec<String> {
+    row(page, id)
+}
+
+async fn start(app: &TestApp, who: &Member, title: &str, resolvable: bool) -> String {
+    let reply = app
+        .post(
+            "/api/v1/discussions",
+            &who.auth,
+            json!({ "title": title, "body_html": "<p>Its body.</p>", "resolvable": resolvable }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discussion_rows_offer_what_each_viewer_may_do(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let question = start(&app, &ana, "How do I add a menu?", true).await;
+    let list = |who: Auth| {
+        let app = &app;
+        async move {
+            let page = app.get("/api/v1/discussions", &who).await;
+            assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+            page.body
+        }
+    };
+
+    // The seeded menu, as each viewer may use it: the author starts subscribed and has seen it.
+    assert_eq!(
+        discussion(&list(ana.auth.clone()).await, &question),
+        [
+            "social.favorite/favorite",
+            "discussions.subscribe/subscribed",
+            "social.edit/edit",
+            "discussions.resolve/resolve",
+            "social.delete/delete"
+        ]
+    );
+    // Another member: nothing to manage, theirs to follow, read and report.
+    assert_eq!(
+        discussion(&list(bob.auth.clone()).await, &question),
+        [
+            "social.favorite/favorite",
+            "discussions.subscribe/subscribe",
+            "discussions.mark_read/mark_read",
+            "social.report/report"
+        ]
+    );
+    // A moderator manages any.
+    assert_eq!(
+        discussion(&list(mod_.auth.clone()).await, &question),
+        [
+            "social.favorite/favorite",
+            "discussions.subscribe/subscribe",
+            "discussions.mark_read/mark_read",
+            "social.edit/edit",
+            "discussions.resolve/resolve",
+            "discussions.pin/pin",
+            "discussions.lock/lock",
+            "social.report/report",
+            "social.delete/delete"
+        ]
+    );
+    // Guests are offered nothing.
+    let guests = list(Auth::None).await;
+    assert!(discussion(&guests, &question).is_empty());
+
+    // Locked, the author no longer edits it (as PATCH refuses), nor follows new replies that can't come; the
+    // moderator's menu says where it stands.
+    let lock = app
+        .post(
+            &format!("/api/v1/discussions/{question}/lock"),
+            &mod_.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(lock.status, StatusCode::OK, "{}", lock.body);
+    app.post(
+        &format!("/api/v1/discussions/{question}/pin"),
+        &mod_.auth,
+        json!({}),
+    )
+    .await;
+    let theirs = list(ana.auth.clone()).await;
+    assert!(!discussion(&theirs, &question).contains(&"social.edit/edit".to_owned()));
+    let one = app
+        .get(&format!("/api/v1/discussions/{question}"), &ana.auth)
+        .await;
+    assert_eq!(one.body["viewer"]["can_edit"], false, "{}", one.body);
+    assert_eq!(
+        one.body["actions"], theirs["items"][0]["actions"],
+        "the page's menu is the list's"
+    );
+    let moderated = discussion(&list(mod_.auth.clone()).await, &question);
+    for state in [
+        "discussions.pin/pinned",
+        "discussions.lock/locked",
+        "social.edit/edit",
+    ] {
+        assert!(
+            moderated.contains(&state.to_owned()),
+            "{state} in {moderated:?}"
+        );
+    }
+
+    // Studio narrows the menu: pin for admins alone, and no report at all.
+    let boss = admin(&app).await;
+    let menus = app.get("/api/v1/admin/layout/menus", &boss.auth).await.body;
+    let seeded = menus
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "discussion_row")
+        .unwrap();
+    assert_eq!(
+        (&seeded["kind"], &seeded["subject"]),
+        (&json!("actions"), &json!("content"))
+    );
+    let items: Vec<Value> = seeded["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["target"]["action"] != "social.report")
+        .map(|i| {
+            let mut i = i.clone();
+            if i["target"]["action"] == "discussions.pin" {
+                i["visible_to"] = json!(["admin"]);
+            }
+            i
+        })
+        .collect();
+    let saved = app
+        .put(
+            "/api/v1/admin/layout/menus/discussion_row",
+            &boss.auth,
+            json!({ "items": items }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let narrowed = discussion(&list(mod_.auth.clone()).await, &question);
+    assert!(
+        !narrowed
+            .iter()
+            .any(|a| a.starts_with("discussions.pin") || a.starts_with("social.report")),
+        "{narrowed:?}"
+    );
+    assert!(
+        discussion(&list(boss.auth.clone()).await, &question)
+            .contains(&"discussions.pin/pinned".to_owned())
+    );
+
+    // A content menu holds content's actions, and a discussion's in the discussions' menu alone.
+    for (menu, action) in [
+        ("discussion_row", "graph.follow"),
+        ("profile_row", "discussions.pin"),
+    ] {
+        let refused = put_menu(&app, &boss, menu, &[action]).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            refused.body
+        );
+        assert_eq!(
+            refused.body["errors"][0]["code"], "unknown_action",
+            "{}",
+            refused.body
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn discussion_row_actions_cost_no_query(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for i in 0..3 {
+        start(&app, &ana, &format!("Topic {i}"), i % 2 == 0).await;
+    }
+    let boss = admin(&app).await;
+    app.get("/api/v1/discussions", &ana.auth).await;
+    let cost = || {
+        let (app, auth) = (&app, ana.auth.clone());
+        async move {
+            let (reply, n) = app
+                .count_queries(|| app.get("/api/v1/discussions?limit=3", &auth))
+                .await;
+            assert_eq!(reply.status, StatusCode::OK);
+            (n, reply.body)
+        }
+    };
+    let (with_menu, page) = cost().await;
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["actions"].as_array().is_some_and(|a| !a.is_empty()))
+    );
+    let emptied = put_menu(&app, &boss, "discussion_row", &[]).await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.body);
+    let (without, page) = cost().await;
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("actions").is_none())
+    );
+    assert_eq!(with_menu, without, "a row's actions read nothing more");
 }

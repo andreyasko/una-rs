@@ -27,6 +27,14 @@
 //!
 //! A page costs one query for each source its menu's actions need, however
 //! many rows it has: none for guests, who are offered nothing.
+//!
+//! Rows of content (a discussion in the discussions list) are decided from
+//! what the list read for them anyway (the viewer's marks and what they may
+//! do, the item's flags), so they cost nothing more: their actions are
+//! declared ([`RowActions::declare`]) rather than installed with a source,
+//! and the list asks [`RowActions::offered`] which of them the menu offers
+//! this viewer and decides each row with its own [`RowFacts`]
+//! ([`RowActions::decide`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -45,11 +53,18 @@ use crate::viewer::MaybeViewer;
 pub const PROFILE_ROW: &str = "profile_row";
 /// The menu on rows of groups: the groups list.
 pub const GROUP_ROW: &str = "group_row";
+/// The menu on rows of discussions: the discussions list, its tabs and
+/// blocks.
+pub const DISCUSSION_ROW: &str = "discussion_row";
 
 /// What a row is about: what an action acts on.
 pub mod subjects {
     pub const PROFILE: &str = "profile";
     pub const GROUP: &str = "group";
+    /// An item of content: a discussion, a post. Actions every kind shares
+    /// (edit, delete, favorite, report) show in every list of content, and
+    /// a kind's own in its lists.
+    pub const CONTENT: &str = "content";
 }
 
 /// The lists that carry row actions, as actions name them in
@@ -69,6 +84,8 @@ pub mod lists {
     pub const MEMBERS: &str = "members";
     /// `GET /groups`.
     pub const GROUPS: &str = "groups";
+    /// `GET /discussions` and the blocks and tabs that list discussions.
+    pub const DISCUSSIONS: &str = "discussions";
 }
 
 /// The action that hides a person from the viewer's People.
@@ -143,6 +160,19 @@ pub trait RowActionSource: Send + Sync + 'static {
 pub struct RowMenuSpec {
     pub name: &'static str,
     pub subject: &'static str,
+    /// The lists that show it ([`lists`]); empty for every list of its
+    /// subject. It holds only actions that show in one of them.
+    pub lists: &'static [&'static str],
+}
+
+impl RowMenuSpec {
+    /// Whether `action` shows in a list that uses this menu.
+    pub fn takes(&self, action: &RowActionSpec) -> bool {
+        action.subject == self.subject
+            && (self.lists.is_empty()
+                || action.lists.is_empty()
+                || self.lists.iter().any(|l| action.lists.contains(l)))
+    }
 }
 
 /// An item of an action menu as Studio saved it.
@@ -177,7 +207,7 @@ pub struct RowAction {
 }
 
 impl RowAction {
-    fn new(name: &str, state: RowState) -> Self {
+    pub fn new(name: &str, state: RowState) -> Self {
         let label_key = format!("row_action.{name}.{}", state.state);
         Self {
             action: name.to_owned(),
@@ -198,6 +228,10 @@ pub struct RowActions {
     configured: RwLock<Arc<HashMap<String, Vec<MenuAction>>>>,
 }
 
+/// The sources a menu's actions come from, and its actions in order, each
+/// with the index of its source.
+type Offer = (Vec<Arc<dyn RowActionSource>>, Vec<(usize, &'static str)>);
+
 impl RowActions {
     /// Adds a module's actions (in `Registrar::install`).
     pub fn install(&self, source: Arc<dyn RowActionSource>) {
@@ -205,6 +239,13 @@ impl RowActions {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .push(source);
+    }
+
+    /// Adds a module's actions on rows its lists decide themselves
+    /// ([`RowActions::decide`]), such as content's (in
+    /// `Registrar::install`).
+    pub fn declare(&self, module: &'static str, actions: &'static [RowActionSpec]) {
+        self.install(Arc::new(Declared { module, actions }));
     }
 
     /// Declares a menu a list uses for its rows (in `Registrar::install`).
@@ -264,6 +305,85 @@ impl RowActions {
             .is_some_and(|items| items.iter().any(|i| i.action == action))
     }
 
+    /// The actions `menu` offers a viewer with `roles` in `list`, in its
+    /// order, each with the index of the source that declared it: those of
+    /// enabled modules, of the menu's subject, shown in this list, whose
+    /// items name one of the roles or none. Reads nothing.
+    fn offer(
+        &self,
+        state: &AppState,
+        roles: &dyn Fn(&str) -> bool,
+        menu: &str,
+        list: &str,
+    ) -> Offer {
+        let Some(declared) = self.row_menu(menu) else {
+            return (Vec::new(), Vec::new());
+        };
+        let configured = self
+            .configured
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(items) = configured.get(menu) else {
+            return (Vec::new(), Vec::new());
+        };
+        let sources: Vec<Arc<dyn RowActionSource>> = self
+            .sources()
+            .into_iter()
+            .filter(|s| state.modules().is_enabled(s.module()))
+            .collect();
+        let mut offered: Vec<(usize, &'static str)> = Vec::new();
+        for item in items {
+            let shown = item
+                .visible_to
+                .as_deref()
+                .is_none_or(|allowed| allowed.iter().any(|r| roles(r)));
+            if !shown || offered.iter().any(|(_, name)| *name == item.action) {
+                continue;
+            }
+            let found = sources.iter().enumerate().find_map(|(i, s)| {
+                s.actions()
+                    .iter()
+                    .find(|a| {
+                        a.name == item.action && a.subject == declared.subject && a.shows_in(list)
+                    })
+                    .map(|a| (i, a.name))
+            });
+            offered.extend(found);
+        }
+        (sources, offered)
+    }
+
+    /// The actions `menu` offers a signed-in viewer with `roles` in `list`,
+    /// in its order, for a list that decides its rows itself
+    /// ([`RowActions::decide`]). Reads nothing.
+    pub fn offered(
+        &self,
+        state: &AppState,
+        roles: &[String],
+        menu: &str,
+        list: &str,
+    ) -> Vec<&'static str> {
+        let holds = |r: &str| roles.iter().any(|mine| mine == r);
+        self.offer(state, &holds, menu, list)
+            .1
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
+    }
+
+    /// What a row offers of `offered`, in its order, as `facts` decide.
+    pub fn decide(
+        offered: &[&'static str],
+        facts: &dyn RowFacts,
+        row: &RowSubject,
+    ) -> Vec<RowAction> {
+        offered
+            .iter()
+            .filter_map(|name| facts.decide(name, row).map(|s| RowAction::new(name, s)))
+            .collect()
+    }
+
     /// The actions each row offers the viewer in `list`, in `menu`'s order,
     /// one entry a row in `rows`' order. Guests and viewers acting as no
     /// profile are offered none, and nothing is read for them. Actions of
@@ -281,45 +401,13 @@ impl RowActions {
         let Some(acting) = viewer.0.as_ref().and_then(|v| v.profile_id) else {
             return Ok(none());
         };
-        let Some(declared) = self.row_menu(menu) else {
-            return Ok(none());
-        };
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let configured = self
-            .configured
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let Some(items) = configured.get(menu) else {
-            return Ok(none());
-        };
         let roles = viewer.roles();
-        let sources: Vec<Arc<dyn RowActionSource>> = self
-            .sources()
-            .into_iter()
-            .filter(|s| state.modules().is_enabled(s.module()))
-            .collect();
-        // Each item: the source that answers it, and its action.
-        let mut offered: Vec<(usize, &'static str)> = Vec::new();
-        for item in items {
-            let shown = item
-                .visible_to
-                .as_deref()
-                .is_none_or(|allowed| allowed.iter().any(|r| roles.contains(r)));
-            if !shown || offered.iter().any(|(_, name)| *name == item.action) {
-                continue;
-            }
-            let found = sources.iter().enumerate().find_map(|(i, s)| {
-                s.actions()
-                    .iter()
-                    .find(|a| {
-                        a.name == item.action && a.subject == declared.subject && a.shows_in(list)
-                    })
-                    .map(|a| (i, a.name))
-            });
-            offered.extend(found);
+        let (sources, offered) = self.offer(state, &|r| roles.contains(r), menu, list);
+        if offered.is_empty() {
+            return Ok(none());
         }
         // One read a source, for every row at once.
         let mut facts: HashMap<usize, Box<dyn RowFacts>> = HashMap::new();
@@ -342,6 +430,40 @@ impl RowActions {
                     .collect()
             })
             .collect())
+    }
+}
+
+/// Actions on rows their lists decide ([`RowActions::declare`]): there is
+/// nothing to read for them here.
+struct Declared {
+    module: &'static str,
+    actions: &'static [RowActionSpec],
+}
+
+struct Undecided;
+
+impl RowFacts for Undecided {
+    fn decide(&self, _action: &str, _row: &RowSubject) -> Option<RowState> {
+        None
+    }
+}
+
+impl RowActionSource for Declared {
+    fn module(&self) -> &'static str {
+        self.module
+    }
+
+    fn actions(&self) -> &'static [RowActionSpec] {
+        self.actions
+    }
+
+    fn load<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _acting: Id,
+        _rows: &'a [RowSubject],
+    ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>> {
+        Box::pin(async { Ok(Box::new(Undecided) as Box<dyn RowFacts>) })
     }
 }
 
@@ -471,6 +593,22 @@ mod tests {
             own: true,
         };
         assert_eq!(Dismissable.decide(DISMISS, &own), None);
+        // A menu used in some lists takes the actions of its subject that show in one of them.
+        let discussions = RowMenuSpec {
+            name: DISCUSSION_ROW,
+            subject: subjects::CONTENT,
+            lists: &[lists::DISCUSSIONS],
+        };
+        let spec = |subject, lists| RowActionSpec {
+            name: "x.y",
+            subject,
+            lists,
+            states: &["y"],
+        };
+        assert!(discussions.takes(&spec(subjects::CONTENT, &[])));
+        assert!(discussions.takes(&spec(subjects::CONTENT, &[lists::DISCUSSIONS])));
+        assert!(!discussions.takes(&spec(subjects::CONTENT, &["posts"])));
+        assert!(!discussions.takes(&spec(subjects::PROFILE, &[])));
         assert!(
             Dismissable
                 .decide(DISMISS, &RowSubject { own: false, ..own })

@@ -8359,6 +8359,11 @@ export interface components {
              */
             last_activity_at: string;
             viewer: components["schemas"]["ViewerState"] | null;
+            /**
+             * @description What the row's menu (`discussion_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -12208,7 +12213,7 @@ export interface components {
             name: string;
             /** @description The module that declared it. */
             module: string;
-            /** @description What it acts on: `profile` or `group`. */
+            /** @description What it acts on: `profile`, `group` or `content`. */
             subject: string;
             /** @description The lists it shows in; empty for every list of its subject. */
             lists: string[];
@@ -12230,6 +12235,11 @@ export interface components {
         RowMenuInfo: {
             name: string;
             subject: string;
+            /**
+             * @description The lists that show it; empty for every list of its subject. It
+             *     holds the actions of its subject that show in one of them.
+             */
+            lists: string[];
         };
         RunInfo: {
             id: components["schemas"]["Id"];

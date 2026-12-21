@@ -494,7 +494,8 @@ export async function transitionChecks(ctx) {
         check(S, 'focus after the item opens and after Back is where it is without transitions', first.opened.focus === still[0].opened.focus && first.back.focus === still[0].back.focus, { with: [first.opened.focus, first.back.focus], without: [still[0].opened.focus, still[0].back.focus] });
 
         // ---------- The discussions list's views (docs/list-navigation.md): a change swaps in place, no transition ----------
-        await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
+        const theirTalk = await api('POST', '/discussions', { title: 'Another member’s discussion of the transitions check', body_html: '<p>Its body.</p>' }, other.token);
+        const myTalk = await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
         await ready('/discussions', '[data-ui="list-display-trigger"]');
         // A row is its author's avatar (--avatar-md) and two lines exactly as tall, in both densities; its replies are a
         // link to them beside the votes, and it has no menu button: its link is copied from its menu (right-click).
@@ -525,11 +526,44 @@ export async function transitionChecks(ctx) {
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowAt[0], y: rowAt[1] });
         await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rowAt[0], y: rowAt[1], button: 'right', clickCount: 1, buttons: 2 });
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rowAt[0], y: rowAt[1], button: 'right', clickCount: 1 });
-        const menued = await until(`document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]').length === 1`, 4000);
+        const menued = await until(`document.querySelector('[data-ui="context-menu"] [role="menuitem"]')?.textContent.trim() === 'Copy link'`, 4000);
         if (menued) await clickOn('[data-ui="context-menu"] [role="menuitem"]');
         const copied = await until(`window.__copied === location.origin + ${JSON.stringify(rowHref)}`, 4000);
         check(S, "right-click on a discussion row opens its menu, whose Copy link copies the row's address", menued && copied, { menued, copied: await js('window.__copied'), rowHref });
         await key('Escape');
+        // The rest of the menu is the row's manage menu (`discussion_row`, Studio's): what the viewer may do there, by
+        // the rules the writes check. A write reads the row again, so its menu says where it stands; Delete asks first.
+        {
+            const menuOf = async (id) => {
+                const at = await js(`(() => { const r = document.querySelector('.discussion-rows .discussion-row[data-id="${id}"] .discussion-row-meta').getBoundingClientRect(); return [r.right - 4, r.y + r.height / 2]; })()`);
+                await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'right', clickCount: 1, buttons: 2 });
+                await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'right', clickCount: 1 });
+                await until(`document.querySelector('[data-ui="context-menu"] [role="menuitem"]')`, 4000);
+                return js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].map((e) => e.textContent.trim())`);
+            };
+            const choose = (label) => js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].find((e) => e.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+            const ownMenu = await menuOf(myTalk.id);
+            await key('Escape');
+            const theirMenu = await menuOf(theirTalk.id);
+            await choose('Subscribe');
+            const followed = await until(`document.querySelector('[data-ui="toast"], .toast')`, 4000);
+            await sleep(600);
+            const afterMenu = await menuOf(theirTalk.id);
+            await key('Escape');
+            await menuOf(myTalk.id);
+            await choose('Delete');
+            const asked = await until(`document.querySelector('[data-ui="delete-confirm"]')`, 4000);
+            if (asked) await clickOn('[data-ui="delete-confirm"]');
+            const gone = await until(`!document.querySelector('.discussion-rows .discussion-row[data-id="${myTalk.id}"]')`, 6000);
+            const managed =
+                ownMenu.join('|') === 'Copy link|Add to favorites|Unsubscribe|Edit|Delete' &&
+                theirMenu.join('|') === 'Copy link|Add to favorites|Subscribe|Mark as read|Report' &&
+                !!followed &&
+                afterMenu.includes('Unsubscribe') &&
+                asked &&
+                gone;
+            check(S, 'a row’s menu manages what the viewer may: theirs edits and deletes, another’s follows, reads and reports; a write is read back and Delete asks first', managed, { ownMenu, theirMenu, afterMenu, asked, gone });
+        }
         // The list is the main column's last block: past its first page it reads on as its end is scrolled to, says how
         // many came, and keeps the site's footer aside while there is more (two people, as one may start 20 an hour).
         for (let i = 0; i < 22; i++) await api('POST', '/discussions', { title: `A discussion to scroll to, ${i + 1}`, body_html: '<p>Its body.</p>' }, i % 2 ? me.token : other.token);

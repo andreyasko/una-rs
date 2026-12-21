@@ -15,6 +15,8 @@
  * - `split(actions)`: which are buttons on the row and which are in its
  *   menu: two at most on the row; three or more, the first on the row and
  *   the rest in the menu.
+ * - `LOCAL`: actions on content a client does itself rather than by one
+ *   write: edit opens the item's edit page, delete and report ask first.
  */
 import type { Schemas } from '../app/api';
 
@@ -23,7 +25,7 @@ export type RowAction = Schemas['RowAction'];
 export type After = string | null | 'gone';
 
 export type Step = {
-    method: 'POST' | 'DELETE';
+    method: 'POST' | 'PUT' | 'DELETE';
     path: string;
     body?: unknown;
     guess: After;
@@ -35,9 +37,13 @@ export type Step = {
 const id = encodeURIComponent;
 const status = (answer: unknown) => (answer && typeof answer === 'object' ? (answer as { status?: unknown }).status : undefined);
 
+/** Actions on content the client does itself: not a write of their own (`step` has none for them). */
+export const LOCAL: readonly string[] = ['social.edit', 'social.delete', 'social.report'];
+
 export function step(action: string, state: string, row: string): Step | null {
     const profile = `/profiles/${id(row)}`;
     const group = `/groups/${id(row)}/membership`;
+    const discussion = `/discussions/${id(row)}`;
     const same = (s: After) => ({ guess: s, settle: () => s });
     switch (`${action}/${state}`) {
         case 'graph.follow/follow':
@@ -64,6 +70,30 @@ export function step(action: string, state: string, row: string): Step | null {
         // Only a group that approves members has requests: withdrawn, it is asked again.
         case 'groups.join/requested':
             return { method: 'DELETE', path: group, ...same('ask') };
+        // Content's rows (`discussion_row`).
+        case 'social.favorite/favorite':
+            return { method: 'PUT', path: `/content/${id(row)}/favorite`, ...same('favorited') };
+        case 'social.favorite/favorited':
+            return { method: 'DELETE', path: `/content/${id(row)}/favorite`, ...same('favorite') };
+        case 'discussions.subscribe/subscribe':
+            return { method: 'PUT', path: `${discussion}/subscription`, ...same('subscribed') };
+        case 'discussions.subscribe/subscribed':
+            return { method: 'DELETE', path: `${discussion}/subscription`, ...same('subscribe') };
+        // Every reply read: there is nothing left to mark.
+        case 'discussions.mark_read/mark_read':
+            return { method: 'PUT', path: `${discussion}/read`, body: {}, ...same(null) };
+        case 'discussions.resolve/resolve':
+            return { method: 'POST', path: `${discussion}/resolution`, body: {}, ...same('resolved') };
+        case 'discussions.resolve/resolved':
+            return { method: 'DELETE', path: `${discussion}/resolution`, ...same('resolve') };
+        case 'discussions.pin/pin':
+            return { method: 'POST', path: `${discussion}/pin`, body: {}, ...same('pinned') };
+        case 'discussions.pin/pinned':
+            return { method: 'DELETE', path: `${discussion}/pin`, ...same('pin') };
+        case 'discussions.lock/lock':
+            return { method: 'POST', path: `${discussion}/lock`, body: {}, ...same('locked') };
+        case 'discussions.lock/locked':
+            return { method: 'DELETE', path: `${discussion}/lock`, ...same('lock') };
         default:
             return null;
     }
@@ -74,6 +104,11 @@ const PRESSED: Record<string, Record<string, boolean>> = {
     'graph.follow': { follow: false, following: true },
     'graph.friend': { requested: true, friends: true },
     'groups.join': { requested: true },
+    'social.favorite': { favorite: false, favorited: true },
+    'discussions.subscribe': { subscribe: false, subscribed: true },
+    'discussions.resolve': { resolve: false, resolved: true },
+    'discussions.pin': { pin: false, pinned: true },
+    'discussions.lock': { lock: false, locked: true },
 };
 
 /** `a` in `state`, as una-rs would answer it. */

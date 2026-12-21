@@ -1191,7 +1191,7 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
 /// the menu's subject, once, with no sub-items.
 fn check_actions(
     rows: &una_identity::RowActions,
-    subject: &str,
+    menu: &una_identity::row_actions::RowMenuSpec,
     items: &[ItemInput],
     errors: &mut Vec<FieldError>,
 ) {
@@ -1200,7 +1200,7 @@ fn check_actions(
         let at = format!("items[{i}]");
         match &item.link.target {
             Target::RowAction { action } => {
-                if !rows.spec(action).is_some_and(|a| a.subject == subject) {
+                if !rows.spec(action).is_some_and(|a| menu.takes(&a)) {
                     errors.push(FieldError::new(
                         format!("{at}.target"),
                         "unknown_action",
@@ -1297,7 +1297,7 @@ async fn put_menu(
     let rows = state.ext::<una_identity::RowActions>();
     let row_menu = rows.row_menu(&name);
     match row_menu {
-        Some(menu) => check_actions(&rows, menu.subject, &input.items, &mut errors),
+        Some(menu) => check_actions(&rows, &menu, &input.items, &mut errors),
         None => check_no_actions(&input.items, &mut errors),
     }
     if !errors.is_empty() {
@@ -1388,7 +1388,7 @@ pub struct RowActionInfo {
     pub name: String,
     /// The module that declared it.
     pub module: String,
-    /// What it acts on: `profile` or `group`.
+    /// What it acts on: `profile`, `group` or `content`.
     pub subject: String,
     /// The lists it shows in; empty for every list of its subject.
     pub lists: Vec<String>,
@@ -1406,6 +1406,9 @@ pub struct RowActionInfo {
 pub struct RowMenuInfo {
     pub name: String,
     pub subject: String,
+    /// The lists that show it; empty for every list of its subject. It
+    /// holds the actions of its subject that show in one of them.
+    pub lists: Vec<String>,
 }
 
 /// The actions rows can offer and the menus that offer them.
@@ -1447,6 +1450,7 @@ async fn row_actions(
             .map(|m| RowMenuInfo {
                 name: m.name.to_owned(),
                 subject: m.subject.to_owned(),
+                lists: owned(m.lists),
             })
             .collect(),
     }))

@@ -1023,6 +1023,60 @@ the memberships, however many rows.
 - One menu per subject: a site can't give the featured people block
   different actions from People (a block parameter naming the menu would).
 
+### Content's row actions (slice M2, 21 December 2026)
+
+The user's ask: a right-click on a discussion's row is its full manage
+menu, guarded by permissions and composed in Studio's navigation builder
+like the other menus. The author or an admin edits, deletes, pins, locks
+and resolves; everyone who may favorites, marks read, subscribes.
+
+**Design.** A third subject, `content`, and a menu for it,
+`discussion_row`, used by the discussions list (`RowMenuSpec` now names
+the lists that use a menu, and Studio offers and `putMenu` accepts only
+actions of its subject that show in one of them). Actions every kind
+shares are una-social's: `social.edit`, `social.delete`,
+`social.favorite` (favorite, favorited), `social.report`; a
+discussion's own are the discussions module's, in the discussions list
+only: `discussions.subscribe` (subscribe, subscribed),
+`discussions.mark_read`, `discussions.resolve` (resolve, resolved),
+`discussions.pin` (pin, pinned), `discussions.lock` (lock, locked).
+A migration seeds the menu with all nine, shown to everyone: who may do
+what is each row's, decided by the rules the routes check (a group's
+moderator pins and locks in that group without any site role, so a role
+filter would hide it from them), and a site narrows the items by role in
+Studio as with any menu.
+
+**No query for them.** A list of content already reads what decides them
+(`kind::load`: what the viewer may do and has done; the item's flags; the
+viewer's subscription and read position), so content's actions are
+declared (`RowActions::declare`) rather than installed with a source;
+the list asks `RowActions::offered` which items the menu offers this
+viewer (roles, enabled modules, subject, list: memory only) and decides
+each row with its own `RowFacts` (`RowActions::decide`). The decision is
+in `hydrate`, so a discussion's page and the change stream carry the same
+`actions` as its row. `discussion_row_actions_cost_no_query` holds it.
+
+**Fixed with it.** `can_edit` was true for the author of a locked
+discussion, whose `PATCH` answers `discussion_locked`; it is false now
+unless they hold `discussions.moderate`.
+
+**Client.** The row's context menu (`DiscussionRowsMenu`) is Copy link,
+then the row's `actions` in the menu's order, Delete last and apart.
+Writes are `rows/logic.ts` steps (favorite and subscribe are `PUT`s);
+Edit opens the edit page, and Delete and Report ask first in the bar's
+dialogs. After a write the row is read again (`GET /discussions/{id}`),
+so its badges and its menu say where it stands, and a deleted row leaves
+the list.
+
+**Not done, and open.**
+
+- Other kinds: posts, files, events and the feed's cards still build
+  their menus in the client (`social/actions.tsx`, edit, delete, report).
+- NEO Studio doesn't edit action menus yet.
+- A closed status apart from locked, and "remind me", which needs a
+  reminder to be sent at a time.
+- No mark as unread: the read position moves forward only.
+
 ## The boot's resilience
 
 A first load once stayed blank: `GET /i18n/<locale>` never answered during

@@ -40704,6 +40704,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`discussion_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -51391,7 +51398,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "What it acts on: `profile` or `group`."
+            "description": "What it acts on: `profile`, `group` or `content`."
           },
           "lists": {
             "type": "array",
@@ -51418,7 +51425,8 @@
         "description": "A menu a list uses for its rows. Its description is the catalog's\n`row_menu.<name>`.",
         "required": [
           "name",
-          "subject"
+          "subject",
+          "lists"
         ],
         "properties": {
           "name": {
@@ -51426,6 +51434,13 @@
           },
           "subject": {
             "type": "string"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The lists that show it; empty for every list of its subject. It\nholds the actions of its subject that show in one of them."
           }
         }
       },

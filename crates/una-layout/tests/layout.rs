@@ -4363,6 +4363,53 @@ async fn members_save_their_own_views_of_a_list(pool: PgPool) {
     );
 }
 
+/// Saving a view is `layout.save_views`, which members hold unless a site
+/// takes it away: then the save is refused, and `/me` no longer lists it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn saving_a_view_needs_its_permission(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert!(
+        me["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "layout.save_views"),
+        "{me}"
+    );
+    sqlx::query(
+        "INSERT INTO role_permissions (role, permission, allowed) VALUES ('member', 'layout.save_views', false)
+         ON CONFLICT (role, permission) DO UPDATE SET allowed = false",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let refused = app
+        .post(
+            "/api/v1/me/saved-views",
+            &ana.auth,
+            json!({ "path": "/discussions", "name": "Mine", "params": {} }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(
+        refused.body["code"], "permission_denied",
+        "{}",
+        refused.body
+    );
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert!(
+        !me["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "layout.save_views"),
+        "{me}"
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn admins_make_change_and_take_away_a_sections_tabs(pool: PgPool) {
     let app = app(&pool).await;

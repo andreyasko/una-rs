@@ -1,7 +1,8 @@
 /**
- * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, the Filter and Display menus at
- * the end of their row change the one shown, and a changed view shows what changed under the row, each change undone
- * on its own, with Reset. The address holds every change, so a link, Back and a reload show the same list.
+ * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, and the Filter and Display menus
+ * at the end of their row change the one shown. What a view shows beyond its own is shown in those menus, chosen, with
+ * Reset and the ways to keep it at their foot; nothing is drawn under the tabs. A "+" after the tabs saves what the
+ * list shows as a new view. The address holds every change, so a link, Back and a reload show the same list.
  *
  * What a list offers is its kind's (`FACETS`); what the address may set is the block's (`address`), what the page's
  * own view sets is `preset`, and the section's views are `views`. A change that lands on one of them is that view, at
@@ -211,15 +212,22 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     const offered = (f: Facet) => (f.choices() ?? []).filter((c) => !c.members || signedIn());
     const filters = () => facets().filter((f) => f.where === 'filter');
     const displays = () => facets().filter((f) => f.where === 'display');
-    /** Filters changed from the view's own, which the Filter button counts. */
-    const filtered = () => changed().filter((f) => f.where === 'filter').length;
-    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, label, offered, filters, displays, filtered, signedIn };
+    /** Whether the viewer may keep views of their own (`layout.save_views`). */
+    const mayKeep = () => signedIn() && holds(me(), ['layout.save_views']);
+    /** Whether the viewer may save a view at all: one of their own, or a tab for everyone. */
+    const maySave = () => mayKeep() || admin();
+    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, label, offered, filters, displays, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
 
 export const FilterIcon = () => (
     <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 6h18M7 12h10M10 18h4" />
+    </svg>
+);
+const PlusIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
     </svg>
 );
 const DisplayIcon = () => (
@@ -238,16 +246,7 @@ export const XIcon = () => (
 /** A menu button: its icon alone, named on hover, until it is pressed and its menu's code is in. */
 function MenuButton(props: { views: Views; which: 'filter' | 'display'; size: 'small' | 'mini' }): JSX.Element {
     const name = () => t(props.which === 'filter' ? 'web.lists.filter' : 'web.lists.display');
-    const face = () => (
-        <>
-            {props.which === 'filter' ? <FilterIcon /> : <DisplayIcon />}
-            <Show when={props.which === 'filter' && props.views.filtered()}>
-                <span class="badge list-views-count" aria-hidden="true">
-                    {props.views.filtered()}
-                </span>
-            </Show>
-        </>
-    );
+    const face = () => (props.which === 'filter' ? <FilterIcon /> : <DisplayIcon />);
     return (
         <OnIntent
             load={() => import('./view-menus')}
@@ -276,21 +275,6 @@ export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX
     );
 }
 
-/** Saves what the list shows as the member's own view it is: what it sets is what the list shows now. */
-async function update(views: Views) {
-    const id = views.here().id;
-    if (!id) return;
-    const [{ send }, { notify }, { problemText }] = await Promise.all([import('../app/send'), import('../app/notify'), import('../app/problems')]);
-    try {
-        const saved = await send<SavedView>('PATCH', `/me/saved-views/${id}`, { params: views.toSave().params });
-        changeSaved((items) => items.map((i) => (i.id === saved.id ? saved : i)));
-        navigate(views.hrefOf(saved), { replace: true, scroll: false });
-        notify({ kind: 'success', title: t('web.lists.view.updated') });
-    } catch (e) {
-        notify({ kind: 'error', title: problemText(e) });
-    }
-}
-
 type Menus = typeof import('./view-menus');
 const [menusIn, setMenusIn] = createSignal<Menus | null>(null);
 let menusAsked = false;
@@ -307,21 +291,6 @@ export function menusWhen(want: () => boolean): () => Menus | null {
         else setTimeout(load, 500);
     });
     return menusIn;
-}
-
-/** Makes the section's tab show what the list shows now, for everyone. */
-async function updateTab(views: Views) {
-    const path = views.here().path;
-    const [{ send }, { notify }, { problemText }] = await Promise.all([import('../app/send'), import('../app/notify'), import('../app/problems')]);
-    try {
-        await send('PATCH', '/admin/layout/tabs', { path, params: views.now() });
-        // The page again, as its tab now shows it.
-        navigate(path, { replace: true, scroll: false });
-        setTimeout(() => views.refresh(), 0);
-        notify({ kind: 'success', title: t('web.lists.tab.updated') });
-    } catch (e) {
-        notify({ kind: 'error', title: problemText(e) });
-    }
 }
 
 /**
@@ -351,57 +320,24 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
     );
 }
 
-/** What the view shows beyond its own, each a chip that takes it back, and Reset; nothing when it is its view. */
-export function ViewChanges(props: { views: Views }): JSX.Element {
+/**
+ * The last of the tabs, for a viewer who may save views: "+", which saves what the list shows as a new view, asking
+ * for its name (and, for an admin, whether it is a tab for everyone) in a dialog of the menus' code.
+ */
+export function AddViewTab(props: { views: Views; size: 'small' | 'mini' }): JSX.Element {
+    const name = () => t('web.lists.view.add');
     return (
-        <Show when={props.views.changed().length}>
-            <div class="list-views-changes" role="group" aria-label={t('web.lists.changes')} data-ui="list-views-changes" data-vt-skip="">
-                <For each={props.views.changed()}>
-                    {(f) => {
-                        const what = () => `${f.label}: ${props.views.label(f, props.views.now()[f.name] ?? '')}`;
-                        return (
-                            <button
-                                type="button"
-                                class="button chip mini list-views-change"
-                                aria-label={t('web.lists.change.remove', { what: what() })}
-                                data-ui="list-views-change"
-                                data-name={f.name}
-                                onClick={() => props.views.show({ [f.name]: props.views.here().params[f.name] ?? '' })}
-                            >
-                                <span>{what()}</span>
-                                <XIcon />
-                            </button>
-                        );
-                    }}
-                </For>
-                <span class="list-views-end">
-                    <button type="button" class="button ghost mini" data-ui="list-views-reset" onClick={() => props.views.reset()}>
-                        {t('web.lists.reset')}
+        <Show when={props.views.maySave()}>
+            <OnIntent
+                load={() => import('./view-menus')}
+                button={(on) => (
+                    <button type="button" class={`button ${props.size} ghost icon list-views-add`} aria-label={name()} title={name()} data-ui="list-views-add" aria-haspopup="dialog" {...on}>
+                        <PlusIcon />
                     </button>
-                    <Show when={props.views.signedIn()}>
-                        <Show when={props.views.here().id}>
-                            <button type="button" class="button ghost mini" data-ui="list-views-update" onClick={() => void update(props.views)}>
-                                {t('web.lists.view.update')}
-                            </button>
-                        </Show>
-                        <Show when={!props.views.here().id && props.views.admin() && props.views.isTab(props.views.here().path)}>
-                            <button type="button" class="button ghost mini" data-ui="list-tab-update" data-agent-confirm="" onClick={() => void updateTab(props.views)}>
-                                {t('web.lists.tab.update')}
-                            </button>
-                        </Show>
-                        <OnIntent
-                            load={() => import('./view-menus')}
-                            button={(on) => (
-                                <button type="button" class="button ghost mini" data-ui="list-views-save" aria-haspopup="dialog" {...on}>
-                                    {t('web.lists.view.save')}
-                                </button>
-                            )}
-                        >
-                            {(m) => <m.SaveView views={props.views} label={t('web.lists.view.save')} />}
-                        </OnIntent>
-                    </Show>
-                </span>
-            </div>
+                )}
+            >
+                {(m) => <m.AddView views={props.views} label={name()} size={props.size} icon={<PlusIcon />} />}
+            </OnIntent>
         </Show>
     );
 }

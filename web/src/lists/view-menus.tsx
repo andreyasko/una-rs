@@ -1,7 +1,8 @@
 /**
  * The Filter and Display menus of a list's views (`views.tsx`), loaded when one is first pressed: each a popover of
  * its facets, every facet a row of chips. A chip shows the list with that value at once; the popover stays open, so
- * several can be changed in a row.
+ * several can be changed in a row. While the list shows more than its view's own, the menu's foot resets it and keeps
+ * it: as the member's own view it is, as the section's tab for everyone (an admin), or as a new view.
  */
 import { createSignal, For, merge, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -15,6 +16,34 @@ import { Prompt } from '../ui/dialog';
 import { ContextArea, ContextMenu, createContextMenu, type MenuEntry } from '../ui/menu';
 import { Popover } from '../ui/popover';
 import { changeSaved, type Facet, type SavedView, type View, type Views } from './views';
+
+/** Saves what the list shows as the member's own view it is: what it sets is what the list shows now. */
+async function update(views: Views) {
+    const id = views.here().id;
+    if (!id) return;
+    try {
+        const saved = await send<SavedView>('PATCH', `/me/saved-views/${id}`, { params: views.toSave().params });
+        changeSaved((items) => items.map((i) => (i.id === saved.id ? saved : i)));
+        navigate(views.hrefOf(saved), { replace: true, scroll: false });
+        notify({ kind: 'success', title: t('web.lists.view.updated') });
+    } catch (e) {
+        failedWrite(e);
+    }
+}
+
+/** Makes the section's tab show what the list shows now, for everyone. */
+async function updateTab(views: Views) {
+    const path = views.here().path;
+    try {
+        await send('PATCH', '/admin/layout/tabs', { path, params: views.now() });
+        // The page again, as its tab now shows it.
+        navigate(path, { replace: true, scroll: false });
+        setTimeout(() => views.refresh(), 0);
+        notify({ kind: 'success', title: t('web.lists.tab.updated') });
+    } catch (e) {
+        failedWrite(e);
+    }
+}
 
 function Chips(props: { views: Views; facet: Facet }): JSX.Element {
     const value = () => props.views.now()[props.facet.name] ?? '';
@@ -43,12 +72,57 @@ function Chips(props: { views: Views; facet: Facet }): JSX.Element {
 
 export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
     const facets = () => (props.which === 'filter' ? props.views.filters() : props.views.displays());
+    let close = () => {};
+    const [saving, setSaving] = createSignal(false);
+    const trigger = () => document.querySelector<HTMLElement>(`[data-ui="list-${props.which}-trigger"]`);
+    const act = (then: () => void) => {
+        close();
+        then();
+    };
     return (
-        <Popover title={props.label} label={props.label} tip={props.label} triggerClass={`button ${props.size} ghost icon list-views-menu`} ui={`list-${props.which}`} wide openOnMount trigger={props.face}>
-            <div class="list-views-panel">
-                <For each={facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
-            </div>
-        </Popover>
+        <>
+            <Popover
+                title={props.label}
+                label={props.label}
+                tip={props.label}
+                triggerClass={`button ${props.size} ghost icon list-views-menu`}
+                ui={`list-${props.which}`}
+                wide
+                openOnMount
+                trigger={props.face}
+                api={(a) => (close = a.close)}
+            >
+                <div class="list-views-panel">
+                    <For each={facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
+                </div>
+                <Show when={props.views.changed().length}>
+                    <div class="list-views-foot" role="group" aria-label={t('web.lists.changes')} data-ui="list-views-foot">
+                        <button type="button" class="button ghost mini" data-ui="list-views-reset" onClick={() => act(() => props.views.reset())}>
+                            {t('web.lists.reset')}
+                        </button>
+                        <span class="list-views-end">
+                            <Show when={props.views.signedIn() && props.views.here().id}>
+                                <button type="button" class="button ghost mini" data-ui="list-views-update" onClick={() => act(() => void update(props.views))}>
+                                    {t('web.lists.view.update')}
+                                </button>
+                            </Show>
+                            <Show when={!props.views.here().id && props.views.admin() && props.views.isTab(props.views.here().path)}>
+                                <button type="button" class="button ghost mini" data-ui="list-tab-update" data-agent-confirm="" onClick={() => act(() => void updateTab(props.views))}>
+                                    {t('web.lists.tab.update')}
+                                </button>
+                            </Show>
+                            <Show when={props.views.maySave()}>
+                                <button type="button" class="button ghost mini" data-ui="list-views-save" aria-haspopup="dialog" onClick={() => act(() => setSaving(true))}>
+                                    {t('web.lists.view.save')}
+                                </button>
+                            </Show>
+                        </span>
+                    </div>
+                </Show>
+            </Popover>
+            {/* Beside the popover, not in it: closing the menu would take the dialog with it. */}
+            <SaveDialog views={props.views} open={saving()} onClose={() => setSaving(false)} finalFocus={trigger} />
+        </>
     );
 }
 
@@ -56,20 +130,45 @@ export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; lab
 const failedWrite = (e: unknown) => notify({ kind: 'error', title: problemText(e) });
 
 /**
- * Saves what the list shows as one of the member's own views: a name, asked for in a dialog that opens as this mounts
- * (its button pressed), and the view's tab, opened.
+ * The "+" after the tabs, once its code is in: the same button, and the save dialog, opened as this mounts (its
+ * button pressed).
  */
-export function SaveView(props: { views: Views; label: string }): JSX.Element {
+export function AddView(props: { views: Views; label: string; size: 'small' | 'mini'; icon: JSX.Element }): JSX.Element {
     const [open, setOpen] = createSignal(true);
+    let button: HTMLButtonElement | undefined;
+    return (
+        <>
+            <button
+                type="button"
+                class={`button ${props.size} ghost icon list-views-add`}
+                aria-label={props.label}
+                title={props.label}
+                data-ui="list-views-add"
+                aria-haspopup="dialog"
+                ref={(el: HTMLButtonElement) => (button = el)}
+                onClick={() => setOpen(true)}
+            >
+                {props.icon}
+            </button>
+            <SaveDialog views={props.views} open={open()} onClose={() => setOpen(false)} finalFocus={() => button ?? null} />
+        </>
+    );
+}
+
+/**
+ * Saves what the list shows as a view: a name, and the view's tab, opened. An admin chooses between a view of their
+ * own and a tab of the section for everyone; one who may keep no views of their own makes only the latter.
+ */
+function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; finalFocus: () => HTMLElement | null }): JSX.Element {
     const [name, setName] = createSignal('');
     const [busy, setBusy] = createSignal(false);
-    /** An admin's choice: a view of their own, or a tab of the section for everyone. */
-    const [everyone, setEveryone] = createSignal(false);
+    const [chose, setEveryone] = createSignal(false);
+    /** A tab for everyone: chosen, or all that's left when the viewer keeps no views of their own. */
+    const everyone = () => chose() || !props.views.mayKeep();
     const [slug, setSlug] = createSignal<string | null>(null);
     const root = () => `/${props.views.here().path.split('/').find(Boolean) ?? ''}/`;
     /** The tab's path as its name makes it, until the admin types one. */
     const slugNow = () => slug() ?? slugOf(name());
-    let button: HTMLButtonElement | undefined;
     const save = async () => {
         const n = name().trim();
         if (!n || busy()) return;
@@ -78,14 +177,14 @@ export function SaveView(props: { views: Views; label: string }): JSX.Element {
             const { path, params } = props.views.toSave();
             if (everyone()) {
                 const tab = await send<{ path: string }>('POST', '/admin/layout/tabs', { path, name: n, slug: slugNow(), params });
-                setOpen(false);
+                props.onClose();
                 navigate(tab.path, { replace: true, scroll: false });
                 notify({ kind: 'success', title: t('web.lists.tab.added') });
                 return;
             }
             const saved = await send<SavedView>('POST', '/me/saved-views', { path, name: n, params });
             changeSaved((items) => [...items, saved]);
-            setOpen(false);
+            props.onClose();
             setName('');
             navigate(props.views.hrefOf(saved), { replace: true, scroll: false });
             notify({ kind: 'success', title: t('web.lists.view.saved') });
@@ -101,13 +200,10 @@ export function SaveView(props: { views: Views; label: string }): JSX.Element {
         </button>
     );
     return (
-        <>
-            <button type="button" class="button ghost mini" data-ui="list-views-save" ref={(el: HTMLButtonElement) => (button = el)} onClick={() => setOpen(true)}>
-                {props.label}
-            </button>
-            <Prompt open={open()} title={t('web.lists.view.save_title')} closeLabel={t('web.close')} finalFocus={button} onDismiss={() => setOpen(false)}>
-                <NameForm name={name()} setName={setName} busy={busy()} confirm={t('web.save')} onConfirm={save} onCancel={() => setOpen(false)} ready={!everyone() || (twoFactor() && /^[a-z0-9-]*[a-z][a-z0-9-]*$/.test(slugNow()))} forEveryone={everyone()}>
-                    <Show when={props.views.admin()}>
+        <Prompt open={props.open} title={t('web.lists.view.save_title')} closeLabel={t('web.close')} finalFocus={props.finalFocus()} onDismiss={() => props.onClose()}>
+            <NameForm name={name()} setName={setName} busy={busy()} confirm={t('web.save')} onConfirm={save} onCancel={() => props.onClose()} ready={!everyone() || (twoFactor() && /^[a-z0-9-]*[a-z][a-z0-9-]*$/.test(slugNow()))} forEveryone={everyone()}>
+                <Show when={props.views.admin()}>
+                    <Show when={props.views.mayKeep()}>
                         <div class="list-views-facet" role="group" aria-label={t('web.lists.view.for')}>
                             <span class="list-views-facet-label">{t('web.lists.view.for')}</span>
                             <div class="list-views-chips">
@@ -115,21 +211,21 @@ export function SaveView(props: { views: Views; label: string }): JSX.Element {
                                 {choice(true, t('web.lists.view.for.everyone'))}
                             </div>
                         </div>
-                        <Show when={everyone()}>
-                            <TwoFactorNotice />
-                            <label class="list-views-facet">
-                                <span class="list-views-facet-label">{t('web.lists.view.slug')}</span>
-                                <span class="list-views-slug">
-                                    <span class="list-views-slug-root" aria-hidden="true">{root()}</span>
-                                    <input class="ui-input" maxlength={40} value={slugNow()} data-ui="list-views-slug" onInput={(e) => setSlug(e.currentTarget.value.toLowerCase())} />
-                                </span>
-                                <small class="muted">{t('web.lists.view.slug.help')}</small>
-                            </label>
-                        </Show>
                     </Show>
-                </NameForm>
-            </Prompt>
-        </>
+                    <Show when={everyone()}>
+                        <TwoFactorNotice />
+                        <label class="list-views-facet">
+                            <span class="list-views-facet-label">{t('web.lists.view.slug')}</span>
+                            <span class="list-views-slug">
+                                <span class="list-views-slug-root" aria-hidden="true">{root()}</span>
+                                <input class="ui-input" maxlength={40} value={slugNow()} data-ui="list-views-slug" onInput={(e) => setSlug(e.currentTarget.value.toLowerCase())} />
+                            </span>
+                            <small class="muted">{t('web.lists.view.slug.help')}</small>
+                        </label>
+                    </Show>
+                </Show>
+            </NameForm>
+        </Prompt>
     );
 }
 

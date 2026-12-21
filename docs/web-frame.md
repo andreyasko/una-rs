@@ -1073,8 +1073,11 @@ the list.
 - Other kinds: posts, files, events and the feed's cards still build
   their menus in the client (`social/actions.tsx`, edit, delete, report).
 - NEO Studio doesn't edit action menus yet.
-- A closed status apart from locked, and "remind me", which needs a
-  reminder to be sent at a time.
+- "Remind me", which needs a reminder to be sent at a time.
+
+Closed is Locked (decided 21 December 2026): a discussion's status is
+open, resolved or locked, and "close" is Lock, with no status of its
+own, no migration and no second menu item.
 - No mark as unread: the read position moves forward only.
 - Edit is offered by `can_edit`, which every kind answers as the author or
   edit-any. `PATCH` also refuses an author who can no longer post in the

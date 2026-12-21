@@ -27582,6 +27582,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`permission_denied`: the viewer's roles may not save views (`layout.save_views`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "409": {
             "description": "`saved_views_full`: the profile keeps as many as it may.",
             "content": {

@@ -16,6 +16,11 @@ mod admin;
 mod cache;
 mod forms;
 pub mod model;
+
+pub mod permissions {
+    /// Save views of the sections' lists of one's own (`POST /me/saved-views`).
+    pub const SAVE_VIEWS: &str = "layout.save_views";
+}
 mod navigation;
 mod resolve;
 mod saved;
@@ -79,6 +84,13 @@ impl Module for LayoutModule {
             "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about.",
         ));
         // A member's own views of the lists (saved.rs).
+        r.permission(una_kernel::PermissionSpec {
+            key: permissions::SAVE_VIEWS,
+            description: "Save views of the sections' lists of one's own, shown as tabs.",
+            granted_to: una_kernel::roles::MEMBERS,
+            quota: None,
+            sensitive: false,
+        });
         r.sync_type(una_kernel::PayloadSpec::of::<saved::SavedViews>(
             saved::SAVED_VIEWS,
             "The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile.",

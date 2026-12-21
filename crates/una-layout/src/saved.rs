@@ -259,6 +259,7 @@ async fn list_saved_views(
     request_body = NewSavedView,
     responses(
         (status = 201, body = SavedView),
+        (status = 403, description = "`permission_denied`: the viewer's roles may not save views (`layout.save_views`).", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`saved_views_full`: the profile keeps as many as it may.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -268,6 +269,9 @@ async fn create_saved_view(
     Valid(input): Valid<NewSavedView>,
 ) -> ApiResult<(StatusCode, Json<SavedView>)> {
     let profile = viewer.require_profile()?;
+    state
+        .ext::<una_acl::Acl>()
+        .check(&viewer.roles, crate::permissions::SAVE_VIEWS)?;
     let path = tidy(&input.path);
     check_names(&state, &path, &input.params)?;
     let params = serde_json::to_value(&input.params).map_err(|e| Error::Internal(e.into()))?;

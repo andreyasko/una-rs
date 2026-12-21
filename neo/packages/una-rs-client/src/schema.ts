@@ -32307,6 +32307,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`: the viewer's roles may not save views (`layout.save_views`). */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `saved_views_full`: the profile keeps as many as it may. */
             409: {
                 headers: {

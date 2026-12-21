@@ -920,6 +920,12 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
+    // A section's list for a guest: Filter, and no "+" to save a view, which needs an account (layout.save_views).
+    await go('/discussions');
+    const listed = await until(`${ui('list-filter-trigger')}`, 10000);
+    const noAdd = await js(`!${ui('list-views-add')}`);
+    check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
+
     // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
     // app's alike, the one contentinfo landmark, last in the page and at the window's bottom when the page is shorter.
     const served = await (await fetch(BASE + '/about')).text();

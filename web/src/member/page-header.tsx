@@ -16,7 +16,7 @@ import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
-import { hasViews, menusWhen, PersonalTabs, useViews, ViewChanges, ViewTools, type ViewsBlock } from '../lists/views';
+import { AddViewTab, hasViews, menusWhen, PersonalTabs, useViews, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
@@ -337,6 +337,7 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                         </For>
                         <Show when={listed()}>
                             <PersonalTabs views={views} />
+                            <AddViewTab views={views} size={control()} />
                         </Show>
                     </div>
                     <Show when={listed()}>
@@ -345,9 +346,6 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                         </div>
                     </Show>
                 </nav>
-            </Show>
-            <Show when={listed()}>
-                <ViewChanges views={views} />
             </Show>
         </header>
     );

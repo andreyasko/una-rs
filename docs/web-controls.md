@@ -159,6 +159,37 @@ settings' list rows), and a CSS rule right after a comment starting
 sign-in page; the bar's search field folds into an icon button below
 desktops; the page builder's radio hides behind its picture).
 
+## Busy effects: the beam and the orb
+
+Two primitives show that something is going on, previewed at `/ui/effects`.
+Their look follows two MIT libraries by Jakub Antalik (libraries.dev),
+`border-beam` and `thinking-orbs`; the code is ours, since theirs is React.
+
+- **`Beam`** (`ui/beam.tsx`, `ui/effects.css`): a light travelling round a
+  block's edge while it works on something that takes more than about three
+  seconds. The block takes `ui-beam-host` and the beam goes last inside it,
+  with `active` from the real state. Pure CSS: a 1 px ring, a glow 28 px in
+  from the edge and a blurred bloom, lit by one soft light of the accent ramp,
+  about two fifths of the border long, that walks it at one speed in four
+  seconds (the block is a size container and each edge paints the light along
+  itself, so it neither crawls along a wide block's middle nor reaches across
+  a short one). It is never clipped by the block (popups stay whole), pauses off screen and, under
+  Reduce motion, is a still accent ring. Used on the composer while a post
+  waits for its uploads.
+- **`Orb`** (`ui/orb.tsx`, geometry in `ui/orb-frames.ts`): a dotted sphere
+  on a canvas, 16, 20 or 32 px, in the text colour, beside the words that
+  name a status that lasts. `composing` (a waving strip) sits by "… is
+  typing" in a thread, `working` (orbits threaded to their nearest dots) in a
+  running agent run's chip. Hidden from screen readers (the
+  words are the status), drawn only on screen with the tab visible, one still
+  frame under Reduce motion. `scripts/test-effects.mjs` checks every frame
+  stays finite and inside the canvas.
+
+Neither is for a wait under two seconds, a list where every row would carry
+one, or decoration with no state behind it. A place that takes one reserves
+its room (the thread's subtitle is 16 px high whether or not someone types),
+so nothing moves when it shows.
+
 ## The audit (24 November 2026)
 
 What the slices had built, before the set:

@@ -1,0 +1,142 @@
+/*
+ * Effects that show something is going on: the beam round a working block (ui/beam.tsx) and the orb beside a
+ * status (ui/orb.tsx). Their colours are the accent's and the text's, so a site's palette and the theme carry over.
+ *
+ * The beam's look follows border-beam by Jakub Antalik (MIT, libraries.dev): a 1px ring, a soft glow inside the
+ * edge and a blurred bloom, all lit by one soft light that travels round the border. The rules are ours.
+ */
+
+/* How far round the border the light's peak is, 0 to 1 from the top left corner, clockwise. */
+@property --ui-beam-p {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+}
+
+@property --ui-beam-hue {
+    syntax: '<angle>';
+    inherits: true;
+    initial-value: 0deg;
+}
+
+.ui-beam-host { position: relative; }
+
+.ui-beam {
+    --ui-beam-lap: 4s;
+    --ui-beam-c1: var(--accent-300);
+    --ui-beam-c2: var(--accent-500);
+    --ui-beam-hot: color-mix(in oklab, var(--accent-200), #fff 45%);
+    /* How strong each layer is, on light and dark. */
+    --ui-beam-stroke: 0.95;
+    --ui-beam-glow: 0.4;
+    --ui-beam-bloom: 0.55;
+    /*
+     * One soft light, as long as a good part of the border, walking it at one speed: the block is a size container,
+     * so the border's length is known, and each edge paints the light along itself (`.ui-beam-edge`). An angle
+     * turning about the centre, as border-beam does, would crawl along the middle of a wide block and whip round its
+     * ends; and round spots behind a head read as two lights and reach across a short block to its other edge.
+     */
+    --ui-beam-len: calc(200cqw + 200cqh);
+    --ui-beam-s: calc(var(--ui-beam-p) * var(--ui-beam-len));
+    --ui-beam-l: calc(0.5 * var(--ui-beam-len));
+    --ui-beam-tone: hue-rotate(var(--ui-beam-hue)) saturate(1.2) brightness(1.15);
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: none;
+    border-radius: inherit;
+    container-type: size;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.5s var(--ease);
+    animation: ui-beam-lap var(--ui-beam-lap) linear infinite, ui-beam-hue 12s ease-in-out infinite alternate;
+}
+.ui-beam[data-phase] { display: block; }
+.ui-beam[data-phase='on'] { opacity: 1; transition-duration: 0.6s; }
+@starting-style {
+    .ui-beam[data-phase='on'] { opacity: 0; }
+}
+.ui-beam[data-paused] { animation-play-state: paused; }
+.ui-beam-bloom, .ui-beam-band, .ui-beam-ring, .ui-beam-inner, .ui-beam-glow, .ui-beam-edge { position: absolute; inset: 0; border-radius: inherit; }
+
+/*
+ * An edge's share of the light: its quarter of the block, cut at 45 degrees from each corner, painted along its own
+ * direction from where it starts on the way round (`--ui-beam-off`). The light is painted three times, a lap
+ * behind, where it is and a lap ahead, so it carries on round the top left corner.
+ */
+.ui-beam-edge {
+    --ui-beam-m: min(50cqw, 50cqh);
+    --ui-beam-h: calc(var(--ui-beam-s) - var(--ui-beam-off));
+    background: linear-gradient(
+        var(--ui-beam-dir),
+        transparent calc((var(--ui-beam-h) - var(--ui-beam-len)) - 0.55 * var(--ui-beam-l)),
+        var(--ui-beam-c2) calc((var(--ui-beam-h) - var(--ui-beam-len)) - 0.36 * var(--ui-beam-l)),
+        var(--ui-beam-c1) calc((var(--ui-beam-h) - var(--ui-beam-len)) - 0.16 * var(--ui-beam-l)),
+        var(--ui-beam-hot) calc((var(--ui-beam-h) - var(--ui-beam-len))),
+        var(--ui-beam-c1) calc((var(--ui-beam-h) - var(--ui-beam-len)) + 0.12 * var(--ui-beam-l)),
+        transparent calc((var(--ui-beam-h) - var(--ui-beam-len)) + 0.3 * var(--ui-beam-l)),
+        transparent calc(var(--ui-beam-h) - 0.55 * var(--ui-beam-l)),
+        var(--ui-beam-c2) calc(var(--ui-beam-h) - 0.36 * var(--ui-beam-l)),
+        var(--ui-beam-c1) calc(var(--ui-beam-h) - 0.16 * var(--ui-beam-l)),
+        var(--ui-beam-hot) calc(var(--ui-beam-h)),
+        var(--ui-beam-c1) calc(var(--ui-beam-h) + 0.12 * var(--ui-beam-l)),
+        transparent calc(var(--ui-beam-h) + 0.3 * var(--ui-beam-l)),
+        transparent calc((var(--ui-beam-h) + var(--ui-beam-len)) - 0.55 * var(--ui-beam-l)),
+        var(--ui-beam-c2) calc((var(--ui-beam-h) + var(--ui-beam-len)) - 0.36 * var(--ui-beam-l)),
+        var(--ui-beam-c1) calc((var(--ui-beam-h) + var(--ui-beam-len)) - 0.16 * var(--ui-beam-l)),
+        var(--ui-beam-hot) calc((var(--ui-beam-h) + var(--ui-beam-len))),
+        var(--ui-beam-c1) calc((var(--ui-beam-h) + var(--ui-beam-len)) + 0.12 * var(--ui-beam-l)),
+        transparent calc((var(--ui-beam-h) + var(--ui-beam-len)) + 0.3 * var(--ui-beam-l))
+    );
+}
+.ui-beam-edge[data-edge='t'] { --ui-beam-dir: to right; --ui-beam-off: 0px; clip-path: polygon(0 0, 100% 0, calc(100% - var(--ui-beam-m)) var(--ui-beam-m), var(--ui-beam-m) var(--ui-beam-m)); }
+.ui-beam-edge[data-edge='r'] { --ui-beam-dir: to bottom; --ui-beam-off: 100cqw; clip-path: polygon(100% 0, 100% 100%, calc(100% - var(--ui-beam-m)) calc(100% - var(--ui-beam-m)), calc(100% - var(--ui-beam-m)) var(--ui-beam-m)); }
+.ui-beam-edge[data-edge='b'] { --ui-beam-dir: to left; --ui-beam-off: calc(100cqw + 100cqh); clip-path: polygon(100% 100%, 0 100%, var(--ui-beam-m) calc(100% - var(--ui-beam-m)), calc(100% - var(--ui-beam-m)) calc(100% - var(--ui-beam-m))); }
+.ui-beam-edge[data-edge='l'] { --ui-beam-dir: to top; --ui-beam-off: calc(200cqw + 100cqh); clip-path: polygon(0 100%, 0 0, var(--ui-beam-m) var(--ui-beam-m), var(--ui-beam-m) calc(100% - var(--ui-beam-m))); }
+
+/* A ring of `padding` width: the part of the box outside its content box. */
+.ui-beam-band, .ui-beam-ring {
+    filter: var(--ui-beam-tone);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+
+/* The wide, blurred halo just outside the ring: the blur is on the parent, so it softens the masked band. */
+.ui-beam-bloom { inset: -1px; filter: blur(8px); opacity: var(--ui-beam-bloom); }
+.ui-beam-band { padding: 3px; }
+
+/* The crisp 1px ring. */
+.ui-beam-ring { padding: 1px; opacity: var(--ui-beam-stroke); }
+
+/* Soft light hugging the inside of the edge, fading out 28px in (less in a short block, or it fills it). */
+.ui-beam-inner {
+    overflow: hidden;
+    opacity: var(--ui-beam-glow);
+    mask:
+        linear-gradient(to right, #000, #0000 min(28px, 30%) calc(100% - min(28px, 30%)), #000),
+        linear-gradient(to bottom, #000, #0000 min(28px, 30%) calc(100% - min(28px, 30%)), #000);
+}
+.ui-beam-glow { filter: blur(10px) var(--ui-beam-tone); }
+
+@keyframes ui-beam-lap { to { --ui-beam-p: 1; } }
+@keyframes ui-beam-hue {
+    from { --ui-beam-hue: -18deg; }
+    to { --ui-beam-hue: 18deg; }
+}
+
+/* Reduce motion: a still ring in the accent, which says the same without moving. */
+:root[data-motion='reduce'] .ui-beam { animation: none; --ui-beam-stroke: 0.8; --ui-beam-glow: 0.18; --ui-beam-bloom: 0.25; }
+:root[data-motion='reduce'] .ui-beam-edge { background: var(--ui-beam-c2); }
+@media (prefers-reduced-motion: reduce) {
+    .ui-beam { animation: none; --ui-beam-stroke: 0.8; --ui-beam-glow: 0.18; --ui-beam-bloom: 0.25; }
+    .ui-beam-edge { background: var(--ui-beam-c2); }
+}
+/* Forced colours paint no gradients: the block's own status line carries it. */
+@media (forced-colors: active) {
+    .ui-beam { display: none !important; }
+}
+
+/* The orb: a canvas drawn in the text colour, sized by `data-size`. */
+.ui-orb { display: inline-block; flex: none; vertical-align: middle; inline-size: 20px; block-size: 20px; }
+.ui-orb[data-size='16'] { inline-size: 16px; block-size: 16px; }
+.ui-orb[data-size='32'] { inline-size: 32px; block-size: 32px; }

@@ -29,6 +29,7 @@ import { problemText } from '../app/problems';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';
 import { Prompt } from '../ui/dialog';
+import { Orb } from '../ui/orb';
 import * as api from './api';
 import { MessageView, type MessageActions } from './message';
 import { cmpId, giveBack, layout, mentionable, others, seenAt, toRead, type Message, type Pending, type Profile } from './model';
@@ -278,6 +279,9 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                 <div class="thread-words">
                                     <h1 data-ui="thread-name">{name()}</h1>
                                     <p class="thread-sub muted" data-ui="thread-sub" aria-live="off">
+                                        <Show when={thread.typing().length > 0}>
+                                            <Orb state="composing" size={16} />
+                                        </Show>
                                         {subtitle()}
                                     </p>
                                 </div>

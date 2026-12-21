@@ -2517,6 +2517,51 @@ await signUpScenarios();
         check(s, 'row menus: an action removed and saved is gone; the menu is as it was', restored.join() === was.join(), restored);
     }
 
+    // A discussion row's manage menu (discussion_row): content's actions, seeded with all nine; one switched off leaves
+    // every row's menu, Add an action offers it back (and nothing of another subject), and the menu is as it was.
+    {
+        const storedDisc = async () => ((await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'discussion_row')?.items ?? []).map((i) => i.target.action ?? i.target.type);
+        const was = await storedDisc();
+        await api('POST', '/discussions', { title: 'A discussion for the row menu check', body_html: '<p>Its body.</p>' }, admin.token);
+        const offered = async () => (await api('GET', '/discussions?limit=5', undefined, member.token)).items.flatMap((d) => (d.actions ?? []).map((a) => a.action));
+        const before = await offered();
+        await go('/studio/pages/menu/discussion_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'discussion_row' && ${ui('menu-rows')}`, 8000);
+        const about = await js(`${ui('menu-rows')}.textContent`);
+        const rows = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((r) => ({ key: r.dataset.itemKey, text: r.textContent }))`);
+        const report = rows.find((r) => r.text.includes(words['row_action.social.report']));
+        check(
+            s,
+            'row menus: discussion_row says which rows it is for and holds the nine content actions it was seeded with, worded',
+            was.join() === 'social.favorite,discussions.subscribe,discussions.mark_read,social.edit,discussions.resolve,discussions.pin,discussions.lock,social.report,social.delete' && about.includes(words['row_menu.discussion_row']) && rows.length === 9 && !!report && before.includes('social.report'),
+            { was, rows: rows.map((r) => r.text.trim().slice(0, 40)), before },
+        );
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-open"]`);
+        await until(`document.querySelector('[data-item-key="${report.key}"] [data-ui="item-remove"]')`, 4000);
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-remove"]`);
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const without = await offered();
+        check(s, 'row menus: Report switched off in discussion_row leaves every discussion row’s menu', !(await storedDisc()).includes('social.report') && without.length > 0 && !without.includes('social.report'), { without });
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
+        const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
+        const back = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        await js(`document.querySelector('[data-move="item-${back}"]').focus()`);
+        await key('Enter');
+        await key('ArrowUp');
+        await sleep(150);
+        await key('Enter');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const restored = await storedDisc();
+        check(s, 'row menus: Add an action offers Report back, not an action of people’s or groups’ rows; moved above Delete and saved, the menu is as it was', picked === words['row_action.social.report'] && restored.join() === was.join() && (await offered()).includes('social.report'), { picked, restored });
+    }
+
     // Modules: what each brings, and one switched off and on again.
     const modules = await api('GET', '/admin/modules', undefined, admin.token);
     const free = modules.find((m) => !m.core && m.enabled && !modules.some((x) => x.enabled && x.depends_on.includes(m.name)));

@@ -541,7 +541,32 @@ export async function transitionChecks(ctx) {
                 await until(`document.querySelector('[data-ui="context-menu"] [role="menuitem"]')`, 4000);
                 return js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].map((e) => e.textContent.trim())`);
             };
+            // What una-rs offers `me` on a row, worded as the menu words it: Copy link, then the rest, Delete last. The
+            // suite runs as a member alone and as the admin in the full run, whose rows have Pin, Lock and the others' Delete.
+            const WORDS = {
+                'social.favorite/favorite': 'Add to favorites',
+                'social.favorite/favorited': 'Remove from favorites',
+                'discussions.subscribe/subscribe': 'Subscribe',
+                'discussions.subscribe/subscribed': 'Unsubscribe',
+                'discussions.mark_read/mark_read': 'Mark as read',
+                'social.edit/edit': 'Edit',
+                'discussions.resolve/resolve': 'Mark as resolved',
+                'discussions.resolve/resolved': 'Reopen',
+                'discussions.pin/pin': 'Pin',
+                'discussions.pin/pinned': 'Unpin',
+                'discussions.lock/lock': 'Lock',
+                'discussions.lock/locked': 'Unlock',
+                'social.report/report': 'Report',
+                'social.delete/delete': 'Delete',
+            };
+            const offered = async (id) => {
+                const actions = (await api('GET', `/discussions/${id}`, undefined, me.token)).actions ?? [];
+                const words = actions.map((a) => WORDS[`${a.action}/${a.state}`] ?? `${a.action}/${a.state}`);
+                return ['Copy link', ...words.filter((w) => w !== 'Delete'), ...words.filter((w) => w === 'Delete')];
+            };
             const choose = (label) => js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].find((e) => e.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+            const ownWant = await offered(myTalk.id);
+            const theirWant = await offered(theirTalk.id);
             const ownMenu = await menuOf(myTalk.id);
             await key('Escape');
             const theirMenu = await menuOf(theirTalk.id);
@@ -556,13 +581,15 @@ export async function transitionChecks(ctx) {
             if (asked) await clickOn('[data-ui="delete-confirm"]');
             const gone = await until(`!document.querySelector('.discussion-rows .discussion-row[data-id="${myTalk.id}"]')`, 6000);
             const managed =
-                ownMenu.join('|') === 'Copy link|Add to favorites|Unsubscribe|Edit|Delete' &&
-                theirMenu.join('|') === 'Copy link|Add to favorites|Subscribe|Mark as read|Report' &&
+                ownMenu.join('|') === ownWant.join('|') &&
+                theirMenu.join('|') === theirWant.join('|') &&
+                ['Edit', 'Unsubscribe', 'Delete'].every((w) => ownMenu.includes(w)) &&
+                ['Subscribe', 'Mark as read'].every((w) => theirMenu.includes(w)) &&
                 !!followed &&
                 afterMenu.includes('Unsubscribe') &&
                 asked &&
                 gone;
-            check(S, 'a row’s menu manages what the viewer may: theirs edits and deletes, another’s follows, reads and reports; a write is read back and Delete asks first', managed, { ownMenu, theirMenu, afterMenu, asked, gone });
+            check(S, 'a row’s menu manages what the viewer may: theirs edits and deletes, another’s follows, reads and reports; a write is read back and Delete asks first', managed, { ownMenu, ownWant, theirMenu, theirWant, afterMenu, asked, gone });
         }
         // The list is the main column's last block: past its first page it reads on as its end is scrolled to, says how
         // many came, and keeps the site's footer aside while there is more (two people, as one may start 20 an hour).

@@ -24,14 +24,7 @@ export function loadDiscussionControls(): Promise<ControlsMod> {
 export function DiscussionList(props: BlockProps): JSX.Element {
     const isCards = () => props.block.design?.view === 'row';
     const [controls, setControls] = createSignal<ControlsMod | null>(cachedControls);
-    const { items: read, busy, More } = useMore<Data['items'][number]>(props);
-    // Rows as una-rs answered them after a write from their menu (null: deleted), over the pages read.
-    const [changed, setChanged] = createSignal<ReadonlyMap<string, Data['items'][number] | null>>(new Map());
-    const change = (id: string, row: Data['items'][number] | null) => setChanged((was) => new Map(was).set(id, row));
-    const items = () =>
-        read()
-            .map((x) => (changed().has(x.id) ? changed().get(x.id) : x))
-            .filter((x): x is Data['items'][number] => !!x);
+    const { items, busy, More, patch } = useMore<Data['items'][number]>(props);
 
     if (typeof document !== 'undefined' && !cachedControls) {
         queueMicrotask(() => {
@@ -255,7 +248,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                     <Show when={controls() && rowMenu()}>
                         {(menu) => {
                             const RowsMenu = controls()!.DiscussionRowsMenu;
-                            return <RowsMenu menu={menu()} row={(id) => items().find((x) => x.id === id)} onChanged={(row) => change(row.id, row)} onRemoved={(id) => change(id, null)} />;
+                            return <RowsMenu menu={menu()} row={(id) => items().find((x) => x.id === id)} onChanged={(row) => patch(row.id, row)} onRemoved={(id) => patch(id, null)} />;
                         }}
                     </Show>
                     <More />

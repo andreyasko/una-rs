@@ -79,7 +79,8 @@ const entry = (): number => (history.state as { i?: number } | null)?.i ?? 0;
 
 /**
  * A list's rows: its first page, then those "Show more" read, kept for the history entry. Rows the first page now
- * holds are left out of the kept ones, so an item published since isn't shown twice.
+ * holds are left out of the kept ones, so an item published since isn't shown twice. `patch` puts a row as una-rs
+ * answered it after a write (null: deleted) over them, and into the kept pages, until the list is read again.
  */
 export function useMore<T extends { id: string }>(props: BlockProps) {
     const first = () => props.block.data as Paged<T>;
@@ -89,6 +90,7 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
     const [busy, setBusy] = createSignal(false);
     const [failed, setFailed] = createSignal(false);
     const [said, setSaid] = createSignal('');
+    const [changed, setChanged] = createSignal<ReadonlyMap<string, T | null>>(new Map());
     /** Looks at the list's end again: a page that left it in view asks for the next. */
     let rewatch = () => {};
 
@@ -101,13 +103,22 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
             const was = typeof history === 'undefined' ? undefined : kept.get(key());
             setMore(() => (was ? (was.items as T[]) : []));
             setNext(was ? was.next : (first().next_cursor ?? null));
+            // The list as read now already says what a write from it changed.
+            setChanged(new Map());
         },
     );
 
     const items = () => {
         const head = first().items;
         const ids = new Set(head.map((x) => x.id));
-        return [...head, ...more().filter((x) => !ids.has(x.id))];
+        const over = changed();
+        return [...head, ...more().filter((x) => !ids.has(x.id))].map((x) => (over.has(x.id) ? over.get(x.id) : x)).filter((x): x is T => !!x);
+    };
+
+    const patch = (id: string, row: T | null) => {
+        setChanged((was) => new Map(was).set(id, row));
+        const was = typeof history === 'undefined' ? undefined : kept.get(key());
+        if (was) kept.set(key(), { ...was, items: (was.items as T[]).flatMap((x) => (x.id !== id ? [x] : row ? [row] : [])) });
     };
 
     /** The next page. By the button, focus moves to its first row (the button has moved below); by scrolling, nothing moves. */
@@ -174,5 +185,5 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
         );
     }
 
-    return { items, busy, More };
+    return { items, busy, More, patch };
 }

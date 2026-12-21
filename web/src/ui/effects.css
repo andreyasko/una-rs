@@ -1,6 +1,6 @@
 /*
- * Effects that show something is going on: the beam round a working block (ui/beam.tsx) and the orb beside a
- * status (ui/orb.tsx). Their colours are the accent's and the text's, so a site's palette and the theme carry over.
+ * The beam round a working block (ui/beam.tsx). Its colours are the accent's, so a site's palette and the theme
+ * carry over. The orb's rules are ui/orb.css.
  *
  * The beam's look follows border-beam by Jakub Antalik (MIT, libraries.dev): a 1px ring, a soft glow inside the
  * edge and a blurred bloom, all lit by one soft light that travels round the border. The rules are ours.
@@ -135,8 +135,3 @@
 @media (forced-colors: active) {
     .ui-beam { display: none !important; }
 }
-
-/* The orb: a canvas drawn in the text colour, sized by `data-size`. */
-.ui-orb { display: inline-block; flex: none; vertical-align: middle; inline-size: 20px; block-size: 20px; }
-.ui-orb[data-size='16'] { inline-size: 16px; block-size: 16px; }
-.ui-orb[data-size='32'] { inline-size: 32px; block-size: 32px; }

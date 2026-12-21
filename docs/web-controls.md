@@ -185,7 +185,17 @@ Their look follows two MIT libraries by Jakub Antalik (libraries.dev),
   frame under Reduce motion. `scripts/test-effects.mjs` checks every frame
   stays finite and inside the canvas.
 
-Neither is for a wait under two seconds, a list where every row would carry
+- **`Wait` and `Busy`** (`ui/wait.tsx`): the `working` orb as the app's
+  loading indicator. `Wait` stands in for a page, a pane or a section while
+  it loads (the block it always was, with its classes and `aria-busy`) and
+  shows a 32 px orb in its middle only once a second has passed, so a quick
+  load shows nothing. `Busy` goes round the words that say something is
+  loading, "Loading…" on a "more" button or "Working…" in a line, with a
+  16 px orb before them in room kept from the start. Both fetch the orb's
+  code the first time one is wanted, so a first visit carries only
+  `wait.tsx`.
+
+Neither the beam nor the orb is for a wait under two seconds, a list where every row would carry
 one, or decoration with no state behind it. A place that takes one reserves
 its room (the thread's subtitle is 16 px high whether or not someone types),
 so nothing moves when it shows.

@@ -31,6 +31,7 @@ import { desktop } from '../app/local';
 import { itemWindow, openWindow } from './native';
 import { PARAM, paneTarget, withPane } from './model';
 import './desktop.css';
+import { Wait } from '../ui/wait';
 
 /**
  * How wide a window shows the pane beside the list: the rail (256 px), a list column of 560 px or more, and a pane of
@@ -202,7 +203,7 @@ export function Pane(): JSX.Element {
                     <Show
                         when={shown()}
                         fallback={
-                            <Show when={failed()} fallback={<div class="detail-wait" aria-busy="true" />}>
+                            <Show when={failed()} fallback={<Wait class="detail-wait" />}>
                                 {(f) => (
                                     <p class="detail-failed" role="alert" data-ui="detail-failed">
                                         {problemText(f().error)}

@@ -19,6 +19,7 @@ import * as api from './api';
 import { sectionPath } from './routes';
 import { dateWords } from './header';
 import { addPage, CONTENT_KINDS, contentRow, type ContentKind, type ContentRow, type Group, type Paged } from './model';
+import { Busy } from '../ui/wait';
 
 export function Content(props: { group: Group; kind: string | undefined }): JSX.Element {
     const kind = (): ContentKind => ((CONTENT_KINDS as readonly string[]).includes(props.kind ?? '') ? (props.kind as ContentKind) : 'posts');
@@ -72,7 +73,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
             </p>
-            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true">{t('web.feed.loading')}</p></Show>}>
+            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true"><Busy>{t('web.feed.loading')}</Busy></p></Show>}>
                 {(l) => (
                     <Show when={l().items.length} fallback={<p class="muted" data-ui="group-content-empty">{t('web.groups.content.empty')}</p>}>
                         <ul class="group-rows" ref={(el) => (root = el)}>
@@ -110,7 +111,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
             <Show when={list()?.next || failed()}>
                 <div class="feed-more">
                     <button type="button" class="button" data-ui="group-content-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more(list() === null)}>
-                        {loading() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.groups.more')}
+                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : failed() ? t('web.retry') : t('web.groups.more')}
                     </button>
                 </div>
             </Show>

@@ -29,6 +29,7 @@ import type { After } from '../rows/logic';
 import { addPage, joined, type Group, type Paged } from './model';
 import { keepGroup } from './store';
 import './groups.css';
+import { Busy } from '../ui/wait';
 
 type Block = { kind: string; title: string; data: unknown; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; full?: boolean };
 
@@ -197,7 +198,7 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean })
                 <Show when={!mineShown() && list()?.next}>
                     <div class="feed-more">
                         <button type="button" class="button" data-ui="group-list-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more()}>
-                            {loading() ? t('web.feed.loading') : t('web.groups.more')}
+                            {loading() ? <Busy>{t('web.feed.loading')}</Busy> : t('web.groups.more')}
                         </button>
                     </div>
                 </Show>

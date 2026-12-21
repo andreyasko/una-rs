@@ -1,0 +1,4 @@
+/* The orb (ui/orb.tsx): a canvas drawn in the text colour, sized by `data-size`. */
+.ui-orb { display: inline-block; flex: none; vertical-align: middle; inline-size: 20px; block-size: 20px; }
+.ui-orb[data-size='16'] { inline-size: 16px; block-size: 16px; }
+.ui-orb[data-size='32'] { inline-size: 32px; block-size: 32px; }

@@ -42,6 +42,7 @@ import * as api from './api';
 import { pageOf, sectionAt, sectionHref, type Section } from './address';
 import { after, asksFirst, friendActions, friendship, messageHref, shareUrl, type Action, type Counts, type Relation } from './logic';
 import './profiles.css';
+import { Wait } from '../ui/wait';
 
 const Editor = lazy(patient(() => import('./edit').then((m) => ({ default: m.ProfileEditor }))));
 const Confirm = lazy(patient(() => import('./ask').then((m) => ({ default: m.Confirm }))));
@@ -235,7 +236,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             <Show
                 when={!editing()}
                 fallback={
-                    <Loading fallback={<div class="profile-editing" aria-busy="true" />}>
+                    <Loading fallback={<Wait class="profile-editing" />}>
                         <Editor profile={profile()} onClose={stopEdit} onProfile={setProfile} />
                     </Loading>
                 }

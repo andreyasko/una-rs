@@ -25,6 +25,7 @@ import { olderPath } from '../member/model';
 import * as api from './api';
 import { PeopleList } from './people-list';
 import './profiles.css';
+import { Busy } from '../ui/wait';
 
 type Page = { items: api.ProfileRow[]; next_cursor: string | null };
 
@@ -136,7 +137,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                             <Show when={next()}>
                                 <div class="feed-more">
                                     <button type="button" class="button" data-ui="people-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more()}>
-                                        {loading() ? t('web.feed.loading') : t('web.profile.list.more')}
+                                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : t('web.profile.list.more')}
                                     </button>
                                 </div>
                             </Show>

@@ -9,7 +9,7 @@
 import { createEffect, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { frame, links, type OrbState } from './orb-frames';
-import './effects.css';
+import './orb.css';
 
 export type { OrbState };
 

@@ -1,0 +1,13 @@
+/* Loading indicators (ui/wait.tsx). */
+
+/* The orb in the middle of a block that waits, fading in. */
+.ui-wait { display: flex; justify-content: center; padding-block: var(--space-6); animation: ui-wait-in 0.4s var(--ease) both; }
+@keyframes ui-wait-in { from { opacity: 0; } }
+:root[data-motion='reduce'] .ui-wait { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .ui-wait { animation: none; }
+}
+
+/* Words that say something is loading, with room for the orb before them from the start. */
+.ui-busy { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ui-busy-orb { display: inline-flex; flex: none; inline-size: 16px; block-size: 16px; }

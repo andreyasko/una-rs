@@ -26,6 +26,7 @@ import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { PageHeader } from '../member/page-header';
 import { useTitle, welcome } from '../frame/title';
+import { Wait } from '../ui/wait';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
 const NotFound = lazy(() => import('./not-found').then((m) => ({ default: m.NotFound })));
@@ -52,7 +53,7 @@ const unwrap = (e: unknown) => (typeof e === 'function' ? (e as () => unknown)()
 export function Resolved(): JSX.Element {
     const location = useLocation();
     return (
-        <Show when={!/^\/search\/?$/.test(location.pathname)} fallback={<Loading fallback={<div class="page narrow" aria-busy="true" />}><Search /></Loading>}>
+        <Show when={!/^\/search\/?$/.test(location.pathname)} fallback={<Loading fallback={<Wait class="page narrow" />}><Search /></Loading>}>
             <Layout />
         </Show>
     );
@@ -120,7 +121,7 @@ function Layout(): JSX.Element {
             fallback={(() => {
                 const e = unwrap(err());
                 const unknown = e instanceof Problem && (e.status === 404 || e.code === 'not_resolvable');
-                if (unknown && fromServer()) return <div class="page narrow" aria-busy="true" />;
+                if (unknown && fromServer()) return <Wait class="page narrow" />;
                 return (
                     <Loading>
                         {unknown ? <NotFound /> : <Failed error={e} />}
@@ -128,7 +129,7 @@ function Layout(): JSX.Element {
                 );
             })()}
         >
-            <Show when={shown()} fallback={<div class="page narrow" aria-busy="true" />}>
+            <Show when={shown()} fallback={<Wait class="page narrow" />}>
                 {(p) => <Page page={p()} />}
             </Show>
         </Show>

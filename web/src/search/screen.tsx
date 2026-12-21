@@ -44,6 +44,7 @@ import { clean, searchable, searchAt, searchPath, TABS, MAX_LENGTH, type Search 
 import '../member/member.css';
 import '../profiles/profiles.css';
 import './search.css';
+import { Busy } from '../ui/wait';
 
 type Row = Schemas['ProfileRow'];
 const tabWords = (tab: Tab) => t(`web.search.tab.${tab.replace('-', '_')}`);
@@ -267,7 +268,7 @@ function More(props: { list: { next: string | null } | null; loading: boolean; m
         <Show when={props.list?.next}>
             <div class="search-more">
                 <button type="button" class="button" data-ui="search-more" aria-disabled={props.loading ? 'true' : undefined} onClick={props.more}>
-                    {props.loading ? t('web.feed.loading') : t('web.search.more')}
+                    {props.loading ? <Busy>{t('web.feed.loading')}</Busy> : t('web.search.more')}
                 </button>
             </div>
         </Show>

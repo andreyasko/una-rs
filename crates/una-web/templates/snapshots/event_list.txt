@@ -9,7 +9,7 @@
         <div class="content-card-body">
           <div class="content-card-meta">
             <span class="content-card-stat">
-              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M8 2v3">
                 <path d="M16 2v3">
                 <rect height="18" rx="2" width="18" x="3" y="3">
@@ -23,7 +23,7 @@
               <time datetime="2026-12-15T18:00:00Z">
                 "2026-12-15"
             <span class="content-card-stat">
-              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0">
                 <circle cx="12" cy="10" r="3">
               <span>
@@ -39,7 +39,7 @@
             <a class="author" href="/people/101">
               "Ana Lima"
           <span class="content-card-stat">
-            <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
               <circle cx="9" cy="7" r="4">
               <path d="M22 21v-2a4 4 0 0 0-3-3.87">
@@ -64,7 +64,7 @@
         <div class="content-card-body">
           <div class="content-card-meta">
             <span class="content-card-stat">
-              <svg aria-hidden="true" class="card-glyph" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="14">
+              <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M8 2v3">
                 <path d="M16 2v3">
                 <rect height="18" rx="2" width="18" x="3" y="3">

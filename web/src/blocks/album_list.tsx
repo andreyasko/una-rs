@@ -34,7 +34,7 @@ export function AlbumList(props: BlockProps): JSX.Element {
                                         </Show>
                                         <Show when={a.stats && a.stats.items > 0}>
                                             <span class="u-duration-badge">
-                                                <CardGlyph name="imgs" size={12} />
+                                                <CardGlyph name="imgs" size={16} />
                                                 <span class="num">{a.stats.items}</span>
                                             </span>
                                         </Show>
@@ -65,7 +65,7 @@ export function AlbumList(props: BlockProps): JSX.Element {
                                         </span>
                                         <Show when={a.stats && a.stats.comments > 0}>
                                             <span class="content-card-stat">
-                                                <CardGlyph name="msg" size={14} />
+                                                <CardGlyph name="msg" size={16} />
                                                 <span class="num">{a.stats.comments}</span>
                                             </span>
                                         </Show>

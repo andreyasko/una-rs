@@ -67,11 +67,8 @@
 .live-feed[data-view='side'] { gap: var(--space-2); }
 .feed-row:focus-visible { outline-offset: -2px; border-radius: 0; }
 .feed-row .discussion-row-top { flex-wrap: nowrap; }
-.feed-row-thumb { flex: none; inline-size: 44px; block-size: 44px; border-radius: var(--radius-m); display: block; overflow: hidden; }
+.feed-row-thumb { flex: none; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); display: block; overflow: hidden; }
 .feed-row-thumb img, .block .feed-row-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; border-radius: inherit; }
-@media (pointer: fine) {
-    :root[data-density='compact'] .feed-row-thumb { inline-size: 36px; block-size: 36px; }
-}
 @container discussion-list (max-width: 420px) {
     .feed-row { flex-wrap: nowrap; align-items: flex-start; }
     .feed-row .discussion-row-main { flex: 1 1 auto; }

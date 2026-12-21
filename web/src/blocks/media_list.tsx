@@ -63,7 +63,7 @@ export function MediaList(props: BlockProps): JSX.Element {
                                         </span>
                                         <Show when={f.stats && f.stats.comments > 0}>
                                             <span class="content-card-stat">
-                                                <CardGlyph name="msg" size={14} />
+                                                <CardGlyph name="msg" size={16} />
                                                 <span class="num">{f.stats.comments}</span>
                                             </span>
                                         </Show>

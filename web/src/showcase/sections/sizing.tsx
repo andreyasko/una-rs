@@ -134,8 +134,8 @@ function ScaleLadderSketch(): JSX.Element {
                 </svg>
             </div>
             <figcaption>
-                <strong>Sketch 1 — The 44 px anchor and a +8 ladder.</strong> Standard is five steps of 8 around <code>44 px</code>: <code>28 / 36 / 44 / 52 / 60</code>, each with an icon half its height and corners a quarter.
-                Compact, under <code>@media (pointer: fine)</code> only, is the same ladder 4 px down: <code>24 / 32 / 40 / 48 / 56</code>.
+                <strong>Sketch 1 — The 44 px anchor and a +8 ladder.</strong> Standard is five steps of 8 around <code>44 px</code>: <code>28 / 36 / 44 / 52 / 60</code>, each with corners a quarter of its height and an icon of <code>16 / 20 / 24 / 28 / 32</code>.
+                Compact, under <code>@media (pointer: fine)</code> only, is the same ladder 4 px down: <code>24 / 32 / 40 / 48 / 56</code>, with the same icons in less padding.
             </figcaption>
         </figure>
     );
@@ -335,7 +335,7 @@ const SCALE_MATRIX = [
     { group: 'Controls', token: '--control-xl (xlarge)', std: '60 px · h-15', cmp: '56 px · h-14', notes: 'Hero CTAs (UNA’s and NEO’s are 64, compact 52)' },
     { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 40 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/10 (cmp)' },
     { group: 'Avatars', token: '--avatar-lg / xl / 2xl / 3xl', std: '64 / 96 / 160 / 320 px', cmp: '56 / 80 / 128 / 256 px', notes: 'Display tier · size-16/24/40/80 (std) · size-14/20/32/64 (cmp)' },
-    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '14 / 18 / 22 / 26 / 30 px', cmp: '12 / 16 / 20 / 24 / 28 px', notes: 'Half the control’s height; beside a label at most --icon-cap (20, compact 18). Corners a quarter of the height: 7 / 9 / 11 / 13 / 15 (compact 6 / 8 / 10 / 12 / 14); the spec check above' },
+    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 20 / 24 / 28 / 32 px', cmp: '16 / 20 / 24 / 28 / 32 px', notes: 'By the control’s size, the same in compact: never under 16, so compact takes its room from padding and corners. Corners a quarter of the height: 7 / 9 / 11 / 13 / 15 (compact 6 / 8 / 10 / 12 / 14); the spec check above' },
     { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 15 / 17 / 22 / 28', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
     { group: 'Spacing', token: '--space-1 .. --space-7', std: '4 / 8 / 12 / 16 / 24 / 32 / 48', cmp: '4 / 6 / 10 / 12 / 16 / 24 / 36', notes: 'All even integers; bar 56 → 48 px, card pad 20 → 16 px' },
 ];

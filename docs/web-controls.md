@@ -38,13 +38,13 @@ radius, and the optional `compact` override (`@media (pointer: fine)` only):
 
 | Size | Standard height (touch hit) | Compact (`pointer: fine`) | Icon (Std / Cmp) | Padding (Std / Cmp) | Radius (Std / Cmp) | Text (Std / Cmp) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 14 / 12 px | 10 / 8 px | 7 / 6 px | 12 / 12 px |
-| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 18 / 16 px | 12 / 10 px | 9 / 8 px | 14 / 13 px |
-| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 22 / 20 px (20 / 18 with a label) | 16 / 14 px | 11 / 10 px | 16 / 15 px |
-| `large` | 52 px (`--control-lg`) | 48 px | 26 / 24 px (20 / 18 with a label) | 24 / 20 px | 13 / 12 px | 16 / 15 px |
-| `xlarge` | 60 px (`--control-xl`) | 56 px | 30 / 28 px (20 / 18 with a label) | 32 / 28 px | 15 / 14 px | 18 / 17 px |
+| `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 16 px | 10 / 8 px | 7 / 6 px | 12 / 12 px |
+| `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 20 px | 12 / 10 px | 9 / 8 px | 14 / 13 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 24 / 24 px | 16 / 14 px | 11 / 10 px | 16 / 15 px |
+| `large` | 52 px (`--control-lg`) | 48 px | 28 / 28 px | 24 / 20 px | 13 / 12 px | 16 / 15 px |
+| `xlarge` | 60 px (`--control-xl`) | 56 px | 32 / 32 px | 32 / 28 px | 15 / 14 px | 18 / 17 px |
 
-One rule makes the table: heights are a `+8` ladder anchored at 44 (compact the same ladder 4 px down, on the 8 px grid), an icon is half its control's height and its corners a quarter. Beside a label an icon is at most `--icon-cap` (20, compact 18: 1.25 times the 16 and 15 px text), so a regular or larger button's icon doesn't outweigh its words; an icon button keeps half its height. An icon's line scales with it, as drawn on its 24 px grid (2 px at 24, 1.2 px at 14), so a small icon stays as light as a large one. A part nested in a control (a segmented control's plate, 4 px in) takes the control's corners less that gap, so the two are concentric. `/ui/sizing`'s spec check measures every part against the scale, beside UNA's and NEO's numbers: they share the heights up to large (UNA's compact regular and large are 36 and 44, its xlarge 64, compact 52), with 16 · 20 · 24 icons and 6 · 10 · 12 corners.
+One rule makes the table: heights are a `+8` ladder anchored at 44 (compact the same ladder 4 px down, on the 8 px grid), its corners are a quarter of its height, and its icon is its size's: 16 · 20 · 24 · 28 · 32, with a label or alone, the same in compact. Under 16 px an icon draws badly, so compact takes its room from padding and corners, not icons (a 16 px icon in a 24 px mini; a sidebar row's 24 px icon has 10 px around it at 44 and 8 at 40). An icon's line scales with it, as drawn on its 24 px grid (2 px at 24, 1.33 px at 16). A part nested in a control (a segmented control's plate, 4 px in) takes the control's corners less that gap, so the two are concentric. `/ui/sizing`'s spec check measures every part against the scale, beside UNA's and NEO's numbers: they share the heights up to large (UNA's compact regular and large are 36 and 44, its xlarge 64, compact 52), with 16 · 20 · 24 icons and 6 · 10 · 12 corners.
 
 Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
 stepping cleanly across UNA PHP and NEO:
@@ -205,7 +205,7 @@ Ask what the choice changes (UI SDK's
 - **Capsules for a sidebar.** `chrome="text"` (`data-chrome="text"`) leaves
   the tabs not chosen as words alone; `shape="rounded"` gives them a
   control's corners rather than a pill's; `size="lg"` makes them as tall as a
-  regular control (44 px, 20 px icons, 16 px words; compact 40, 18, 15), so a finger needs no
+  regular control (44 px, 24 px icons, 16 px words; compact 40, 24, 15), so a finger needs no
   taller hit area. The app's sidebar (`frame/nav.tsx`, the rail) is vertical
   capsule links with all three, under the sliding mark: a page's sections and
   the site's sections are one component, styled alike, but they are links in
@@ -269,12 +269,12 @@ density follows by itself:
 - **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
   slot that holds it sizes it. A button sizes its icon by the button's size
   (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab beside
-  their words take a labelled regular control's (20 px, 18 compact) at 44 px
-  and the small and mini icons at 36 and 28; a chip-framed row icon takes
+  their words take a regular control's (24 px) at 44 px (40 compact) and
+  the small and mini icons (20, 16) at 36 and 28; a chip-framed row icon takes
   `--menu-chip-icon`. A page header's title line and icon box are its
   actions' height (36, 32 compact; scrolled, 28 and 24) with the glyph 8 px
-  inside (28 and 24; 20 and 16). The ladder is 14 · 18 · 22 · 26 · 30
-  (12 · 16 · 20 · 24 · 28 compact), capped at 20 (18) beside a label. The account menu drew 18 px icons
+  inside (28 and 24; 20 and 16). The ladder is 16 · 20 · 24 · 28 · 32
+  in both densities; nothing draws an icon under 16 but a chip's ×. The account menu drew 18 px icons
   in standard density beside the sidebar's 20 because it passed `size={18}`
   to a copy of `Icon`; rules 4 and 5 above now refuse both.
 - **Avatars** take `--avatar-*` (a menu's, a comment's: `--avatar-sm`).

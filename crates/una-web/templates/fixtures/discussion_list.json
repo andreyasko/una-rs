@@ -41,7 +41,7 @@
           "audience": "public",
           "selected": null,
           "context_id": null,
-          "category": null,
+          "category": { "id": "41", "slug": "ideas", "name": "Ideas", "icon": "sparkles" },
           "pinned": false,
           "locked": false,
           "resolvable": false,

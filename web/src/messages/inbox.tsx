@@ -138,14 +138,14 @@ function Row(props: { c: Conversation; me: string | null; open: boolean }): JSX.
                         <ContextChip c={props.c} />
                         <Show when={props.c.viewer.starred}>
                             <span class="inbox-star" title={t('web.messages.starred')} aria-label={t('web.messages.starred')}>
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                                     <path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9z" />
                                 </svg>
                             </span>
                         </Show>
                         <Show when={props.c.viewer.muted}>
                             <span class="inbox-muted" title={t('web.messages.muted')} aria-label={t('web.messages.muted')}>
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                     <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20" />
                                 </svg>
                             </span>

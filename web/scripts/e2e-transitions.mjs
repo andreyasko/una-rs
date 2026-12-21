@@ -496,6 +496,39 @@ export async function transitionChecks(ctx) {
         // ---------- The discussions list's views (docs/list-navigation.md): a change swaps in place, no transition ----------
         await api('POST', '/discussions', { title: 'A discussion of the transitions check', body_html: '<p>Its body.</p>' }, me.token);
         await ready('/discussions', '[data-ui="list-display-trigger"]');
+        // A row is its author's avatar (--avatar-md) and two lines exactly as tall, in both densities; its replies are a
+        // link to them beside the votes, and it has no menu button: its link is copied from its menu (right-click).
+        const rowShape = () => js(`(() => {
+            const r = document.querySelector('.discussion-rows .discussion-row');
+            const h = (s) => r.querySelector(s)?.getBoundingClientRect().height ?? -1;
+            const want = parseFloat(getComputedStyle(r).getPropertyValue('--avatar-md'));
+            const avatar = h('.discussion-row-avatar :is(img, .avatar-monogram)');
+            const lines = h('.discussion-row-top') + h('.discussion-row-meta');
+            const replies = r.querySelector('.discussion-row-aside [data-ui="discussion-replies"]')?.getAttribute('href') ?? '';
+            return { want, avatar, lines, replies, more: !!r.querySelector('.discussion-more, [data-ui="menu-trigger"]') };
+        })()`);
+        const shapes = {};
+        for (const density of ['standard', 'compact']) {
+            await js(`document.documentElement.dataset.density = '${density}'`);
+            await sleep(100);
+            shapes[density] = await rowShape();
+        }
+        await js(`delete document.documentElement.dataset.density`);
+        const shaped = Object.values(shapes).every((x) => x.avatar === x.want && Math.abs(x.lines - x.want) < 0.5 && /^\/discussions\/\d+#comments$/.test(x.replies) && !x.more);
+        check(S, 'a discussion row is its avatar (--avatar-md) and two lines as tall, in both densities, with its replies a link beside the votes and no menu button', shaped, shapes);
+        // Right-click on a row opens its menu, and Copy link copies the row's own address.
+        // The rows' menu is the list's controls' code, loaded once the page is idle; until then a row is a link alone.
+        await until(`document.querySelector('.discussion-rows .discussion-row[data-slot="menu-context-trigger"]')`, 8000);
+        await js(`window.__copied = null; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }`);
+        const rowAt = await js(`(() => { const r = document.querySelector('.discussion-rows .discussion-row .discussion-row-meta').getBoundingClientRect(); return [r.right - 4, r.y + r.height / 2]; })()`);
+        const rowHref = await js(`document.querySelector('.discussion-rows .discussion-row-title a').getAttribute('href')`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowAt[0], y: rowAt[1] });
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rowAt[0], y: rowAt[1], button: 'right', clickCount: 1, buttons: 2 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rowAt[0], y: rowAt[1], button: 'right', clickCount: 1 });
+        const menued = await until(`document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]').length === 1`, 4000);
+        if (menued) await clickOn('[data-ui="context-menu"] [role="menuitem"]');
+        const copied = await until(`window.__copied === location.origin + ${JSON.stringify(rowHref)}`, 4000);
+        check(S, "right-click on a discussion row opens its menu, whose Copy link copies the row's address", menued && copied, { menued, copied: await js('window.__copied'), rowHref });
         const choice = (name, value) => `.list-views-facet[data-name="${name}"] [data-ui="list-views-choice"][data-value="${value}"]`;
         await js(`window.__tabsNav = document.querySelector('[data-ui="page-header-tabs"]')`);
         await clickOn('[data-ui="list-display-trigger"]');
@@ -680,25 +713,25 @@ export async function transitionChecks(ctx) {
         }
         await sleep(400);
 
-        // An icon is half its control's height, at most --icon-cap beside a label (/ui/sizing): 20 px in the sidebar's
-        // 44 px rows, 18 in the header's 36 px buttons.
+        // An icon is its control's size's, in both densities (/ui/sizing): 24 px in the sidebar's 44 px rows, 20 in the
+        // header's 36 px buttons.
         const icons = await js(`(() => {
             const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
             const tall = (el) => el && Math.round(el.getBoundingClientRect().height);
             return {
-                tokens: { md: tok('--control-md'), sm: tok('--control-sm'), iconMd: Math.min(tok('--icon-md'), tok('--icon-cap')), iconSm: tok('--icon-sm') },
+                tokens: { md: tok('--control-md'), sm: tok('--control-sm'), iconMd: tok('--icon-md'), iconSm: tok('--icon-sm') },
                 rail: [tall(document.querySelector('.rail .nav-item.u-tab')), tall(document.querySelector('.rail .nav-item .nav-icon svg'))],
                 button: [tall(document.querySelector('.page-head-actions .button:not(.icon)')), tall(document.querySelector('.page-head-actions .button:not(.icon) svg'))],
             };
         })()`);
         check(
             S,
-            "a sidebar row's icon is a labelled 44 px button's (20 px), a 36 px button's 18",
+            "a sidebar row's icon is a 44 px button's (24 px), a 36 px button's 20",
             icons.rail[0] === icons.tokens.md && icons.rail[1] === icons.tokens.iconMd && icons.button[0] === icons.tokens.sm && icons.button[1] === icons.tokens.iconSm,
             icons,
         );
         // A sidebar row's icon sits in a square of the row's height, the same space on every side, its 1 px border inside
-        // that space (44 px: 20 and 12s; compact 40 px: 18 and 11s), and the Create button's icon where the rows' are.
+        // that space (44 px: 24 and 10s; compact 40 px: 24 and 8s), and the Create button's icon where the rows' are.
         const insets = async (density) => js(`(async () => {
             const root = document.documentElement;
             const was = root.dataset.density;
@@ -711,14 +744,14 @@ export async function transitionChecks(ctx) {
                 const i = el.querySelector('svg').getBoundingClientRect();
                 return [Math.round(r.height), Math.round(i.height), +(i.left - r.left).toFixed(1), +(i.top - r.top).toFixed(1), +(r.bottom - i.bottom).toFixed(1)];
             };
-            const out = { md: tok('--control-md'), icon: Math.min(tok('--icon-md'), tok('--icon-cap')), row: room(document.querySelector('.rail .nav-item.u-tab')), create: room(document.querySelector('.rail .rail-create')) };
+            const out = { md: tok('--control-md'), icon: tok('--icon-md'), row: room(document.querySelector('.rail .nav-item.u-tab')), create: room(document.querySelector('.rail .rail-create')) };
             if (was === undefined) delete root.dataset.density;
             else root.dataset.density = was;
             return out;
         })()`);
         const roomy = [await insets('standard'), await insets('compact')];
         const even = (m) => [m.row, m.create].every(([h, i, ...sides]) => h === m.md && i === m.icon && sides.every((x) => x === (m.md - m.icon) / 2));
-        check(S, "a sidebar row's icon has the same space on every side, border included (12 px at 44, 11 at 40 compact), the Create button's too", roomy.every(even), roomy);
+        check(S, "a sidebar row's icon has the same space on every side, border included (10 px at 44, 8 at 40 compact), the Create button's too", roomy.every(even), roomy);
         // Every tab bar is capsules whose chosen fill crossfades in place: a profile's sections and search's kinds, as
         // the header's, have no sliding mark.
         const bar = (sel) => js(`(() => {

@@ -66,7 +66,7 @@ export function PostList(props: BlockProps): JSX.Element {
                                         </span>
                                         <Show when={p.stats && p.stats.comments > 0}>
                                             <span class="content-card-stat">
-                                                <CardGlyph name="msg" size={14} />
+                                                <CardGlyph name="msg" size={16} />
                                                 <span class="num">{p.stats.comments}</span>
                                             </span>
                                         </Show>

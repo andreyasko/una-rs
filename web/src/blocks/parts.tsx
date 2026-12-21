@@ -178,13 +178,13 @@ export function ScoreStatic(props: { score: number }): JSX.Element {
     return (
         <span class="score-capsule compact static" data-ui="score-capsule">
             <span class="score-static-icon">
-                <CardGlyph name="up" size={14} />
+                <CardGlyph name="up" size={16} />
             </span>
             <span class="score-value" data-ui="score">
                 {props.score}
             </span>
             <span class="score-static-icon">
-                <CardGlyph name="down" size={14} />
+                <CardGlyph name="down" size={16} />
             </span>
         </span>
     );

@@ -83,7 +83,7 @@ export function FeedCard(props: { a: Activity }): JSX.Element {
                     </Show>
                     <Show when={props.a.verb === 'reposted'}>
                         <span class="reposted" data-ui="reposted">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="m2 9 3-3 3 3" />
                                 <path d="M13 18H7a2 2 0 0 1-2-2V6" />
                                 <path d="m22 15-3 3-3-3" />
@@ -167,7 +167,7 @@ export function FeedRow(props: { a: Activity }): JSX.Element {
                         <When at={shown().at} />
                         <Show when={shown().counts.comments > 0}>
                             <span class="content-card-stat" data-count="comments" aria-label={t('web.item.comments', { count: shown().counts.comments })}>
-                                <CardGlyph name="msg" size={14} />
+                                <CardGlyph name="msg" size={16} />
                                 <span class="num">{shown().counts.comments}</span>
                             </span>
                         </Show>

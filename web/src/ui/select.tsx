@@ -52,7 +52,7 @@ export function SelectField(props: {
                             <SelectItem class="ui-option" value={opt.value} disabled={opt.disabled}>
                                 <span>{opt.label}</span>
                                 <SelectItemIndicator class="ui-select-check">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M20 6 9 17l-5-5" />
                                     </svg>
                                 </SelectItemIndicator>

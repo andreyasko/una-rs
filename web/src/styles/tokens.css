@@ -215,20 +215,20 @@
     --radius-dialog: 24px;
     --radius-full: 9999px;
 
-    /* Controls (src/ui/controls.css, docs/web-controls.md): a touch-first +8 ladder anchored at 44 px, icons half the
-       height and corners a quarter of it (28 · 14 · 7, 36 · 18 · 9, 44 · 22 · 11, 52 · 26 · 13, 60 · 30 · 15). */
+    /* Controls (src/ui/controls.css, docs/web-controls.md): a touch-first +8 ladder anchored at 44 px, corners a
+       quarter of the height and icons by size (28 · 16 · 7, 36 · 20 · 9, 44 · 24 · 11, 52 · 28 · 13, 60 · 32 · 15). */
     --control-xs: 28px;
     --control-sm: 36px;
     --control-md: 44px;
     --control-lg: 52px;
     --control-xl: 60px;
-    /* An icon is half its control's height; beside a label at most --icon-cap, 1.25 times the 16 px text. */
-    --icon-xs: 14px;
-    --icon-sm: 18px;
-    --icon-md: 22px;
-    --icon-lg: 26px;
-    --icon-xl: 30px;
-    --icon-cap: 20px;
+    /* An icon by its control's size, the same in compact: under 16 px an icon draws badly, so compact takes its room
+       from padding and corners instead. */
+    --icon-xs: 16px;
+    --icon-sm: 20px;
+    --icon-md: 24px;
+    --icon-lg: 28px;
+    --icon-xl: 32px;
     --control-pad-xs: 10px;
     --control-pad-sm: 12px;
     --control-pad-md: 16px;
@@ -314,13 +314,13 @@
     --control-md: 44px;
     --control-lg: 52px;
     --control-xl: 60px;
-    /* An icon is half its control's height; beside a label at most --icon-cap, 1.25 times the 16 px text. */
-    --icon-xs: 14px;
-    --icon-sm: 18px;
-    --icon-md: 22px;
-    --icon-lg: 26px;
-    --icon-xl: 30px;
-    --icon-cap: 20px;
+    /* An icon by its control's size, the same in compact: under 16 px an icon draws badly, so compact takes its room
+       from padding and corners instead. */
+    --icon-xs: 16px;
+    --icon-sm: 20px;
+    --icon-md: 24px;
+    --icon-lg: 28px;
+    --icon-xl: 32px;
     --control-pad-xs: 10px;
     --control-pad-sm: 12px;
     --control-pad-md: 16px;
@@ -361,7 +361,7 @@
 
 /*
  * Compact density (desktop / fine pointers only): controls step down 4 px onto the 8 px grid (24 / 32 / 40 / 48 / 56,
- * meeting WCAG 2.2 AA 24 px min), with icons half and corners a quarter of the height, avatars step down with them (16–256 px),
+ * meeting WCAG 2.2 AA 24 px min), the same icons in less padding and corners a quarter of the height, avatars step down with them (16–256 px),
  * tightens gaps to even integers, and scales text to 15/16 of standard (13 / 15 / 17 / 22 / 28 / 34, titles 19) over a 12 px floor.
  * Coarse touch devices ignore this rule and always preserve 44 px tap targets.
  */
@@ -397,19 +397,12 @@
         --menu-row-ps: 6px;
         --menu-row-pe: 10px;
         --menu-chip: 28px;
-        --menu-chip-icon: 18px;
 
         --control-xs: 24px;
         --control-sm: 32px;
         --control-md: 40px;
         --control-lg: 48px;
         --control-xl: 56px;
-        --icon-xs: 12px;
-        --icon-sm: 16px;
-        --icon-md: 20px;
-        --icon-lg: 24px;
-        --icon-xl: 28px;
-        --icon-cap: 18px;
         --control-pad-xs: 8px;
         --control-pad-sm: 10px;
         --control-pad-md: 14px;

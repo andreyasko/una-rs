@@ -35,13 +35,13 @@ export function EventList(props: BlockProps): JSX.Element {
                                     <div class="content-card-body">
                                         <div class="content-card-meta">
                                             <span class="content-card-stat">
-                                                <CardGlyph name="cal" size={14} />
+                                                <CardGlyph name="cal" size={16} />
                                                 <time datetime={e.starts_at}>{day(e.starts_at)}</time>
                                             </span>
                                             <Show when={e.location}>
                                                 {(loc) => (
                                                     <span class="content-card-stat">
-                                                        <CardGlyph name="map" size={14} />
+                                                        <CardGlyph name="map" size={16} />
                                                         <span>{loc()}</span>
                                                     </span>
                                                 )}
@@ -69,7 +69,7 @@ export function EventList(props: BlockProps): JSX.Element {
                                         </span>
                                         <Show when={e.going_count > 0}>
                                             <span class="content-card-stat">
-                                                <CardGlyph name="users" size={14} />
+                                                <CardGlyph name="users" size={16} />
                                                 <span class="num">{e.going_count}</span>
                                             </span>
                                         </Show>

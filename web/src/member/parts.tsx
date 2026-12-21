@@ -74,7 +74,7 @@ export function Audience(props: { audience: string }): JSX.Element {
     return (
         <Show when={props.audience !== 'public'}>
             <span class="chip audience" data-audience={props.audience}>
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     {props.audience === 'private' ? (
                         <>
                             <rect width="18" height="11" x="3" y="11" rx="2" />

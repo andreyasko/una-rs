@@ -1,8 +1,8 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
-import { CardGlyph } from '../cards/glyphs';
+import { CardGlyph, categoryGlyph } from '../cards/glyphs';
 import { CardAvatar, day, Frame, ItemHeading, itemHref, profileHref, ScoreStatic, type BlockProps } from './parts';
 import { OrderBar, useMore } from '../lists/controls';
 import { ListBar } from '../lists/bar';
@@ -31,6 +31,9 @@ export function DiscussionList(props: BlockProps): JSX.Element {
             void loadDiscussionControls().then((m) => setControls(() => m));
         });
     }
+
+    // The rows' one context menu, once the controls have come.
+    const rowMenu = createMemo(() => controls()?.createRowMenu() ?? null);
 
     const ScoreFor = (x: Data['items'][number]) => {
         const mod = controls();
@@ -95,17 +98,17 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                                                         <span class="discussion-badges">
                                                             <Show when={x.pinned}>
                                                                 <span class="disc-badge" title={t('web.discussions.pinned')}>
-                                                                    <CardGlyph name="pin" size={14} />
+                                                                    <CardGlyph name="pin" size={16} />
                                                                 </span>
                                                             </Show>
                                                             <Show when={x.resolved}>
                                                                 <span class="disc-badge resolved" title={t('web.discussions.resolved')}>
-                                                                    <CardGlyph name="check" size={14} />
+                                                                    <CardGlyph name="check" size={16} />
                                                                 </span>
                                                             </Show>
                                                             <Show when={x.locked}>
                                                                 <span class="disc-badge" title={t('web.discussions.locked')}>
-                                                                    <CardGlyph name="lock" size={14} />
+                                                                    <CardGlyph name="lock" size={16} />
                                                                 </span>
                                                             </Show>
                                                         </span>
@@ -138,7 +141,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                                                     <span class="discussion-foot-actions">
                                                         {ScoreFor(x)}
                                                         <span class="content-card-stat">
-                                                            <CardGlyph name="msg" size={14} />
+                                                            <CardGlyph name="msg" size={16} />
                                                             <span class="num">{x.stats.replies}</span>
                                                         </span>
                                                     </span>
@@ -162,77 +165,94 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                             {(x) => {
                                 const href = () => itemHref('discussion', x.id);
                                 const at = () => x.last_activity_at || x.created_at;
-                                return (
-                                    <li>
-                                        <article class="item discussion discussion-row" data-id={x.id}>
-                                            <div class="discussion-row-main">
-                                                <Show when={x.author}>
-                                                    {(a) => (
-                                                        <span class="discussion-row-avatar">
-                                                            <CardAvatar p={a()} />
+                                const row = (area: JSX.HTMLAttributes<HTMLElement> = {}) => (
+                                    <article {...area} class="item discussion discussion-row" data-id={x.id}>
+                                        <div class="discussion-row-main">
+                                            <Show when={x.author}>
+                                                {(a) => (
+                                                    <span class="discussion-row-avatar">
+                                                        <CardAvatar p={a()} />
+                                                    </span>
+                                                )}
+                                            </Show>
+                                            <div class="discussion-row-body">
+                                                <div class="discussion-row-top">
+                                                    <Show when={x.pinned}>
+                                                        <span class="disc-badge" title={t('web.discussions.pinned')}>
+                                                            <CardGlyph name="pin" size={16} />
                                                         </span>
-                                                    )}
-                                                </Show>
-                                                <div class="discussion-row-body">
-                                                    <div class="discussion-row-top">
-                                                        <Show when={x.pinned}>
-                                                            <span class="disc-badge" title={t('web.discussions.pinned')}>
-                                                                <CardGlyph name="pin" size={14} />
-                                                            </span>
-                                                        </Show>
-                                                        <Show when={x.resolved}>
-                                                            <span class="disc-badge resolved" title={t('web.discussions.resolved')}>
-                                                                <CardGlyph name="check" size={14} />
-                                                            </span>
-                                                        </Show>
-                                                        <Show when={x.locked}>
-                                                            <span class="disc-badge" title={t('web.discussions.locked')}>
-                                                                <CardGlyph name="lock" size={14} />
-                                                            </span>
-                                                        </Show>
-                                                        <Show when={x.category}>
-                                                            {(cat) => <span class="u-pill">{cat().name}</span>}
-                                                        </Show>
-                                                        <ItemHeading class="discussion-row-title" top={props.block.heading}>
-                                                            <Show when={x.last_reply}>
-                                                                <span class="disc-reply-mark" aria-hidden="true">
-                                                                    <CardGlyph name="reply" size={14} />
-                                                                </span>
-                                                            </Show>
-                                                            <a href={href()}>{x.title}</a>
-                                                        </ItemHeading>
-                                                    </div>
-                                                    <div class="discussion-row-meta">
-                                                        <Show when={x.author}>
-                                                            {(a) => (
-                                                                <a class="author" href={profileHref(a())}>
-                                                                    {a().display_name}
-                                                                </a>
-                                                            )}
-                                                        </Show>
-                                                        <time datetime={at()}>{day(at())}</time>
-                                                        <span class="content-card-stat">
-                                                            <CardGlyph name="msg" size={14} />
-                                                            <span class="num">{x.stats.replies}</span>
+                                                    </Show>
+                                                    <Show when={x.resolved}>
+                                                        <span class="disc-badge resolved" title={t('web.discussions.resolved')}>
+                                                            <CardGlyph name="check" size={16} />
                                                         </span>
-                                                    </div>
+                                                    </Show>
+                                                    <Show when={x.locked}>
+                                                        <span class="disc-badge" title={t('web.discussions.locked')}>
+                                                            <CardGlyph name="lock" size={16} />
+                                                        </span>
+                                                    </Show>
+                                                    <ItemHeading class="discussion-row-title" top={props.block.heading}>
+                                                        <Show when={x.last_reply}>
+                                                            <span class="disc-reply-mark" aria-hidden="true">
+                                                                <CardGlyph name="reply" size={16} />
+                                                            </span>
+                                                        </Show>
+                                                        <a href={href()}>{x.title}</a>
+                                                    </ItemHeading>
+                                                </div>
+                                                <div class="discussion-row-meta">
+                                                    <Show when={x.author}>
+                                                        {(a) => (
+                                                            <a class="author" href={profileHref(a())}>
+                                                                {a().display_name}
+                                                            </a>
+                                                        )}
+                                                    </Show>
+                                                    <time datetime={at()}>{day(at())}</time>
+                                                    <Show when={x.category}>
+                                                        {(cat) => (
+                                                            <span class="discussion-row-category">
+                                                                <CardGlyph name={categoryGlyph(cat().icon)} size={16} />
+                                                                {cat().name}
+                                                            </span>
+                                                        )}
+                                                    </Show>
                                                 </div>
                                             </div>
-                                            <div class="discussion-row-aside">
-                                                {ScoreFor(x)}
-                                                <Show when={controls()}>
-                                                    {(m) => {
-                                                        const RowMenu = m().DiscussionRowMenu;
-                                                        return <RowMenu id={x.id} title={x.title} href={href()} />;
-                                                    }}
-                                                </Show>
-                                            </div>
-                                        </article>
+                                        </div>
+                                        <div class="discussion-row-aside">
+                                            {ScoreFor(x)}
+                                            <span class="score-capsule discussion-replies">
+                                                <a class="button ghost mini pill" data-ui="discussion-replies" href={`${href()}#comments`}>
+                                                    <span class="visually-hidden">{t('web.discussions.reply')}</span>
+                                                    <CardGlyph name="msg" size={16} />
+                                                    <span class="num">{x.stats.replies}</span>
+                                                </a>
+                                            </span>
+                                        </div>
+                                    </article>
+                                );
+                                return (
+                                    <li>
+                                        {/* Right-click (a long press, Shift+F10) opens the row's menu, once the list's controls have come. */}
+                                        <Show when={controls() && rowMenu()} fallback={row()}>
+                                            {(menu) => {
+                                                const Area = controls()!.DiscussionRowArea;
+                                                return <Area menu={menu()} id={x.id} href={href()} render={row} />;
+                                            }}
+                                        </Show>
                                     </li>
                                 );
                             }}
                         </For>
                     </ul>
+                    <Show when={controls() && rowMenu()}>
+                        {(menu) => {
+                            const RowsMenu = controls()!.DiscussionRowsMenu;
+                            return <RowsMenu menu={menu()} />;
+                        }}
+                    </Show>
                     <More />
                 </Frame>
             </Show>

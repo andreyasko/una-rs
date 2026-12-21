@@ -1,0 +1,10 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% if d.name == "identity.login" %}{% call m.frame(block, "form") %}<form class="stack sign-in-form" method="post" action="/sign-in" data-ui="sign-in-form">
+{% if not block.title %}<h2>{{ t("page.sign_in") }}</h2>{% endif %}<p class="muted">{{ t("web.sign_in.lead") }}</p>
+<label class="ui-field"><span class="ui-label">{{ t("form.identity.email") }}</span><input class="ui-input" name="email" type="email" autocomplete="username" required></label>
+<label class="ui-field"><span class="ui-label">{{ t("web.sign_in.password") }}</span><input class="ui-input" name="password" type="password" autocomplete="current-password" required></label>
+<a class="small forgot" href="/forgot-password">{{ t("form.identity.login.password.link") }}</a>
+<button class="button primary wide" type="submit">{{ t("menu.sign_in") }}</button>
+{% if d.switch %}<p class="muted small center" data-ui="sign-in-switch">{{ notice(d.switch) }}</p>{% endif %}
+{% if d.notice %}<p class="muted small center" data-ui="sign-in-notice">{{ notice(d.notice) }}</p>{% endif %}</form>{% endcall %}{% endif %}

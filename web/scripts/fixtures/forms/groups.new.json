@@ -1,0 +1,136 @@
+{
+ "name": "groups.new",
+ "description": "Create a group.",
+ "method": "POST",
+ "action": "/api/v1/groups",
+ "schema": {
+  "type": "object",
+  "required": [
+   "display_name"
+  ],
+  "properties": {
+   "display_name": {
+    "type": "string"
+   },
+   "handle": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "about": {
+    "type": "string"
+   },
+   "visibility": {
+    "$ref": "#/$defs/Visibility",
+    "default": "public"
+   },
+   "join_policy": {
+    "$ref": "#/$defs/JoinPolicy",
+    "default": "open"
+   },
+   "post_policy": {
+    "$ref": "#/$defs/PostPolicy",
+    "default": "members"
+   }
+  },
+  "$defs": {
+   "Visibility": {
+    "type": "string",
+    "enum": [
+     "public",
+     "closed",
+     "secret"
+    ]
+   },
+   "JoinPolicy": {
+    "type": "string",
+    "enum": [
+     "open",
+     "approval",
+     "invite"
+    ]
+   },
+   "PostPolicy": {
+    "type": "string",
+    "enum": [
+     "members",
+     "admins"
+    ]
+   }
+  }
+ },
+ "fields": [
+  {
+   "field": "display_name",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "handle",
+   "widget": "text",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "about",
+   "widget": "textarea",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "visibility",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "join_policy",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  },
+  {
+   "field": "post_policy",
+   "widget": "select",
+   "options": null,
+   "accept": null,
+   "link": null,
+   "label_key": null,
+   "audience": null,
+   "entry": null,
+   "when": null
+  }
+ ],
+ "allowed": true,
+ "values": null,
+ "label_style": "regular",
+ "notice": null,
+ "switch": null
+}

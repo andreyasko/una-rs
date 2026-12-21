@@ -437,7 +437,7 @@ export async function storeChecks(t) {
         await home.until(DRAWN.home, 10_000);
         await home.joined();
         await home.js(`${ui('menu-trigger')}.click()`);
-        const option = `[...document.querySelectorAll('[role="menuitemradio"]')].find((e) => e.textContent.includes(${JSON.stringify(`Store Co ${tag}`)}))`;
+        const option = `[...document.querySelectorAll('[role^="menuitem"]')].find((e) => e.textContent.includes(${JSON.stringify(`Store Co ${tag}`)}))`;
         await home.until(option, 5000);
         await home.js(`${option}.click()`);
         let acting = null;

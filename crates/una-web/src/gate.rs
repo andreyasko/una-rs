@@ -296,6 +296,9 @@ mod tests {
         .unwrap();
         for path in [
             "/",
+            "/home",
+            "/feed",
+            "/dashboard",
             "/updates",
             "/people",
             "/people/12",
@@ -310,7 +313,16 @@ mod tests {
             "/groups/12/edit",
             "/groups/12/join",
             "/feed-posts/7",
+            "/posts",
             "/posts/7",
+            "/posts/popular",
+            "/discussions/popular",
+            "/photos",
+            "/videos",
+            "/files",
+            "/albums",
+            "/events",
+            "/events/past",
             "/events/7",
             "/notifications",
             "/settings",
@@ -332,6 +344,11 @@ mod tests {
             "/messages/12/details",
             "/search",
             "/search/",
+            // Each kind's layout forms: a new one and an edit.
+            "/posts/new",
+            "/posts/7/edit",
+            "/events/7/edit",
+            "/albums/new",
         ] {
             assert!(gate.answers(path), "{path}");
         }
@@ -340,7 +357,6 @@ mod tests {
             "/people/12/photos",
             "/people/12/about/x",
             "/organizations",
-            "/posts",
             // NEO's settings addresses, which redirect, and what isn't a section.
             "/settings/profiles/12",
             "/settings/whatever",
@@ -348,7 +364,7 @@ mod tests {
             "/settings/password",
             "/settings/sessions",
             "/settings/delete",
-            "/posts/7/edit",
+            "/posts/7/edit/x",
             "/groups/12/files",
             "/messages/12/files",
             "/messenger",
@@ -357,7 +373,7 @@ mod tests {
             assert!(!gate.answers(path), "{path}");
         }
         // No other client by default: nobody is sent anywhere.
-        assert_eq!(gate.elsewhere("/posts", None), None);
+        assert_eq!(gate.elsewhere("/organizations", None), None);
         // Every section of a person's and an organization's page is listed.
         let types = crate::public::render::builtin_types();
         for ty in types.all().iter().filter(|t| t.kind != "group") {

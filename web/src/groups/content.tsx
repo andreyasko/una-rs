@@ -9,6 +9,9 @@
  * `GET /groups/{id}/content` answers only ids and kinds, so a page of it
  * would cost a request per row; the kinds' own lists answer whole items, a
  * page in one request, and only what the viewer may see.
+ *
+ * A member who may post here has the kind's form a click away, already in the
+ * group: the same form as the kind's own list opens, with `?context_id=`.
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -21,20 +24,38 @@ import { dateWords } from './header';
 import { addPage, CONTENT_KINDS, contentRow, type ContentKind, type ContentRow, type Group, type Paged } from './model';
 import { Busy } from '../ui/wait';
 
+/** Each kind's way in, in the words of its list's own header action; the form starts in this group (`?context_id=`). */
+const ADD_WORDS: Record<ContentKind, string> = {
+    posts: 'menu.new_post',
+    discussions: 'menu.new_discussion',
+    events: 'page.new_event',
+    photos: 'menu.new_photos',
+    videos: 'menu.new_video',
+    files: 'menu.new_file',
+    albums: 'menu.new_album',
+};
+
 export function Content(props: { group: Group; kind: string | undefined }): JSX.Element {
     const kind = (): ContentKind => ((CONTENT_KINDS as readonly string[]).includes(props.kind ?? '') ? (props.kind as ContentKind) : 'posts');
     return (
         <section class="group-section" data-ui="group-content" data-kind={kind()}>
             <h2 class="visually-hidden">{t('web.groups.section.content')}</h2>
-            <nav class="group-tabs" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds">
+            <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds" data-vt-nav data-vt-indicator="chip">
                 <For each={CONTENT_KINDS}>
                     {(k) => (
-                        <a class="button chip" href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>
-                            {t(`web.groups.content.${k}`)}
+                        <a class="u-tab" href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>
+                            <span>{t(`web.groups.content.${k}`)}</span>
                         </a>
                     )}
                 </For>
             </nav>
+            <Show when={props.group.viewer?.can_post}>
+                <div class="group-content-add">
+                    <a class="button small" href={`/${kind()}/new?context_id=${props.group.id}`} data-ui="group-content-add" data-kind={kind()}>
+                        {t(ADD_WORDS[kind()])}
+                    </a>
+                </div>
+            </Show>
             <Show when={kind()} keyed>
                 {(k) => <Rows group={props.group} kind={k} />}
             </Show>

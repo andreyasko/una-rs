@@ -7,9 +7,10 @@ import { Prompt, Sheet } from '../../ui/dialog';
 import { cellProps, Grid } from '../../ui/grid';
 import { Menu, type MenuEntry } from '../../ui/menu';
 import { Popover } from '../../ui/popover';
-import { Tabs } from '../../ui/tabs';
 import { Tip } from '../../ui/tooltip';
 import { Specimen, type SpecimenMeta } from '../specimen';
+import { Icon } from '../../frame/icon';
+import { ACCOUNT_MENU_SPECIMEN } from './account-menu';
 
 const PALETTE_SECTIONS: CommandSection[] = [
     {
@@ -35,11 +36,10 @@ function OverlaysDemo(): JSX.Element {
     const [paletteOpen, setPaletteOpen] = createSignal(false);
     const [menuProfile, setMenuProfile] = createSignal('maya');
     const [lastEvent, setLastEvent] = createSignal('Try opening any dialog, sheet, menu, popover, palette or toast.');
-    const [tab, setTab] = createSignal('overview');
 
     const menuEntries = (): MenuEntry[] => [
-        { kind: 'link', href: '/people', label: 'People directory', count: 111 },
-        { kind: 'link', href: '/groups', label: 'Groups', count: 28 },
+        { kind: 'link', href: '/people', label: 'People directory', icon: () => <Icon name="users" />, count: 111 },
+        { kind: 'link', href: '/groups', label: 'Groups', icon: () => <Icon name="users-round" />, count: 28 },
         { kind: 'separator' },
         {
             kind: 'choice',
@@ -52,8 +52,8 @@ function OverlaysDemo(): JSX.Element {
             ],
         },
         { kind: 'separator' },
-        { kind: 'action', value: 'mute', label: 'Mute notifications' },
-        { kind: 'action', value: 'leave', label: 'Leave group', destructive: true },
+        { kind: 'action', value: 'mute', label: 'Mute notifications', icon: () => <Icon name="bell" /> },
+        { kind: 'action', value: 'leave', label: 'Leave group', icon: () => <Icon name="log-out" />, destructive: true },
     ];
 
     const gridRows = [
@@ -83,7 +83,7 @@ function OverlaysDemo(): JSX.Element {
                         Open Command Palette
                     </button>
                     <Menu
-                        trigger="Account Menu ▾"
+                        trigger="Menu ▾"
                         triggerClass="button"
                         pendingLabel="Working…"
                         entries={menuEntries()}
@@ -225,25 +225,12 @@ function OverlaysDemo(): JSX.Element {
 
             <Specimen
                 id="overlays-tabs-accordion"
-                title="Tabs (@ui-sdk/solid/tabs) and accordion (@ui-sdk/solid/accordion)"
-                description="Arrow-key roving tabs (already used in Studio) beside the new Accordion candidate."
-                source="@ui-sdk/solid/tabs + accordion"
-                tags={['tabs', 'accordion', 'disclosure']}
+                title="Accordion (@ui-sdk/solid/accordion)"
+                description="The Accordion candidate. Tabs have a section of their own: /ui/tabs."
+                source="@ui-sdk/solid/accordion"
+                tags={['accordion', 'disclosure']}
             >
                 <div class="ui-compare">
-                    <div class="ui-compare-col">
-                        <h3>Tabs</h3>
-                        <Tabs
-                            label="Sample section tabs"
-                            value={tab()}
-                            onChange={setTab}
-                            tabs={[
-                                { value: 'overview', label: 'Overview', panel: () => <p class="ui-compare-note">Left/Right arrows move between tabs; automatically mirrored in RTL.</p> },
-                                { value: 'members', label: 'Members (34)', panel: () => <p class="ui-compare-note">Each panel keeps its own focus stop and lazy state.</p> },
-                                { value: 'settings', label: 'Settings', panel: () => <p class="ui-compare-note">In WebMCP snapshots, tabs expose their value and available tab choices.</p> },
-                            ]}
-                        />
-                    </div>
                     <div class="ui-compare-col">
                         <h3>Accordion (candidate)</h3>
                         <DisclosureList
@@ -309,13 +296,14 @@ function OverlaysDemo(): JSX.Element {
 }
 
 export const OVERLAY_SPECIMENS: SpecimenMeta[] = [
+    ACCOUNT_MENU_SPECIMEN,
     {
         id: 'overlays-dialogs',
         section: 'overlays',
-        title: 'Dialogs, sheets, menus, popovers, palette, toasts, tabs, accordion and grid',
+        title: 'Dialogs, sheets, menus, popovers, palette, toasts, accordion and grid',
         description: 'Interactive demos of every overlay, menu, tooltip, disclosure and keyboard data grid.',
         source: '@ui-sdk/solid/* + ui/grid.tsx',
-        tags: ['dialog', 'prompt', 'sheet', 'menu', 'popover', 'palette', 'command', 'toast', 'tooltip', 'tabs', 'accordion', 'grid'],
+        tags: ['dialog', 'prompt', 'sheet', 'menu', 'popover', 'palette', 'command', 'toast', 'tooltip', 'accordion', 'grid'],
         render: () => <OverlaysDemo />,
     },
 ];

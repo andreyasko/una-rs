@@ -14,6 +14,9 @@
 {%- endif -%}
 {%- endif -%}
 {{ caller() }}
+{%- if renderer in ["post_list", "album_list", "event_list", "media_list", "discussion_list", "profiles"] and block.data and block.data.items is defined and block.data.items|length == 0 -%}
+<p class="block-empty muted" data-ui="block-empty">{{ t("web.block.empty") }}</p>
+{%- endif %}
 </section>
 {%- endmacro %}
 

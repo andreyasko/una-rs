@@ -4190,8 +4190,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The frame's navigation for the viewer on this platform: which layout,
-         *     and the rail's, the phone bar's and the account's menus with the
+         * The frame's navigation for the viewer on this platform: how each screen
+         *     size lays it out, and the main menu's, the phone bar's, the account's, the Create button's
+         *     and the footer's menus (the members' or the guests' main menu, as the viewer is) with the
          *     viewer's roles, the platform and the switches applied, as `GET
          *     /layout/menus/{name}` answers each. Read from memory: no query.
          */
@@ -5493,11 +5494,72 @@ export interface paths {
         put?: never;
         /**
          * Stripe's webhook. The event must be signed with the endpoint's secret
-         *     (`Stripe-Signature`); a checkout's event queues the settling of its
-         *     order, once per event. Events of other kinds, of the other mode, or of
-         *     checkouts that aren't this site's are answered and dropped.
+         *     (`Stripe-Signature`). A checkout's event queues the settling of its
+         *     order; a subscription's, or its invoice's, queues reading it back from
+         *     Stripe, or delivering a paid renewal; each once per event. Events of
+         *     other kinds, of the other mode, or about what isn't this site's are
+         *     answered and dropped.
          */
         post: operations["receiveStripeEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The viewer's subscriptions, newest first, ended ones too. */
+        get: operations["listMySubscriptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/subscriptions/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancels one of the viewer's subscriptions. In its free trial it ends
+         *     now, and so does what the trial gave; otherwise it ends with the paid
+         *     period, and what was paid for stays until then. Answers it as it now
+         *     is.
+         */
+        post: operations["cancelSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/subscriptions/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undoes the cancellation of one of the viewer's subscriptions before its
+         *     period ends: it renews again.
+         */
+        post: operations["resumeSubscription"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8876,6 +8938,14 @@ export interface components {
             /** Format: int64 */
             views: number;
         };
+        /**
+         * @description How much of the site's footer a viewer sees under each page, as UNA's
+         *     `sys_footer` is drawn: the footer menu's links, the copyright line and
+         *     its tools (the language, the UNA logo). A page that loads more as it
+         *     is scrolled leaves it out until its list ends, whatever this says.
+         * @enum {string}
+         */
+        FooterStyle: "full" | "compact" | "none";
         ForgotPasswordRequest: {
             email: string;
         };
@@ -8994,6 +9064,7 @@ export interface components {
         };
         GroupChanges: {
             display_name?: string | null;
+            /** @description `null` takes the group's handle away; it is then found by its name. */
             handle?: string | null;
             about?: string | null;
             visibility?: components["schemas"]["Visibility"] | null;
@@ -9096,6 +9167,11 @@ export interface components {
              */
             breadcrumbs?: boolean;
         };
+        /**
+         * @description How far the top bar's content spreads across the window.
+         * @enum {string}
+         */
+        HeaderWidth: "full" | "contained";
         /** @description An entity the client holds. */
         Held: {
             /** @description `activity`, … */
@@ -9833,29 +9909,83 @@ export interface components {
             next_request_at: string | null;
         };
         /**
+         * @description How the frame lays out the navigation for one audience, per screen
+         *     size: desktops (1024 px and wider), tablets (641 to 1023 px, where a
+         *     sidebar shows its icons alone) and phones. UNA sets one page type each
+         *     for visitors and members (`sys_pt_default_visitor`,
+         *     `sys_pt_default_member`); here each screen size has its own.
+         */
+        NavArrangement: {
+            desktop: components["schemas"]["NavOrientation"];
+            tablet: components["schemas"]["NavOrientation"];
+            phone: components["schemas"]["NavOrientation"];
+            /**
+             * @description The bar at the bottom of phones, for switching between a few
+             *     sections quickly, whichever way the navigation runs.
+             */
+            phone_bar: boolean;
+        };
+        /**
+         * @description Which way the main navigation runs on one screen size.
+         * @enum {string}
+         */
+        NavOrientation: "vertical" | "horizontal";
+        /**
          * @description The frame's navigation for this viewer: the settings and the three
-         *     menus they name.
+         *     menus they name, the members' or the guests' as the viewer is.
          */
         Navigation: {
+            /**
+             * @description The viewer's desktop layout, for clients that have one choice for
+             *     every screen; `arrangement` has each screen size's.
+             */
             layout: components["schemas"]["NavigationLayout"];
+            /**
+             * @description How the viewer's screens lay out the navigation: the members' or the
+             *     guests' arrangement.
+             */
+            arrangement: components["schemas"]["NavArrangement"];
             /**
              * Format: int32
              * @description Items the phone bar shows before More.
              */
             bar_items: number;
-            /** @description The rail's menu; empty when the menu it names is gone. */
+            /**
+             * @description The viewer's main menu, in the sidebar or the top bar: the members'
+             *     (`rail_menu`) or the guests' (`guest_menu`); empty when the menu it
+             *     names is gone.
+             */
             rail: components["schemas"]["Menu"];
             /**
-             * @description The phone bar's menu: the rail's when the one it names is missing
-             *     or has no item a phone shows this viewer, one not hidden on phones
-             *     that leads somewhere (`name` says which it is).
+             * @description The phone bar's menu: the main menu when the one it names is
+             *     missing or has no item a phone shows this viewer, one not hidden on
+             *     phones that leads somewhere (`name` says which it is).
              */
             bar: components["schemas"]["Menu"];
             /** @description The account menu; empty when the menu it names is gone. */
             account: components["schemas"]["Menu"];
+            /**
+             * @description What the viewer can make (`add_menu`), behind the Create button:
+             *     empty for guests, and when the menu it names is gone.
+             */
+            add: components["schemas"]["Menu"];
+            /** @description The footer's menu (`footer_menu`); empty when it is gone. */
+            footer: components["schemas"]["Menu"];
+            /**
+             * @description How much of the footer this viewer sees: the members' or the
+             *     guests' choice.
+             */
+            footer_style: components["schemas"]["FooterStyle"];
+            /**
+             * @description How far the top bar's content spreads for this viewer: the
+             *     members' or the guests' choice.
+             */
+            header_width: components["schemas"]["HeaderWidth"];
         };
         /**
-         * @description How the frame lays out the main navigation.
+         * @description How the frame lays out the main navigation on a viewer's wide screen,
+         *     as clients before the per-screen choice read it: the viewer's desktop
+         *     orientation (`NavArrangement::desktop`).
          * @enum {string}
          */
         NavigationLayout: "rail" | "top";
@@ -10305,6 +10435,17 @@ export interface components {
              */
             currency: string;
             period?: components["schemas"]["Period"] | null;
+            /**
+             * @description Renew each period until cancelled: a subscription, which needs a
+             *     period of at most three years.
+             */
+            recurring?: boolean;
+            /**
+             * Format: int32
+             * @description Free days, 0 to 365, before a subscription's first charge, for a
+             *     profile that doesn't hold the role already.
+             */
+            trial_days?: number;
         };
         NewStudioCategory: {
             /**
@@ -10553,6 +10694,18 @@ export interface components {
             /** @description ISO 4217. */
             currency: string;
             period: components["schemas"]["Period"] | null;
+            /**
+             * @description It renews each period: a subscription's checkout, or one of its
+             *     renewals.
+             */
+            recurring: boolean;
+            /**
+             * Format: int32
+             * @description Free days before a subscription's first charge; nothing was charged
+             *     on such a checkout's order, and its first charge is a renewal.
+             */
+            trial_days: number;
+            subscription_id: components["schemas"]["Id"] | null;
             profile_id: components["schemas"]["Id"] | null;
             /** Format: date-time */
             created_at: string;
@@ -11083,6 +11236,17 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_Subscription: {
+            items: components["schemas"]["Subscription"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_TaggedItem: {
             items: components["schemas"]["TaggedItem"][];
             /**
@@ -11325,7 +11489,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "revision_conflict" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "registration_closed" | "requests_closed" | "required_by" | "revision_conflict" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -11690,7 +11854,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -11829,6 +11993,14 @@ export interface components {
             /** @description ISO 4217. */
             currency: string;
             period: components["schemas"]["Period"] | null;
+            /** @description It renews each period until cancelled. */
+            recurring: boolean;
+            /**
+             * Format: int32
+             * @description Free days before a subscription's first charge, for a profile that
+             *     doesn't hold the role already.
+             */
+            trial_days: number;
         };
         /** @description A price of a role, as Studio sees it. */
         RolePrice: {
@@ -11838,6 +12010,13 @@ export interface components {
             amount: number;
             currency: string;
             period: components["schemas"]["Period"] | null;
+            /** @description It renews each period until cancelled: a subscription. */
+            recurring: boolean;
+            /**
+             * Format: int32
+             * @description Free days before a subscription's first charge.
+             */
+            trial_days: number;
             /** @description Offered now. A price switched off stays on its orders. */
             active: boolean;
             /** @description Whether anyone ordered it; such a price can't be deleted. */
@@ -12288,10 +12467,18 @@ export interface components {
         };
         /** @description What the event is about. */
         StripeEventObject: {
-            /** @description `cs_…` for a Checkout Session. */
+            /**
+             * @description `cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for
+             *     a subscription.
+             */
             id: string;
-            /** @description `checkout.session` for a Checkout Session. */
+            /** @description `checkout.session`, `invoice` or `subscription`. */
             object: string;
+            /**
+             * @description An invoice's parent, read only to tell whether the invoice could be
+             *     this site's: what it says is fetched from Stripe before acting.
+             */
+            parent?: Record<string, unknown> | null;
         };
         StudioPermissionInfo: {
             /** @description `studio.configuration`, for example. */
@@ -12325,6 +12512,43 @@ export interface components {
              */
             holders: number;
         };
+        /** @description A subscription, as its buyer sees it. */
+        Subscription: {
+            id: components["schemas"]["Id"];
+            status: components["schemas"]["SubscriptionStatus"];
+            /** @description The kind of item (`roles.price`) and the item. */
+            item_kind: string;
+            item_id: components["schemas"]["Id"];
+            /** @description What it was sold as. */
+            title: string;
+            /**
+             * Format: int64
+             * @description Each period, in the currency's minor unit.
+             */
+            amount: number;
+            /** @description ISO 4217. */
+            currency: string;
+            period: components["schemas"]["Period"];
+            /** @description It ends with the paid period rather than renewing. */
+            cancel_at_period_end: boolean;
+            /**
+             * Format: date-time
+             * @description Paid, or free on trial, until.
+             */
+            current_period_end: string;
+            /** Format: date-time */
+            trial_end: string | null;
+            profile_id: components["schemas"]["Id"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+        };
+        /**
+         * @description Where a subscription stands.
+         * @enum {string}
+         */
+        SubscriptionStatus: "trialing" | "active" | "past_due" | "ended";
         Summary: {
             stats: components["schemas"]["Stats"];
             mine: components["schemas"]["Mine"] | null;
@@ -12689,6 +12913,19 @@ export interface components {
             body_html: string;
             translations?: {
                 [key: string]: string;
+            };
+        };
+        /** @description A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
+        IntroBlockData: {
+            title: string;
+            slogan: string;
+            illustration: boolean;
+            signed_in: boolean;
+            translations?: {
+                [key: string]: {
+                    title: string;
+                    slogan: string;
+                };
             };
         };
         AgentsChatBlock: {
@@ -13435,6 +13672,40 @@ export interface components {
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
             data: components["schemas"]["Form"] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+        };
+        LayoutIntroBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "layout.intro";
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["IntroBlockData"] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -31378,7 +31649,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `price_off`: no longer offered; `role_held`: the profile holds the role for good. */
+            /** @description `price_off`: no longer offered; `role_held`: the profile holds the role for good; `subscribed`: the profile has a live subscription to it. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -31570,6 +31841,152 @@ export interface operations {
                 };
             };
             /** @description `payments_off`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMySubscriptions: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Subscription"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelSubscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payments_off`, `payment_provider_unavailable`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    resumeSubscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `subscription_ended`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payments_off`, `payment_provider_unavailable`. */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];

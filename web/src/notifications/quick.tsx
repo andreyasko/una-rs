@@ -22,7 +22,7 @@ import { Busy } from '../ui/wait';
 /** Rows the quick view shows. */
 const LATEST = 6;
 
-export function Quick(props: { trigger: JSX.Element; label: string }): JSX.Element {
+export function Quick(props: { trigger: JSX.Element; label: string; triggerClass?: string; side?: 'bottom' | 'top'; align?: 'start' | 'end' }): JSX.Element {
     let close = () => {};
     const show = () => {
         open();
@@ -38,7 +38,9 @@ export function Quick(props: { trigger: JSX.Element; label: string }): JSX.Eleme
             trigger={props.trigger}
             label={props.label}
             title={t('page.notifications')}
-            triggerClass="button ghost icon bell-button"
+            triggerClass={props.triggerClass ?? 'button ghost icon bell-button'}
+            side={props.side}
+            align={props.align}
             openOnMount
             onOpenChange={(opened) => opened && show()}
             api={(api) => (close = api.close)}

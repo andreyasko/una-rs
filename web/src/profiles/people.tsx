@@ -112,11 +112,12 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
             </Show>
             <div class="people-page" data-ui="people" ref={(el: HTMLDivElement) => (list = el)}>
                 <Show when={props.search && !props.compact}>
-                    <div class="ui-field people-search" role="search">
-                        <label class="ui-label" for={field}>
+                    {/* As the other browsers' (groups, messages): the field says what it finds, its label is for screen readers. */}
+                    <div class="people-search" role="search">
+                        <label class="visually-hidden" for={field}>
                             {t('web.people.search')}
                         </label>
-                        <input class="ui-input" id={field} type="search" autocomplete="off" data-ui="people-search" value={query()} onInput={(e) => typed(e.currentTarget.value)} />
+                        <input class="ui-input" id={field} type="search" autocomplete="off" data-ui="people-search" placeholder={t('web.people.search')} value={query()} onInput={(e) => typed(e.currentTarget.value)} />
                     </div>
                 </Show>
                 <p class="visually-hidden" role="status" aria-live="polite" data-ui="people-status">
@@ -131,7 +132,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                     when={found()}
                     fallback={
                         <>
-                            <Show when={items().length} fallback={<p class="muted">{t('web.feed.empty')}</p>}>
+                            <Show when={items().length} fallback={<p class="block-empty muted">{t('web.feed.empty')}</p>}>
                                 <PeopleList rows={items()} view={view} compact={props.compact} onGone={gone} />
                             </Show>
                             <Show when={next()}>

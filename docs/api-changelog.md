@@ -15,6 +15,54 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: `updateGroup` takes `"handle": null` and takes the group's handle
+  away; before, `null` left it as it was, the same as leaving `handle` out.
+- New: `Navigation.add`, the menu of what the viewer can make (the
+  settings group `navigation`'s `add_menu`, `add` by default, UNA's Plus
+  menu), which the web app shows behind the sidebar's Create button. Empty
+  for guests and when the menu it names is gone. The starting site's Update
+  item in it now goes to `/feed#compose`, as `/` is no longer the feed.
+- Changed: `/` is a page per audience. `resolvePage` at `/` answers the
+  page the settings group `navigation` names for the viewer's audience
+  (`guest_home`, `/home` by default; `member_home`, `/dashboard` by
+  default; a page's own address, checked against the pages there are,
+  `unknown_page`), with that page's own `uri`. The page at each address is
+  the same page however it is reached, so a member opening `/home` gets the
+  landing. The starting site's feed home moved from `/` to `/feed`, with a
+  Feed item after Home in the rail's and the phone bar's menus for members,
+  and the new `/home` holds the landing. A signed-in viewer the members'
+  page doesn't let in (no member role yet, before the email is confirmed)
+  gets the guests' page at `/` rather than `404`.
+- New: the `layout.intro` block (`IntroBlockData`), a landing's title,
+  slogan and illustration, plain text with `{site_title}` filled in, their
+  `translations` by locale, and `signed_in`: a member is shown the way to
+  their dashboard where a guest has the page's sign-in form.
+- Changed: the splash is a stage before the home page. The settings group
+  `splash` has `web` off by default (a site that had it on was turned off;
+  its words went to the landing's intro) and `native` on; where it is on,
+  `splash` is answered at `/` only, beside the sign-in form of the page `/`
+  shows guests.
+- New: the header's width. `getNavigation` answers `header_width`
+  (`HeaderWidth`: `full` or `contained`, a 1280 px column in the middle),
+  as the viewer's audience has it. The settings group `navigation` takes
+  `member_header` (`full`) and `guest_header` (`contained`).
+- New: the site's footer. `getNavigation` answers `footer`, the footer
+  menu for the viewer (UNA's `sys_footer`: About, Terms, Privacy, the
+  copyright line, the language and Powered by UNA), and `footer_style`
+  (`FooterStyle`: `full`, `compact` or `none`), how much of it the
+  viewer's audience sees. The settings group `navigation` takes
+  `footer_menu` (`footer`), `member_footer` (`compact`) and
+  `guest_footer` (`full`).
+- New: the navigation per audience and screen size. `getNavigation` answers
+  `arrangement` (`NavArrangement`): for the viewer's audience, whether the
+  navigation is `vertical` (a sidebar; a drawer on phones) or `horizontal`
+  (the top bar) on `desktop`, `tablet` and `phone`, and whether phones have
+  the bar at the bottom (`phone_bar`). `layout` stays, as the viewer's
+  desktop's. Guests' `rail` is now the guests' main menu, `visitor` by
+  default (Home, About, as UNA's `sys_site_visitor`). The settings group
+  `navigation` takes `guest_menu`, `member` and `guest`, and no longer
+  `layout`, which is ignored when sent (a site that had `top` was moved to
+  horizontal for both audiences).
 - New: payments and paid member roles, first slice (docs/payments.md,
   PAY1). `listRoleOffers` (`GET /payments/role-prices`, guests too) lists
   the roles on sale with their prices (`amount` in the currency's minor

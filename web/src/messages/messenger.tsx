@@ -43,7 +43,8 @@ export function Messenger(props: { screen: Screen; me: Me }): JSX.Element {
     addEventListener('resize', measure);
     onCleanup(() => removeEventListener('resize', measure));
     return (
-        <div class="messenger-room" data-ui="messenger-room">
+        // The messenger fills the window: no footer under it (frame/footer.tsx).
+        <div class="messenger-room" data-ui="messenger-room" data-footer="off">
             <div
                 class="messenger"
                 data-ui="messenger"

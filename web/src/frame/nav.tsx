@@ -3,8 +3,9 @@
  * /layout/navigation`), in the slot the frame asks for:
  *
  * - `rail`: the rail menu's items beside the page, icons and labels, with
- *   their counts and the current one marked; a button folds it to icons,
- *   which this browser remembers. Tablets and Studio get the icons alone:
+ *   their counts and the current one marked; a button or a press on its
+ *   edge folds it to icons, and a drag on its edge sets its width
+ *   (rail-edge.tsx), which this browser remembers. Tablets and Studio get the icons alone:
  *   Studio's own rail of areas sits beside it, so the app's sections stay
  *   one press away there and keep their meaning (docs/web-frame.md).
  * - `bar`: phones. The bar menu's first `bar_items` items and More, a sheet
@@ -13,8 +14,8 @@
  *   says in words when it holds a count or the page shown. 56 px tall,
  *   above the home indicator's inset. After the page in the document, as
  *   it is drawn last.
- * - `sections`: the `top` layout, the rail menu's items in the top bar, as
- *   the frame had them before.
+ * - `sections`: the `top` layout, the rail menu's items in the top bar as
+ *   capsule tabs (`.u-tabs`, controls.css), as UNA's and NEO's header menu.
  *
  * Its chunk also brings the palette's shortcut (shortcut.ts), asks for
  * the navigation again when the tab comes back after a minute or more,
@@ -27,8 +28,7 @@
  * place, words, the copyright line). A lazy chunk: the frame reserves its
  * room until it comes.
  */
-import { createEffect, createSignal, For, Loading, onCleanup, Show } from 'solid-js';
-import { attachGlider } from '../app/glider';
+import { createEffect, createSignal, For, Loading, Show } from 'solid-js';
 import { useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { failed, pressed, stale } from '../app/chunks';
@@ -58,16 +58,25 @@ addEventListener('click', (e) => stale() && e.target instanceof Element && e.tar
 
 // One attempt per press: a sheet whose code didn't come stays closed, says so, and the next press asks again.
 const moreCode = pressed(() => import('./more'));
+// The sidebar's edge (rail-edge.tsx) in a chunk of its own, asked for when the sidebar is drawn: the navigation's chunk
+// is in every first view's budget, and the edge only draws over the sidebar's border, so nothing moves when it comes.
+const edgeCode = pressed(() => import('./rail-edge'));
+
+/** Folds the sidebar to its icons, or unfolds it, as this browser will remember. */
+function fold(next: boolean) {
+    setFolded(next);
+    remember('una.rail', next ? 'icons' : null);
+}
 
 /** Studio, as the last item, for those who may open it. */
 const STUDIO: NavLink = { id: 'studio', label: 'Studio', label_key: 'menu.studio', icon: 'wrench', target: { type: 'action', action: 'studio' } } as NavLink;
 
-function withStudio(items: NavLink[]): NavLink[] {
+export function withStudio(items: NavLink[]): NavLink[] {
     return canOpenStudio(me()) && !items.some((i) => sameAs(i, STUDIO)) ? [...items, STUDIO] : items;
 }
 
 /** A link of the navigation: its icon, its words, its count (in the badge, and in words for screen readers). */
-export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; onClick?: () => void }): JSX.Element {
+export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; tab?: boolean; onClick?: () => void }): JSX.Element {
     const location = useLocation();
     const href = () => hrefOf(props.link) ?? '/';
     const count = () => countOf(props.link);
@@ -75,7 +84,7 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
     return (
         <a
             href={href()}
-            class="nav-item"
+            class={props.tab ? 'u-tab nav-item' : 'nav-item'}
             aria-current={isCurrent(location.pathname, href()) ? 'page' : undefined}
             data-ui={sameAs(props.link, STUDIO) ? 'nav-studio' : 'nav-item'}
             data-href={href()}
@@ -107,51 +116,45 @@ export function Item(props: { link: NavLink; icon?: boolean; tooltip?: boolean; 
     );
 }
 
-function Rail(): JSX.Element {
+/** The rail's rows: vertical capsule tabs, words alone until hovered, the page shown's fill crossfading in (nav.css). */
+export const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
+
+/**
+ * The sidebar: the site at its head (`head`), the menu as vertical capsule tabs, and at its foot the tools the frame
+ * hands it (`tools`: search, display, notifications, the account) above the fold's row. Its head and tools are given
+ * only where the sidebar stands in for the top bar; Studio keeps its bar, and the rail beside it is the menu alone.
+ */
+function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     const location = useLocation();
     const iconOnly = () => folded() || location.pathname.startsWith('/studio');
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
+    void edgeCode.get().catch(() => {});
     return (
-        <nav
-            class="rail"
-            id="rail"
-            data-ui="rail"
-            data-vt-nav
-            aria-label={t('web.nav.sections')}
-            ref={(el: HTMLElement) => {
-                detach?.();
-                detach = attachGlider(el, '.nav-item');
-            }}
-        >
-            <ul>
-                <For each={items()}>
-                    {(link) => (
-                        <li>
-                            <Item link={link} tooltip={iconOnly()} />
-                        </li>
-                    )}
-                </For>
-            </ul>
-            <button
-                type="button"
-                class="nav-item rail-toggle"
-                data-ui="rail-toggle"
-                aria-controls="rail"
-                aria-expanded={folded() ? 'false' : 'true'}
-                title={folded() ? t('web.nav.expand') : undefined}
-                onClick={() => {
-                    const next = !folded();
-                    setFolded(next);
-                    remember('una.rail', next ? 'icons' : null);
-                }}
-            >
-                <span class="nav-icon">
-                    <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
-                </span>
-                <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
-            </button>
+        <nav class="rail" id="rail" data-ui="rail" data-vt-nav data-vt-indicator="none" aria-label={t('web.nav.sections')}>
+            <Show when={props.head}>
+                <div class="rail-head">{props.head}</div>
+            </Show>
+            <div class="u-tabs rail-items" data-vt-indicator-host="" {...RAIL_TABS}>
+                <For each={items()}>{(link) => <Item link={link} tooltip={iconOnly()} tab />}</For>
+            </div>
+            <div class="u-tabs rail-foot" {...RAIL_TABS}>
+                {props.tools}
+                <button
+                    type="button"
+                    class="u-tab nav-item rail-toggle"
+                    data-ui="rail-toggle"
+                    aria-controls="rail"
+                    aria-expanded={folded() ? 'false' : 'true'}
+                    title={folded() ? t('web.nav.expand') : undefined}
+                    onClick={() => fold(!folded())}
+                >
+                    <span class="nav-icon">
+                        <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
+                    </span>
+                    <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
+                </button>
+            </div>
+            {edgeCode.mod()?.Edge({ t, folded, fold, remember })}
         </nav>
     );
 }
@@ -237,11 +240,17 @@ function Bar(): JSX.Element {
     );
 }
 
+/**
+ * The top bar's sections: capsule tabs, words alone until hovered or chosen, as UNA's guest menu (`sys_site_visitor`,
+ * Small, Capsule): 36 px pills (32 compact) with 14 px words, 8 px apart.
+ */
+export const BAR_TABS = { 'data-variant': 'capsule', 'data-chrome': 'text', 'data-vt-indicator': 'chip' } as const;
+
 function Sections(): JSX.Element {
     const items = () => withStudio((navigation()?.rail.items ?? []).filter(usable));
     return (
-        <nav class="sections" aria-label={t('web.nav.sections')} data-ui="sections" data-vt-nav>
-            <For each={items()}>{(link) => <Item link={link} icon={false} />}</For>
+        <nav class="u-tabs sections" aria-label={t('web.nav.sections')} data-ui="sections" data-vt-nav {...BAR_TABS}>
+            <For each={items()}>{(link) => <Item link={link} icon={false} tab />}</For>
         </nav>
     );
 }
@@ -251,8 +260,8 @@ function Sections(): JSX.Element {
  * after the page; `sections`: the top layout's. Studio's count is asked
  * for whoever is signed in once the navigation shows (links.ts).
  */
-export function Nav(props: { slot: 'rail' | 'bar' | 'sections' }): JSX.Element {
+export function Nav(props: { slot: 'rail' | 'bar' | 'sections'; head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     installShortcut();
     if (props.slot !== 'bar') createEffect(() => (canOpenStudio(me()) ? me()!.account.id : null), () => refreshNotices());
-    return props.slot === 'rail' ? <Rail /> : props.slot === 'bar' ? <Bar /> : <Sections />;
+    return props.slot === 'rail' ? <Rail head={props.head} tools={props.tools} /> : props.slot === 'bar' ? <Bar /> : <Sections />;
 }

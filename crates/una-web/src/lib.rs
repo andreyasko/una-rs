@@ -104,7 +104,9 @@ pub struct WebConfig {
 }
 
 /// The pages the app answers for members when the configuration doesn't
-/// say: the feeds and the item views (web client stage 4a),
+/// say: the feeds, the item views and each kind's list with its header's
+/// tabs (web client stage 4a; a tab, `/posts/popular`, is one segment
+/// deeper, as an item is),
 /// notifications with their settings (4b), People and a person's or an
 /// organization's page with its sections (4d, at their types' paths since
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
@@ -119,6 +121,9 @@ pub struct WebConfig {
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
     "/",
+    "/home",
+    "/feed",
+    "/dashboard",
     "/updates",
     "/trends",
     "/people",
@@ -143,14 +148,34 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/groups/{id}/edit",
     "/groups/{id}/join",
     "/feed-posts/{id}",
+    "/posts",
+    "/posts/new",
     "/posts/{id}",
+    "/posts/{id}/edit",
     "/discussions",
+    "/discussions/new",
     "/discussions/{id}",
+    "/discussions/{id}/edit",
+    "/photos",
+    "/photos/new",
     "/photos/{id}",
+    "/photos/{id}/edit",
+    "/videos",
+    "/videos/new",
     "/videos/{id}",
+    "/videos/{id}/edit",
+    "/files",
+    "/files/new",
     "/files/{id}",
+    "/files/{id}/edit",
+    "/albums",
+    "/albums/new",
     "/albums/{id}",
+    "/albums/{id}/edit",
+    "/events",
+    "/events/new",
     "/events/{id}",
+    "/events/{id}/edit",
     "/notifications",
     "/settings",
     "/settings/account",

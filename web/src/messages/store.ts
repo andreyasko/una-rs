@@ -610,7 +610,11 @@ export function openThread(id: string, at: string | null): Thread {
         },
     };
     thread = t;
-    void start();
+    // Once the view that opens it is set up: a kept conversation is written at once, before any await, and writing it
+    // while that view is being made is refused (REACTIVE_WRITE_IN_OWNED_SCOPE). Still this task, so before a paint.
+    queueMicrotask(() => {
+        if (!closed) void start();
+    });
     return t;
 }
 

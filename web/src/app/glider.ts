@@ -28,10 +28,18 @@ export function attachGlider(host: HTMLElement, rowSelector = '.u-menu-row, .ui-
         const rowRect = row.getBoundingClientRect();
         const left = rowRect.left - hostRect.left + host.scrollLeft - host.clientLeft;
         const top = rowRect.top - hostRect.top + host.scrollTop - host.clientTop;
+        // A plate that has faded out appears where the row is and only fades in: gliding from where it was last
+        // (on the first hover, the host's corner at no size) flashes across the list. One still fading glides on.
+        const snap = getComputedStyle(plate!).opacity === '0';
+        if (snap) plate!.setAttribute('data-snap', '');
         host.style.setProperty('--glider-x', `${left}px`);
         host.style.setProperty('--glider-y', `${top}px`);
         host.style.setProperty('--glider-w', `${rowRect.width}px`);
         host.style.setProperty('--glider-h', `${rowRect.height}px`);
+        if (snap) {
+            void plate!.offsetWidth;
+            plate!.removeAttribute('data-snap');
+        }
         host.style.setProperty('--glider-o', '1');
     };
 

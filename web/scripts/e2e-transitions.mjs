@@ -194,7 +194,9 @@ export async function transitionChecks(ctx) {
         const open = first.opened.vts;
         const o = open[0];
         check(S, 'a card’s time → its item runs one transition, forward, none skipped', one(open, 'forward') && o.types?.join() === 'forward', open.map((v) => ({ vt: v.vt, types: v.types, ready: v.ready })));
-        check(S, 'its picture and author line are named on the card, and the item view’s on the other side, with the frame’s', has(o?.old, 'vt-media', 'vt-who', 'vt-bar') && has(o?.new, 'vt-media', 'vt-who', 'vt-bar'), { old: o?.old, new: o?.new });
+        // The frame's own part is the top bar, or the sidebar that stands in for it (members' default).
+        const framed = (names) => has(names, 'vt-bar') || has(names, 'vt-rail');
+        check(S, 'its picture and author line are named on the card, and the item view’s on the other side, with the frame’s', has(o?.old, 'vt-media', 'vt-who') && framed(o?.old) && has(o?.new, 'vt-media', 'vt-who') && framed(o?.new), { old: o?.old, new: o?.new });
         check(S, 'no name is held twice on either side', unique(o?.old) && unique(o?.new), { old: o?.old, new: o?.new });
         const b = first.back.vts[0];
         check(S, 'Back to the held page runs it reversed as one transition: back, the item view’s parts into the same card', one(first.back.vts, 'back') && has(b.old, 'vt-media', 'vt-who') && has(b.new, 'vt-media', 'vt-who') && unique(b.old) && unique(b.new), first.back.vts);

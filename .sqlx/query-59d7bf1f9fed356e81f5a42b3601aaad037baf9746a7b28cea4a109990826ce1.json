@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET display_name = COALESCE($2, display_name),\n                             handle = CASE WHEN $5 THEN $3::text::citext ELSE handle END,\n                             about = COALESCE($4, about), updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59d7bf1f9fed356e81f5a42b3601aaad037baf9746a7b28cea4a109990826ce1"
+}

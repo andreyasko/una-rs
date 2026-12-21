@@ -1,0 +1,22 @@
+<section class="block block-form" data-kind="layout.form">
+  <h2 class="block-title">
+    "Sign in"
+  <form action="/sign-in" class="sign-in-form stack" data-ui="sign-in-form" method="post">
+    <p class="muted">
+      "Enter your details to continue."
+    <label class="ui-field">
+      <span class="ui-label">
+        "Email"
+      <input autocomplete="username" class="ui-input" name="email" required="" type="email">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Password"
+      <input autocomplete="current-password" class="ui-input" name="password" required="" type="password">
+    <a class="forgot small" href="/forgot-password">
+      "Forgot password?"
+    <button class="button primary wide" type="submit">
+      "Sign in"
+    <p class="center muted small" data-ui="sign-in-switch">
+      "Don't have an account?"
+      <a href="/sign-up">
+        "Sign up"

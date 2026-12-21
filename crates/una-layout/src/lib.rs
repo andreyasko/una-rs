@@ -25,7 +25,10 @@ use serde::{Deserialize, Serialize};
 use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
 
 pub use forms::{FormBlock, FormsSettings, LabelStyle};
-pub use navigation::{ItemCount, MAX_BAR_ITEMS, Navigation, NavigationLayout, NavigationSettings};
+pub use navigation::{
+    FooterStyle, HeaderWidth, ItemCount, MAX_BAR_ITEMS, NavArrangement, NavOrientation, Navigation,
+    NavigationLayout, NavigationSettings,
+};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -44,6 +47,8 @@ pub mod import {
 pub use splash::{Splash, SplashSettings, SplashText};
 
 pub const TEXT: &str = "layout.text";
+/// A landing's words and picture: the title, the line under it and the illustration beside them.
+pub const INTRO: &str = "layout.intro";
 pub const MENU: &str = "layout.menu";
 
 pub struct LayoutModule;
@@ -172,6 +177,38 @@ pub(crate) fn valid_locale(tag: &str) -> bool {
         && parts.all(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
+/// An intro's words in one language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntroText {
+    pub title: String,
+    #[serde(default)]
+    pub slogan: String,
+}
+
+/// Parameters of an intro block, the words a landing opens with (UNA's
+/// splash's, set in its Designer). Plain text: `{site_title}` is replaced
+/// by the site's name when the page is resolved. Members see a way to
+/// their dashboard under it, guests the page's sign-in form beside it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntroParams {
+    pub title: String,
+    #[serde(default)]
+    pub slogan: String,
+    /// The picture of shapes beside the words.
+    #[serde(default = "yes")]
+    pub illustration: bool,
+    /// Title and slogan in other languages, by locale (`ru`, `pt-BR`).
+    /// Clients show the viewer's language and fall back to the defaults.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub translations: std::collections::BTreeMap<String, IntroText>,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// Parameters of a menu block.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -181,6 +218,7 @@ pub struct MenuParams {
 
 pub(crate) enum Kind<'a> {
     Text,
+    Intro,
     Menu,
     Data(&'a BlockSpec),
 }
@@ -188,6 +226,7 @@ pub(crate) enum Kind<'a> {
 pub(crate) fn kind<'a>(state: &'a AppState, name: &str) -> Option<Kind<'a>> {
     match name {
         TEXT => Some(Kind::Text),
+        INTRO => Some(Kind::Intro),
         MENU => Some(Kind::Menu),
         _ => state
             .blocks()

@@ -90,13 +90,13 @@ export async function memberApp(ctx) {
     // ---------- The gate ----------
     {
         const G = 'gate';
-        await go('/posts');
+        await go('/about');
         check(G, 'a guest keeps the guests’ page on a path outside the list', (await js(`!${ui('not-here-yet')}`)) && (await js(`!!document.querySelector('main')`)), await js(`document.title`));
         const gate = await js(`JSON.parse(document.getElementById('una-web')?.textContent ?? 'null')`);
         check(G, 'every page carries the list of the member app’s pages', Array.isArray(gate?.member_routes) && gate.member_routes.includes('/') && gate.member_routes.includes('/posts/{id}') && gate.neo_url === '', gate);
         await signInAs(reader);
         let mark = sent.length;
-        await go('/posts');
+        await go('/about');
         await until(ui('not-here-yet'));
         check(G, 'a member on a path outside the list is told it isn’t here yet', (await text(`[data-ui="not-here-yet"] h1`)) === words['web.not_here.title'], await text(`[data-ui="not-here-yet"] h1`));
         check(G, 'and nothing is asked of the layout for it by the app', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\/layout\/resolve/, mark).map((r) => r.url));
@@ -105,10 +105,10 @@ export async function memberApp(ctx) {
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);
         mark = sent.length;
-        await until(`document.querySelector('a[href="/posts"]')`, 8000);
-        await clickOn('a[href="/posts"]');
+        await until(`document.querySelector('a[href="/about"]')`, 8000);
+        await clickOn('a[href="/about"]');
         await until(ui('not-here-yet'));
-        check(G, 'a link inside the app to such a path shows the same, with no page load', (await js(`window.__kept === true`)) && (await js(`location.pathname`)) === '/posts' && (await js(`!!${ui('not-here-yet')}`)), await js(`location.pathname`));
+        check(G, 'a link inside the app to such a path shows the same, with no page load', (await js(`window.__kept === true`)) && (await js(`location.pathname`)) === '/about' && (await js(`!!${ui('not-here-yet')}`)), await js(`location.pathname`));
         await go('/studio');
         check(G, 'the app’s own pages aren’t gated', await js(`!${ui('not-here-yet')}`), await js(`document.querySelector('main h1')?.textContent`));
     }
@@ -119,7 +119,7 @@ export async function memberApp(ctx) {
     await until(`document.querySelectorAll('[data-ui="feed-card"]').length > 5`);
     {
         const home = `[data-ui="member-page"] .member-main [data-ui="feed"]`;
-        check(S, 'a member’s home is the layout’s home with their feed', (await js(`document.querySelector('[data-ui="member-page"]')?.dataset.uri`)) === '/' && (await count(`${home} [data-ui="feed-card"]`)) > 5, await count(`${home} [data-ui="feed-card"]`));
+        check(S, 'a member’s home is the layout’s home with their feed (this run gives members the feed at /)', (await js(`document.querySelector('[data-ui="member-page"]')?.dataset.uri`)) === '/feed' && (await count(`${home} [data-ui="feed-card"]`)) > 5, await count(`${home} [data-ui="feed-card"]`));
         const api1 = asked(/\/api\/v1\/(layout\/resolve|feeds\/|activities\/|feed-posts\/|content\/|profiles\/|me$)/, mark).map((r) => r.url.replace(/^.*\/api\/v1/, ''));
         check(S, 'the shell carried the page: the first view asks for no page, no feed and no item', api1.length === 0, api1);
         check(S, 'the header names who is signed in, and the page is named Home', (await text(`.account-name`)) === reader.name && (await text(`[data-ui="member-home"] h1`)) === words['menu.home'] && (await js(`document.title`)).startsWith(words['menu.home']), await js(`document.title`));
@@ -162,7 +162,8 @@ export async function memberApp(ctx) {
         check(S, 'nothing being read moved: the same cards, the same scroll', (await count(`${home} [data-ui="feed-card"]`)) === before.cards && (await js(`scrollY`)) === before.y && (await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`)) === before.top && (await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`)) === before.at, { before, cards: await count(`${home} [data-ui="feed-card"]`), y: await js(`scrollY`), top: await js(`document.querySelector('${home} [data-ui="feed-card"]').dataset.id`), at: await js(`document.querySelectorAll('${home} [data-ui="feed-card"]')[3].getBoundingClientRect().top`) });
         check(S, 'it is said in a polite live region', (await js(`(() => { const s = document.querySelector('${home} [data-ui="feed-status"]'); return s.getAttribute('aria-live') === 'polite' && s.textContent.trim(); })()`)) === plural('web.feed.new', 2), await text(`${home} [data-ui="feed-status"]`));
         check(S, 'they came by the socket: no feed and no sync was asked for', asked(/\/api\/v1\/(feeds|sync|layout)/, mark).length === 0, asked(/\/api\/v1\/(feeds|sync|layout)/, mark).map((r) => r.url));
-        check(S, 'the button stays in view under the bar while the reader is further down', await js(`(() => { const r = document.querySelector('[data-ui="feed-new"]').getBoundingClientRect(); return r.top >= 56 && r.bottom < innerHeight; })()`), await js(`document.querySelector('[data-ui="feed-new"]').getBoundingClientRect().top`));
+        // Under the top bar where there is one; with the sidebar (members' default) the window's top is the bar's place.
+        check(S, 'the button stays in view under the bar while the reader is further down', await js(`(() => { const r = document.querySelector('[data-ui="feed-new"]').getBoundingClientRect(); const bar = document.querySelector('header.bar'); return r.top >= (bar ? bar.getBoundingClientRect().bottom : 0) && r.bottom < innerHeight; })()`), await js(`document.querySelector('[data-ui="feed-new"]').getBoundingClientRect().top`));
         await js(`document.querySelector('[data-ui="feed-new"]').focus()`);
         await key('Enter');
         await until(`!${ui('feed-new')}`);
@@ -331,6 +332,33 @@ export async function memberApp(ctx) {
         check(I, 'the bar counts its comments in words, once, and the comments are under it in their thread', (await text(`[data-ui="item-view"] [data-ui="comments-link"]`)) === plural('web.social.comments', 1) && (await count(`[data-ui="item-view"] [data-count="comments"]`)) === 0 && (await until(`document.querySelector('#comments [data-ui="thread"]')?.textContent.includes('A comment of the check')`, 8000)), await text(`[data-ui="item-view"] [data-ui="item-bar"]`));
         await shot('member-item-1280');
 
+        // The bar's count follows the thread, without a reload: another's comment and its deletion arriving by the
+        // stream on a page that holds the item's activity, and the reader's own on each kind's page.
+        const said = () => text(`[data-ui="item-view"] [data-ui="comments-link"]`);
+        const counts = (n) => until(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')?.textContent.trim() === ${JSON.stringify(plural('web.social.comments', n))}`, 10000);
+        await js(`window.e2eNoReload = true`);
+        const another = await api('POST', `/content/${poll.object.id}/comments`, { body: 'Another comment of the check' }, author.token);
+        check(I, 'another’s comment arriving by the stream: the bar counts one more, without a reload', (await counts(2)) && (await js(`window.e2eNoReload === true`)), await said());
+        await api('DELETE', `/comments/${another.id}`, undefined, author.token);
+        check(I, 'and one less when it is deleted', (await counts(1)) && (await js(`window.e2eNoReload === true`)), await said());
+        for (const [path, kind, id] of [[`/posts/${article.id}`, 'post', article.id], [`/discussions/${discussion.id}`, 'discussion', discussion.id], [`/events/${event.id}`, 'event', event.id]]) {
+            await go(path);
+            await until(`document.querySelector('[data-ui="comment-box"] textarea') && document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')`, 8000);
+            const before = (await api('GET', `/content/${id}/social`, undefined, reader.token)).stats.comments;
+            await js(`window.e2eNoReload = true`);
+            const body = `The reader’s comment on the ${kind}`;
+            await js(`document.querySelector('[data-ui="comment-box"] textarea').value = ${JSON.stringify(body)}`);
+            await js(`document.querySelector('[data-ui="comment-box"]').requestSubmit()`);
+            check(I, `${kind}: commenting, the bar counts one more, without a reload`, (await counts(before + 1)) && (await js(`window.e2eNoReload === true`)), await said());
+            const mine = (await api('GET', `/content/${id}/comments`, undefined, reader.token)).items.find((c) => c.body === body);
+            await clickOn(`#comment-${mine.id} [data-ui="menu-trigger"]`);
+            await until(`document.querySelector('[data-ui="menu-item"][data-value="delete"]')`, 4000);
+            await clickOn('[data-ui="menu-item"][data-value="delete"]');
+            await until(ui('delete-confirm'), 6000);
+            await clickOn('[data-ui="delete-confirm"]');
+            check(I, `${kind}: deleting it, one less`, (await counts(before)) && (await js(`window.e2eNoReload === true`)), await said());
+        }
+
         // What isn't there.
         await go('/feed-posts/1');
         await until(ui('not-found'));
@@ -404,6 +432,6 @@ export async function memberApp(ctx) {
         await until(ui('feed-card'));
         await clearSession();
         await go('/');
-        check(S, 'signed out, the home is the guests’ again', await js(`!${ui('member-page')} && !!${ui('guest-home')}`), await js(`document.title`));
+        check(S, 'signed out, the home is the guests’ again', await js(`!${ui('member-page')} && !!(${ui('guest-home')} ?? ${ui('landing-intro')})`), await js(`document.title`));
     }
 }

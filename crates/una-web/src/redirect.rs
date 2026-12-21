@@ -43,6 +43,11 @@ enum Shows {
     Profile(&'static str),
 }
 
+/// Friendly links to UNA's pages that are una-rs pages too, answered as
+/// they are here: UNA's `/home` was its home page, which `/` shows here,
+/// and una-rs's landing is at /home.
+const OWN_PAGES: &[&str] = &["/home"];
+
 /// UNA's page URIs and what each showed.
 const PAGES: &[(&str, Shows)] = &[
     ("home", Shows::Page("/")),
@@ -170,6 +175,11 @@ fn asked<'a>(path: &'a str, query: Option<&str>) -> Option<Asked<'a>> {
             Some(_) => return None,
             None => (rest, None),
         };
+        // An address una-rs has a page of its own at (the landing at
+        // /home) is that page, not UNA's friendly link to its own.
+        if OWN_PAGES.contains(&path) {
+            return None;
+        }
         (page.to_owned(), None, name)
     };
     let (_, shows) = PAGES.iter().find(|(uri, _)| *uri == page)?;
@@ -411,6 +421,8 @@ mod tests {
         );
         assert_eq!(asked("/index.php", None), Some(Asked::Page("/")));
         assert_eq!(asked("/posts-home", None), Some(Asked::Page("/posts")));
+        assert_eq!(asked("/home", None), None);
+        assert_eq!(asked("/page.php", Some("i=home")), Some(Asked::Page("/")));
         assert_eq!(
             asked("/page.php", Some("i=persons-home")),
             Some(Asked::Page("/people"))

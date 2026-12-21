@@ -51,6 +51,7 @@ import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
 import { useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
+import { Dashboard } from './dashboard';
 import { NotFound } from '../pages/not-found';
 import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
@@ -141,6 +142,8 @@ const Search = lazy(patient(() => import('../search/screen').then((m) => ({ defa
 const ProfileHeader = lazy(patient(() => import('../profiles/header').then((m) => ({ default: m.ProfileHeader }))));
 const ProfileSection = lazy(patient(() => import('../profiles/sections').then((m) => ({ default: m.ProfileSection }))));
 const People = lazy(patient(() => import('../profiles/people').then((m) => ({ default: m.People }))));
+// A form una-rs describes (`layout.form`): a new post's, event's, album's… page (forms/form.tsx).
+const LayoutForm = lazy(patient(() => import('../forms/form').then((m) => ({ default: m.LayoutForm }))));
 
 /** The longest a page waits for what its first view needs; past it, it is drawn with their fallbacks. */
 const PREPARE_MS = 3000;
@@ -177,6 +180,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
             else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
+            else if (b.kind === 'layout.form' && main) wait.push(LayoutForm.preload());
             else if (b.kind === 'identity.profile' && main) {
                 // Never an older answer: the header asks itself when this one hasn't come. Kept (a view the stream
                 // checks once the header holds it): drawn from that, with no request.
@@ -578,7 +582,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return b;
     };
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
-    const home = props.page.uri === '/';
+    // `/` is whichever page the site gives members there (the dashboard, the feed or the landing): the home, named by
+    // who is signed in, with the account beside it. At its own address the page is only itself.
+    const home = location.pathname === '/';
     // A feed post's page is its activity, which the stream keeps current and may take away.
     const live = about?.block.kind === 'timeline.feed_post' && about.shown ? (about.block.data as Activity) : undefined;
     if (live) {
@@ -605,6 +611,8 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     });
     const hasHeaderCreate = () =>
         (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
+    // The section's tabs in the header stand for a block's own (the group browser's All and Yours).
+    const hasHeaderTabs = () => (header()?.tabs?.length ?? 0) > 0;
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
     const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
@@ -619,10 +627,16 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const headed = () =>
         !!about ||
         home ||
+        hasForm ||
         !!header()?.title_visible ||
         props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
     const side = blocksOf(props.page, true);
+    // A list that is the page's one block is where a member browses (searches, filters, creates); among others, as on
+    // Explore, it is a shelf of what it lists.
+    const browsing = blocksOf(props.page, false).length === 1;
     const hasSide = side.length > 0 || home;
+    // A form's page: the form draws the page's name as its heading.
+    const hasForm = !header() && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && !b.error && b.data != null);
     // A profile's page: the section its address names (`/people/12/about`) is shown in place of the timeline.
     const infoShown = props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'fields.profile_info' && !b.error));
     const person = (() => {
@@ -637,7 +651,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -751,6 +765,10 @@ function BlockView(props: {
     main: boolean;
     hasSide: boolean;
     hasHeaderCreate?: boolean;
+    hasHeaderTabs?: boolean;
+    browsing: boolean;
+    /** The page's name, which a form's page shows as the form's heading. */
+    heading?: string;
     item: string;
     shown: Shown | null;
     about: Shown | null;
@@ -773,11 +791,11 @@ function BlockView(props: {
             </Loading>
         );
     }
-    // The list of groups in a page's main column is where a member finds groups and their own.
-    if (b.kind === 'groups.list' && props.main) {
+    // The list of groups that is a page's one block is where a member finds groups and their own.
+    if (b.kind === 'groups.list' && props.main && props.browsing) {
         return (
             <Loading fallback={Stage3 ? <Stage3 block={{ kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact }} /> : null}>
-                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} hasHeaderCreate={props.hasHeaderCreate} />
+                <GroupBrowser block={{ kind: b.kind, title, data: b.data, endpoint: b.endpoint, design: b.design, full }} hasHeaderCreate={props.hasHeaderCreate} hasHeaderTabs={props.hasHeaderTabs} />
             </Loading>
         );
     }
@@ -797,7 +815,7 @@ function BlockView(props: {
         const shown = { kind: b.kind, title, data: b.data, design: b.design, endpoint: b.endpoint, full, compact };
         return (
             <Loading fallback={<Profiles block={shown} />}>
-                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main} compact={compact} design={b.design} />
+                <People title={title} endpoint={b.endpoint ?? null} data={b.data as Schemas['Page_ProfileRow']} search={props.main && props.browsing} compact={compact} design={b.design} />
             </Loading>
         );
     }
@@ -814,6 +832,14 @@ function BlockView(props: {
             </Show>
         );
     }
+    // A form in the main column; its own words for a site's page that puts one beside it.
+    if (b.kind === 'layout.form' && props.main) {
+        return (
+            <Loading fallback={<div class="layout-form-place" aria-busy="true" />}>
+                <LayoutForm form={b.data as Schemas['Form']} heading={title || props.heading} />
+            </Loading>
+        );
+    }
     if (b.kind in ITEM_BLOCKS) {
         return <Show when={props.shown}>{(shown) => <ItemView shown={shown()} activity={props.live && (activity(props.live.id) ?? props.live)} />}</Show>;
     }
@@ -825,6 +851,7 @@ function BlockView(props: {
             </div>
         );
     }
+    if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
     return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} basePath={location.pathname} /> : null;
 }

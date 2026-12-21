@@ -38,6 +38,7 @@
 .people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .people-page { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .people-search { margin: 0; }
+.people-search .ui-input { inline-size: 100%; }
 
 /* The editor, in the header's place. */
 .profile-editor { display: grid; gap: var(--space-1); min-inline-size: 0; }

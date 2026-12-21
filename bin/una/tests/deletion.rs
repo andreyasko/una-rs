@@ -89,8 +89,7 @@ async fn a_profile_that_owns_groups_stays(pool: PgPool) {
     let refused = app
         .delete(&format!("/api/v1/profiles/{org}"), &ana.auth)
         .await;
-    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
-    assert_eq!(refused.code(), Some("owns_groups"));
+    refused.assert_problem(StatusCode::CONFLICT, "owns_groups");
     assert!(
         refused.body["detail"].as_str().unwrap().contains('1'),
         "{}",

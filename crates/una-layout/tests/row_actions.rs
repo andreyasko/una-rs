@@ -495,7 +495,7 @@ async fn admins_compose_row_menus_in_studio(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &boss.auth,
-            json!({ "rail_menu": "profile_row", "bar_menu": "application", "account_menu": "account", "bar_items": 4, "layout": "rail" }),
+            json!({ "rail_menu": "profile_row", "bar_menu": "application", "account_menu": "account", "bar_items": 4 }),
         )
         .await;
     assert_eq!(

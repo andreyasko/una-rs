@@ -18,6 +18,7 @@ import { t } from '../app/i18n';
 import { badges } from '../app/live';
 import { problemText } from '../app/problems';
 import { me } from '../app/session';
+import { Icon } from '../frame/icon';
 import { useTitle } from '../frame/title';
 import { focusRow, Rows } from '../notifications/list';
 import { unreadIds } from '../notifications/logic';
@@ -68,16 +69,25 @@ function Page(): JSX.Element {
     const unread = () => badges().notifications ?? 0;
     return (
         <div class="page narrow" data-ui="notifications" ref={root}>
+            {/* The sections' header (member/page-header.tsx): icon and title, then the actions. */}
             <header class="page-head">
-                <h1>{t('page.notifications')}</h1>
-                <div class="actions">
-                    {/* aria-disabled, not disabled: a disabled button drops focus as the last one is read. */}
-                    <button type="button" class="button small" data-ui="notifications-read-all" aria-disabled={unread() > 0 ? undefined : 'true'} onClick={() => unread() > 0 && readAll()}>
-                        {t('web.notifications.read_all')}
-                    </button>
-                    <a class="button small" href="/settings/notifications" data-ui="notifications-settings-link">
-                        {t('web.notifications.settings')}
-                    </a>
+                <div class="page-head-row">
+                    <div class="page-head-lead">
+                        <span class="page-head-icon" aria-hidden="true">
+                            <Icon name="bell" />
+                        </span>
+                        <h1 class="page-head-title">{t('page.notifications')}</h1>
+                    </div>
+                    <div class="page-head-actions">
+                        {/* aria-disabled, not disabled: a disabled button drops focus as the last one is read. */}
+                        <button type="button" class="button small" data-ui="notifications-read-all" aria-disabled={unread() > 0 ? undefined : 'true'} onClick={() => unread() > 0 && readAll()}>
+                            <Icon name="circle-check" />
+                            <span class="page-head-label">{t('web.notifications.read_all')}</span>
+                        </button>
+                        <a class="button small icon" href="/settings/notifications" data-ui="notifications-settings-link" aria-label={t('web.notifications.settings')} title={t('web.notifications.settings')}>
+                            <Icon name="settings" />
+                        </a>
+                    </div>
                 </div>
             </header>
             <p class="visually-hidden" role="status" data-ui="notifications-status">
@@ -113,7 +123,8 @@ function Page(): JSX.Element {
                     </section>
                 </Match>
             </Switch>
-            <div ref={sentinel} aria-hidden="true" />
+            {/* Older rows load as this comes near; the site's footer steps aside until there are none (frame/footer.tsx). */}
+            <div ref={sentinel} aria-hidden="true" data-endless={phase() === 'ready' && held().more ? '' : undefined} />
             <Show when={phase() === 'ready' && held().more}>
                 <Show when={older() === 'failed'}>
                     <p class="form-error" role="alert">

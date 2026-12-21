@@ -312,7 +312,7 @@ from the catalog. What the app added:
   constructed style sheets, which no policy blocks (UI SDK's
   `styling-and-animation.md`, "Content Security Policy").
 - **Lazy on intent, not per route.** Controls in the frame (the account
-  menu, display settings) are plain look-alike buttons until pressed; a
+  menu, the footer's display tools) are plain look-alike buttons until pressed; a
   pointer over or focus starts the chunk loading, a press swaps in the real
   control already open. The confirm dialog loads with the first write that
   asks for it, toasts with the first toast.
@@ -447,8 +447,9 @@ select back on Choose once the role is given).
 Native selects and date inputs left, each with why (the native ones draw
 the same Lucide chevron through `controls.css`, `--select-chevron`):
 
-- The Display popover's language (`frame/display.tsx`): the frame's, not a
-  lazy route's, and UI SDK stays out of the first load.
+- Studio's Display popover's language (`frame/display.tsx`), a native
+  select in a popover; the site's pages choose the language from a menu
+  (`frame/display-tools.tsx`).
 - The showcase's native select (`showcase/sections/inputs.tsx`) is the
   native control shown beside the wrappers, on purpose.
 - `<input type="datetime-local">` (Studio accounts' suspension end, a

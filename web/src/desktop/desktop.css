@@ -42,4 +42,4 @@
 :root[data-window='item'] .search-button,
 :root[data-window='item'] .bell-button,
 :root[data-window='item'] .account-button { display: none; }
-:root[data-window='item'] .shell[data-layout='rail'] { grid-template-columns: minmax(0, 1fr); padding-block-end: 0; }
+:root[data-window='item'] .shell:is([data-layout='rail'], [data-phone-bar]) { grid-template-columns: minmax(0, 1fr); padding-block-end: 0; }

@@ -406,13 +406,7 @@ async fn values_that_break_a_rule_are_refused_and_nothing_is_kept(pool: PgPool) 
         ]),
     )
     .await;
-    assert_eq!(
-        reply.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        reply.body
-    );
-    assert_eq!(reply.code(), Some("invalid_input"));
+    reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
     assert_eq!(
         problems(&reply),
         pairs(&[
@@ -738,8 +732,7 @@ async fn no_two_profiles_share_a_unique_value(pool: PgPool) {
         ]),
     )
     .await;
-    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
-    assert_eq!(reply.code(), Some("field_value_taken"));
+    reply.assert_problem(StatusCode::CONFLICT, "field_value_taken");
     assert_eq!(
         problems(&reply),
         pairs(&[("fields.badge", "taken"), ("fields.member_no", "taken")])
@@ -949,8 +942,7 @@ async fn owners_choose_who_sees_a_value_where_the_field_lets_them(pool: PgPool) 
         json!([{ "field": "city", "audience": "private" }]),
     )
     .await;
-    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
-    assert_eq!(reply.code(), Some("permission_denied"));
+    reply.assert_problem(StatusCode::FORBIDDEN, "permission_denied");
     let reply = edit(
         &app,
         &ana,
@@ -970,8 +962,7 @@ async fn only_the_owner_and_staff_write_a_profiles_fields(pool: PgPool) {
     let gender = json!([{ "field": "gender", "value": { "type": "select", "value": "2" } }]);
 
     let reply = edit(&app, &bob, ana.profile_id, gender.clone()).await;
-    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
-    assert_eq!(reply.code(), Some("permission_denied"));
+    reply.assert_problem(StatusCode::FORBIDDEN, "permission_denied");
     let reply = edit(
         &app,
         &bob,

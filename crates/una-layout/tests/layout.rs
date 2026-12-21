@@ -109,8 +109,8 @@ async fn pages_come_with_their_data(pool: PgPool) {
         .await;
     assert_eq!(said.status, StatusCode::CREATED);
 
-    // Guests get the splash on the home page; members get its blocks.
-    let home = resolve(&app, &ana.auth, "/").await;
+    // The feed members had at `/`: the composer, their feed, what's hot and the discussions.
+    let home = resolve(&app, &ana.auth, "/feed").await;
     assert_eq!(home.status, StatusCode::OK, "{}", home.body);
     assert_eq!(home.body["layout"], "sidebar_right");
     assert_eq!(
@@ -164,7 +164,7 @@ async fn pages_come_with_their_data(pool: PgPool) {
         .set_enabled(app.state().db(), "discussions", false)
         .await
         .unwrap();
-    let home = resolve(&app, &ana.auth, "/").await.body;
+    let home = resolve(&app, &ana.auth, "/feed").await.body;
     assert_eq!(
         blocks(&home),
         [
@@ -804,7 +804,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 65);
+    assert_eq!(pages.as_array().unwrap().len(), 79);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1343,50 +1343,155 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+/// `/` is a page per audience, as Vercel's and Expo's root: guests the
+/// landing at /home, members their dashboard, each at its own address too.
+/// A member opening /home sees the landing with a way to their dashboard
+/// where guests have the sign-in form.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn guests_get_the_splash_on_the_home_page(pool: PgPool) {
+async fn the_root_is_a_page_per_audience(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
     let home = resolve(&app, &Auth::None, "/").await.body;
-    assert_eq!(home["splash"]["title"], "Connect. Share. Create.");
-    assert_eq!(home["splash"]["sign_in"], true);
+    assert_eq!(home["uri"], "/home");
+    assert!(home["splash"].is_null(), "no splash on the web by default");
+    assert_eq!(blocks(&home), ["main/layout.intro", "side/layout.form"]);
+    let intro = &block(&home, "layout.intro")["data"];
+    assert_eq!(intro["title"], "Connect. Share. Create.");
+    assert_eq!(intro["illustration"], true);
+    assert_eq!(intro["signed_in"], false);
+    assert_eq!(
+        intro["translations"]["ru"]["title"],
+        "Общайтесь. Делитесь. Создавайте."
+    );
+    assert_eq!(
+        block(&home, "layout.form")["data"]["name"],
+        "identity.login"
+    );
+    assert_eq!(resolve(&app, &Auth::None, "/home").await.body, home);
+
+    let mine = resolve(&app, &ana.auth, "/").await.body;
+    assert_eq!(mine["uri"], "/dashboard");
+    assert_eq!(blocks(&mine), ["main/identity.dashboard"]);
+    let landing = resolve(&app, &ana.auth, "/home").await.body;
+    assert_eq!(blocks(&landing), ["main/layout.intro"]);
+    assert_eq!(block(&landing, "layout.intro")["data"]["signed_in"], true);
+    assert_eq!(
+        blocks(&resolve(&app, &ana.auth, "/feed").await.body)[0],
+        "main/timeline.post"
+    );
+
+    // Signed in but not yet a member (the email isn't confirmed): the
+    // dashboard is members' only, so `/` is the landing, not a 404.
+    let joined = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            json!({
+                "email": "newcomer@example.com",
+                "password": "a long passphrase",
+                "display_name": "Newcomer",
+                "handle": "newcomer",
+                "client": "native",
+            }),
+        )
+        .await;
+    assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
+    let newcomer = Auth::Bearer(joined.body["session"]["token"].as_str().unwrap().to_owned());
+    let theirs = resolve(&app, &newcomer, "/").await;
+    assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.body);
+    assert_eq!(theirs.body["uri"], "/home");
+    assert_eq!(
+        block(&theirs.body, "layout.intro")["data"]["signed_in"],
+        true
+    );
+
+    // Studio names each audience's page; it must be one there is.
+    let boss = admin(&app).await;
+    let mut nav = app
+        .get("/api/v1/admin/settings/navigation", &boss.auth)
+        .await
+        .body["value"]
+        .clone();
+    nav["member_home"] = json!("/feed");
+    let saved = app
+        .put("/api/v1/admin/settings/navigation", &boss.auth, nav.clone())
+        .await;
+    assert!(saved.status.is_success(), "{}", saved.body);
+    app.sync().await;
+    assert_eq!(resolve(&app, &ana.auth, "/").await.body["uri"], "/feed");
+    for (path, code) in [
+        ("/nowhere", "unknown_page"),
+        ("/", "invalid_path"),
+        ("/people/{id}", "invalid_path"),
+    ] {
+        let mut bad = nav.clone();
+        bad["guest_home"] = json!(path);
+        let refused = app
+            .put("/api/v1/admin/settings/navigation", &boss.auth, bad)
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+        assert_eq!(
+            refused.body["errors"][0]["field"], "guest_home",
+            "{}",
+            refused.body
+        );
+        assert_eq!(refused.body["errors"][0]["code"], code, "{}", refused.body);
+    }
+    let denied = app
+        .put("/api/v1/admin/settings/navigation", &ana.auth, nav)
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+}
+
+/// The splash is a stage before the home page, as UNA's: on in the apps,
+/// off on the web unless a site turns it on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_splash_shows_before_the_home_page_where_it_is_on(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
+    assert_eq!(native["splash"]["title"], "Connect. Share. Create.");
+    assert_eq!(native["splash"]["sign_in"], true);
     // Behind the splash only the home page's sign-in form, which it shows, rounded on every screen as UNA's.
     assert_eq!(
-        blocks(&home),
-        ["main/layout.form"],
+        blocks(&native),
+        ["side/layout.form"],
         "only the sign-in form behind the splash"
     );
-    let form = block(&home, "layout.form");
+    let form = block(&native, "layout.form");
     assert_eq!(form["data"]["name"], "identity.login");
     assert_eq!(
         form["design"]["rounded_on"],
         json!(["phone", "tablet", "desktop"])
     );
-    let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
-    assert!(native["splash"].is_object());
-    // Members get the home page; other pages never have a splash.
-    let mine = resolve(&app, &ana.auth, "/").await.body;
+    // Members get their home page; other pages never have a splash.
+    let mine = resolve(&app, &ana.auth, "/&platform=native").await.body;
     assert!(mine["splash"].is_null());
     assert!(!blocks(&mine).is_empty());
     assert!(resolve(&app, &Auth::None, "/explore").await.body["splash"].is_null());
+    assert!(
+        resolve(&app, &Auth::None, "/home&platform=native")
+            .await
+            .body["splash"]
+            .is_null(),
+        "only `/` has the splash"
+    );
 
-    // Admins edit it as settings; off on the web leaves the apps' on.
+    // Admins edit it as settings; on for the web too, guests get it there.
     let boss = admin(&app).await;
     let saved = app
         .put(
             "/api/v1/admin/settings/splash",
             &boss.auth,
-            json!({ "web": false, "title": "Hello", "translations": { "de": { "title": "Hallo", "slogan": "" } } }),
+            json!({ "web": true, "title": "Hello", "translations": { "de": { "title": "Hallo", "slogan": "" } } }),
         )
         .await;
     assert!(saved.status.is_success(), "{}", saved.body);
     app.sync().await;
     let web = resolve(&app, &Auth::None, "/").await.body;
-    assert!(web["splash"].is_null());
-    assert!(!blocks(&web).is_empty());
-    let native = resolve(&app, &Auth::None, "/&platform=native").await.body;
-    assert_eq!(native["splash"]["title"], "Hello");
-    assert_eq!(native["splash"]["translations"]["de"]["title"], "Hallo");
+    assert_eq!(web["splash"]["title"], "Hello");
+    assert_eq!(web["splash"]["translations"]["de"]["title"], "Hallo");
+    assert_eq!(blocks(&web), ["side/layout.form"]);
     let bad = app
         .put(
             "/api/v1/admin/settings/splash",
@@ -1403,6 +1508,45 @@ async fn guests_get_the_splash_on_the_home_page(pool: PgPool) {
         )
         .await;
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
+}
+
+/// An intro's words are checked when its page is saved.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn intro_blocks_check_their_words(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
+    let id = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["uri"] == "/home")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/v1/admin/layout/pages/{id}");
+    let mut page = app.get(&path, &boss.auth).await.body;
+    page["blocks"][0]["params"] =
+        json!({ "title": "Hi {site_title}", "slogan": "", "illustration": false });
+    let saved = app.put(&path, &boss.auth, page.clone()).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let resolved = resolve(&app, &Auth::None, "/home").await.body;
+    let intro = &block(&resolved, "layout.intro")["data"];
+    let title = intro["title"].as_str().unwrap();
+    assert!(title.starts_with("Hi ") && !title.contains('{'), "{title}");
+    assert_eq!(intro["illustration"], false);
+    for params in [
+        json!({ "title": " " }),
+        json!({ "title": "x".repeat(121) }),
+        json!({ "title": "x", "slogan": "x".repeat(301) }),
+        json!({ "title": "x", "translations": { "not a locale": { "title": "x" } } }),
+        json!({ "title": "x", "html": "<b>x</b>" }),
+    ] {
+        page["blocks"][0]["params"] = params.clone();
+        let bad = app.put(&path, &boss.auth, page.clone()).await;
+        assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{params}");
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -2339,7 +2483,7 @@ async fn nothing_leads_to_sign_up_while_registration_is_closed(pool: PgPool) {
     };
     assert!(actions(&account).iter().any(|a| a == "sign_up"));
     assert_eq!(
-        resolve(&app, &Auth::None, "/").await.body["splash"]["sign_up"],
+        resolve(&app, &Auth::None, "/&platform=native").await.body["splash"]["sign_up"],
         true
     );
 
@@ -2367,7 +2511,9 @@ async fn nothing_leads_to_sign_up_while_registration_is_closed(pool: PgPool) {
     assert!(!actions(&account).iter().any(|a| a == "sign_up"));
     assert!(actions(&account).iter().any(|a| a == "sign_in"));
     // Nor the splash; its sign-in form block's line is gone with the form's.
-    let home = resolve(&app, &Auth::None, "/?fresh=1").await.body;
+    let home = resolve(&app, &Auth::None, "/?fresh=1&platform=native")
+        .await
+        .body;
     assert_eq!(home["splash"]["sign_up"], false, "{}", home["splash"]);
     assert!(block(&home, "layout.form")["data"]["switch"].is_null());
     // Sign-up's own line back to sign-in stays.
@@ -2908,18 +3054,21 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
 async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
     let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(item_labels(&nav["rail"])[..2], ["Home", "People"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
 
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(
-        item_labels(&nav["rail"])[..3],
-        ["Home", "Messages", "People"]
+        item_labels(&nav["rail"])[..4],
+        ["Home", "Feed", "Messages", "People"]
     );
-    assert_eq!(item_labels(&nav["bar"]), ["Home", "Messages", "About"]);
+    assert_eq!(
+        item_labels(&nav["bar"]),
+        ["Home", "Feed", "Messages", "About"]
+    );
     for menu in ["rail", "bar"] {
-        let item = &nav[menu]["items"][1];
+        let item = &nav[menu]["items"][2];
         assert_eq!(item["label_key"], "menu.messages", "{item}");
         assert_eq!(item["icon"], "message-circle", "{item}");
         assert_eq!(
@@ -2943,19 +3092,149 @@ fn item_labels(menu: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A guest meets a website: the top bar's content keeps to a 1280 px
+/// column in the middle, while members' bar spans the window as an app's.
+/// Studio can change either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_header_width_is_answered_for_each_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["header_width"], "contained");
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["header_width"], "full");
+
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_header": "contained", "guest_header": "full" }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    app.sync().await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["header_width"], "contained");
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["header_width"], "full");
+
+    let wrong = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "guest_header": "wide" }),
+        )
+        .await;
+    assert_eq!(
+        wrong.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        wrong.body
+    );
+}
+
+/// The footer is UNA's `sys_footer` under every page: the menu the
+/// `navigation` settings name, answered for the viewer beside the rest of
+/// the navigation, and how much of it each audience sees (guests the full
+/// footer, members a quiet line), which Studio can change or turn off.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_footer_is_answered_for_each_audience(pool: PgPool) {
+    let app = app(&pool).await;
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["footer"]["name"], "footer");
+    // One language served: no switcher.
+    assert_eq!(
+        item_labels(&nav["footer"]),
+        ["About", "Terms", "Privacy", "Copyright", "Powered by UNA"]
+    );
+    assert_eq!(
+        nav["footer"]["items"][3]["target"],
+        json!({ "type": "copyright" })
+    );
+    assert_eq!(nav["footer"]["items"][3]["owner"], "UNA");
+    assert_eq!(nav["footer_style"], "full");
+
+    let ana = app.member("ana").await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(
+        item_labels(&nav["footer"])[..3],
+        ["About", "Terms", "Privacy"]
+    );
+    assert_eq!(nav["footer_style"], "compact");
+
+    // Members' turned off, guests' made quiet.
+    let boss = admin(&app).await;
+    let saved = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_footer": "none", "guest_footer": "compact" }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    app.sync().await;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    assert_eq!(nav["footer_style"], "none");
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["footer_style"], "compact");
+    assert_eq!(nav["rail"]["name"], "visitor");
+
+    // A footer menu that isn't there can't be named; a style that isn't
+    // one is refused.
+    let typo = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "footer_menu": "fotter" }),
+        )
+        .await;
+    assert_eq!(
+        typo.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        typo.body
+    );
+    assert_eq!(typo.body["errors"][0]["field"], "footer_menu");
+    let odd = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "member_footer": "huge" }),
+        )
+        .await;
+    assert_eq!(odd.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", odd.body);
+    // Members can't change it.
+    let refused = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &ana.auth,
+            json!({ "member_footer": "full" }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+}
+
 /// The frame's navigation is three menus the `navigation` settings name,
 /// each answered for the viewer, with UNA's application menu in the phone
-/// bar, and counts where an item's target carries one.
+/// bar, and counts where an item's target carries one. Members and guests
+/// have a main menu and a layout per screen size each, as UNA's Designer
+/// sets a page type and a header menu for visitors and for members.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_navigation_follows_its_settings(pool: PgPool) {
     let app = app(&pool).await;
     let guest = app.get("/api/v1/layout/navigation", &Auth::None).await;
     assert_eq!(guest.status, StatusCode::OK, "{}", guest.body);
     let nav = guest.body;
-    assert_eq!(nav["layout"], "rail");
+    // Guests: UNA's visitors' site menu, in the top bar on every screen.
+    assert_eq!(nav["layout"], "top");
+    assert_eq!(
+        nav["arrangement"],
+        json!({ "desktop": "horizontal", "tablet": "horizontal", "phone": "horizontal", "phone_bar": false })
+    );
     assert_eq!(nav["bar_items"], 4);
-    assert_eq!(nav["rail"]["name"], "main");
-    assert_eq!(item_labels(&nav["rail"])[..3], ["Home", "People", "Posts"]);
+    assert_eq!(nav["rail"]["name"], "visitor");
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
     // UNA's sys_application: Home and About; More is the client's.
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
@@ -2966,6 +3245,15 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
 
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
+    // Members: the site menu in a sidebar, a drawer on phones, and the phone bar.
+    assert_eq!(nav["layout"], "rail");
+    assert_eq!(
+        nav["arrangement"],
+        json!({ "desktop": "vertical", "tablet": "vertical", "phone": "vertical", "phone_bar": true })
+    );
+    assert_eq!(nav["rail"]["name"], "main");
+    let main = item_labels(&nav["rail"]);
+    assert!(main.iter().any(|l| l == "People"), "{main:?}");
     let account = nav["account"]["items"].as_array().unwrap();
     let notifications = account
         .iter()
@@ -3038,7 +3326,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         ])
     );
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(nav["rail"]["name"], "main");
+    assert_eq!(nav["rail"]["name"], "visitor");
 
     // A bar menu deleted since it was named shows the rail's items, and
     // the rest of the group still changes with its name kept.
@@ -3066,12 +3354,21 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &boss.auth,
-            json!({ "bar_menu": "spare", "bar_items": 3, "layout": "top" }),
+            json!({
+                "bar_menu": "spare",
+                "bar_items": 3,
+                "guest_menu": "main",
+                "member": { "desktop": "horizontal", "tablet": "vertical", "phone": "horizontal", "phone_bar": false },
+            }),
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
-    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(nav["layout"], "top");
+    assert_eq!(nav["arrangement"]["tablet"], "vertical");
+    assert_eq!(nav["arrangement"]["phone_bar"], false);
+    let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
+    assert_eq!(nav["rail"]["name"], "main");
     assert_eq!(nav["bar_items"], 3);
     assert_eq!(nav["bar"]["name"], "main");
     assert_eq!(item_labels(&nav["bar"]), item_labels(&nav["rail"]));
@@ -3091,8 +3388,9 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .await
         .unwrap();
     app.sync().await;
+    // The PUT left the guests' menu at its default: the bar falls back to it.
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(nav["bar"]["name"], "main");
+    assert_eq!(nav["bar"]["name"], "visitor");
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "Activity", "Chats"]);
@@ -3110,7 +3408,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &boss.auth,
-            json!({ "rail_menu": "Main menu", "bar_items": 9 }),
+            json!({ "rail_menu": "Main menu", "guest_menu": "", "bar_items": 9 }),
         )
         .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
@@ -3120,7 +3418,17 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
         .iter()
         .map(|e| e["field"].as_str().unwrap())
         .collect();
-    assert_eq!(fields, ["rail_menu", "bar_items"]);
+    assert_eq!(fields, ["rail_menu", "guest_menu", "bar_items"]);
+
+    // A layout names a way for each screen size.
+    let bad = app
+        .put(
+            "/api/v1/admin/settings/navigation",
+            &boss.auth,
+            json!({ "guest": { "desktop": "diagonal", "tablet": "vertical", "phone": "vertical", "phone_bar": true } }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
 
     // Members and guests change nothing.
     for who in [&ana.auth, &Auth::None] {
@@ -3128,7 +3436,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
             .put(
                 "/api/v1/admin/settings/navigation",
                 who,
-                json!({ "layout": "rail" }),
+                json!({ "guest_menu": "main" }),
             )
             .await;
         assert!(
@@ -3178,7 +3486,7 @@ async fn the_navigation_is_the_structure_parts(pool: PgPool) {
         .put(
             "/api/v1/admin/settings/navigation",
             &builder.auth,
-            json!({ "layout": "top" }),
+            json!({ "guest_menu": "main" }),
         )
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);

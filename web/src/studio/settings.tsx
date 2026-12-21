@@ -32,6 +32,7 @@ import { load, ProblemNote, Waiting } from './load';
 import { Revisions } from './revisions';
 import { aboutOf, fieldsOf, titleOf } from './words';
 import { SchemaForm, type Json, type JsonSchema } from './schema-form';
+import { NavArrangementEditor } from './nav-arrangement';
 import { useUnsaved } from './unsaved';
 import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
@@ -164,21 +165,19 @@ export function Settings(props: { group?: string }): JSX.Element {
         </Waiting>
     );
 
-    const tabs = () => [
-        { value: 'settings', label: t('web.studio.settings.tab_settings'), panel: settingsPanel },
-        ...(may(me(), 'listConfigRevisions')
-            ? [
-                  {
-                      value: 'revisions',
-                      label: t('web.studio.settings.tab_revisions'),
-                      panel: () => <Revisions refreshToken={revRefresh()} onApplied={() => void groups.reload()} />,
-                  },
-              ]
-            : []),
-    ];
+    // The tabs are made once and kept: `me()` is asked again after a confirmation, and new tab objects would draw the
+    // open group's form again, losing what was typed and the error una-rs answered for it.
+    const settingsTab = { value: 'settings', label: t('web.studio.settings.tab_settings'), panel: settingsPanel };
+    const revisionsTab = {
+        value: 'revisions',
+        label: t('web.studio.settings.tab_revisions'),
+        panel: () => <Revisions refreshToken={revRefresh()} onApplied={() => void groups.reload()} />,
+    };
+    const showsRevisions = createMemo(() => may(me(), 'listConfigRevisions'));
+    const tabs = createMemo(() => (showsRevisions() ? [settingsTab, revisionsTab] : [settingsTab]));
 
     return (
-        <Show when={tabs().length > 1} fallback={settingsPanel()}>
+        <Show when={showsRevisions()} fallback={settingsPanel()}>
             <Tabs label={t('web.studio.area.settings')} tabs={tabs()} value={tab()} onChange={setTab} />
         </Show>
     );
@@ -253,6 +252,14 @@ function GroupForm(props: {
         setGeneration(generation() + 1);
     };
     const undo = () => restart(stored());
+    // The navigation's layouts per audience and screen are a grid of their own (nav-arrangement.tsx), not fieldsets.
+    const arranged = () => props.group.key === 'navigation';
+    const formSchema = (): JsonSchema => {
+        const schema = (props.group.schema ?? {}) as JsonSchema;
+        if (!arranged() || !schema.properties) return schema;
+        const { member: _m, guest: _g, member_footer: _mf, guest_footer: _gf, member_header: _mh, guest_header: _gh, member_home: _mo, guest_home: _go, ...rest } = schema.properties;
+        return { ...schema, properties: rest };
+    };
     const stageDraft = async (form: FormData) => {
         if (busy() || !changed()) return;
         const title = String(form.get('title') ?? '').trim();
@@ -297,8 +304,11 @@ function GroupForm(props: {
             </Show>
             <form class="stack" onSubmit={save} novalidate>
                 <For each={[generation()]}>
-                    {() => <SchemaForm group={props.group.key} schema={(props.group.schema ?? {}) as JsonSchema} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
+                    {() => <SchemaForm group={props.group.key} schema={formSchema()} value={draft()} onChange={setDraft} errors={errors()} onLocal={setLocal} locked={(name) => localeOnly() && !SITE_BY_APPEARANCE.has(name)} />}
                 </For>
+                <Show when={arranged()}>
+                    <NavArrangementEditor value={draft()} onChange={setDraft} />
+                </Show>
                 <ProblemNote error={error()} ui="settings-error" />
                 <div class="actions start sticky-actions">
                     <button type="submit" class="button primary" aria-disabled={busy() || !changed() ? 'true' : undefined} data-ui="settings-save">

@@ -23,6 +23,8 @@ use una_kernel::ProfileTypes;
 /// The app's registry (`web/src/blocks/registry.ts`) names the same.
 pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("layout.text", "text"),
+    ("layout.intro", "intro"),
+    ("layout.form", "form"),
     (SPLASH, "splash"),
     ("posts.view", "post"),
     ("posts.list", "post_list"),
@@ -66,9 +68,17 @@ pub(crate) const SUBJECTS: &[&str] = &[
 ];
 
 /// Renderers that draw the page's own `<h1>` (the thing it is about, or the
-/// splash). A page with none of them has its first block title as the `<h1>`.
-pub(crate) const OWN_HEADING: &[&str] =
-    &["splash", "post", "discussion", "profile", "group", "media"];
+/// splash or a landing's intro). A page with none of them has its first
+/// block title as the `<h1>`.
+pub(crate) const OWN_HEADING: &[&str] = &[
+    "splash",
+    "intro",
+    "post",
+    "discussion",
+    "profile",
+    "group",
+    "media",
+];
 
 /// Every template, by name: the blocks' and what they share.
 pub(crate) const TEMPLATES: &[(&str, &str)] = &[
@@ -110,6 +120,8 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
     ("feed", include_str!("../../templates/blocks/feed.html")),
     ("group", include_str!("../../templates/blocks/group.html")),
     ("media", include_str!("../../templates/blocks/media.html")),
+    ("form", include_str!("../../templates/blocks/form.html")),
+    ("intro", include_str!("../../templates/blocks/intro.html")),
     (
         "media_list",
         include_str!("../../templates/blocks/media_list.html"),
@@ -149,11 +161,46 @@ pub(crate) type Translate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FrameLayout {
     pub(crate) nav_layout: &'static str,
+    /// How guests' navigation runs on desktops, tablets and phones
+    /// (`vertical` or `horizontal`), and whether phones have the bar at the
+    /// bottom: the first frame lays itself out as the app will.
+    pub(crate) nav: [&'static str; 3],
+    pub(crate) phone_bar: bool,
+    /// How far the top bar's content spreads for guests (`full`, or
+    /// `contained` in a 1280 px column), as the app's bar draws it.
+    pub(crate) header_width: &'static str,
     pub(crate) layout: &'static str,
     pub(crate) width: &'static str,
     pub(crate) sticky: &'static str,
     pub(crate) pad_hidden: String,
     pub(crate) gap_hidden: String,
+}
+
+/// The site's footer under a guest's page (UNA's `sys_footer`), as the
+/// app's frame draws it (`web/src/frame/footer.tsx`): `None` when guests
+/// see none.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterView {
+    /// `full` or `compact`.
+    pub(crate) style: &'static str,
+    pub(crate) label: String,
+    pub(crate) links: Vec<FooterLinkView>,
+    pub(crate) copyright: Option<String>,
+    /// The names of the theme and accessibility tools, drawn as the app
+    /// draws them (`web/src/frame/footer.tsx`); their menus need the app.
+    pub(crate) theme: String,
+    pub(crate) accessibility: String,
+    pub(crate) powered_by: Option<String>,
+}
+
+/// A footer item: a link, or words when `href` is `None`.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FooterLinkView {
+    pub(crate) label: String,
+    pub(crate) href: Option<String>,
+    pub(crate) external: bool,
+    /// The screens it is hidden on, space-separated (`data-hidden-on`).
+    pub(crate) hidden_on: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -255,6 +302,10 @@ impl Renderer {
         env.add_function("item_href", |kind: JValue, id: JValue| {
             item_href(&text(&kind), &text(&id))
         });
+        let words = translate.clone();
+        env.add_function("notice", move |n: JValue| {
+            minijinja::Value::from_safe_string(notice(&n, &*words))
+        });
         env.add_function("media_src", |m: JValue, size: &str| media_src(&m, size));
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
@@ -293,17 +344,20 @@ impl Renderer {
         )?)
     }
 
-    /// The page's markup: the frame's place around the blocks' HTML.
+    /// The page's markup: the frame's place around the blocks' HTML, and
+    /// the footer under it.
     pub(crate) fn frame(
         &self,
         site_name: &str,
         frame: &FrameLayout,
+        footer: Option<&FooterView>,
         blocks_html: &str,
     ) -> anyhow::Result<String> {
         let template = self.env.get_template("frame.html")?;
         Ok(template.render(minijinja::context! {
             site_name => site_name,
             frame => JValue::from(minijinja::value::Serde(frame)),
+            footer => footer.map(|f| JValue::from(minijinja::value::Serde(f))),
             blocks_html => JValue::from_safe_string(blocks_html.to_owned()),
         })?)
     }
@@ -314,6 +368,42 @@ impl Renderer {
         Ok(template
             .render(minijinja::context! { meta => JValue::from(minijinja::value::Serde(meta)) })?)
     }
+}
+
+/// Where the web app has a page another client names otherwise: NEO's
+/// `/register` and `/login` are its `/sign-up` and `/sign-in`. The twin of
+/// `webPath` in web/src/blocks/form.tsx.
+pub(crate) fn web_path(path: &str) -> &str {
+    match path {
+        "/register" => "/sign-up",
+        "/login" => "/sign-in",
+        other => other,
+    }
+}
+
+/// A form's notice (`FormNotice`) as HTML: its words with each `{name}`
+/// a link to the page it names, every part escaped.
+fn notice(n: &JValue, words: &(dyn Fn(&str) -> Option<String> + Send + Sync)) -> String {
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let attr = |v: &JValue, name: &str| text(&v.get_attr(name).unwrap_or_default());
+    let key = attr(n, "key");
+    let mut html = escape(&words(&key).unwrap_or(key));
+    let links = n.get_attr("links").unwrap_or_default();
+    for link in links.try_iter().into_iter().flatten() {
+        let label = attr(&link, "label_key");
+        let anchor = format!(
+            "<a href=\"{}\">{}</a>",
+            escape(web_path(&attr(&link, "path"))),
+            escape(&words(&label).unwrap_or(label)),
+        );
+        html = html.replace(&format!("{{{}}}", escape(&attr(&link, "name"))), &anchor);
+    }
+    html
 }
 
 fn text(value: &JValue) -> String {

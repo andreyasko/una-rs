@@ -68,8 +68,8 @@ navigate('/')` would draw a guest's view of `/settings/data` for that frame
 (a guest's page for an address the layout doesn't know is loaded from the
 server again, `fromServer`); the whole run's check of that step failed once
 with transitions there, and passed alone. Rather than audit every caller,
-`navigate()` called by code (a palette's choice, a new group's page, a
-sign-in's way back) is the plain swap, and only a link followed and Back or
+`navigate()` called by code (a palette's choice, a new group's page, the
+item a layout form made, an item menu's Edit, a sign-in's way back) is the plain swap, and only a link followed and Back or
 Forward animate: neither carries anything changed with it.
 
 **One at a time.** A swap while a transition runs ends that one at once
@@ -132,7 +132,7 @@ first gives the page asked for from the server its crossfade too.
 | Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
 |---|---|---|
 | `forward` / `back` | No blanket root shift: the page crossfades calmly in place (`--dur`, 200 ms) while dedicated shared-element morphs (`vt-face`/`vt-name` for person row → profile, `vt-media`/`vt-title`/`vt-who` for feed card → item, `vt-media` for image → viewer) carry the spatial continuity. | Drill-in links (card → item, row → profile), Back, Forward. |
-| `section forward` / `section back` (and `vertical`) | The persistent navigator and its surrounding header/side card stay pinned (`data-vt-active`) with its active indicator gliding in sync, while the swapped content crossfades calmly in place with no lateral or vertical shift. | Horizontal and vertical route navigators (`data-vt-nav`: profile/group tabs, discussions categories, `.rail`, `.sections`, `.tabbar`, User Settings, Studio, `/ui`, group/search filter chips), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
+| `section forward` / `section back` (and `vertical`) | The persistent navigator and its surrounding header/side card stay pinned (`data-vt-active`) with its active indicator gliding in sync, while the swapped content crossfades calmly in place with no lateral or vertical shift. The sidebar (`.rail`) and the phone drawer have no gliding mark: their chosen row's fill crossfades in place over 200 ms (`data-vt-indicator="none"`, `/ui/tabs`'s "Crossfade, no slide"; the owner's choice of 17 December, as a mark gliding the length of a long menu drew the eye away from the page). | Horizontal and vertical route navigators (`data-vt-nav`: profile/group tabs, discussions categories, `.rail`, `.sections`, `.tabbar`, User Settings, Studio, `/ui`, group/search filter chips), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
 | `same` | A calm crossfade in place. | `.brand` or a peer nav link when no item in that nav was active (e.g. leaving `/settings` via `.rail`), the picture viewer, marking every notification read. |
 | `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
 
@@ -279,6 +279,17 @@ redrawn as one `same` transition with the notice named `vt-standing` on
 the side that has it, so it fades and slides up as it leaves (or in as it
 comes) while the page under it moves to its place
 ([web-frame.md](web-frame.md), "Standing").
+
+### The drawer and the frame's layout
+
+Left out, on purpose (14 December). The phone's navigation drawer
+(`frame/drawer.tsx`) is a dialog, as More's sheet is: it slides in from the
+start edge with its own CSS transition, which reduced motion turns off,
+and the page behind it doesn't change, so there is nothing to morph. An
+item followed from it is a route change like any other and gets the route
+change's crossfade. The frame changing between the sidebar and the top bar
+happens when the window crosses a breakpoint or the site's settings change,
+not because the viewer did something on the page, so it is drawn at once.
 
 ## Names
 

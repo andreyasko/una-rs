@@ -39,7 +39,10 @@ pub mod terms;
 pub use audit::{AuditSettings, PruneAudit, Record, Subject};
 pub use elevation::{Elevation, ElevationSettings, Reader};
 pub use studio::*;
-pub use terms::{PeriodUnit, Prolonged, Term, check_sellable, prolong_profile_role_in};
+pub use terms::{
+    PeriodUnit, Prolonged, Term, check_sellable, hold_profile_role_until_in,
+    prolong_profile_role_in,
+};
 
 const CHANGE_TOPIC: &str = "acl";
 

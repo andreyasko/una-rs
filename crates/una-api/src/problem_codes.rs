@@ -162,6 +162,8 @@ pub const PROBLEM_CODES: &[&str] = &[
     "standard_field_list",
     "storage_full",
     "studio_permission",
+    "subscribed",
+    "subscription_ended",
     "system_page",
     "system_page_path",
     "talk_too_large",

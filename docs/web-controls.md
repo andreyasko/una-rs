@@ -17,12 +17,12 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button floating` | Orthogonal **floating surface** for overlay chrome above scrolling content or media (FABs, media overlays, sticky pills). Composes with `primary`, `danger`, `ghost`, `icon`, and sizes; never mix next to flat controls inside in-flow cards. |
 | `floating-bar` | Shared floating glass capsule grouping sibling overlay controls so they share one continuous backdrop without mixed glass/non-glass neighbors. |
 | `button-group` | Joined `.button` segments on one continuous resting surface (`--btn-group-bg`, accent, primary, or `floating`), short centered `1 px` hairline dividers (`16 px` small, `20 px` regular, `12 px` mini), square inner corners, and transparent disabled segments (`0.4` opacity on the label/glyph, no split box). |
-| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 60 px tall (44 px with none); `compact` (`@media (pointer: fine)`) steps down 4 px to 24 / 32 / 40 / 48 / 56 px. |
+| `mini` / `small` / `large` / `xlarge` | 28 / 36 / 52 / 64 px tall (44 px with none); `compact` (`@media (pointer: fine)`) takes UNA's compact steps, 24 / 32 / 44 / 52 px (36 px with none). |
 | `icon` | Round (a pill as wide as it is tall), an icon alone. Needs a name: `aria-label` (or words in a `visually-hidden` span). |
 | `pill` | Fully rounded ends. The top bar's buttons (search, Sign in, the account) are pills without it (`.bar .button`), as UNA's and NEO's header. |
 | `chip` | On a `<span>`, a static label: NEO's badge, 28 px (`--control-xs`), 8 px corners, 14 px 500 on `--surface-2`. With `button` (`button chip`), a filter or toggle: a 36 px pill (`--control-sm`) on the secondary fill (ink 8%, 12% hovered, 16% pressed). Square corners mark a label, a pill a filter. |
 | `chip-x` | The remove button inside a chip. |
-| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 48 compact) with 12 px corners and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692). With more contrast it is `--control-border-more`, 80% on a white field (3.3:1) and full on the dark one (3.1:1): when a person turns on Increase contrast (the Display popover or Settings → Account, kept per browser as `data-contrast="more"`), or the device asks for it (`prefers-contrast: more`) and they haven't turned it off here (`data-contrast="less"`). Reduce motion, beside it, sets `data-motion="reduce"`, which stops what `prefers-reduced-motion` stops. The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. A `<select>` draws Lucide's chevron in `--muted` (`--select-chevron`) where the system's arrow was, at the inline end, and the system's own in forced-colours mode. `mini` and `small` match those control heights, and a one-line field is exactly its size's height (`--field-size`), whatever holds it: an `<input>`, a `<select>` and the UI SDK fields (`size` on `TextControl`, `PasswordControl`, `ChoiceControl` and `DateControl`) of one size line up, and a grid or flex row can't stretch one past the others (`/ui/inputs`, "Field heights"). Its words are `--text` and its placeholder `--placeholder`: text is WCAG AA by default and AAA with more contrast (zinc-700, 10.4:1, and zinc-900, 17.7:1; in dark zinc-300 and zinc-50), meta text (`--muted`) 6:1 and 10.4:1, and a placeholder, which only shows an example, fainter (3.3:1 and 4.8:1; 3.1:1 and 4.6:1 in dark): over 3:1 by default and AA with more contrast. Each scheme's more-contrast colours are its `-more` tokens. A `small` field keeps 16 px text in standard density (14 px compact), so iOS Safari doesn't zoom on focus. |
+| `ui-input` | A field: `<input>`, `<select>`, `<textarea>`, and the editor's text. As UNA's and NEO's fields, 52 px tall by default (`--control-lg`, 44 compact) with 12 px corners and white (`--field`; zinc-800 in dark) and an edge drawn with box-shadow, not a border (`--field-edge`), as the owner chose in unacms/UNA#6689 so iOS keeps smooth corners: a 1px ring all round in `--control-border-soft`, the control-border token (zinc-500 in both schemes; NEO's `--control-border`, UNA's gray-500) at 20% in both schemes (about 1.3:1), soft as UNA's and NEO's default (unacms/UNA#6692). With more contrast it is `--control-border-more`, 80% on a white field (3.3:1) and full on the dark one (3.1:1): when a person turns on Increase contrast (the Accessibility menu in the footer and the account menu, or Settings → Account, kept per browser as `data-contrast="more"`), or the device asks for it (`prefers-contrast: more`) and they haven't turned it off here (`data-contrast="less"`). Reduce motion, beside it, sets `data-motion="reduce"`, which stops what `prefers-reduced-motion` stops. The 80% is a colour of its own, as NEO's `--color-control-border-soft`: iOS draws a box-shadow that names such a colour but drops one that mixes colours itself. Focused, a full ring of `--focus` with a 3 px halo of it at 25%; invalid, a full ring in the danger colour. `/ui/inputs` shows the takes it replaced (`data-field-edge="bottom"`, `"ink"`, `"hairline"`). The 1px border stays transparent for forced-colours mode. A `<select>` draws Lucide's chevron in `--muted` (`--select-chevron`) where the system's arrow was, at the inline end, and the system's own in forced-colours mode. `mini` and `small` match those control heights, and a one-line field is exactly its size's height (`--field-size`), whatever holds it: an `<input>`, a `<select>` and the UI SDK fields (`size` on `TextControl`, `PasswordControl`, `ChoiceControl` and `DateControl`) of one size line up, and a grid or flex row can't stretch one past the others (`/ui/inputs`, "Field heights"). Its words are `--text` and its placeholder `--placeholder`: text is WCAG AA by default and AAA with more contrast (zinc-700, 10.4:1, and zinc-900, 17.7:1; in dark zinc-300 and zinc-50), meta text (`--muted`) 6:1 and 10.4:1, and a placeholder, which only shows an example, fainter (3.3:1 and 4.8:1; 3.1:1 and 4.6:1 in dark): over 3:1 by default and AA with more contrast. Each scheme's more-contrast colours are its `-more` tokens. A `small` field keeps 16 px text in standard density (15 px compact), so iOS Safari doesn't zoom on focus. |
 | `wide` | Fills its row. |
 
 Checkboxes and radios (`<input type="checkbox">`, `type="radio"`) need no
@@ -40,11 +40,11 @@ radius, and the optional `compact` override (`@media (pointer: fine)` only):
 | --- | --- | --- | --- | --- | --- | --- |
 | `mini` | 28 px (`--control-xs`, `::after` → 44 px) | 24 px | 16 / 14 px | 10 / 8 px | 6 / 6 px | 12 / 12 px |
 | `small` | 36 px (`--control-sm`, `::after` → 44 px) | 32 px | 20 / 18 px | 12 / 10 px | 10 / 8 px | 14 / 13 px |
-| (regular) | 44 px (`--control-md`, native 44 px) | 40 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 14 px |
-| `large` | 52 px (`--control-lg`) | 48 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 14 px |
-| `xlarge` | 60 px (`--control-xl`) | 56 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 16 px |
+| (regular) | 44 px (`--control-md`, native 44 px) | 36 px | 24 / 20 px | 16 / 14 px | 12 / 10 px | 16 / 15 px |
+| `large` | 52 px (`--control-lg`) | 44 px | 24 / 20 px | 24 / 20 px | 12 / 10 px | 16 / 15 px |
+| `xlarge` | 64 px (`--control-xl`) | 52 px | 28 / 24 px | 32 / 28 px | 14 / 12 px | 18 / 17 px |
 
-Icons and padding are UNA's and NEO's. UNA's site and NEO make `xlarge` 64 px, not 60; the ladder here stays at 60 until the owner moves it (`/ui/reference`).
+Heights, icons and padding are UNA's and NEO's: the same five steps (`--bx-control-mini` to `--bx-control-xlarge`), and in compact UNA's compact steps. NEO has no compact density.
 
 Avatars (`--avatar-*` in `tokens.css`), locked 1:1 with row controls and
 stepping cleanly across UNA PHP and NEO:
@@ -54,7 +54,7 @@ stepping cleanly across UNA PHP and NEO:
 | `--avatar-2xs` | 20 px | 16 px | Micro / inline / stacked |
 | `--avatar-xs` | 28 px | 24 px | Topbar / tight row (`mini` button) |
 | `--avatar-sm` | 36 px | 32 px | Comment / reply / menu (`small` button) |
-| `--avatar-md` | 44 px | 40 px | Default: feed, list, card (`regular` button) |
+| `--avatar-md` | 44 px | 36 px | Default: feed, list, card (`regular` button) |
 | `--avatar-lg` | 64 px | 56 px | Card / mobile header / group / preview (geometric bridge `√(44×96)`) |
 | `--avatar-xl` | 96 px | 80 px | Desktop profile / group header (UNA `.bx-def-ava-size`, NEO `2xl`) |
 | `--avatar-2xl` | 160 px | 128 px | Profile hero / cover overlap (NEO `3xl`) |
@@ -138,6 +138,97 @@ social bar's buttons are muted until pressed; the bar's search button is as
 wide as it has room for). Its border, corners, padding, height and type size
 don't.
 
+## Tabs and segmented controls
+
+Both are a row where one item is chosen, and they are not interchangeable.
+Ask what the choice changes (UI SDK's
+[Tabs](https://ui-sdk.dev/docs/solid/components/tabs) and
+[Segmented Control](https://ui-sdk.dev/docs/solid/components/segmented-control)):
+
+- **Tabs** switch between content that shares one place. Each tab has its own
+  content: a panel (Studio's Settings and Revisions) or a page (a profile's
+  Timeline, About and Followers). Screen readers hear tabs and a panel, or a
+  navigation with the current page.
+- **A segmented control** sets one value for the same content: a sort
+  (Created or Commented), a view (Full or Compact), a filter (All or Mine), a
+  setting. It is a radio group with a few options and one tab stop, and it
+  can be part of a form.
+
+| | Tabs, panels | Tabs, pages | Segmented control |
+| --- | --- | --- | --- |
+| Use | `Tabs` (`ui/tabs.tsx`, `@ui-sdk/solid/tabs`) | `<nav>` of `<a class="u-tab">`, the current one `aria-current="page"` | `Segmented` (`ui/segmented.tsx`) |
+| Looks | `variant`: `capsule` (default) or `underline`; `size`: `sm`, `lg`; `chrome="text"`; `shape="rounded"` | `class="u-tabs" data-variant data-size data-chrome data-shape` | A track with a thumb that slides |
+| Marks the choice | A soft accent capsule (`capsule`) or a line (`underline`) that slides to it | The same, with `data-vt-nav data-vt-indicator="chip"` or `"line"` | The thumb |
+
+- **One look, two variants.** `.u-tabs` and `.u-tab` in `controls.css` draw
+  every tab. A page header's tabs are `underline` by default, padded, with a
+  hover fill inside each tab and the lab's Bounce on the line (the rules are
+  under `.page-head-tabs` in `controls.css`); a section an admin sets to
+  `capsule` in Studio takes capsules. `capsule` is the default elsewhere: a
+  group's sections, a card's panels, Studio's, search's kinds. The
+  chosen capsule is the accent's soft fill and its strong text, with no edge.
+  A pressed toggle button or chip (Like, a filter) keeps its accent edge: the
+  edge says it's on and can be turned off, which a chosen tab never is.
+  `sm` is for tabs inside a card or a panel. A tab may have an icon before its
+  label and a count after it (`.u-tab-count`).
+- **Pages use links, not UI SDK.** Tabs that are pages are on pages guests
+  open first, so they stay plain links that the router follows, and the
+  current one is `aria-current="page"`. UI SDK's route tabs would load its
+  tabs on those pages and make the whole page a tab panel.
+- **Only the mark moves.** When the choice changes, the tab chosen drops its
+  grey at once and the sliding mark fills it: the mark is the chosen tab's
+  only colour, never laid over a grey of its own. The mark is drawn between a
+  tab's fill and its words. Without a slide, the chosen tab fades from its
+  hover grey to the accent. The words
+  change colour on the mark's clock: 300 ms, `cubic-bezier(0.2, 0, 0, 1)`,
+  which eases in, so the first frames don't jump. Before this, each tab's fill
+  faded while the mark slid under it, and a quick curve moved most of the way
+  in two frames; the two read as a flicker. A press keeps the hover fill (no
+  darker step) and shrinks the tab a little, as a button does. The capsule
+  mark is solid, the soft accent laid on the surface, so it reads as the
+  accent badge does, also while it slides over other tabs.
+- **Hover is one step up.** A tab's hover adds one layer to what it has:
+  a filled capsule goes from the resting fill (`--chip-rest`) to the hover
+  fill (`--chip-hover`), and a tab of words alone goes from nothing to the
+  resting fill, never straight to the hover fill. A press adds nothing more.
+- **Hover waits for the pointer to rest.** On tabs, buttons and chips the
+  hover fill comes 50 ms after the pointer arrives and takes 100 ms; it
+  leaves at once, in 100 ms, so a pointer crossing a control on its way
+  elsewhere doesn't flash it. A press answers at once. The hit area past a
+  small tab's, button's or chip's edges is for fingers: under a mouse
+  (`not (any-pointer: coarse)`) a control hovers only over itself.
+- **Vertical tabs.** `orientation="vertical"` stacks the tabs (Up and Down
+  move between them). Underline tabs then have their line beside them on the
+  inline-start side (`side-line`). `slide={false}` marks the chosen tab in
+  place, with no sliding mark.
+- **Capsules for a sidebar.** `chrome="text"` (`data-chrome="text"`) leaves
+  the tabs not chosen as words alone; `shape="rounded"` gives them a
+  control's corners rather than a pill's; `size="lg"` makes them as tall as a
+  regular control (44 px, 20 px icons, 16 px words), so a finger needs no
+  taller hit area. The app's sidebar (`frame/nav.tsx`, the rail) is vertical
+  capsule links with all three, under the sliding mark: a page's sections and
+  the site's sections are one component, styled alike, but they are links in
+  a `nav`, not `ui/tabs.tsx`'s tablist (which switches panels in place, and
+  imports UI SDK). The site's mark heads the sidebar; at its foot search,
+  display, notifications, the account and the fold toggle open dialogs and
+  menus, so they are buttons drawn as the same rows (`u-tab nav-item`, their
+  menus opening upward), apart from the links under a line. The phone's
+  drawer (`frame/drawer.tsx`) is the same rows. See
+  [web-frame.md](web-frame.md), "The layout per screen".
+- **The lab.** `/ui/tabs` has a tab lab for trying motions (spring, bounce,
+  stretch, crossfade), unfilled capsules, rounded corners, the large size,
+  hover fills on underline tabs, and vertical tabs; its Sidebar preset is the
+  rail's look. Glide, the capsule's own motion, is the default; the lab's
+  other motions and hovers are in `showcase.css`.
+- **A segmented control never looks like capsule tabs.** It's one track with
+  a thumb, never separate pills.
+- `/ui/tabs` shows both variants in both sizes, as panels and as pages, a
+  segmented control beside them, and every tab bar in the app against this
+  rule with what it becomes. Profile and group sections, search kinds, a
+  profile's content kinds, conversation details and the reactions list still
+  draw their own; Groups' All or Mine and the inbox's filters are segmented
+  controls drawn as chips.
+
 ## The guardrail
 
 `web/scripts/controls.mjs`, run by `npm run check-build` and over fixtures by
@@ -150,7 +241,14 @@ don't.
 3. a stylesheet rule whose subject is a control (the elements, the
    primitives' classes, or any class the sources put on a control) sets
    `border*`, `border-radius`, `padding*`, `height`, `block-size`,
-   `min-block-size`, `font` or `font-size`.
+   `min-block-size`, `font` or `font-size`;
+4. anywhere in `src/` (`src/ui/` too, outside `tokens.css` and the
+   showcase), a rule whose subject is an `svg`, an `.icon` or a class naming
+   an avatar sets `width`, `height`, `inline-size` or `block-size` (or their
+   `min-`/`max-`) to a number rather than a token, or a rule sets
+   `--tab-icon` to a number;
+5. a source other than `frame/icon.tsx` imports `icons.gen` to draw icons
+   itself.
 
 Exceptions are explicit: a JSX control in `ALLOW` in the script, with why (a
 picture that opens a viewer, Studio's permission grid, the navigation's rows,
@@ -158,6 +256,36 @@ settings' list rows), and a CSS rule right after a comment starting
 `control-exception:` that says why (a provider's long name wraps on the
 sign-in page; the bar's search field folds into an icon button below
 desktops; the page builder's radio hides behind its picture).
+A size outside the ladder needs a comment starting `size-exception:` (a
+chip's ×, 12 px).
+
+## Sizes come from tokens
+
+Every icon, avatar, row and popup width is a token from `tokens.css`, never
+a number typed where it is used, so one change moves every place and compact
+density follows by itself:
+
+- **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
+  slot that holds it sizes it. A button sizes its icon by the button's size
+  (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab take
+  `--icon-sm` (20 px, 18 compact) at 44 px and `--icon-xs` (16, 14) at 36
+  and 28; a chip-framed row icon takes `--menu-chip-icon`; a page header's
+  `--icon-xl`. The ladder is 16 · 20 · 24 · 24 · 28 (14 · 18 · 20 · 20 · 24
+  compact); 18 px is a compact size only. The account menu drew 18 px icons
+  in standard density beside the sidebar's 20 because it passed `size={18}`
+  to a copy of `Icon`; rules 4 and 5 above now refuse both.
+- **Avatars** take `--avatar-*` (a menu's, a comment's: `--avatar-sm`).
+- **Menus**: rows `--row-menu-height` (44, 40 compact), labels `--text-s`
+  at 500, width `--menu-width` for the account menu (256, NEO's; other menus
+  224, UNA's).
+- **The proof.** `/ui/overlays` draws the app's own account menu
+  (`frame/account-menu.tsx`, with the signed-in account and the server's
+  account menu), standard and compact side by side, and measures each open
+  menu against the tokens its parts take; an agent's snapshot and `act`
+  drive the same menus over WebMCP. `E2E_ONLY=layout` fails when a part
+  measures other than its token in either density. A new shared component
+  (a menu, a popover, a row) gets the same: its own code in `/ui`, both
+  densities, measured.
 
 ## Busy effects: the beam and the orb
 
@@ -247,15 +375,16 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
 2. **Optional `compact` density for fine pointers (`desktop` / mouse).**
    Stored in `localStorage` as `bx-density` (`'compact' | 'default'`, with legacy `una.density` fallback), applied before
    first paint as `data-density="compact"` on `<html>` (`index.html`), synced across tabs on `storage`, and
-   toggled via the **Compact mode** switch in the Accessibility / Display popover (`src/frame/access.tsx`) and Account
+   toggled via the **Compact mode** switch in the Accessibility menu of the footer and the account menu (`src/frame/display-tools.tsx`) and Account
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
-   - **Controls:** exact `−4 px` shift onto the pure 8 px grid (`24 / 32 / 40 /
-     48 / 56`, meeting WCAG 2.2 AA 24×24 minimum).
-   - **Avatars:** pure 8 px grid (`16 / 24 / 32 / 40 / 56 / 80 / 128 / 256`),
-     100% stock Tailwind classes.
-   - **Typography & spacing:** body `14 px` with a `12 px` readable floor (for
+   - **Controls:** UNA's compact steps (`24 / 32 / 36 / 44 / 52`, meeting
+     WCAG 2.2 AA 24×24 minimum): the small ones 4 px down, the regular and
+     larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
+   - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
+     locked to the controls.
+   - **Typography & spacing:** text at 15/16 of standard (`13 / 15 / 17 / 22 / 28 / 34 px`, a block's title `19 px`) over a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
      12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
      `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).

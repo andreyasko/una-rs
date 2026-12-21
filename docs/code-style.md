@@ -141,6 +141,13 @@ the test, so the test shows what it relies on. Assert the ids the API
 returned, never fixed ones. The denied paths (guest, non-member, wrong
 owner) are tests of their own.
 
+Assert on answers with `Reply`'s assertions, which name the body when they
+fail: `assert_problem(StatusCode::FORBIDDEN, "permission_denied")`,
+`assert_ok()`, `assert_status`, `assert_page_len(n)` and `json::<T>()`.
+Read what a request left for others by type rather than with SQL:
+`app.published::<E>()` for events, `app.queued::<J>()` and `app.dead::<J>()`
+for jobs, and `app.notified(profile, kind)` for notifications.
+
 ### Comments say why
 
 A comment explains a reason the code can't show: a constraint, a race, a

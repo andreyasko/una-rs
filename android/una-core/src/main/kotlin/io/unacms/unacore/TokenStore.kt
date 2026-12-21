@@ -20,3 +20,17 @@ class InMemoryTokenStore(initialToken: String? = null) : TokenStore {
         }
     }
 }
+
+/**
+ * The server a session token belongs to: scheme, host and port, lowercased, with the scheme's default port filled in.
+ * A token is kept under this key and handed only to the same origin, so pointing the app at another server never
+ * sends it the token of the one the viewer signed in to. Null when [url] isn't an absolute http(s) address.
+ */
+fun serverOrigin(url: String): String? {
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+    val port = if (uri.port != -1) uri.port else if (scheme == "https") 443 else 80
+    return "$scheme://$host:$port"
+}

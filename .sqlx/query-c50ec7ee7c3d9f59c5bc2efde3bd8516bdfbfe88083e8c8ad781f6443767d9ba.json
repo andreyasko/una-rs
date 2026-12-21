@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.role, r.title, r.description, p.amount, p.currency,\n                  p.period_unit, p.period_count\n           FROM role_prices p JOIN roles r ON r.key = p.role\n           WHERE p.active AND r.active\n           ORDER BY r.position, p.role, p.amount, p.id",
+  "query": "SELECT p.id AS \"id: Id\", p.role, r.title, r.description, p.amount, p.currency,\n                  p.period_unit, p.period_count, p.recurring, p.trial_days\n           FROM role_prices p JOIN roles r ON r.key = p.role\n           WHERE p.active AND r.active\n           ORDER BY r.position, p.role, p.amount, p.id",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,28 @@
             "name": "period_count"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "recurring",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "recurring"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "trial_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "trial_days"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +125,10 @@
       false,
       false,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "437839b24e77b3c239f58f3da03fe876575c6af2d9ed8a58034787b28d340476"
+  "hash": "c50ec7ee7c3d9f59c5bc2efde3bd8516bdfbfe88083e8c8ad781f6443767d9ba"
 }

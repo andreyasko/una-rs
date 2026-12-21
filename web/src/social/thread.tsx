@@ -17,6 +17,11 @@
  *   thread reads again when the tab comes back.
  * - **Deleting** asks first (ask.tsx); the comment leaves the list and focus
  *   goes to the thread.
+ * - **The item's count follows the thread.** A comment sent or deleted here,
+ *   or heard of from the stream, has the item's comments counted again
+ *   (`GET /content/{id}/social`, or the activity the stream brought), told on
+ *   social/bus.ts, where the item's bar hears it: the page's copy of the item
+ *   doesn't hear of comments where no activity of it is held.
  * - **A comment named by the address** (`#comment-12`, or `#comment-12-in-7`
  *   for a reply, as a notification links it) is brought into view and
  *   focused once the thread has it, its parent's replies opened first. One
@@ -37,6 +42,7 @@ import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
+import { tell } from './bus';
 import { appended, commentAt, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
 import { fieldWords, refusalWords } from './words';
 import './social.css';
@@ -44,6 +50,28 @@ import './social.css';
 type Comment = api.Comment;
 
 let made = 0;
+
+/** Items whose comments are being counted, each with whether to count again once the answer comes. */
+const counting = new Map<string, boolean>();
+/**
+ * Asks the item's comment count again and tells the bus, so its bar follows the thread (`ItemBar`): the page's copy
+ * of the item hears of comments only where the stream holds its activity. One read at a time for an item.
+ */
+function recount(target: string): void {
+    if (counting.has(target)) return void counting.set(target, true);
+    counting.set(target, false);
+    void api
+        .summary(target)
+        .then(
+            (s) => tell({ type: 'counted', item: target, comments: s.stats.comments }),
+            () => {},
+        )
+        .finally(() => {
+            const again = counting.get(target);
+            counting.delete(target);
+            if (again) recount(target);
+        });
+}
 
 /** One level of the thread: its comments, the box that adds to it, and what has arrived since. */
 function createLevel(target: string, parent: () => string | null, first?: api.CommentPage) {
@@ -120,7 +148,9 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
     );
     const stopAnswers = outbox.onAnswer((a) => {
         if (a.status < 200 || a.status >= 300 || !a.data) return;
-        if (level().entries.some((e) => e.pending && e.key === a.key)) setLevel((l) => sent(l, a.key, a.data as Comment));
+        if (!level().entries.some((e) => e.pending && e.key === a.key)) return;
+        setLevel((l) => sent(l, a.key, a.data as Comment));
+        recount(target);
     });
     onCleanup(stopAnswers);
 
@@ -133,6 +163,7 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
             if ('queued' in first) return placeholder;
             // Its answer may have put it in place already (the outbox's word comes first).
             setLevel((l) => (l.entries.some((e) => e.pending && e.key === q.key) ? sent(l, q.key, first.sent) : l));
+            recount(target);
             return first.sent;
         } catch (e) {
             // Refused at once: the words go back in the box with why, as before, and the outbox forgets it.
@@ -490,7 +521,9 @@ export function Thread(props: {
         const at = end.getBoundingClientRect().top;
         return (at < window.innerHeight && at > 0) || section.contains(document.activeElement);
     };
-    const check = async () => {
+    const check = async (counted = false) => {
+        // Counted whatever the newest page brings: another's deleted comment brings nothing new.
+        if (!counted) recount(props.target);
         const fresh = await top.refresh();
         // Another's comment waits where it would move the reader; the viewer's own, written in another tab, too.
         if (fresh.length) top.arrived(fresh, !wouldMove());
@@ -501,7 +534,11 @@ export function Thread(props: {
     const watching = me() ? (props.activity ?? null) : null;
     const release = watching ? hold({ type: 'activity', id: watching.id, version: watching.version }) : undefined;
     const stopChange = onChange((change) => {
-        if (change.type === 'activity' && change.id === watching?.id && !change.gone) void check();
+        if (change.type !== 'activity' || change.id !== watching?.id || change.gone) return;
+        // The activity as it is now carries the item's comment count: no need to ask for it.
+        const comments = (change.data as { object?: { stats?: { comments?: number } } } | undefined)?.object?.stats?.comments;
+        if (typeof comments === 'number') tell({ type: 'counted', item: props.target, comments });
+        void check(typeof comments === 'number');
     });
     const visible = () => {
         if (document.visibilityState === 'visible') void check();
@@ -523,7 +560,11 @@ export function Thread(props: {
         },
     );
 
-    const toThread = () => queueMicrotask(() => section?.focus());
+    /** A comment deleted, or a reply: focus goes to the thread, and the item's count follows. */
+    const toThread = () => {
+        recount(props.target);
+        queueMicrotask(() => section?.focus());
+    };
 
     // The comment the address names: in view and focused once the thread has it, its parent's replies opened first;
     // one the loaded pages lack, the thread. Each fragment once, so the reader's own scrolling isn't undone.

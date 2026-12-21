@@ -323,6 +323,9 @@ export async function syncChecks(t) {
     await until(`document.querySelector('[data-ui="menu-trigger"]')`, 8000);
     await js(`document.querySelector('[data-ui="menu-trigger"]').focus()`);
     await key('ArrowUp');
+    // Up from the account menu's display tools, its last items, to Sign out above them.
+    await until(`document.activeElement?.getAttribute('role')?.startsWith('menuitem')`, 5000);
+    for (let i = 0; i < 5 && !(await js(`document.activeElement?.textContent.includes('Sign out')`)); i++) await key('ArrowUp');
     await until(`document.activeElement?.textContent.includes('Sign out')`, 5000);
     await key('Enter');
     await until(`document.querySelector('[data-ui="guest-home"]')`, 8000);

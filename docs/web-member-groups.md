@@ -21,19 +21,19 @@ and delete it, all on the group's own page.
 
 | Path | What |
 |---|---|
-| `web/src/groups/routes.ts` | Which address is which: a group's sections, its invite link's landing, a new group (`screenAt`, `sectionPath`). The member's page reads it on every address, so it is apart from the rest. |
+| `web/src/groups/routes.ts` | Which address is which: a group's sections and its invite link's landing (`screenAt`, `sectionPath`); `/groups/new` is the layout's. The member's page reads it on every address, so it is apart from the rest. |
 | `web/src/groups/model.ts` | Everything decided without the page, which Node runs as it is: the viewer's standing and what the header offers (`standing`, `groupMay`), what each member's row offers by the viewer's role (`memberActions`, the server's rules), the content lists' routes and rows, a list's pages, what a form sends (`changes`). |
 | `web/src/groups/store.ts` | The groups this tab was answered, one copy each, as the acting profile sees them: the header on every section, the composer's right to post and the list's cards read it. |
 | `web/src/groups/api.ts` | Every route of the groups the app calls; writes through `app/send.ts`. |
 | `web/src/groups/header.tsx`, `groups.css` | The header: name, count, who may see it, the viewer's role, the join button, Invite, Group chat, Share, Leave, Report (social/ask.tsx's dialog), and the sections. |
 | `web/src/groups/dialogs.tsx` | Leave's question, Share, and Invite with its invite link: UI SDK's dialog, loaded when asked. |
 | `web/src/groups/confirm.tsx` | "Are you sure?" before remove, ban, giving the group away and deleting it (a name to type for the last). |
-| `web/src/groups/screen.tsx` | A group's About, Members, Content and Settings (`GroupSection`), which the group's page shows in its timeline's place; the app's own pages: the invite link's landing, a new group. |
+| `web/src/groups/screen.tsx` | A group's About, Members, Content and Settings (`GroupSection`), which the group's page shows in its timeline's place; the app's own page: the invite link's landing. |
 | `web/src/groups/members.tsx` | Members, and for moderators Requests, Invited and Banned with the row's tools. |
 | `web/src/groups/content.tsx` | What was posted in the group, by kind. |
-| `web/src/groups/settings.tsx` | The form for a new group and an existing one, and deleting it. |
+| `web/src/groups/settings.tsx` | A group's Settings: the layout's `groups.edit` form (`GET /forms/groups.edit?id=`), which stays in Settings after a save and keeps the answer so the header says the new name at once, and deleting the group under it. A new group is the layout's form too, `groups.new` ([web-member-forms.md](web-member-forms.md)). |
 | `web/src/groups/list.tsx` | The list of groups (`groups.list` in a page's main column). |
-| `web/src/member/page.tsx` | Puts them in the member's page: `groups.view` is the header, a section under it in the timeline's place, `groups.list` in the main column the list; the invite link's landing and a new group are shown before the layout is asked. |
+| `web/src/member/page.tsx` | Puts them in the member's page: `groups.view` is the header, a section under it in the timeline's place, `groups.list` in the main column the list; the invite link's landing is shown before the layout is asked. |
 | `crates/una-web/src/lib.rs` | `MEMBER_ROUTES` gains `/groups`, `/groups/new`, `/groups/{id}/about`, `/members`, `/content`, `/edit` and `/join`. |
 | `crates/una-web/i18n/{en,ru}.json`, `modules/groups/i18n/{en,ru}.json` | `web.groups.*`; `form.groups.handle` and its help, `problem.group_limit` and `problem.invalid_handle` in the groups module's catalog. |
 | `modules/groups/src/api.rs` | `ViewerMembership` says what the role allows (below, "Server changes"). |
@@ -112,7 +112,7 @@ the page waits for on a first load of a section, docs/web-member.md, "What
 the page draws first") under the header in the timeline's place, the
 timeline and the composer kept hidden meanwhile. A section names the tab
 after itself and the group. `GroupScreen` is left with the invite link's
-landing and a new group. A profile's sections already worked this way; the
+landing. A profile's sections already worked this way; the
 browser check holds both (`scripts/e2e-layout.mjs`: Timeline → About →
 Timeline keeps the header the same element, in the same place and size, and
 asks for no page).
@@ -142,6 +142,10 @@ cancelling a request and declining an invitation don't ask, as both are
 undone by pressing again.
 
 ### The group's content
+
+Over each kind's list, a member who may post in the group gets a button
+for that kind's new form with `?context_id=` (Write a post, New event…),
+which the form takes as the group (18 December 2026).
 
 | | For | Against |
 |---|---|---|
@@ -177,8 +181,12 @@ again, an invitation to accept; nothing for a member, someone banned, or a
 group joined by invitation without one). A member's row in Members has the
 `profile_row` actions (Follow by default) beside the moderators' menu.
 docs/web-frame.md, "Row actions", has the design.
-Creating is the page `/groups/new`, which the account menu links to, not a
-dialog: the form has six fields and help, and a link to it is shareable.
+Creating is the page `/groups/new`, which the account menu and the Create
+button link to, not a dialog: the form has six fields and help, and a link to
+it is shareable. Since 19 December it is the layout's form block
+(`groups.new`), drawn by the same renderer as every other kind's
+([web-member-forms.md](web-member-forms.md)); its button says Create group
+(`form.groups.new.submit`).
 
 ### Destructive actions
 
@@ -214,7 +222,11 @@ waits until it is. A role change doesn't ask: it is undone the same way.
   /groups/{id}/conversation`, which makes it the first time) and goes to
   `/messages/{id}` (`/messenger/{id}` until 4g), the messenger's conversation (4h).
 - **An edit sends only what changed**, so two admins changing different
-  fields don't undo each other.
+  fields don't undo each other. Since 19 December the form is the layout's
+  `groups.edit`, drawn by the shared renderer, which compares with what the
+  form opened with (and, after a save, with what was saved). Emptying the
+  handle takes it away (`"handle": null`, which una-rs took as "unchanged"
+  until then).
 
 ## Server changes
 

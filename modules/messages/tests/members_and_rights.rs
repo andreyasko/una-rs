@@ -118,8 +118,7 @@ async fn a_direct_conversation_is_found_without_making_it(pool: PgPool) {
     };
     // None yet, and asking makes none.
     let none = find(&ana, &bob).await;
-    assert_eq!(none.status, StatusCode::NOT_FOUND, "{}", none.body);
-    assert_eq!(none.code(), Some("not_found"));
+    none.assert_problem(StatusCode::NOT_FOUND, "not_found");
     let listed = app.get("/api/v1/conversations", &ana.auth).await;
     assert_eq!(listed.body["items"], json!([]));
 

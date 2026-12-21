@@ -40,6 +40,7 @@ import { queue } from '../app/send';
 import { useLocation } from '../app/router';
 import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
+import { When } from '../member/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
 import { tell } from './bus';
@@ -402,7 +403,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
     return (
         <li id={props.pending ? undefined : `comment-${c().id}`} data-ui="comment" data-id={c().id} data-pending={props.pending ? '' : undefined} aria-busy={props.pending ? 'true' : undefined} ref={(el: HTMLLIElement) => (row = el)}>
             <div class="thread-comment">
-                <Byline p={c().author} at={c().created_at} />
+                <Byline p={c().author} at={c().created_at} when={<When at={c().created_at} />} />
                 <Show
                     when={editing()}
                     fallback={

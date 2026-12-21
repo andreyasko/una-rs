@@ -21,6 +21,7 @@ import { Group } from './group';
 import { Intro } from './intro';
 import { Media } from './media';
 import { MediaList } from './media_list';
+import { People } from './people';
 import { Post } from './post';
 import { PostList } from './post_list';
 import { Profile } from './profile';
@@ -42,6 +43,7 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'discussions.view': Discussion,
     'discussions.list': DiscussionList,
     'discussions.categories': Categories,
+    'discussions.participants': People,
     'posts.categories': Categories,
     'identity.profile': Profile,
     'identity.people': Profiles,

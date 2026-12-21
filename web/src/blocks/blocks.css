@@ -23,6 +23,9 @@
 .byline .author { color: var(--fg); font-weight: 600; text-decoration: none; }
 .byline .when { color: inherit; }
 img.avatar { inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-full); object-fit: cover; }
+.avatar-monogram { inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-full); flex: none; }
+/* A comment's, a step under its item's. */
+.comments .byline :is(img.avatar, .avatar-monogram) { inline-size: var(--avatar-sm); block-size: var(--avatar-sm); }
 img.avatar.mini, .avatar-monogram.mini { inline-size: var(--avatar-2xs); block-size: var(--avatar-2xs); border-radius: var(--radius-full); flex: none; font-size: 11px; }
 img.avatar.sm, .avatar-monogram.sm { inline-size: var(--avatar-sm); block-size: var(--avatar-sm); border-radius: var(--radius-full); flex: none; font-size: var(--text-s); }
 .avatar-monogram { display: inline-grid; place-items: center; font-weight: 600; background: var(--accent-soft); color: var(--accent-strong); }

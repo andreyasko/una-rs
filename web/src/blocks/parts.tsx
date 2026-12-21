@@ -149,9 +149,16 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
     );
 }
 
-export function Avatar(props: { p: { avatar?: string | null } }): JSX.Element {
+export function Avatar(props: { p: { avatar?: string | null; display_name?: string | null } }): JSX.Element {
     return (
-        <Show when={props.p.avatar}>
+        <Show
+            when={props.p.avatar}
+            fallback={
+                <span class="avatar-monogram" aria-hidden="true">
+                    {initial(props.p.display_name)}
+                </span>
+            }
+        >
             <img class="avatar" src={`${props.p.avatar}?size=thumb`} alt="" width="40" height="40" />
         </Show>
     );
@@ -193,10 +200,9 @@ export function ScoreStatic(props: { score: number }): JSX.Element {
     );
 }
 
-export function Byline(props: { p: Profile | null | undefined; at: string | null | undefined; href?: string | null }): JSX.Element {
-    const when = () => (
-        <time datetime={props.at ?? ''}>{day(props.at ?? '')}</time>
-    );
+/** Who and when. The date is the server's, a plain day, unless a member's page words it (`when`). */
+export function Byline(props: { p: Profile | null | undefined; at: string | null | undefined; href?: string | null; when?: JSX.Element }): JSX.Element {
+    const when = () => props.when ?? <time datetime={props.at ?? ''}>{day(props.at ?? '')}</time>;
     return (
         <p class="byline">
             <Show when={props.p}>

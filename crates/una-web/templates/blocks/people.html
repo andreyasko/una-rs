@@ -1,0 +1,8 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% if d %}{% call m.frame(block, "people") %}<ul class="sidebar-rows">{% for row in d %}{% set p = row.profile %}<li>
+<a class="sidebar-row" href="{{ profile_href(p) }}">
+<span class="avatar-wrap">{% if p.avatar %}<img class="avatar sm" src="{{ p.avatar }}?size=thumb" alt="" width="36" height="36">{% else %}<span class="avatar-monogram sm" aria-hidden="true">{{ p.display_name|initial }}</span>{% endif %}</span>
+<span class="sidebar-row-body"><span class="sidebar-row-title">{{ p.display_name }}</span><span class="sidebar-row-sub">{{ t("web.discussions.replies_label") }}: {{ row.replies }}</span></span>
+</a>
+</li>{% endfor %}</ul>{% endcall %}{% endif %}

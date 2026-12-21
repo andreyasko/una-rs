@@ -73,7 +73,7 @@
 {%- endmacro %}
 
 {% macro avatar(p) -%}
-{%- if p.avatar %}<img class="avatar" src="{{ p.avatar }}?size=thumb" alt="" width="40" height="40">{% endif -%}
+{%- if p.avatar %}<img class="avatar" src="{{ p.avatar }}?size=thumb" alt="" width="40" height="40">{% else %}<span class="avatar-monogram" aria-hidden="true">{{ p.display_name|initial }}</span>{% endif -%}
 {%- endmacro %}
 
 {% macro card_avatar(p) -%}

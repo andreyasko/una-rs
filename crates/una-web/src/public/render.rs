@@ -31,6 +31,7 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("discussions.view", "discussion"),
     ("discussions.list", "discussion_list"),
     ("discussions.categories", "categories"),
+    ("discussions.participants", "people"),
     ("posts.categories", "categories"),
     ("identity.profile", "profile"),
     ("identity.people", "profiles"),
@@ -142,6 +143,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "profile_info",
         include_str!("../../templates/blocks/profile_info.html"),
     ),
+    ("people", include_str!("../../templates/blocks/people.html")),
     (
         "profiles",
         include_str!("../../templates/blocks/profiles.html"),

@@ -1,0 +1,252 @@
+/**
+ * The owner's proposed button sizing (2026-12-21), checked against what the controls draw today and under the proposal,
+ * with UNA's and NEO's numbers beside them. Nothing here is adopted: the proposal is a set of token overrides scoped
+ * to `[data-sizing='proposed']` (showcase.css), which the bar's "Proposed sizing" toggle also puts on every other
+ * specimen of the lab, so the buttons, the tab lab and the rest render under it for review.
+ *
+ * The proposal: an icon is half its control's height, and the corners step down with the height so controls nest
+ * concentrically. Standard mini 28 / 14 / 8, small 36 / 18 / 10, regular 44 / 22 / 12; compact mini 24 / 12 / 6,
+ * small 32 / 16 / 8, regular 40 / 20 / 10 (height / icon / corner radius). Large and xlarge weren't given: they keep
+ * today's values.
+ *
+ * Every part below is the app's own control (controls.css), measured as it draws; a cell is ✗ where it isn't the spec.
+ */
+import { createSignal, For, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Specimen, type SpecimenMeta } from '../specimen';
+
+type Density = 'standard' | 'compact';
+type Size = 'mini' | 'small' | 'regular';
+type Metric = { h: number; i: number; r: number | 'round' };
+
+/** The proposal, per density. */
+export const PROPOSED: Record<Density, Record<Size, Metric>> = {
+    standard: { mini: { h: 28, i: 14, r: 8 }, small: { h: 36, i: 18, r: 10 }, regular: { h: 44, i: 22, r: 12 } },
+    compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 } },
+};
+
+/**
+ * UNA's and NEO's numbers for the same parts (height · icon · corners), read from their sources on 2026-12-21:
+ * UNA `template/css/tailwind.css` (heights 1286-1303, icons 1700-1712, small corners 1691; compact changes the heights
+ * only), NEO `~/Projects/UNA/neo` `settings/theme/buttons.js` 312-348 (compactHeights; icons and corners kept) and
+ * `settings/theme/tabs.js`. This repository's neo/ is older: small corners 8 and no compact density. "—" where they
+ * have no such part.
+ */
+export const OTHERS: Record<string, Record<Density, { una: string; neo: string }>> = {
+    'btn-mini': { standard: { una: '28 · 16 · 6', neo: '28 · 16 · 6' }, compact: { una: '24 · 16 · 6', neo: '24 · 16 · 6' } },
+    'btn-small': { standard: { una: '36 · 20 · 10', neo: '36 · 20 · 10 (neo/ here: 8)' }, compact: { una: '32 · 20 · 10', neo: '32 · 20 · 10' } },
+    'btn-regular': { standard: { una: '44 · 24 · 12', neo: '44 · 24 · 12' }, compact: { una: '36 · 24 · 12', neo: '36 · 24 · 12' } },
+    'icon-mini': { standard: { una: '28 · 16 · round', neo: '28 · 16 · round' }, compact: { una: '24 · 16 · round', neo: '24 · 16 · round' } },
+    'icon-small': { standard: { una: '36 · 20 · round', neo: '36 · 20 · round' }, compact: { una: '32 · 20 · round', neo: '32 · 20 · round' } },
+    'icon-regular': { standard: { una: '44 · 24 · round', neo: '44 · 24 · round' }, compact: { una: '36 · 24 · round', neo: '36 · 24 · round' } },
+    chip: { standard: { una: '32 · — · 20', neo: '36 · 20 · 10 (a small button)' }, compact: { una: '—', neo: '—' } },
+    'cap-md': { standard: { una: '36 · — · round', neo: '36 · — · round' }, compact: { una: '32 · — · round', neo: '32 · — · round' } },
+    sidebar: { standard: { una: '44 · 24 · 12 (12 around)', neo: '44 · 20 · 12 (in a 32 circle)' }, compact: { una: '44 · 24 · 12 (no compact)', neo: '36 · 20 · 12' } },
+};
+
+type Part = {
+    id: string;
+    label: string;
+    /** Which of the proposal's sizes it should take, and whether its corners are a pill's by decision rather than the size's. */
+    size: Size;
+    round?: boolean;
+    /** Corners not compared (an underline tab's are its hover's). */
+    flat?: boolean;
+    note?: string;
+    draw: () => JSX.Element;
+};
+
+const Plus = () => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+    </svg>
+);
+
+/** The sidebar's rows' tab attributes (frame/nav.tsx, RAIL_TABS), copied so the lab doesn't split the frame's chunk. */
+const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'vertical', 'data-size': 'lg', 'data-chrome': 'text', 'data-shape': 'rounded' } as const;
+
+const PARTS: Part[] = [
+    { id: 'btn-mini', label: 'Button, mini', size: 'mini', draw: () => <button type="button" class="button mini"><Plus />Mini</button> },
+    { id: 'btn-small', label: 'Button, small', size: 'small', draw: () => <button type="button" class="button small"><Plus />Small</button> },
+    { id: 'btn-regular', label: 'Button, regular', size: 'regular', draw: () => <button type="button" class="button"><Plus />Regular</button> },
+    { id: 'icon-mini', label: 'Icon button, mini', size: 'mini', round: true, note: 'Round by decision (/ui/reference, Buttons).', draw: () => <button type="button" class="button icon mini" aria-label="Mini icon button"><Plus /></button> },
+    { id: 'icon-small', label: 'Icon button, small', size: 'small', round: true, draw: () => <button type="button" class="button icon small" aria-label="Small icon button"><Plus /></button> },
+    { id: 'icon-regular', label: 'Icon button, regular', size: 'regular', round: true, draw: () => <button type="button" class="button icon" aria-label="Regular icon button"><Plus /></button> },
+    { id: 'chip', label: 'Filter chip', size: 'small', round: true, note: 'A pill by decision.', draw: () => <button type="button" class="button chip" aria-pressed="false"><Plus />Chip</button> },
+    {
+        id: 'cap-sm',
+        label: 'Capsule tab, sm',
+        size: 'mini',
+        round: true,
+        note: 'The compact page header’s tabs.',
+        draw: () => (
+            <div class="u-tabs" data-variant="capsule" data-size="sm">
+                <span class="u-tab"><Plus />Tab</span>
+            </div>
+        ),
+    },
+    {
+        id: 'cap-md',
+        label: 'Capsule tab, md',
+        size: 'small',
+        round: true,
+        note: 'Section tabs, the page header’s.',
+        draw: () => (
+            <div class="u-tabs" data-variant="capsule">
+                <span class="u-tab"><Plus />Tab</span>
+            </div>
+        ),
+    },
+    {
+        id: 'underline-md',
+        label: 'Underline tab, md',
+        size: 'regular',
+        flat: true,
+        note: 'Settings’ vertical menus; corners not compared.',
+        draw: () => (
+            <div class="u-tabs" data-variant="underline">
+                <span class="u-tab"><Plus />Tab</span>
+            </div>
+        ),
+    },
+    {
+        id: 'sidebar',
+        label: 'Sidebar row',
+        size: 'regular',
+        note: 'Asked for earlier today as 44 · 24 (10 around), compact 36 · 20 (8 around); its row height is the regular control’s and its icon the regular icon, so the proposal moves it to 44 · 22 (11 around) and 40 · 20 (10 around).',
+        draw: () => (
+            <div class="u-tabs rail-items" {...RAIL_TABS}>
+                <span class="u-tab nav-item">
+                    <span class="nav-icon"><Plus /></span>
+                    <span class="nav-label">Sidebar</span>
+                </span>
+            </div>
+        ),
+    },
+];
+
+const fmt = (m: Metric | null, flat = false): string => (m ? `${m.h} · ${m.i} · ${flat ? '—' : m.r === 'round' ? 'round' : m.r}` : '—');
+
+function read(el: HTMLElement | null): Metric | null {
+    if (!el) return null;
+    const h = Math.round(el.getBoundingClientRect().height);
+    const svg = el.querySelector('svg');
+    const i = svg ? Math.round(svg.getBoundingClientRect().height) : 0;
+    const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+    return { h, i, r: r >= h / 2 ? 'round' : Math.round(r) };
+}
+
+function want(part: Part, density: Density): Metric {
+    const m = PROPOSED[density][part.size];
+    return part.round ? { ...m, r: 'round' } : m;
+}
+
+type Row = { part: Part; spec: Metric; now: Metric | null; proposed: Metric | null };
+
+function Column(props: { density: Density }): JSX.Element {
+    let box: HTMLDivElement | undefined;
+    const [rows, setRows] = createSignal<Row[]>([]);
+    const probe = (which: 'now' | 'proposed', id: string) => {
+        const host = box?.querySelector<HTMLElement>(`[data-probe="${which}"] [data-part="${id}"]`);
+        return host?.querySelector<HTMLElement>('.button, .u-tab') ?? null;
+    };
+    const measure = () => setRows(PARTS.map((p) => ({ part: p, spec: want(p, props.density), now: read(probe('now', p.id)), proposed: read(probe('proposed', p.id)) })));
+    onSettled(() => {
+        const frame = requestAnimationFrame(measure);
+        const later = window.setTimeout(measure, 600);
+        return () => {
+            cancelAnimationFrame(frame);
+            clearTimeout(later);
+        };
+    });
+    const ok = (spec: Metric, got: Metric | null, part: Part) => got !== null && got.h === spec.h && got.i === spec.i && (part.flat || got.r === spec.r);
+    const strip = (which: 'now' | 'proposed') => (
+        <div class="ui-spec-probe" data-probe={which} data-sizing={which === 'proposed' ? 'proposed' : undefined} data-density={which === 'proposed' ? props.density : undefined}>
+            <span class="ui-spec-probe-name">{which === 'now' ? 'Now' : 'Proposed'}</span>
+            <For each={PARTS}>
+                {(p) => (
+                    <span class="ui-spec-probe-part" data-part={p.id} title={p.label}>
+                        {p.draw()}
+                    </span>
+                )}
+            </For>
+        </div>
+    );
+    return (
+        <div class="ui-density-box ui-spec-col" data-density={props.density} data-ui="sizing-spec-check" ref={(el: HTMLDivElement) => (box = el)}>
+            <div class="ui-specimen-row">
+                <span class={props.density === 'compact' ? 'chip accent' : 'chip'}>{props.density === 'compact' ? 'Compact · pointer: fine' : 'Standard · touch-safe'}</span>
+                <button type="button" class="button ghost mini" onClick={measure}>
+                    Measure again
+                </button>
+            </div>
+            {strip('now')}
+            {strip('proposed')}
+            <table class="ui-ref-table ui-spec-table">
+                <caption class="visually-hidden">Height · icon · corner radius, in px</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Part</th>
+                        <th scope="col">Spec</th>
+                        <th scope="col">Now</th>
+                        <th scope="col">Proposed</th>
+                        <th scope="col">UNA</th>
+                        <th scope="col">NEO</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <For each={rows()}>
+                        {(r) => (
+                            <tr data-part={r.part.id}>
+                                <th scope="row" title={r.part.note}>
+                                    {r.part.label}
+                                    {r.part.note ? ' *' : ''}
+                                </th>
+                                <td>{fmt(r.spec, r.part.flat)}</td>
+                                <td data-ok={String(ok(r.spec, r.now, r.part))}>{fmt(r.now, r.part.flat)}</td>
+                                <td data-ok={String(ok(r.spec, r.proposed, r.part))}>{fmt(r.proposed, r.part.flat)}</td>
+                                <td>{OTHERS[r.part.id]?.[props.density].una ?? '—'}</td>
+                                <td>{OTHERS[r.part.id]?.[props.density].neo ?? '—'}</td>
+                            </tr>
+                        )}
+                    </For>
+                </tbody>
+            </table>
+            <ul class="ui-spec-notes">
+                <For each={PARTS.filter((p) => p.note)}>
+                    {(p) => (
+                        <li>
+                            <strong>{p.label}:</strong> {p.note}
+                        </li>
+                    )}
+                </For>
+            </ul>
+        </div>
+    );
+}
+
+function SpecCheck(): JSX.Element {
+    return (
+        <Specimen
+            id="sizing-spec-check"
+            title="Proposed button sizing: spec, now and proposed, UNA and NEO"
+            description="Height · icon · corner radius in px. Icons half the control's height; corners stepping down with it so controls nest concentrically. Standard mini 28 · 14 · 8, small 36 · 18 · 10, regular 44 · 22 · 12; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the spec. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
+            source="controls.css + tokens.css"
+            tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo']}
+        >
+            <div class="ui-spec-grid">
+                <For each={['standard', 'compact'] as Density[]}>{(d) => <Column density={d} />}</For>
+            </div>
+        </Specimen>
+    );
+}
+
+export const SPEC_CHECK_SPECIMEN: SpecimenMeta = {
+    id: 'sizing-spec-check',
+    section: 'sizing',
+    title: 'Proposed button sizing: spec, now and proposed, UNA and NEO',
+    description: 'The proposed heights, icons and corners measured on the app’s own controls, today and under the proposal, beside UNA and NEO.',
+    source: 'controls.css + tokens.css',
+    tags: ['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo'],
+    render: () => <SpecCheck />,
+};

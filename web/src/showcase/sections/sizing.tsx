@@ -1,6 +1,7 @@
 import { createSignal, For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Specimen, type SpecimenMeta } from '../specimen';
+import { SPEC_CHECK_SPECIMEN } from './spec-check';
 
 const PlusIcon = () => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -66,7 +67,7 @@ function ScaleLadderSketch(): JSX.Element {
                                         y={y}
                                         width={barW}
                                         height={b.px}
-                                        rx={b.px <= 28 ? 6 : b.px <= 36 ? 8 : b.px <= 44 ? 10 : b.px <= 52 ? 12 : 14}
+                                        rx={b.px <= 28 ? 6 : b.px <= 36 ? 10 : b.px <= 52 ? 12 : 14}
                                         class={b.accent ? 'sk-box-accent' : 'sk-box'}
                                     />
                                     {/* Sketch corner ticks */}
@@ -112,7 +113,7 @@ function ScaleLadderSketch(): JSX.Element {
                                         y={y}
                                         width={barW}
                                         height={b.px}
-                                        rx={b.px <= 32 ? 6 : b.px <= 40 ? 8 : b.px <= 48 ? 10 : 12}
+                                        rx={b.px <= 24 ? 6 : b.px <= 32 ? 8 : b.px <= 44 ? 10 : 12}
                                         class={b.name === 'regular' ? 'sk-box-accent-soft' : 'sk-box-dash'}
                                     />
                                     <text x={b.x + barW / 2} y={y + b.px / 2 + 4} text-anchor="middle" class={b.name === 'regular' ? 'sk-label-accent' : 'sk-label'}>
@@ -334,7 +335,7 @@ const SCALE_MATRIX = [
     { group: 'Controls', token: '--control-xl (xlarge)', std: '64 px · h-16', cmp: '52 px · h-13', notes: 'Hero CTAs; UNA’s and NEO’s xlarge (UNA’s compact 52)' },
     { group: 'Avatars', token: '--avatar-2xs / xs / sm / md', std: '20 / 28 / 36 / 44 px', cmp: '16 / 24 / 32 / 36 px', notes: 'Row tier · size-5/7/9/11 (std) · size-4/6/8/9 (cmp)' },
     { group: 'Avatars', token: '--avatar-lg / xl / 2xl / 3xl', std: '64 / 96 / 160 / 320 px', cmp: '56 / 80 / 128 / 256 px', notes: 'Display tier · size-16/24/40/80 (std) · size-14/20/32/64 (cmp)' },
-    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 18 / 20 / 24 / 28 px', cmp: '14 / 16 / 18 / 20 / 24 px', notes: 'All even integers for crisp Lucide 24 px stroke alignment' },
+    { group: 'Icons', token: '--icon-xs .. --icon-xl', std: '16 / 20 / 24 / 24 / 28 px', cmp: '14 / 18 / 20 / 20 / 24 px', notes: 'A button’s icon by its size (mini 16, small 20, regular 24). Proposed: half the height, 14 / 18 / 22 (compact 12 / 16 / 20), the spec check above' },
     { group: 'Typography', token: '--text-xs .. --text-2xl', std: '12 / 14 / 16 / 18 / 24 / 30', cmp: '12 / 13 / 15 / 17 / 22 / 28', notes: '16 px standard stops iOS input zoom; 12 px floor keeps Cyrillic sharp' },
     { group: 'Spacing', token: '--space-1 .. --space-7', std: '4 / 8 / 12 / 16 / 24 / 32 / 48', cmp: '4 / 6 / 10 / 12 / 16 / 24 / 36', notes: 'All even integers; bar 56 → 48 px, card pad 20 → 16 px' },
 ];
@@ -545,6 +546,7 @@ function SizingOverviewDemo(): JSX.Element {
 }
 
 export const SIZING_SPECIMENS: SpecimenMeta[] = [
+    SPEC_CHECK_SPECIMEN,
     {
         id: 'sizing-rationale',
         section: 'sizing',

@@ -275,10 +275,7 @@ fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
         "compact" => "compact",
         _ => return None,
     };
-    let label = |item: &Value| match item["label_key"].as_str().map(|k| words.t(k)) {
-        Some(said) if Some(said.as_str()) != item["label_key"].as_str() => said,
-        _ => item["label"].as_str().unwrap_or_default().to_owned(),
-    };
+    let label = |item: &Value| words.menu_label(item);
     let mut view = FooterView {
         style,
         label: words.t("web.footer.label"),
@@ -557,10 +554,7 @@ fn header_tabs_and_actions(
                     let (href, external) = menu_href(&item["target"])?;
                     let target_path = href.split('?').next().unwrap_or(&href);
                     Some(HeaderTabView {
-                        label: words.title(
-                            item["label"].as_str().unwrap_or_default(),
-                            item["label_key"].as_str(),
-                        ),
+                        label: words.menu_label(item),
                         current: clean(path) == clean(target_path),
                         href,
                         external,
@@ -581,10 +575,7 @@ fn header_tabs_and_actions(
                 continue;
             };
             actions.push(HeaderActionView {
-                label: words.title(
-                    item["label"].as_str().unwrap_or_default(),
-                    item["label_key"].as_str(),
-                ),
+                label: words.menu_label(item),
                 href,
                 class: match emphasis {
                     "primary" => "button primary small",
@@ -1057,6 +1048,25 @@ mod tests {
             html.contains(r#"<a class="page-head-crumb" href="/">Club</a>"#),
             "{html}"
         );
+    }
+
+    /// A tab or an action is worded by its key in the page's language, as in the app; one an admin named, by its name.
+    #[test]
+    fn header_links_are_worded_as_the_app_words_them() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| (key == "menu.popular").then(|| "Популярные".to_owned())),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let link = |label: &str, key: Value| json!({ "label": label, "label_key": key, "target": { "type": "route", "path": "/x" } });
+        let header = json!({
+            "tabs": [link("Popular", json!("menu.popular")), link("Hot", Value::Null), link("Old", json!("menu.gone"))],
+            "actions": [link("Popular", json!("menu.popular"))],
+        });
+        let (tabs, actions) = header_tabs_and_actions(&words, &header, "/x");
+        let said: Vec<_> = tabs.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(said, ["Популярные", "Hot", "Old"]);
+        assert_eq!(actions[0].label, "Популярные");
     }
 
     #[test]

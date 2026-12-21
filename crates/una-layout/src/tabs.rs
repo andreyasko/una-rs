@@ -165,7 +165,7 @@ fn with_view(
     let mut blocks: Vec<BlockInput> = page.blocks.into_iter().map(|b| b.block).collect();
     let list = blocks
         .iter_mut()
-        .find(|b| b.url_overrides && matches!(kind(state, &b.kind), Some(Kind::Data(spec)) if !spec.address.is_empty()))
+        .find(|b| b.enabled && b.url_overrides && matches!(kind(state, &b.kind), Some(Kind::Data(spec)) if !spec.address.is_empty()))
         .ok_or(Error::not_found("page"))?;
     let mut own = list.params.as_object().cloned().unwrap_or_default();
     for name in address {
@@ -202,6 +202,17 @@ async fn items_to(conn: &mut PgConnection, submenu: &str, path: &str, on: bool) 
         on,
     )
     .fetch_all(conn)
+    .await?)
+}
+
+/// The submenu's first item that is on: where the section opens.
+async fn first_item(conn: &mut PgConnection, submenu: &str) -> Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM menu_items WHERE menu = $1 AND parent_id IS NULL AND enabled
+           ORDER BY position, id LIMIT 1"#,
+        submenu,
+    )
+    .fetch_optional(conn)
     .await?)
 }
 
@@ -333,13 +344,25 @@ async fn update_list_tab(
         if items.is_empty() {
             return Err(Error::not_found("tab").into());
         }
+        // Without its key: a client shows a key's words before the label.
         sqlx::query!(
-            "UPDATE menu_items SET label = $2 WHERE id = ANY($1)",
+            "UPDATE menu_items SET label = $2, label_key = NULL WHERE id = ANY($1)",
             &items.iter().map(|i| i.get()).collect::<Vec<_>>(),
             name.trim(),
         )
         .execute(&mut *tx)
         .await?;
+        // Its page is called what its tab is, as when it was made; the first tab's is called what the section is.
+        let first = first_item(&mut tx, &submenu).await?;
+        if !first.is_some_and(|f| items.contains(&f)) {
+            sqlx::query!(
+                "UPDATE pages SET title = $2, title_key = NULL WHERE id = $1",
+                at.page.get(),
+                name.trim(),
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     audit_in(
         &mut tx,
@@ -386,13 +409,7 @@ async fn remove_list_tab(
         return Err(Error::not_found("tab").into());
     }
     // The first tab is where the section opens: it stays.
-    let first = sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM menu_items WHERE menu = $1 AND parent_id IS NULL AND enabled
-           ORDER BY position, id LIMIT 1"#,
-        submenu,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
+    let first = first_item(&mut tx, &submenu).await?;
     if first.is_some_and(|f| items.contains(&f)) {
         return Err(Error::Invalid(vec![FieldError::new(
             "path",

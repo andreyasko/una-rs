@@ -772,6 +772,43 @@ async fn row_actions_cost_a_query_a_source_not_a_row(pool: PgPool) {
     assert_eq!(without_ties + 1, three, "the ties are one query");
 }
 
+/// Staff who may only read a held discussion are offered nothing that takes
+/// part in it, in the answer to their own change as when they open it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_to_a_discussion_offers_no_more_than_opening_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, staff) = (app.member("ana").await, app.member("mod").await);
+    app.grant(&staff, "moderator").await;
+    let held = start(&app, &ana, "Held", true).await;
+    sqlx::query("UPDATE content SET moderation = 'pending' WHERE id = $1")
+        .bind(held.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let uri = format!("/api/v1/discussions/{held}");
+    let opened = app.get(&uri, &staff.auth).await;
+    assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    let pinned = app
+        .post(&format!("{uri}/pin"), &staff.auth, json!({}))
+        .await;
+    assert_eq!(pinned.status, StatusCode::OK, "{}", pinned.body);
+    for (answer, pin) in [(opened, "pin"), (pinned, "pinned")] {
+        let actions = row(&json!([answer.body]), &held);
+        assert!(
+            actions.contains(&format!("discussions.pin/{pin}")),
+            "{actions:?}"
+        );
+        for part in [
+            "social.favorite/",
+            "social.report/",
+            "discussions.subscribe/",
+        ] {
+            assert!(!actions.iter().any(|a| a.starts_with(part)), "{actions:?}");
+        }
+    }
+}
+
 /// `action/state` of each action on the discussion `id` of a page.
 fn discussion(page: &Value, id: &str) -> Vec<String> {
     row(page, id)

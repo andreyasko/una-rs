@@ -403,11 +403,12 @@ async fn item_up(
     }) else {
         return Ok(Vec::new());
     };
-    // An item in a group leads back to the group, whose page lists it.
-    if let Some(group) = data["context_id"]
+    // An item in a group leads back to the group, whose page lists it. A
+    // feed's activity says it of the item it is about.
+    let group = data["context_id"]
         .as_str()
-        .and_then(|id| id.parse::<i64>().ok())
-    {
+        .or_else(|| data["object"]["context_id"].as_str());
+    if let Some(group) = group.and_then(|id| id.parse::<i64>().ok()) {
         let group = Id::from_raw(group);
         let found = una_identity::load_profiles_by_ids(state, &[group]).await?;
         return Ok(found
@@ -645,13 +646,13 @@ async fn resolve(
         &page.design,
         viewer.0.is_none(),
     );
-    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &shown).await?;
+    let mut cells =
+        fill_cells(&state, &api, &filling, layout, design.side_fallback, &shown).await?;
     let (submenu, header) = if splash.is_some() {
         (page.submenu, None)
     } else {
         resolve_header(&state, &cache, &viewer, query.platform, &page)
     };
-    let mut cells = cells;
     point_views(&cache, &mut cells, header.as_ref());
     let up = item_up(&state, &cache, &roles, &cells).await?;
     let resolved = ResolvedPage {
@@ -684,14 +685,13 @@ async fn resolve(
 fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<String, String>)> {
     pages
         .iter()
-        .cloned()
         .filter_map(|p| {
             let pattern = Pattern::parse(&p.uri).ok()?;
             let captured = pattern.matches(parts)?;
             Some((pattern.specificity(), p, captured))
         })
         .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
-        .map(|(_, p, captured)| (p, captured))
+        .map(|(_, p, captured)| (p.clone(), captured))
 }
 
 /// The page `/` shows the viewer when no page has that address itself: the
@@ -938,6 +938,9 @@ fn with_query(
         implicit,
         placeholders,
     } = with_path;
+    if asked.is_empty() {
+        return params;
+    }
     let schema = spec.schema();
     let fits = |tried: &serde_json::Map<String, Value>| {
         spec.normalize(Value::Object(tried.clone())).is_ok()
@@ -1045,6 +1048,14 @@ fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&Resolved
     let Some(header) = header else {
         return;
     };
+    // Most pages have no such list: they needn't look at their tabs' pages.
+    if cells
+        .iter()
+        .flat_map(|c| &c.blocks)
+        .all(|b| b.address.is_empty())
+    {
+        return;
+    }
     let pages = cache.pages();
     let tabs: Vec<(&str, Vec<BlockRow>)> = header
         .tabs
@@ -1425,7 +1436,7 @@ async fn preview(
         &stored_design,
         viewer.0.is_none(),
     );
-    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &rows).await?;
+    let mut cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &rows).await?;
     let preview_row = PageRow {
         id: Id::from_raw(0),
         uri: page.uri.clone(),
@@ -1441,6 +1452,8 @@ async fn preview(
         design: stored_design,
     };
     let (submenu, header) = resolve_header(&state, &cache, &viewer, request.platform, &preview_row);
+    point_views(&cache, &mut cells, header.as_ref());
+    let up = item_up(&state, &cache, &roles, &cells).await?;
     Ok(Json(ResolvedPage {
         id: Id::from_raw(0),
         uri: page.uri.clone(),
@@ -1454,7 +1467,7 @@ async fn preview(
         submenu,
         header,
         design,
-        up: Vec::new(),
+        up,
         version: String::new(),
     }))
 }

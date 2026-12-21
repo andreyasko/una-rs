@@ -354,6 +354,14 @@ impl Renderer {
         key.map(|key| self.t(key)).unwrap_or_default()
     }
 
+    /// A menu item's words, as the app says them: its key's, else its label.
+    pub(crate) fn menu_label(&self, item: &Value) -> String {
+        item["label_key"]
+            .as_str()
+            .and_then(|key| (self.translate)(key))
+            .unwrap_or_else(|| item["label"].as_str().unwrap_or_default().to_owned())
+    }
+
     /// One block's HTML.
     pub(crate) fn block(&self, renderer: &str, block: &BlockView<'_>) -> anyhow::Result<String> {
         let template = self.env.get_template(renderer)?;

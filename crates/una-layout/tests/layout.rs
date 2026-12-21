@@ -1603,6 +1603,8 @@ async fn admins_preview_pages_before_saving_them(pool: PgPool) {
     // With one, they're filled; nothing is saved.
     let real = preview(json!({ "page": draft, "path": format!("/showcase/{post_id}") })).await;
     assert_eq!(block(&real.body, "posts.view")["data"]["title"], "A post");
+    // With its way back, as the page itself would have it.
+    assert_eq!(real.body["up"][0]["path"], "/posts");
     assert_eq!(
         resolve(&app, &boss.auth, &format!("/showcase/{post_id}"))
             .await
@@ -4192,7 +4194,6 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     assert_eq!(up.len(), 1, "{up:?}");
     assert_eq!(up[0]["path"], "/feed");
 
-    // A group's page leads back to the groups.
     let bakers = app
         .post(
             "/api/v1/groups",
@@ -4209,9 +4210,67 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
         )
         .await,
     );
+    // A group's page leads back to the groups.
     let up = group["up"].as_array().unwrap();
     assert_eq!(up.len(), 1, "{up:?}");
     assert_eq!(up[0]["path"], "/groups");
+
+    // What was said in a group leads back to the group.
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &boss.auth,
+            json!({ "body_html": "<p>Rolls</p>", "context_id": bakers["id"] }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
+    let said = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!(
+                "/feed-posts/{}",
+                said.body["object"]["id"].as_str().unwrap()
+            ),
+        )
+        .await,
+    );
+    let up = said["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(
+        up[0]["path"],
+        format!("/groups/{}", bakers["id"].as_str().unwrap())
+    );
+}
+
+/// Changing a tab changes the list its page shows, not one an admin turned
+/// off above it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_tabs_change_skips_a_list_that_is_off(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    sqlx::query(
+        "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, url_overrides, enabled)
+         SELECT 999999, page_id, cell, -1, kind, params, true, false FROM page_blocks b
+         JOIN pages p ON p.id = b.page_id WHERE p.uri = '/discussions' AND b.kind = 'discussions.list'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let changed = app
+        .patch(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/discussions", "params": { "sort": "recent" } }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let all = resolve(&app, &Auth::None, "/discussions").await.body;
+    assert_eq!(
+        block(&all, "discussions.list")["preset"],
+        json!({ "sort": "recent" })
+    );
 }
 
 /// A member saves a view of a section's list (docs/list-navigation.md,
@@ -4565,7 +4624,26 @@ async fn admins_make_change_and_take_away_a_sections_tabs(pool: PgPool) {
         block(&all, "discussions.list")["preset"],
         json!({ "sort": "recent" })
     );
+    // Its words are the name alone: a client shows a key's words before the label. Its page is still the section's.
     assert_eq!(all["header"]["tabs"][0]["label"], "Everything");
+    assert_eq!(all["header"]["tabs"][0]["label_key"], Value::Null);
+    assert_eq!(all["title_key"], "page.discussions");
+    // Another tab's page takes the name too.
+    let renamed = app
+        .patch(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/discussions/popular", "name": "Hot" }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    let hot = resolve(&app, &Auth::None, "/discussions/popular")
+        .await
+        .body;
+    assert_eq!(hot["header"]["tabs"][1]["label"], "Hot");
+    assert_eq!(hot["header"]["tabs"][1]["label_key"], Value::Null);
+    assert_eq!(hot["title"], "Hot");
+    assert_eq!(hot["title_key"], Value::Null);
     for body in [
         json!({ "path": "/discussions" }),
         json!({ "path": "/discussions", "params": { "sort": "bogus" } }),
@@ -4635,13 +4713,13 @@ async fn admins_make_change_and_take_away_a_sections_tabs(pool: PgPool) {
             .status,
         StatusCode::OK
     );
-    for action in ["layout.tab_changed", "layout.tab_removed"] {
+    for (action, times) in [("layout.tab_changed", 2), ("layout.tab_removed", 1)] {
         let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_audit WHERE action = $1")
             .bind(action)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(audited, 1, "{action}");
+        assert_eq!(audited, times, "{action}");
     }
     // The member's view shows what it did, among the same tabs.
     let mine = app.get("/api/v1/me/saved-views", &ana.auth).await.body;

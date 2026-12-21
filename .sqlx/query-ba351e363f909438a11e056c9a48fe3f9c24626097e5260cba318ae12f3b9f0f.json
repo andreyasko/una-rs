@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE menu_items SET label = $2 WHERE id = ANY($1)",
+  "query": "UPDATE menu_items SET label = $2, label_key = NULL WHERE id = ANY($1)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "9db734c75846dcdace87dd410e5af576497eb0a08c766d81fea9c0e1f71eb71e"
+  "hash": "ba351e363f909438a11e056c9a48fe3f9c24626097e5260cba318ae12f3b9f0f"
 }

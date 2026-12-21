@@ -159,7 +159,7 @@ prints what moved and from where to where):
    as its fallback (the guests' version) and then replaced. The profile
    header asked for its connections once drawn, and its counts widened its
    section links.
-4. **The bar** drew the reaction chevron (▾) only once `GET /reactions`
+4. **The bar** drew a button for the other reactions only once `GET /reactions`
    answered, and every button after it moved.
 5. **On a phone** the account button's unread badge came from the socket
    after the bar was drawn and widened it.
@@ -186,8 +186,9 @@ size.**
   page it leaves until the next one is ready, and Back's held page waits a
   microtask for chunks it already has.
 - What arrives later and could change a size reserves its room or starts
-  from the likely answer: the chevron is drawn until `GET /reactions` says
-  the site has one kind; the phone's account badge sits on the button's
+  from the likely answer, or takes none: the other reactions open over the
+  page (`social/react-button.tsx`), so whether the site has any doesn't
+  change the bar; the phone's account badge sits on the button's
   corner, as the bell's does.
 - A new block shown by a chunk of its own goes in `prepare`; a new lazy
   part that opens on a press draws its closed state itself.

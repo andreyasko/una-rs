@@ -4171,6 +4171,27 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     // A list page has none.
     assert!(posts["up"].is_null());
 
+    // A feed post leads back to the feed, which is in no section.
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &boss.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await
+        .body;
+    let said = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!("/feed-posts/{}", said["object"]["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    let up = said["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(up[0]["path"], "/feed");
+
     // A group's page leads back to the groups.
     let bakers = app
         .post(

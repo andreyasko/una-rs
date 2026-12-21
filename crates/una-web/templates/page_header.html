@@ -5,9 +5,11 @@
 {%- if header.cover_image %}<img src="{{ header.cover_image }}" alt="">{% endif -%}
 </div>
 {%- endif -%}
-{%- if header.title_visible or header.actions or header.search_scope -%}
+{%- if header.up or header.title_visible or header.actions or header.search_scope -%}
 <div class="page-head-row">
-{%- if header.title_visible -%}
+{%- if header.up -%}
+{%- with up = header.up %}{% include "up_bar.html" %}{% endwith -%}
+{%- elif header.title_visible -%}
 <div class="page-head-lead"{% if header.title_hidden %} data-hidden-on="{{ header.title_hidden }}"{% endif %}>
 {%- if header.icon -%}<span class="page-head-icon" aria-hidden="true">{{ m.glyph(header.icon, 26, "icon") }}</span>{%- endif -%}
 {%- if header.breadcrumbs -%}

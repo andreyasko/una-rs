@@ -27,7 +27,6 @@ import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
-import { UpBar } from '../blocks/parts';
 import { hasViews, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
@@ -219,6 +218,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const header = createMemo(() => (!props.page.splash ? (props.page.header ?? null) : null), {
         equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     });
+    const up = () => (!props.page.splash && props.page.up?.length ? props.page.up : null);
 
     return (
         <div
@@ -229,8 +229,9 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
             data-pad-hidden={padHidden()}
             data-gap-hidden={gapHidden()}
         >
-            <Show when={header()}>{(h) => <PageHeader header={h()} list={viewsList()} submenu={props.page.submenu} />}</Show>
-            <Show when={!props.page.splash && props.page.up?.length ? props.page.up : null}>{(up) => <UpBar up={up()} />}</Show>
+            <Show when={header() || up()}>
+                <PageHeader header={header()} up={up()} list={viewsList()} submenu={props.page.submenu} />
+            </Show>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
             <Show
                 when={props.page.splash}

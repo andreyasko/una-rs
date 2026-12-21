@@ -84,6 +84,15 @@
 .ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
 /* Room for a list (the bell's quick view): taller, and it scrolls inside. */
 .ui-popover.wide { inline-size: min(380px, calc(100vw - 32px)); max-block-size: min(560px, var(--available-height, 560px)); }
+/* The reactions over their button (reaction-picker.tsx): a round bar of 44 px (40 compact) buttons with a large emoji
+   each, which grows a little under the pointer. */
+.ui-popup.reaction-picker { min-inline-size: 0; padding: 6px; border-radius: var(--radius-full); overflow: visible; }
+.reaction-picker-bar { display: flex; gap: 2px; max-inline-size: calc(100vw - 48px); }
+.reaction-picker-bar > .button.icon { flex: 0 1 var(--control-md); min-inline-size: 0; font-size: calc(var(--control-md) - 16px); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon:hover > span { scale: 1.2; }
+    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon > span { transition: scale var(--dur-fast) var(--ease); }
+}
 .ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); color: var(--fg); }
 
 /* Dialogs. */

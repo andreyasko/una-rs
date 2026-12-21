@@ -334,12 +334,15 @@ fn blocks(r: &mut Registrar<'_>) {
             "/feeds/composer",
             false,
         ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "timeline.feed_post",
-        "One feed post, as its activity.",
-        "/feed-posts/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "timeline.feed_post",
+            "One feed post, as its activity.",
+            "/feed-posts/{id}",
+            false,
+        )
+        .item_of("timeline.for_you"),
+    );
 }
 
 fn forms(r: &mut Registrar<'_>) {

@@ -453,7 +453,8 @@ async fn item_up(
 
 /// The page a list lives on: the one at the list's own address (`/posts`)
 /// when it shows the list, or else the shortest address of a section's page
-/// that shows it in its main column; never a profile's or a group's, whose
+/// that shows it in its main column, or any page's (the feed's is in no
+/// section); never a profile's or a group's, whose
 /// address has a placeholder, nor one the viewer may not open.
 fn list_home(
     state: &AppState,
@@ -479,8 +480,7 @@ fn list_home(
         .or_else(|| {
             showing
                 .iter()
-                .filter(|p| p.section.is_some())
-                .min_by_key(|p| (p.uri.len(), p.id))
+                .min_by_key(|p| (p.section.is_none(), p.uri.len(), p.id))
         })
         .map(|p| (*p).clone())
 }

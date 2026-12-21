@@ -449,7 +449,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             }}
                         >
                             <Show when={viewer().can_comment}>
-                                <button type="button" class="button ghost small" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
+                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
                                     {t('web.thread.reply')}
                                 </button>
                             </Show>

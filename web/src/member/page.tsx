@@ -66,8 +66,7 @@ import { hasViews, type ViewsBlock } from '../lists/views';
 
 /** A block as its views read it (lists/views.tsx). */
 const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views });
-import { UpBar } from '../blocks/parts';
-import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
+import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
 
@@ -510,11 +509,19 @@ function Pending(props: { path: string }): JSX.Element {
         const item = itemAt(props.path);
         return item ? activityOfItem(item.id) : undefined;
     };
+    // As the page itself will be: its header with the way back, its columns and its width, so nothing moves when it
+    // comes. From the last page of its kind this tab showed, else as una-rs lays out that kind unless a site changed it.
+    const like = () => pageLike(props.path);
+    const base = () => `/${props.path.split('/')[1] ?? ''}`;
+    const up = () => like()?.up?.slice(0, 1) ?? [{ label: '', label_key: null, path: base() }];
+    const layout = () => like()?.layout ?? (base() === '/discussions' ? 'sidebar_right' : 'single');
+    const width = () => like()?.design?.width ?? (layout() === 'single' ? 'narrow' : 'wide');
     return (
         <Show when={held()} fallback={<div class="page narrow" aria-busy="true" data-ui="member-pending" />}>
             {(a) => (
-                <div class="page narrow member-page" data-ui="member-page" data-pending>
-                    <div class="member-main">
+                <div class="page layout-page member-page" data-ui="member-page" data-pending data-layout={layout()} data-width={width()}>
+                    <PageHeader header={null} up={up()} />
+                    <div class="layout-main member-main">
                         <ItemView shown={fromActivity(a())} activity={a()} />
                     </div>
                 </div>
@@ -724,8 +731,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
                 data-pad-hidden={padHidden()}
                 data-gap-hidden={gapHidden()}
             >
-                <Show when={header()}>{(h) => <PageHeader header={h()} list={viewsList()} submenu={props.page.submenu} refresh={(then?: () => void) => props.refresh(then)} />}</Show>
-                <Show when={currentPage().up?.length ? currentPage().up : null}>{(up) => <UpBar up={up()} />}</Show>
+                <Show when={header() || currentPage().up?.length}>
+                    <PageHeader header={header()} up={currentPage().up} list={viewsList()} submenu={props.page.submenu} refresh={(then?: () => void) => props.refresh(then)} />
+                </Show>
                 <Show when={!headed()}>
                     <h1 class="visually-hidden">{named()}</h1>
                 </Show>

@@ -1075,6 +1075,9 @@ export async function transitionChecks(ctx) {
         await ready('/discussions?sort=recent', `a[href="/discussions/${talk.id}"]`);
         await clickOn(`a[href="/discussions/${talk.id}"]`);
         const inItem = await until(`location.pathname === '/discussions/${talk.id}' && document.querySelector('[data-ui="item-back"]')`, 8000);
+        // The way back is the page's header, over both columns: above the item, not under it.
+        const above = await js(`(() => { const u = document.querySelector('.page-head [data-ui="item-up"]')?.getBoundingClientRect(), i = document.querySelector('[data-ui="item-view"]')?.getBoundingClientRect(); return u && i && { bottom: Math.round(u.bottom), item: Math.round(i.top), left: Math.round(i.left - u.left) }; })()`);
+        check(S, 'an item’s way back is in the page’s header, above the item', !!above && above.bottom <= above.item, above);
         await clickOn('[data-ui="item-view"] a[href="#comments"]');
         await sleep(300);
         await js(`window.__vts.length = 0`);

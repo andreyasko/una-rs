@@ -138,6 +138,28 @@ social bar's buttons are muted until pressed; the bar's search button is as
 wide as it has room for). Its border, corners, padding, height and type size
 don't.
 
+## An item's actions
+
+The bar under an item, in a feed and on its page, and under a comment
+(`web/src/social/actions.tsx`) draws every action one way:
+
+- **A bordered pill** (`button bordered pill`), `small` on an item and `mini`
+  on a comment, at rest in `--muted`. Two buttons that belong together (React
+  and who reacted, the two votes) are a `button-group pill bordered`.
+- **An icon and its count**, no words: the name is its `aria-label` and
+  `title`. A count of none isn't drawn.
+- **Order**: React, votes, comments (Reply on a comment), repost, and at the
+  end Save and the menu.
+- **React** (`social/react-button.tsx`): a press gives the site's first
+  reaction or takes the viewer's back. The others are over the page
+  (`ui/reaction-picker.tsx`), so the bar never moves: a mouse resting on the
+  button for 500 ms opens them, and they close 300 ms after it leaves both; a
+  finger held for 500 ms opens them; ArrowDown or ArrowUp opens them with
+  focus on the one given, arrows move, Escape returns to the button; a screen
+  reader on a touch screen has "Choose a reaction" beside it. These are NEO's
+  timings; UNA waits 800 ms and closes after 1000.
+- `/ui/overlays` shows React and the votes, standard and compact.
+
 ## Tabs and segmented controls
 
 Both are a row where one item is chosen, and they are not interchangeable.

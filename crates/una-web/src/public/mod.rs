@@ -461,11 +461,48 @@ fn hosted_list(resolved: &Value) -> Option<&Value> {
 }
 
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
-    let up = render_up(&pages.renderer, resolved);
-    let Some(h) = resolved.get("header").filter(|v| v.is_object()) else {
-        return Some(up);
+    let Some(view) = header_view(&pages.renderer, resolved, branding, path) else {
+        return Some(String::new());
     };
-    let words = &pages.renderer;
+    match pages.renderer.page_header(&view) {
+        Ok(html) => Some(html),
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "the page header didn't render");
+            None
+        }
+    }
+}
+
+/// The breadcrumbs in `list`, in words.
+fn crumbs(words: &Renderer, list: &Value) -> Vec<HeaderCrumbView> {
+    let Some(list) = list.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|c| HeaderCrumbView {
+            label: words.title(
+                c["label"].as_str().unwrap_or_default(),
+                c["label_key"].as_str(),
+            ),
+            path: c["path"].as_str().map(str::to_owned),
+        })
+        .collect()
+}
+
+/// The page's header: its section's, with an item's way back
+/// (`ResolvedPage::up`) in the title's place. An item's page has that alone;
+/// a page with neither has no header.
+fn header_view(
+    words: &Renderer,
+    resolved: &Value,
+    branding: &Value,
+    path: &str,
+) -> Option<PageHeaderView> {
+    let up = crumbs(words, &resolved["up"]);
+    let h = &resolved["header"];
+    if !h.is_object() && up.is_empty() {
+        return None;
+    }
     let join_screens = |key: &str| {
         h[key]
             .as_array()
@@ -477,22 +514,9 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
             })
             .unwrap_or_default()
     };
-    let breadcrumbs = h["breadcrumbs"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .map(|c| HeaderCrumbView {
-                    label: words.title(
-                        c["label"].as_str().unwrap_or_default(),
-                        c["label_key"].as_str(),
-                    ),
-                    path: c["path"].as_str().map(str::to_owned),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let (tabs, actions) = header_tabs_and_actions(words, h, path);
-    let view = PageHeaderView {
+    Some(PageHeaderView {
+        up,
         section: h["section"].as_str().map(str::to_owned),
         title: words.title(
             h["title"].as_str().unwrap_or_default(),
@@ -507,45 +531,13 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
             .or_else(|| branding["images"]["cover"].as_str())
             .map(str::to_owned),
         cover_hidden: join_screens("cover_hidden_on"),
-        breadcrumbs,
+        breadcrumbs: crumbs(words, &h["breadcrumbs"]),
         tabs,
         tabs_variant: h["tabs_variant"].as_str().unwrap_or("capsule").to_owned(),
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),
         views: hosted_list(resolved).is_some(),
-    };
-    match words.page_header(&view) {
-        Ok(html) => Some(html + &up),
-        Err(e) => {
-            tracing::error!(error = format!("{e:#}"), "the page header didn't render");
-            None
-        }
-    }
-}
-
-/// An item's way back (`ResolvedPage::up`): empty on other pages.
-fn render_up(words: &Renderer, resolved: &Value) -> String {
-    let up: Vec<HeaderCrumbView> = resolved["up"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .map(|c| HeaderCrumbView {
-                    label: words.title(
-                        c["label"].as_str().unwrap_or_default(),
-                        c["label_key"].as_str(),
-                    ),
-                    path: c["path"].as_str().map(str::to_owned),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if up.is_empty() {
-        return String::new();
-    }
-    words.up_bar(&up).unwrap_or_else(|e| {
-        tracing::error!(error = format!("{e:#}"), "an item's way back didn't render");
-        String::new()
     })
 }
 
@@ -1030,32 +1022,41 @@ mod tests {
             render::builtin_types(),
         )
         .unwrap();
-        assert_eq!(render_up(&words, &serde_json::json!({ "cells": [] })), "");
-        let html = render_up(
-            &words,
-            &serde_json::json!({ "up": [
-                { "label": "", "label_key": "page.posts", "path": "/posts" },
-                { "label": "Guides", "label_key": null, "path": "/posts?category=7" },
-            ] }),
+        let header = |resolved: serde_json::Value| {
+            header_view(&words, &resolved, &Value::Null, "/posts/1")
+                .map(|view| words.page_header(&view).unwrap())
+        };
+        assert_eq!(header(serde_json::json!({ "cells": [] })), None);
+        // In the page's header, as the app draws it, with no heading of its own: the item's title is the page's.
+        let html = header(serde_json::json!({ "header": null, "up": [
+            { "label": "", "label_key": "page.posts", "path": "/posts" },
+            { "label": "Guides", "label_key": null, "path": "/posts?category=7" },
+        ] }))
+        .unwrap();
+        assert!(
+            html.starts_with(r#"<header class="page-head" data-ui="page-header"><div class="page-head-row"><nav class="up-bar""#),
+            "{html}"
         );
+        assert!(!html.contains("<h1"), "{html}");
         assert!(
             html.contains(r#"class="button ghost small icon up-back" href="/posts?category=7""#),
             "{html}"
         );
         assert!(
-            html.contains(r#"<a href="/posts">&lt;page.posts&gt;</a>"#),
+            html.contains(r#"<a class="page-head-crumb" href="/posts">&lt;page.posts&gt;</a>"#),
             "{html}"
         );
         assert!(
-            html.contains(r#"<a href="/posts?category=7">Guides</a>"#),
+            html.contains(r#"<a class="page-head-crumb" href="/posts?category=7">Guides</a>"#),
             "{html}"
         );
         // A place without a path is the site's home, as the app has it.
-        let html = render_up(
-            &words,
-            &serde_json::json!({ "up": [{ "label": "Club", "path": null }] }),
+        let html =
+            header(serde_json::json!({ "up": [{ "label": "Club", "path": null }] })).unwrap();
+        assert!(
+            html.contains(r#"<a class="page-head-crumb" href="/">Club</a>"#),
+            "{html}"
         );
-        assert!(html.contains(r#"<a href="/">Club</a>"#), "{html}");
     }
 
     #[test]

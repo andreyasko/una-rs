@@ -231,6 +231,9 @@ pub(crate) struct HeaderActionView {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PageHeaderView {
+    /// An item's way back, in the title's place: the places it is in,
+    /// nearest last.
+    pub(crate) up: Vec<HeaderCrumbView>,
     pub(crate) section: Option<String>,
     pub(crate) title: String,
     pub(crate) title_visible: bool,
@@ -358,13 +361,6 @@ impl Renderer {
     }
 
     /// Page header HTML above a guest page's blocks.
-    /// An item's way back: Back and the places it is in, nearest last.
-    pub(crate) fn up_bar(&self, up: &[HeaderCrumbView]) -> anyhow::Result<String> {
-        let template = self.env.get_template("up_bar.html")?;
-        Ok(template
-            .render(minijinja::context! { up => JValue::from(minijinja::value::Serde(up)) })?)
-    }
-
     pub(crate) fn page_header(&self, header: &PageHeaderView) -> anyhow::Result<String> {
         let template = self.env.get_template("page_header.html")?;
         Ok(template.render(

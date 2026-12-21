@@ -3,7 +3,9 @@
  * breadcrumb + prioritized actions with deterministic More overflow), and
  * Line 2 (submenu tabs in `underline` or `capsule` variant and `md` or `sm`
  * size). Driven by `ResolvedPage.header` in one round trip and shared by
- * member and guest pages.
+ * member and guest pages. An item's page, which has no header of its own,
+ * has the same band with its way back in it (`up`, blocks/parts.tsx's
+ * UpBar): Back and the places it is in, where a list has its title.
  */
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -14,6 +16,7 @@ import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
+import { UpBar } from '../blocks/parts';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import { AddViewTab, hasViews, menusWhen, PersonalTabs, useViews, ViewTools, type ViewsBlock } from '../lists/views';
@@ -21,6 +24,22 @@ import { AddViewTab, hasViews, menusWhen, PersonalTabs, useViews, ViewTools, typ
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
 type Emphasis = Schemas['MenuItemEmphasis'];
+type Crumb = Schemas['HeaderBreadcrumb'];
+
+/** The header of a page that has only its way back: an item's. */
+const BARE: Header = {
+    section: null,
+    title: '',
+    title_key: null,
+    title_visible: false,
+    icon: null,
+    cover_visible: false,
+    cover_image: null,
+    tabs_variant: 'capsule',
+    tabs_size: 'md',
+    actions_max_visible: 3,
+    search_scope: null,
+};
 
 export type HeaderAction = {
     id: string;
@@ -118,25 +137,30 @@ function toHeaderActions(header: Header): HeaderAction[] {
     return out;
 }
 
-/** `list`, the page's list that shows as views: its Filter and Display end the tabs' row, and what changed sits under it. */
-export function PageHeader(props: { header: Header; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void }): JSX.Element {
+/**
+ * `list`, the page's list that shows as views: its Filter and Display end the tabs' row. `up`, an item's way back,
+ * stands in the title's place: the item's own title is its page's heading.
+ */
+export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void }): JSX.Element {
     const location = useLocation();
+    const head = () => props.header ?? BARE;
+    const up = () => (props.up?.length ? props.up : null);
     const listed = () => hasViews(props.list);
     const views = useViews(
         () => props.list ?? { kind: '' },
         () => location.pathname,
         { search: () => location.search, submenu: () => props.submenu, refresh: (then?: () => void) => (props.refresh ? props.refresh(then) : then?.()) },
     );
-    const title = () => labelFor(props.header.title, props.header.title_key);
-    const coverSrc = () => props.header.cover_image ?? branding()?.images?.cover ?? null;
-    const coverHidden = () => props.header.cover_hidden_on?.join(' ') || undefined;
-    const titleHidden = () => props.header.title_hidden_on?.join(' ') || undefined;
-    const crumbs = () => props.header.breadcrumbs ?? [];
-    const tabs = () => props.header.tabs ?? [];
+    const title = () => labelFor(head().title, head().title_key);
+    const coverSrc = () => head().cover_image ?? branding()?.images?.cover ?? null;
+    const coverHidden = () => head().cover_hidden_on?.join(' ') || undefined;
+    const titleHidden = () => head().title_hidden_on?.join(' ') || undefined;
+    const crumbs = () => head().breadcrumbs ?? [];
+    const tabs = () => head().tabs ?? [];
     const menus = menusWhen(() => listed() && views.admin());
     // On one of the member's own views, that tab is the page and none of the section's is.
     const current = () => (listed() && views.here().id ? null : currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/')));
-    const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(props.header), props.header.actions_max_visible ?? 3));
+    const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(head()), head().actions_max_visible ?? 3));
 
     const overflowEntries = (): MenuEntry[] =>
         partitioned().overflow.map((a) => ({
@@ -157,34 +181,35 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
     // (head-stick.ts).
     const [compact, setCompact] = createSignal(headCompact());
     const control = () => (compact() ? 'mini' : 'small');
-    const tabSize = () => (compact() ? 'sm' : props.header.tabs_size);
+    const tabSize = () => (compact() ? 'sm' : head().tabs_size);
     const stick = (el: HTMLElement) => {
         const stop = stickHead(el, setCompact);
         onCleanup(stop);
     };
 
-    const showRow = () => props.header.title_visible || partitioned().visible.length > 0 || partitioned().overflow.length > 0;
+    const showRow = () => !!up() || head().title_visible || partitioned().visible.length > 0 || partitioned().overflow.length > 0;
 
     return (
         <header
             ref={stick}
             class="page-head"
             data-ui="page-header"
-            data-section={props.header.section ?? undefined}
+            data-section={head().section ?? undefined}
             data-compact={compact() ? '' : undefined}
             data-vt-skip=""
         >
-            <Show when={props.header.cover_visible}>
+            <Show when={head().cover_visible}>
                 <div class="page-cover" data-ui="page-cover" data-hidden-on={coverHidden()} aria-hidden="true">
                     <Show when={coverSrc()}>{(src) => <img src={src()} alt="" />}</Show>
                 </div>
             </Show>
 
             <Show when={showRow()}>
-                <div class="page-head-row" data-hidden-on={!partitioned().visible.length && !partitioned().overflow.length ? titleHidden() : undefined}>
-                    <Show when={props.header.title_visible}>
+                <div class="page-head-row" data-hidden-on={!up() && !partitioned().visible.length && !partitioned().overflow.length ? titleHidden() : undefined}>
+                    <Show when={up()}>{(places) => <UpBar up={places()} size={control()} />}</Show>
+                    <Show when={!up() && head().title_visible}>
                         <div class="page-head-lead" data-hidden-on={titleHidden()}>
-                            <Show when={props.header.icon}>
+                            <Show when={head().icon}>
                                 {(name) => (
                                     <span class="page-head-icon" aria-hidden="true">
                                         <Icon name={name()} />
@@ -300,11 +325,11 @@ export function PageHeader(props: { header: Header; list?: ViewsBlock | null; su
                     data-vt-skip=""
                     data-vt-tabs=""
                     data-vt-indicator="none"
-                    data-variant={props.header.tabs_variant}
+                    data-variant={head().tabs_variant}
                     data-size={tabSize()}
                     aria-label={title() || t('web.page.sections')}
                 >
-                    <div class="u-tabs" data-vt-indicator-host="" data-variant={props.header.tabs_variant} data-size={tabSize()}>
+                    <div class="u-tabs" data-vt-indicator-host="" data-variant={head().tabs_variant} data-size={tabSize()}>
                         {/* Keyed by where a tab goes: the page read again (a tab renamed) keeps its tabs, and focus on one. */}
                         <For each={tabs()} keyed={(item: MenuItem) => `${item.id}:${hrefOf(item) ?? ''}`}>
                             {(item: () => MenuItem) => {

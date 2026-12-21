@@ -373,6 +373,12 @@ const pages = new Map<string, ResolvedPage>();
 /** The page una-rs resolved at `path` earlier in this tab. */
 export const pageAt = (path: string): ResolvedPage | undefined => pages.get(path);
 
+/** The page of another item of the same kind this tab showed last: how one that is still asked for is laid out. */
+export const pageLike = (path: string): ResolvedPage | undefined => {
+    const base = path.slice(0, path.lastIndexOf('/') + 1);
+    return [...pages].reverse().find(([at]) => at.startsWith(base) && /^\d+$/.test(at.slice(base.length)))?.[1];
+};
+
 /** Keeps a page in this tab only: one the store has already (drawn from it, or the stream's newer copy). */
 export function rememberPage(path: string, page: ResolvedPage): void {
     pages.delete(path);

@@ -1,0 +1,191 @@
+/**
+ * React, on an item's or a comment's bar, with how many have, as UNA's and
+ * NEO's: a press gives the site's first reaction or takes the viewer's
+ * back, and the others are in a bar over the page (ui/reaction-picker.tsx,
+ * loaded on intent) that opens
+ *
+ * - when a mouse or a pen rests on the button (`OPEN_MS`), and closes a
+ *   moment after it leaves both (`CLOSE_MS`), so passing over opens nothing
+ *   and the way from the button to the bar doesn't close it;
+ * - on a long press of a finger (`HOLD_MS`), whose lift then does nothing;
+ * - on ArrowDown or ArrowUp, with focus in it;
+ * - by a button of its own that only a screen reader meets, for a touch
+ *   screen's, whose gestures are none of these.
+ *
+ * The button is one element throughout, so a press always lands. The count
+ * is the group's other button, which opens who reacted.
+ */
+import { createSignal, onCleanup, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { pressed as onPress } from '../app/chunks';
+import { has, t } from '../app/i18n';
+import { Icon } from '../frame/icon';
+
+export const OPEN_MS = 500;
+export const CLOSE_MS = 300;
+export const HOLD_MS = 500;
+/** How far a finger may move and still be holding. */
+const HOLD_SLACK = 10;
+
+const GLYPHS: Record<string, string> = { like: '👍', love: '❤️', laugh: '😄', wow: '😮', sad: '😢', angry: '😠' };
+export const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
+export const kindName = (kind: string) => (has(`reaction.${kind}`) ? t(`reaction.${kind}`) : kind);
+
+const picker = onPress(() => import('../ui/reaction-picker'));
+
+export function ReactButton(props: {
+    size: 'mini' | 'small';
+    /** The site's kinds, its default first; null until they are known. */
+    kinds: string[] | null;
+    given: string | null;
+    count: number;
+    busy?: boolean;
+    /** Who reacted is open. */
+    listing?: boolean;
+    onReact: (kind: string | null) => void;
+    onList: () => void;
+}): JSX.Element {
+    const [open, setOpen] = createSignal<'pointer' | 'touch' | 'keyboard' | null>(null);
+    const [mod, setMod] = createSignal<Awaited<ReturnType<typeof picker.get>> | null>(null);
+    const first = () => props.kinds?.[0] ?? 'like';
+    const choice = () => (props.kinds?.length ?? 0) > 1;
+    let button: HTMLButtonElement | undefined;
+    let timer = 0;
+    let held: { x: number; y: number } | null = null;
+    /** The finger that opened the choice is still down, or its click still to come. */
+    let lifting = false;
+    onCleanup(() => clearTimeout(timer));
+
+    const warm = () => void picker.get().catch(() => {});
+    const later = (ms: number, run: () => void) => {
+        clearTimeout(timer);
+        timer = window.setTimeout(run, ms);
+    };
+    const show = (by: 'pointer' | 'touch' | 'keyboard') => {
+        if (!choice()) return;
+        void picker.get().then(
+            (m) => {
+                // A pointer that left while the code came opens nothing.
+                if (by === 'pointer' && !button?.matches(':hover')) return;
+                setMod(() => m);
+                setOpen(by);
+            },
+            () => {},
+        );
+    };
+    const close = () => {
+        clearTimeout(timer);
+        setOpen(null);
+    };
+    const hovers = (e: PointerEvent) => e.pointerType !== 'touch';
+    const drop = () => {
+        if (held) clearTimeout(timer);
+        held = null;
+    };
+
+    return (
+        <>
+            <span class="button-group pill bordered" data-ui="react-group">
+                <button
+                    ref={(el: HTMLButtonElement) => (button = el)}
+                    type="button"
+                    class={`button ghost ${props.size} react-button`}
+                    data-ui="react"
+                    data-kind={props.given ?? ''}
+                    aria-label={kindName(props.given ?? first())}
+                    aria-pressed={props.given !== null ? 'true' : 'false'}
+                    aria-disabled={props.busy ? 'true' : undefined}
+                    onPointerEnter={(e) => {
+                        warm();
+                        if (hovers(e)) later(OPEN_MS, () => show('pointer'));
+                    }}
+                    onPointerLeave={(e) => {
+                        if (hovers(e)) later(CLOSE_MS, () => open() === 'pointer' && close());
+                    }}
+                    onPointerDown={(e) => {
+                        lifting = false;
+                        if (hovers(e)) return;
+                        warm();
+                        held = { x: e.clientX, y: e.clientY };
+                        later(HOLD_MS, () => {
+                            held = null;
+                            lifting = choice();
+                            show('touch');
+                        });
+                    }}
+                    onPointerMove={(e) => held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLACK && drop()}
+                    onPointerUp={drop}
+                    onPointerCancel={drop}
+                    onContextMenu={(e) => (held || lifting) && e.preventDefault()}
+                    onFocus={warm}
+                    onKeyDown={(e) => {
+                        if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !choice()) return;
+                        e.preventDefault();
+                        show('keyboard');
+                    }}
+                    onClick={() => {
+                        if (lifting) return void (lifting = false);
+                        close();
+                        props.onReact(props.given === null ? first() : null);
+                    }}
+                >
+                    <Show when={props.given} fallback={<Icon name={first() === 'like' ? 'thumbs-up' : 'face-slightly-smiling-plus'} />}>
+                        {(kind) => (
+                            <span class="glyph" aria-hidden="true">
+                                {glyph(kind())}
+                            </span>
+                        )}
+                    </Show>
+                </button>
+                <Show when={props.count > 0}>
+                    <button
+                        type="button"
+                        class={`button ghost ${props.size}`}
+                        data-ui="reactors-open"
+                        aria-haspopup="dialog"
+                        aria-label={t('web.reactors.open', { count: props.count })}
+                        aria-expanded={props.listing ? 'true' : 'false'}
+                        onClick={() => props.onList()}
+                    >
+                        <span class="social-count" data-ui="react-count" aria-hidden="true">
+                            {props.count}
+                        </span>
+                    </button>
+                </Show>
+            </span>
+            <Show when={choice()}>
+                <span class="visually-hidden">
+                    <button type="button" class="button" tabindex="-1" data-ui="react-more" aria-expanded={open() ? 'true' : 'false'} onClick={() => show('keyboard')}>
+                        {t('web.social.react.choose')}
+                    </button>
+                </span>
+            </Show>
+            <Show when={mod()}>
+                {(m) => {
+                    const Picker = m().ReactionPicker;
+                    return (
+                        <Picker
+                            anchor={button!}
+                            label={t('web.social.react.choose')}
+                            open={open() !== null}
+                            keyed={open() === 'keyboard'}
+                            reactions={(props.kinds ?? []).map((kind) => ({ kind, name: kindName(kind), glyph: glyph(kind) }))}
+                            given={props.given}
+                            onPick={(kind) => {
+                                close();
+                                props.onReact(kind === props.given ? null : kind);
+                            }}
+                            onClose={() => {
+                                // The lift of the finger that opened it isn't a press outside it.
+                                if (lifting) return false;
+                                close();
+                            }}
+                            onPointerEnter={(e) => hovers(e) && clearTimeout(timer)}
+                            onPointerLeave={(e) => hovers(e) && later(CLOSE_MS, () => open() === 'pointer' && close())}
+                        />
+                    );
+                }}
+            </Show>
+        </>
+    );
+}

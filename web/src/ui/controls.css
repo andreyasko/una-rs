@@ -772,6 +772,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     background: var(--bg); box-shadow: inset 0 -1px var(--line); opacity: 0;
 }
 .page-head[data-compact] { gap: var(--space-2); padding-block: var(--space-2); }
+/* Compact, it rises into the page's top padding: at the top on a page that opens at the top too (a tab chosen while
+   compact), not that padding lower. Its room under it (`--head-hold`) keeps what's below in place. */
+.page > .page-head[data-compact] { margin-block-start: calc(-1 * var(--space-4)); }
 .page-head[data-compact]::before { opacity: 1; }
 .page-head[data-compact] .page-cover { display: none; }
 .page-head[data-compact] .page-head-lead { gap: var(--space-2); }
@@ -791,7 +794,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
    (/ui/tabs's lab, "Crossfade, no slide"). */
 @media (prefers-reduced-motion: no-preference) {
     :root:not([data-motion='reduce']) .page-head {
-        transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease);
+        transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
     :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb, .u-tabs) {

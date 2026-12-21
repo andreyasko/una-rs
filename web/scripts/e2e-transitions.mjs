@@ -523,8 +523,9 @@ export async function transitionChecks(ctx) {
         // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab). Scrolled down by the reader it stays
         // at the top, compact: every part a step down the token scale (mini buttons, `sm` tabs, --text-l, --icon-sm),
         // its background and line across the content column, the list under it not moved, and every size changing
-        // with a transition. A tab keeps it compact, though the next page opens at the top; the reader pushing up there
-        // makes it full again, and the next tab keeps that (member/head-stick.ts).
+        // with a transition. A tab keeps it compact, though the next page opens at the top, and keeps it where it was: at
+        // the top, not the page's padding lower, with the list under it where a full header's would be. The reader
+        // pushing up there makes it full again, and the next tab keeps that (member/head-stick.ts).
         const headAt = async () => js(`(() => {
             const h = document.querySelector('[data-ui="page-header"]');
             const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
@@ -595,8 +596,8 @@ export async function transitionChecks(ctx) {
         await js(`document.getElementById('e2e-head-pad')?.remove()`);
         check(
             S,
-            "a tab keeps the header compact though its page opens at the top; pushing up there makes it full again, and the next tab keeps it full",
-            switched.compact && switched.scrollY === 0 && switched.size === 'sm' && !pushed.compact && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
+            "a tab keeps the header compact, at the top though its page opens at the top, the list where it was; pushing up there makes it full again, and the next tab keeps it full",
+            switched.compact && switched.scrollY === 0 && switched.top === 0 && switched.y === rest.y && switched.size === 'sm' && !pushed.compact && pushed.top === rest.top && pushed.y === rest.y && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
             { switched, pushed, afterNext },
         );
 

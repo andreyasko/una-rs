@@ -10,8 +10,10 @@
  *
  * Three things keep it steady:
  *
- * - The page under it doesn't jump: turning compact while scrolled, the header keeps the room it took at full size as
- *   a margin under it (`--head-hold`), and gives it back as it grows again.
+ * - It doesn't move: compact, it rises into the page's top padding, so it is at the top also on a page that opens at
+ *   the top (a tab chosen while compact), where it would otherwise sit that padding lower.
+ * - The page under it doesn't jump: turning compact while scrolled, the header keeps the room it took at full size
+ *   (and the padding it rose into) as a margin under it (`--head-hold`), and gives it back as it grows again.
  * - Its background and line span the content column, from the sidebar's edge to the window's (`--head-out-start`,
  *   `--head-out-end`): the header itself keeps to the page's column.
  * - What else sticks on the page (a side column, the feed's "new posts") sticks under it: the page's `--sticky-top`
@@ -69,12 +71,14 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
 
     const measure = () => {
         const height = head.offsetHeight;
+        // Compact, the header also rises into the page's top padding (ui/controls.css): that room is kept too.
+        const pull = -(parseFloat(getComputedStyle(head).marginBlockStart) || 0);
         if (inherit && height) {
-            full = height + inherit;
+            full = height + inherit - pull;
             inherit = 0;
         }
         if (full) {
-            const hold = Math.max(0, full - height);
+            const hold = Math.max(0, full - height + pull);
             // Full again and grown back: the room it kept is its own again.
             if (!compact && hold === 0) {
                 full = 0;

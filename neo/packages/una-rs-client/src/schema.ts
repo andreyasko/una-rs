@@ -10957,7 +10957,7 @@ export interface components {
         };
         /**
          * @description Container max-width for a page (`auto` picks by column count: 768px for
-         *     single, 1080px for two columns, 1280px for three columns).
+         *     single, 1280px for two or three columns).
          * @enum {string}
          */
         PageWidth: "auto" | "narrow" | "standard" | "wide" | "full";

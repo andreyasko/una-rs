@@ -170,9 +170,8 @@ const headingBlock = (page: ResolvedPage) => {
 function resolveWidth(design: Schemas['PageDesign'] | undefined, layout: string): 'narrow' | 'standard' | 'wide' | 'full' {
     const w = (design as { width?: string } | undefined)?.width;
     if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
-    if (layout === 'single') return 'narrow';
-    if (layout === 'three_columns') return 'wide';
-    return 'standard';
+    // Columns beside the content take the wide page: a list keeps its room next to them.
+    return layout === 'single' ? 'narrow' : 'wide';
 }
 
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */

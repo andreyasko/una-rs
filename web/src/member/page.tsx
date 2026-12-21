@@ -707,7 +707,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         const w = (currentPage().design as { width?: string } | undefined)?.width;
         if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
         const l = effectiveLayout();
-        return l === 'single' ? 'narrow' : l === 'three_columns' ? 'wide' : 'standard';
+        return l === 'single' ? 'narrow' : 'wide';
     };
     const sticky = () => ((currentPage().design as { sticky_columns?: boolean } | undefined)?.sticky_columns === false ? 'false' : 'true');
     return (

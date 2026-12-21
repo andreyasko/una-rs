@@ -47836,7 +47836,7 @@
       },
       "PageWidth": {
         "type": "string",
-        "description": "Container max-width for a page (`auto` picks by column count: 768px for\nsingle, 1080px for two columns, 1280px for three columns).",
+        "description": "Container max-width for a page (`auto` picks by column count: 768px for\nsingle, 1280px for two or three columns).",
         "enum": [
           "auto",
           "narrow",

@@ -23,6 +23,12 @@
 /** The size the last header had, for the next page's: unset until a header has been shown since the page loaded. */
 let kept: boolean | undefined;
 
+/**
+ * The room the last header kept under it while compact (`--head-hold`): a header that starts compact keeps it too, so a
+ * page come back to (Back to a feed far down) sits where it was left rather than that much higher.
+ */
+let keptHold = 0;
+
 /** The size a new header starts at: the last one's, or full on a page just loaded (the first check corrects it). */
 export const headCompact = (): boolean => kept ?? false;
 
@@ -37,6 +43,9 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
     let compact = kept ?? false;
     let decided = kept !== undefined;
     let full = 0;
+    // Started compact: the last header's room, held from the first frame, until its own full size is known.
+    let inherit = compact ? keptHold : 0;
+    if (inherit) head.style.setProperty('--head-hold', `${inherit}px`);
     let frame = 0;
     let lastY = window.scrollY;
     let ownAt = 0;
@@ -60,13 +69,21 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
 
     const measure = () => {
         const height = head.offsetHeight;
+        if (inherit && height) {
+            full = height + inherit;
+            inherit = 0;
+        }
         if (full) {
             const hold = Math.max(0, full - height);
             // Full again and grown back: the room it kept is its own again.
             if (!compact && hold === 0) {
                 full = 0;
+                keptHold = 0;
                 head.style.removeProperty('--head-hold');
-            } else head.style.setProperty('--head-hold', `${hold}px`);
+            } else {
+                head.style.setProperty('--head-hold', `${hold}px`);
+                if (compact) keptHold = hold;
+            }
         }
         if (!compact) return;
         const column = head.closest('main') ?? pageOf();
@@ -97,6 +114,7 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
             settle = window.setTimeout(() => {
                 if (!compact && full) {
                     full = 0;
+                    keptHold = 0;
                     head.style.removeProperty('--head-hold');
                 }
             }, 400);

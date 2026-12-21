@@ -580,6 +580,8 @@ export async function transitionChecks(ctx) {
                 'discussions.pin/pinned': 'Unpin',
                 'discussions.lock/lock': 'Lock',
                 'discussions.lock/locked': 'Unlock',
+                'social.feature/feature': 'Feature',
+                'social.feature/featured': 'Remove from featured',
                 'social.report/report': 'Report',
                 'social.delete/delete': 'Delete',
             };

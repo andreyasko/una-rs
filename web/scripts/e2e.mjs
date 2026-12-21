@@ -2555,6 +2555,10 @@ await signUpScenarios();
         await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
         const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
         const back = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        // The first action the menu lacks, in the catalog's order: discussion_row takes Feature too (slice M3), which
+        // it isn't seeded with, so Report is chosen from the same select.
+        if (picked !== words['row_action.social.report']) await pick(`[data-item-key="${back}"] [data-ui="item-action"]`, 'social.report');
+        const chosen = await js(`document.querySelector('[data-item-key="${back}"] [data-ui="item-action"] .ui-select-value')?.textContent.trim() ?? null`);
         await js(`document.querySelector('[data-move="item-${back}"]').focus()`);
         await key('Enter');
         await key('ArrowUp');
@@ -2565,7 +2569,7 @@ await signUpScenarios();
         await until(`!${ui('menu-unsaved')}`, 8000);
         await sleep(300);
         const restored = await storedDisc();
-        check(s, 'row menus: Add an action offers Report back, not an action of people’s or groups’ rows; moved above Delete and saved, the menu is as it was', picked === words['row_action.social.report'] && restored.join() === was.join() && (await offered()).includes('social.report'), { picked, restored });
+        check(s, 'row menus: Add an action offers a content action the menu lacks (Feature or Report), not an action of people’s or groups’ rows; Report chosen, moved above Delete and saved, the menu is as it was', [words['row_action.social.feature'], words['row_action.social.report']].includes(picked) && chosen === words['row_action.social.report'] && restored.join() === was.join() && (await offered()).includes('social.report'), { picked, chosen, restored });
     }
 
     // A post row's menu (post_row), seeded with the five actions every kind shares: Report switched off leaves every

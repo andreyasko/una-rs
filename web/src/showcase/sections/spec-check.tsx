@@ -13,11 +13,13 @@
  */
 import { createSignal, For, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { Segmented } from '../../ui/segmented';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
 type Density = 'standard' | 'compact';
 type Size = 'mini' | 'small' | 'regular' | 'large';
-type Metric = { h: number; i: number; r: number | 'round' };
+/** Height, icon, and corners: a number, a pill's, or a nested pair (outer / inner). */
+type Metric = { h: number; i: number; r: number | 'round' | string };
 
 /** The proposal, per density. */
 export const PROPOSED: Record<Density, Record<Size, Metric>> = {
@@ -42,6 +44,7 @@ export const OTHERS: Record<string, Record<Density, { una: string; neo: string }
     'icon-regular': { standard: { una: '44 · 24 · round', neo: '44 · 24 · round' }, compact: { una: '36 · 24 · round', neo: '36 · 24 · round' } },
     chip: { standard: { una: '32 · — · 20', neo: '36 · 20 · 10 (a small button)' }, compact: { una: '—', neo: '—' } },
     'cap-md': { standard: { una: '36 · — · round', neo: '36 · — · round' }, compact: { una: '32 · — · round', neo: '32 · — · round' } },
+    segmented: { standard: { una: '36 · 16 · 10 / 6', neo: '36 · 16 · 10 / 6' }, compact: { una: '32 · 16 · 9 / 5', neo: '32 · 16 · 9 / 5' } },
     sidebar: { standard: { una: '44 · 24 · 12 (12 around)', neo: '44 · 20 · 12 (in a 32 circle)' }, compact: { una: '44 · 24 · 12 (no compact)', neo: '36 · 20 · 12' } },
 };
 
@@ -51,6 +54,8 @@ type Part = {
     /** Which of the proposal's sizes it should take, and whether its corners are a pill's by decision rather than the size's. */
     size: Size;
     round?: boolean;
+    /** Nested: a track around a plate 4 px in, whose corners are the track's less that gap, so the two are concentric. */
+    nested?: boolean;
     /** Corners not compared (an underline tab's are its hover's). */
     flat?: boolean;
     note?: string;
@@ -100,6 +105,14 @@ const PARTS: Part[] = [
         ),
     },
     {
+        id: 'segmented',
+        label: 'Segmented (track / plate)',
+        size: 'small',
+        nested: true,
+        note: 'A small control’s track with a plate 4 px in: the plate’s corners are the track’s less 4, so they nest concentrically, and its icon is the mini’s.',
+        draw: () => <Segmented label="Segmented sample" defaultValue="a" options={[{ value: 'a', label: 'One', icon: Plus }, { value: 'b', label: 'Two' }]} />,
+    },
+    {
         id: 'underline-md',
         label: 'Underline tab, md',
         size: 'regular',
@@ -131,6 +144,12 @@ const fmt = (m: Metric | null, flat = false): string => (m ? `${m.h} · ${m.i} �
 
 function read(el: HTMLElement | null): Metric | null {
     if (!el) return null;
+    if (el.classList.contains('ui-segmented')) {
+        const plate = el.querySelector<HTMLElement>('.ui-segmented-item');
+        const svg = plate?.querySelector('svg');
+        const corner = (e: Element | null | undefined) => (e ? Math.round(parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0) : 0);
+        return { h: Math.round(el.getBoundingClientRect().height), i: svg ? Math.round(svg.getBoundingClientRect().height) : 0, r: `${corner(el)} / ${corner(plate)}` };
+    }
     const h = Math.round(el.getBoundingClientRect().height);
     const svg = el.querySelector('svg');
     const i = svg ? Math.round(svg.getBoundingClientRect().height) : 0;
@@ -140,6 +159,7 @@ function read(el: HTMLElement | null): Metric | null {
 
 function want(part: Part, density: Density): Metric {
     const m = PROPOSED[density][part.size];
+    if (part.nested) return { h: m.h, i: PROPOSED[density].mini.i, r: `${m.r} / ${(m.r as number) - 4}` };
     return part.round ? { ...m, r: 'round' } : m;
 }
 
@@ -150,7 +170,7 @@ function Column(props: { density: Density }): JSX.Element {
     const [rows, setRows] = createSignal<Row[]>([]);
     const probe = (which: 'now' | 'proposed', id: string) => {
         const host = box?.querySelector<HTMLElement>(`[data-probe="${which}"] [data-part="${id}"]`);
-        return host?.querySelector<HTMLElement>('.button, .u-tab') ?? null;
+        return host?.querySelector<HTMLElement>('.ui-segmented, .button, .u-tab') ?? null;
     };
     const measure = () => setRows(PARTS.map((p) => ({ part: p, spec: want(p, props.density), now: read(probe('now', p.id)), proposed: read(probe('proposed', p.id)) })));
     onSettled(() => {
@@ -184,14 +204,15 @@ function Column(props: { density: Density }): JSX.Element {
             </div>
             {strip('now')}
             {strip('proposed')}
+            <div class="ui-ref-scroll">
             <table class="ui-ref-table ui-spec-table">
                 <caption class="visually-hidden">Height · icon · corner radius, in px</caption>
                 <thead>
                     <tr>
                         <th scope="col">Part</th>
-                        <th scope="col">Spec</th>
-                        <th scope="col">Now</th>
-                        <th scope="col">Proposed</th>
+                        <th scope="col">Target</th>
+                        <th scope="col">Today, measured</th>
+                        <th scope="col">Proposed, measured</th>
                         <th scope="col">UNA</th>
                         <th scope="col">NEO</th>
                     </tr>
@@ -200,10 +221,7 @@ function Column(props: { density: Density }): JSX.Element {
                     <For each={rows()}>
                         {(r) => (
                             <tr data-part={r.part.id}>
-                                <th scope="row" title={r.part.note}>
-                                    {r.part.label}
-                                    {r.part.note ? ' *' : ''}
-                                </th>
+                                <th scope="row">{r.part.label}</th>
                                 <td>{fmt(r.spec, r.part.flat)}</td>
                                 <td data-ok={String(ok(r.spec, r.now, r.part))}>{fmt(r.now, r.part.flat)}</td>
                                 <td data-ok={String(ok(r.spec, r.proposed, r.part))}>{fmt(r.proposed, r.part.flat)}</td>
@@ -214,6 +232,7 @@ function Column(props: { density: Density }): JSX.Element {
                     </For>
                 </tbody>
             </table>
+            </div>
             <ul class="ui-spec-notes">
                 <For each={PARTS.filter((p) => p.note)}>
                     {(p) => (
@@ -232,7 +251,7 @@ function SpecCheck(): JSX.Element {
         <Specimen
             id="sizing-spec-check"
             title="Proposed button sizing: spec, now and proposed, UNA and NEO"
-            description="Height · icon · corner radius in px. Icons half the control's height and corners a quarter, so controls nest concentrically. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10, large 48 · 24 · 12. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the spec. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
+            description="Height · icon · corner radius in px. Icons half the control's height and corners a quarter, so controls nest concentrically. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10, large 48 · 24 · 12. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the target. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
             source="controls.css + tokens.css"
             tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo']}
         >

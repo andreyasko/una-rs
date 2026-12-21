@@ -380,14 +380,14 @@
     position: absolute; z-index: -1;
     top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
     width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height);
-    background: var(--surface); border-radius: calc(6px * var(--radius-scale, 1)); box-shadow: var(--shadow-1);
+    background: var(--surface); border-radius: var(--segmented-plate-radius, calc(6px * var(--radius-scale, 1))); box-shadow: var(--shadow-1);
     transition: top var(--dur) var(--ease), left var(--dur) var(--ease), width var(--dur) var(--ease), height var(--dur) var(--ease);
 }
 .ui-segmented-indicator[data-activation-direction='none'] { transition: none; }
 .ui-segmented-item {
     flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
     border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); line-height: 20px; font-weight: 500;
-    padding: 0 var(--control-pad-sm); block-size: calc(var(--control-sm) - 8px); border-radius: calc(6px * var(--radius-scale, 1)); cursor: pointer;
+    padding: 0 var(--control-pad-sm); block-size: calc(var(--control-sm) - 8px); border-radius: var(--segmented-plate-radius, calc(6px * var(--radius-scale, 1))); cursor: pointer;
     transition: color var(--dur-fast);
 }
 .ui-segmented-item svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); flex: none; }

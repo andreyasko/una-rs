@@ -408,7 +408,13 @@
     --radius-control: 11px;
     --radius-control-lg: 13px;
     --row-menu-height: var(--control-md);
+    /* Nested 4 px in its track: the track's corners less that gap, so the two are concentric. */
+    --segmented-plate-radius: calc(var(--radius-control-sm) - 4px);
 }
+/* Icons keep a 2 px line at every size instead of thinning as they shrink from their 24 px drawing. */
+[data-sizing='proposed'] .button svg * { vector-effect: non-scaling-stroke; }
+/* Toolbars' small buttons take the scale's icon, not a 16 px of their own. */
+[data-sizing='proposed'] :is(.toolbar, .filters, .jobs-filters, .manage-bulk-bar) .button.small { --icon: var(--icon-sm); }
 @media (pointer: fine) {
     :root[data-density='compact'] [data-sizing='proposed']:not([data-density]),
     [data-sizing='proposed'][data-density='compact'],

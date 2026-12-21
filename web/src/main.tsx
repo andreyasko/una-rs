@@ -45,7 +45,6 @@ import './styles/tokens.css';
 import './ui/controls.css';
 import './app.css';
 import './blocks/blocks.css';
-import { Wait } from './ui/wait';
 
 const SignIn = lazy(patient(() => import('./pages/sign-in').then((m) => ({ default: m.SignIn }))));
 // Where a provider sends the browser back after a sign-in there, and the way back in by mail (docs/sign-in-providers.md).
@@ -69,7 +68,7 @@ const Anywhere = Object.assign(
     () => (
         <Show when={me()} fallback={<Resolved />}>
             {(m) => (
-                <Loading fallback={<Wait class="page narrow" />}>
+                <Loading fallback={<div class="page narrow" aria-busy="true" />}>
                     <MemberPage me={m()} />
                 </Loading>
             )}

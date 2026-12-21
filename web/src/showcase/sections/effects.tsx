@@ -74,7 +74,7 @@ function WaitDemo(): JSX.Element {
         <Specimen
             id="effects-wait"
             title="Loading"
-            description="The working orb as the app's loading indicator. Wait stands in for a page, pane or section and shows the orb once a second has passed, so quick loads show nothing; Busy goes before words that say something is loading, in a line or a button, in room kept from the start."
+            description="The working orb as the app's loading indicator. Wait stands in for a page, pane or section and shows the orb once a second has passed, so quick loads show nothing; Busy goes before words that say something is loading, in a line or a button."
             source="ui/wait.tsx"
             tags={['loading', 'orb', 'wait', 'busy']}
         >

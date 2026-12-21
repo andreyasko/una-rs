@@ -319,12 +319,13 @@ Their look follows two MIT libraries by Jakub Antalik (libraries.dev),
   shows a 32 px orb in its middle only once a second has passed, so a quick
   load shows nothing. `Busy` goes round the words that say something is
   loading, "Loading…" on a "more" button or "Working…" in a line, with a
-  16 px orb before them in room kept from the start. Both fetch the orb's
-  code the first time one is wanted, so a first visit carries only
-  `wait.tsx`.
+  16 px orb before them. What a first visit loads (`main.tsx`,
+  `pages/home.tsx`, `pages/resolved.tsx`, `frame/studio-gate.tsx`) uses
+  neither, for the budget: the wait for a route's own code stays a blank
+  block.
 
-Neither the beam nor the orb is for a wait under two seconds, a list where every row would carry
-one, or decoration with no state behind it. A place that takes one reserves
+Neither the beam nor the orb is for a wait under two seconds, a list where
+every row would carry one, or decoration with no state behind it. A place that takes one reserves
 its room (the thread's subtitle is 16 px high whether or not someone types),
 so nothing moves when it shows.
 

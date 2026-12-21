@@ -12,7 +12,6 @@ import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { branding } from '../app/site';
 import { useTitle, welcome } from '../frame/title';
-import { Wait } from '../ui/wait';
 
 // The member app (docs/web-member.md), which main.tsx's other paths draw too: one lazy component, so the chunk asked
 // for once (at boot, or for a page drawn from the store, app/offline.tsx) draws it at once on any of them.
@@ -43,7 +42,7 @@ export function Home(): JSX.Element {
             }
         >
             {(m) => (
-                <Loading fallback={<Wait class="page narrow" />}>
+                <Loading fallback={<div class="page narrow" aria-busy="true" />}>
                     <MemberPage me={m()} />
                 </Loading>
             )}

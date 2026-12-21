@@ -17,7 +17,6 @@ import { problemText } from '../app/problems';
 import { Popover } from '../ui/popover';
 import { Rows } from './list';
 import { failure, held, load, open, phase, readAll, showWaiting } from './store';
-import { Busy } from '../ui/wait';
 
 /** Rows the quick view shows. */
 const LATEST = 6;
@@ -64,7 +63,7 @@ export function Quick(props: { trigger: JSX.Element; label: string; triggerClass
                 </Match>
                 <Match when={phase() !== 'ready'}>
                     <p class="muted" aria-busy="true">
-                        <Busy>{t('web.pending')}</Busy>
+                        {t('web.pending')}
                     </p>
                 </Match>
                 <Match when={held().shown.length === 0}>

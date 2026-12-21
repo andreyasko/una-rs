@@ -16,7 +16,6 @@ import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { canOpenStudio } from '../app/studio-access';
 import { NotFound, Unknown } from '../pages/not-found';
-import { Wait } from '../ui/wait';
 
 const Studio = lazy(patient(() => import('../studio/studio').then((m) => ({ default: m.Studio }))));
 
@@ -39,7 +38,7 @@ export function StudioGate(): JSX.Element {
                 <NotFound mark="403" title={t('web.studio.denied.title')} text={t('web.studio.denied.text')} />
             </Match>
             <Match when={true}>
-                <Loading fallback={<Wait class="page" />}>
+                <Loading fallback={<div class="page" aria-busy="true" />}>
                     <Studio />
                 </Loading>
             </Match>

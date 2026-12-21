@@ -45,7 +45,6 @@ import { useLocation, useNavigate } from '../app/router';
 import { useTitle } from '../frame/title';
 import { FormField, FormNotice, UNSHOWN, type Form } from './form-fields';
 import { Alert, CodeForm, Outcome, Providers } from './sign-in-parts';
-import { Busy } from '../ui/wait';
 
 type Signup = Extract<Step, { kind: 'signup' }>;
 type View =
@@ -195,7 +194,7 @@ export function ExternalCallback(): JSX.Element {
                     <Match when={view().is === 'working'}>
                         <h1>{t('web.external.working.title')}</h1>
                         <p class="say muted" role="status" data-ui="external-working">
-                            <Busy>{name() ? t('web.external.working.text', { name: name() }) : t('web.pending')}</Busy>
+                            {name() ? t('web.external.working.text', { name: name() }) : t('web.pending')}
                         </p>
                     </Match>
                     <Match when={view().is === 'code' && (view() as Extract<View, { is: 'code' }>)}>
@@ -354,7 +353,7 @@ function SignupForm(props: { step: Signup; name: string; done: (r: External) => 
         <Show
             when={form()}
             fallback={
-                <Show when={loadError()} fallback={<p class="say muted" role="status"><Busy>{t('web.pending')}</Busy></p>}>
+                <Show when={loadError()} fallback={<p class="say muted" role="status">{t('web.pending')}</p>}>
                     <Alert error={loadError()} />
                     <div class="actions">
                         <button type="button" class="button primary wide" onClick={load}>

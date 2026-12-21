@@ -26,7 +26,6 @@ import { me } from '../app/session';
 import { useTitle } from '../frame/title';
 import { FormField, FormNotice, Linked, propertyOf, requiredOf, UNSHOWN, type Form } from './form-fields';
 import { Alert, Providers } from './sign-in-parts';
-import { Busy } from '../ui/wait';
 
 const FORM = 'identity.register';
 
@@ -129,7 +128,7 @@ export function SignUp(): JSX.Element {
                                 fallback={
                                     <div class="card stack">
                                         <Heading />
-                                        <Show when={loadError()} fallback={<p class="say muted" role="status"><Busy>{t('web.pending')}</Busy></p>}>
+                                        <Show when={loadError()} fallback={<p class="say muted" role="status">{t('web.pending')}</p>}>
                                             <Alert error={loadError()} />
                                             <div class="actions">
                                                 <button type="button" class="button primary wide" onClick={load}>

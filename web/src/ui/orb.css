@@ -2,3 +2,14 @@
 .ui-orb { display: inline-block; flex: none; vertical-align: middle; inline-size: 20px; block-size: 20px; }
 .ui-orb[data-size='16'] { inline-size: 16px; block-size: 16px; }
 .ui-orb[data-size='32'] { inline-size: 32px; block-size: 32px; }
+
+/* Loading indicators (ui/wait.tsx): the orb in the middle of a block that waits, fading in. */
+.ui-wait { display: flex; justify-content: center; padding-block: var(--space-6); animation: ui-wait-in 0.4s var(--ease) both; }
+@keyframes ui-wait-in { from { opacity: 0; } }
+:root[data-motion='reduce'] .ui-wait { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .ui-wait { animation: none; }
+}
+
+/* Words that say something is loading, the orb before them. */
+.ui-busy { display: inline-flex; align-items: center; gap: var(--space-1); }

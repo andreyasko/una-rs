@@ -38,7 +38,9 @@ export async function linksChecks(t) {
     await go('/notifications');
     await until(`document.querySelectorAll('[data-ui="notifications"] [data-ui="notification"]').length >= 20`, 10000);
     const rows = await rowsOf('[data-ui="notifications"]');
-    const page = (await asNina('/notifications?limit=20')).items;
+    // Each row is looked up among the newest hundred: notifications still arriving after the page drew (the scenario's
+    // reactions) would push its rows out of the newest twenty.
+    const page = (await asNina('/notifications?limit=100')).items;
     const about = rows.filter((r) => ITEM_KINDS.includes(r.kind));
     const wrong = about.filter((r) => {
         const n = page.find((x) => x.id === r.id);

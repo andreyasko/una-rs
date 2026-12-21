@@ -174,6 +174,8 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     };
     /** The member's own views among the page's tabs (those saved on one of this page's tabs when they name none), in the order they were saved. */
     const personal = createMemo<View[]>(() => {
+        // A page with no list to filter has none, and asks for none: an item's page has a header too.
+        if (!facets().length) return [];
         const paths = new Set([...views().map((v) => v.path), trim(basePath())]);
         return savedViews()
             .filter((s) => (s.submenu && submenu() ? s.submenu === submenu() : paths.has(trim(s.path))))

@@ -392,7 +392,7 @@
 /*
  * The owner's proposed button sizing (sections/spec-check.tsx), not adopted: tokens only, scoped to
  * `[data-sizing='proposed']` (a strip of the spec check, or the whole lab under the bar's toggle). An icon is half its
- * control's height and the corners step down with it. Large and xlarge keep today's values. A box of either density
+ * control's height and its corners a quarter of it. Xlarge keeps today's values. A box of either density
  * inside the scope (the lab's side-by-side columns), or a scope that names its own density, takes the proposal's values
  * for that density.
  */
@@ -402,9 +402,11 @@
     --icon-xs: 14px;
     --icon-sm: 18px;
     --icon-md: 22px;
-    --radius-control-xs: calc(8px * var(--radius-scale));
-    --radius-control-sm: calc(10px * var(--radius-scale));
-    --radius-control: 12px;
+    --icon-lg: 26px;
+    --radius-control-xs: calc(7px * var(--radius-scale));
+    --radius-control-sm: calc(9px * var(--radius-scale));
+    --radius-control: 11px;
+    --radius-control-lg: 13px;
     --row-menu-height: var(--control-md);
 }
 @media (pointer: fine) {
@@ -412,12 +414,15 @@
     [data-sizing='proposed'][data-density='compact'],
     [data-sizing='proposed'] [data-density='compact'] {
         --control-md: 40px;
+        --control-lg: 48px;
         --icon-xs: 12px;
         --icon-sm: 16px;
         --icon-md: 20px;
+        --icon-lg: 24px;
         --radius-control-xs: calc(6px * var(--radius-scale));
         --radius-control-sm: calc(8px * var(--radius-scale));
         --radius-control: 10px;
+        --radius-control-lg: 12px;
         --row-menu-height: var(--control-md);
     }
 }

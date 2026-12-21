@@ -4,10 +4,10 @@
  * to `[data-sizing='proposed']` (showcase.css), which the bar's "Proposed sizing" toggle also puts on every other
  * specimen of the lab, so the buttons, the tab lab and the rest render under it for review.
  *
- * The proposal: an icon is half its control's height, and the corners step down with the height so controls nest
- * concentrically. Standard mini 28 / 14 / 8, small 36 / 18 / 10, regular 44 / 22 / 12; compact mini 24 / 12 / 6,
- * small 32 / 16 / 8, regular 40 / 20 / 10 (height / icon / corner radius). Large and xlarge weren't given: they keep
- * today's values.
+ * The proposal (the owner's second, same day): an icon is half its control's height and its corners a quarter, so
+ * they step down with the height and controls nest concentrically. Standard mini 28 / 14 / 7, small 36 / 18 / 9,
+ * regular 44 / 22 / 11, large 52 / 26 / 13; compact mini 24 / 12 / 6, small 32 / 16 / 8, regular 40 / 20 / 10,
+ * large 48 / 24 / 12 (height / icon / corner radius). Xlarge wasn't given: it keeps today's values.
  *
  * Every part below is the app's own control (controls.css), measured as it draws; a cell is ✗ where it isn't the spec.
  */
@@ -16,13 +16,13 @@ import type { JSX } from '@solidjs/web';
 import { Specimen, type SpecimenMeta } from '../specimen';
 
 type Density = 'standard' | 'compact';
-type Size = 'mini' | 'small' | 'regular';
+type Size = 'mini' | 'small' | 'regular' | 'large';
 type Metric = { h: number; i: number; r: number | 'round' };
 
 /** The proposal, per density. */
 export const PROPOSED: Record<Density, Record<Size, Metric>> = {
-    standard: { mini: { h: 28, i: 14, r: 8 }, small: { h: 36, i: 18, r: 10 }, regular: { h: 44, i: 22, r: 12 } },
-    compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 } },
+    standard: { mini: { h: 28, i: 14, r: 7 }, small: { h: 36, i: 18, r: 9 }, regular: { h: 44, i: 22, r: 11 }, large: { h: 52, i: 26, r: 13 } },
+    compact: { mini: { h: 24, i: 12, r: 6 }, small: { h: 32, i: 16, r: 8 }, regular: { h: 40, i: 20, r: 10 }, large: { h: 48, i: 24, r: 12 } },
 };
 
 /**
@@ -36,6 +36,7 @@ export const OTHERS: Record<string, Record<Density, { una: string; neo: string }
     'btn-mini': { standard: { una: '28 · 16 · 6', neo: '28 · 16 · 6' }, compact: { una: '24 · 16 · 6', neo: '24 · 16 · 6' } },
     'btn-small': { standard: { una: '36 · 20 · 10', neo: '36 · 20 · 10 (neo/ here: 8)' }, compact: { una: '32 · 20 · 10', neo: '32 · 20 · 10' } },
     'btn-regular': { standard: { una: '44 · 24 · 12', neo: '44 · 24 · 12' }, compact: { una: '36 · 24 · 12', neo: '36 · 24 · 12' } },
+    'btn-large': { standard: { una: '52 · 24 · 12', neo: '52 · 24 · 12' }, compact: { una: '44 · 24 · 12', neo: '44 · 24 · 12' } },
     'icon-mini': { standard: { una: '28 · 16 · round', neo: '28 · 16 · round' }, compact: { una: '24 · 16 · round', neo: '24 · 16 · round' } },
     'icon-small': { standard: { una: '36 · 20 · round', neo: '36 · 20 · round' }, compact: { una: '32 · 20 · round', neo: '32 · 20 · round' } },
     'icon-regular': { standard: { una: '44 · 24 · round', neo: '44 · 24 · round' }, compact: { una: '36 · 24 · round', neo: '36 · 24 · round' } },
@@ -69,6 +70,7 @@ const PARTS: Part[] = [
     { id: 'btn-mini', label: 'Button, mini', size: 'mini', draw: () => <button type="button" class="button mini"><Plus />Mini</button> },
     { id: 'btn-small', label: 'Button, small', size: 'small', draw: () => <button type="button" class="button small"><Plus />Small</button> },
     { id: 'btn-regular', label: 'Button, regular', size: 'regular', draw: () => <button type="button" class="button"><Plus />Regular</button> },
+    { id: 'btn-large', label: 'Button, large', size: 'large', draw: () => <button type="button" class="button large"><Plus />Large</button> },
     { id: 'icon-mini', label: 'Icon button, mini', size: 'mini', round: true, note: 'Round by decision (/ui/reference, Buttons).', draw: () => <button type="button" class="button icon mini" aria-label="Mini icon button"><Plus /></button> },
     { id: 'icon-small', label: 'Icon button, small', size: 'small', round: true, draw: () => <button type="button" class="button icon small" aria-label="Small icon button"><Plus /></button> },
     { id: 'icon-regular', label: 'Icon button, regular', size: 'regular', round: true, draw: () => <button type="button" class="button icon" aria-label="Regular icon button"><Plus /></button> },
@@ -230,7 +232,7 @@ function SpecCheck(): JSX.Element {
         <Specimen
             id="sizing-spec-check"
             title="Proposed button sizing: spec, now and proposed, UNA and NEO"
-            description="Height · icon · corner radius in px. Icons half the control's height; corners stepping down with it so controls nest concentrically. Standard mini 28 · 14 · 8, small 36 · 18 · 10, regular 44 · 22 · 12; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the spec. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
+            description="Height · icon · corner radius in px. Icons half the control's height and corners a quarter, so controls nest concentrically. Standard mini 28 · 14 · 7, small 36 · 18 · 9, regular 44 · 22 · 11, large 52 · 26 · 13; compact mini 24 · 12 · 6, small 32 · 16 · 8, regular 40 · 20 · 10, large 48 · 24 · 12. Each part is the app's own control, measured as drawn: ✗ marks a cell that isn't the spec. Turn on Proposed sizing in the bar to see every section of the lab under it. Not adopted: the app still draws Now."
             source="controls.css + tokens.css"
             tags={['sizing', 'buttons', 'tabs', 'sidebar', 'icons', 'radius', 'proposal', 'una-php', 'neo']}
         >

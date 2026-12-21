@@ -9,6 +9,7 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { arrival } from '../app/router';
 import type { BlockProps } from '../blocks/parts';
+import { onItems } from '../social/bus';
 
 /** The orders a list of each kind can be read in, as its module's `sort`s; the first is the list's own. */
 export const ORDERS: Record<string, readonly string[]> = {
@@ -73,6 +74,10 @@ const IN_PLACE = { replace: '', noscroll: '' } as object;
 type Paged<T> = { items: T[]; next_cursor?: string | null };
 type Kept = { items: unknown[]; next: string | null };
 
+/** Items this tab deleted (social/bus.ts): a page held for Back, drawn as it was, still has them. */
+const deleted = new Set<string>();
+onItems((event) => event.type === 'deleted' && deleted.add(event.item));
+
 /** The pages read after a list's first, by history entry and endpoint: what Back to the entry shows again. */
 const kept = new Map<string, Kept>();
 const entry = (): number => (history.state as { i?: number } | null)?.i ?? 0;
@@ -112,7 +117,7 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
         const head = first().items;
         const ids = new Set(head.map((x) => x.id));
         const over = changed();
-        return [...head, ...more().filter((x) => !ids.has(x.id))].map((x) => (over.has(x.id) ? over.get(x.id) : x)).filter((x): x is T => !!x);
+        return [...head, ...more().filter((x) => !ids.has(x.id))].map((x) => (over.has(x.id) ? over.get(x.id) : x)).filter((x): x is T => !!x && !deleted.has(x.id));
     };
 
     const patch = (id: string, row: T | null) => {

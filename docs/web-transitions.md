@@ -266,6 +266,11 @@ never does.
   takes that one's place with no transition, as the stream's do.
 - **Mark all read** (`same`): one short crossfade as the rows lose their
   unread look.
+- **A row's menu** (`same`, the row named `row`): after a write from a
+  discussion row's manage menu (pin, lock, subscribe and the others) the row
+  as una-rs now answers it crossfades over the one it was, its badges and
+  its menu with it, and focus goes back to its title. Delete is removing a
+  row, below.
 - **Removing an item or a comment: dropped.** A transition can't close the
   gap the row leaves without naming every row under it: the rows below
   jump into its place under its fading picture, which reads worse than the

@@ -12,9 +12,11 @@ import { problemText } from '../app/problems';
 import { needsNetwork } from '../app/online';
 import { navigate } from '../app/router';
 import { send } from '../app/send';
+import { swap, tag } from '../app/transition';
 import { LOCAL, step, type RowAction } from '../rows/logic';
 import { ScoreCapsule } from '../social/actions';
 import { deleteItem } from '../social/api';
+import { tell } from '../social/bus';
 import { ContextArea, ContextMenu, createContextMenu, type ContextMenuHandle, type MenuEntry } from '../ui/menu';
 import { CardGlyph } from './glyphs';
 
@@ -94,9 +96,10 @@ export function DiscussionRowsMenu(props: {
             ...(remove ? [{ kind: 'separator' } as const, entry(remove)] : []),
         ];
     };
+    const rowOf = (id: string) => document.querySelector(`.discussion-rows .discussion-row[data-id="${CSS.escape(id)}"]`);
     /** The row's title link, or the next row's once it has gone: where focus goes after the dialog. */
     const rowLink = (id: string, next = false) => {
-        const li = document.querySelector(`.discussion-rows .discussion-row[data-id="${CSS.escape(id)}"]`)?.closest('li');
+        const li = rowOf(id)?.closest('li');
         const at = next ? (li?.nextElementSibling ?? li?.previousElementSibling) : li;
         return at?.querySelector<HTMLElement>('.discussion-row-title a') ?? null;
     };
@@ -117,7 +120,12 @@ export function DiscussionRowsMenu(props: {
         try {
             await send(s.method, s.path, s.body);
             notify({ title: t('web.rows.done', { name: props.row(p.id)?.title ?? '' }), kind: 'success' });
-            props.onChanged(await get<Row>(`/discussions/${encodeURIComponent(p.id)}`));
+            const row = await get<Row>(`/discussions/${encodeURIComponent(p.id)}`);
+            // The row as it now stands crossfades over the one it was (docs/web-transitions.md, "A row's menu"), and
+            // is drawn anew, so focus goes back to it: the menu would return it to a row that has gone.
+            const named = { old: () => tag(rowOf(p.id), 'row'), new: () => tag(rowOf(p.id), 'row') };
+            await swap(() => props.onChanged(row), 'same', named).catch(() => {});
+            rowLink(p.id)?.focus();
         } catch (e) {
             notify({ title: problemText(e), kind: 'error' });
         }
@@ -136,7 +144,11 @@ export function DiscussionRowsMenu(props: {
                             opener={rowLink(q().id)}
                             removedFocus={() => rowLink(q().id, true)}
                             onClosed={() => setAsking(null)}
-                            onRemoved={() => props.onRemoved(q().id)}
+                            onRemoved={() => {
+                                // Every list and the item's page learn of it, as from the item's own Delete.
+                                tell({ type: 'deleted', item: q().id });
+                                props.onRemoved(q().id);
+                            }}
                         />
                     </Loading>
                 )}

@@ -1076,6 +1076,17 @@ the list.
 - A closed status apart from locked, and "remind me", which needs a
   reminder to be sent at a time.
 - No mark as unread: the read position moves forward only.
+- Edit is offered by `can_edit`, which every kind answers as the author or
+  edit-any. `PATCH` also refuses an author who can no longer post in the
+  item's group (left, banned, or no longer an admin where only admins
+  post), so such an author sees Edit and the save is refused. Answering it
+  needs the viewer's memberships of a page's groups, one more query for
+  every kind's lists.
+- A row's new state after a write from its menu is kept in the pages read
+  after the list's first, not in the first page Back draws from this tab's
+  copy: back on the list, a pinned row on its first page shows as it was
+  until the list is read again. A deleted row stays gone (the bus's
+  `deleted`, as every list hears it).
 
 ## The boot's resilience
 

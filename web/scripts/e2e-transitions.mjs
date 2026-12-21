@@ -570,9 +570,17 @@ export async function transitionChecks(ctx) {
             const ownMenu = await menuOf(myTalk.id);
             await key('Escape');
             const theirMenu = await menuOf(theirTalk.id);
+            await js(`window.__vts.length = 0`);
             await choose('Subscribe');
             const followed = await until(`document.querySelector('[data-ui="toast"], .toast')`, 4000);
             await sleep(600);
+            // The row crossfades into where it now stands, once, named alone on each side, and focus is back on it.
+            const rowVts = await records();
+            const unique = (names) => !!names && new Set(names).size === names.length;
+            const faded =
+                rowVts.length === 1 && rowVts[0].ready === 'ok' && rowVts[0].vt === 'same' && rowVts[0].old.includes('vt-row') && rowVts[0].new.includes('vt-row') && unique(rowVts[0].old) && unique(rowVts[0].new);
+            const backOnRow = await js(`document.activeElement?.closest('.discussion-row')?.dataset.id === ${JSON.stringify(theirTalk.id)}`);
+            check(S, 'a write from a row’s menu crossfades the row into where it now stands, once, with unique names, and focus is back on the row', faded && backOnRow, { vts: rowVts.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })), backOnRow });
             const afterMenu = await menuOf(theirTalk.id);
             await key('Escape');
             await menuOf(myTalk.id);
@@ -590,6 +598,15 @@ export async function transitionChecks(ctx) {
                 asked &&
                 gone;
             check(S, 'a row’s menu manages what the viewer may: theirs edits and deletes, another’s follows, reads and reports; a write is read back and Delete asks first', managed, { ownMenu, ownWant, theirMenu, theirWant, afterMenu, asked, gone });
+            // Away and Back: the deleted row stays gone.
+            await clickOn(`.discussion-rows .discussion-row[data-id="${theirTalk.id}"] .discussion-row-title a`);
+            await until(`location.pathname === '/discussions/${theirTalk.id}'`, 6000);
+            await sleep(400);
+            await js('history.back()');
+            await until(`location.pathname === '/discussions' && document.querySelector('.discussion-rows .discussion-row[data-id="${theirTalk.id}"]')`, 8000);
+            await sleep(400);
+            const stillGone = await js(`!document.querySelector('.discussion-rows .discussion-row[data-id="${myTalk.id}"]')`);
+            check(S, 'a row deleted from its menu stays gone after opening another discussion and coming Back', stillGone, { stillGone });
         }
         // The list is the main column's last block: past its first page it reads on as its end is scrolled to, says how
         // many came, and keeps the site's footer aside while there is more (two people, as one may start 20 an hour).

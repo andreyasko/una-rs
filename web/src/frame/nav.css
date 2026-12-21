@@ -56,9 +56,9 @@
  */
 /* Folded, each row is a square, centred: the rail's sides are half of what the row leaves of it, and the row's start
    puts its icon in the middle (every icon in a box of the rows' icon size). The site's mark keeps its place. */
-.rail .nav-icon { min-inline-size: var(--tab-icon, 20px); }
+.rail .nav-icon { min-inline-size: var(--tab-icon, var(--icon-md)); }
 .shell:is([data-folded], [data-studio]) .rail { --rail-side: calc((var(--rail-icons) - var(--control-md)) / 2); padding-inline: var(--rail-side); }
-.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { padding-inline: calc((var(--control-md) - var(--tab-icon, 20px)) / 2 - 1px) 0; }
+.shell:is([data-folded], [data-studio]) .rail .u-tabs[data-size] .nav-item.u-tab { padding-inline: calc((var(--control-md) - var(--tab-icon, var(--icon-md))) / 2 - 1px) 0; }
 .shell:is([data-folded], [data-studio]) .rail .rail-head { padding-inline: calc((var(--rail-icons) - 32px) / 2 - var(--rail-side)) 0; }
 .shell:is([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { opacity: 0; }
 .rail :is(.nav-label, .brand-name) { transition: opacity 120ms ease; }

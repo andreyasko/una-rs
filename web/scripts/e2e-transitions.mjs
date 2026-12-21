@@ -674,6 +674,23 @@ export async function transitionChecks(ctx) {
         }
         await sleep(400);
 
+        // An icon is a button's of the same height (/ui/buttons): 24 px in the sidebar's 44 px rows, 20 in the header's
+        // 36 px tabs and buttons.
+        const icons = await js(`(() => {
+            const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
+            const tall = (el) => el && Math.round(el.getBoundingClientRect().height);
+            return {
+                tokens: { md: tok('--control-md'), sm: tok('--control-sm'), iconMd: tok('--icon-md'), iconSm: tok('--icon-sm') },
+                rail: [tall(document.querySelector('.rail .nav-item.u-tab')), tall(document.querySelector('.rail .nav-item .nav-icon svg'))],
+                button: [tall(document.querySelector('.page-head-actions .button:not(.icon)')), tall(document.querySelector('.page-head-actions .button:not(.icon) svg'))],
+            };
+        })()`);
+        check(
+            S,
+            "a sidebar row's icon is a 44 px button's (24 px), a 36 px button's 20",
+            icons.rail[0] === icons.tokens.md && icons.rail[1] === icons.tokens.iconMd && icons.button[0] === icons.tokens.sm && icons.button[1] === icons.tokens.iconSm,
+            icons,
+        );
         // Every tab bar is capsules whose chosen fill crossfades in place: a profile's sections and search's kinds, as
         // the header's, have no sliding mark.
         const bar = (sel) => js(`(() => {

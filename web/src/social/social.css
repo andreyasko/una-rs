@@ -11,10 +11,9 @@
 .social-bar .button[aria-pressed='true']:hover { background: var(--accent-soft); color: var(--accent-strong); }
 .social-count { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.25em; padding: 0 2px; font-variant-numeric: tabular-nums; font-size: var(--text-xs); font-weight: 600; }
 .social-react, .social-votes { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-/* Flat bx_score capsule: translucent surface, Lucide ArrowBigUp/Down, crisp tabular-nums. */
+/* The votes (bx_score): Lucide ArrowBigUp/Down and a tabular count in a pill button-group (controls.css): its buttons' own height, no padding of its own, so a mini one is 28 px (24 compact). */
 .score-capsule {
-    position: relative; flex-wrap: nowrap; padding: 2px; border-radius: var(--radius-full);
-    background: var(--tint); color: var(--text);
+    flex-wrap: nowrap; color: var(--text);
     transition: background var(--dur-fast), color var(--dur-fast);
 }
 .score-capsule[data-vote='1'] { background: var(--accent-soft); color: var(--accent-strong); }

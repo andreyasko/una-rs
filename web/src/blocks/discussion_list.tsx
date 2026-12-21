@@ -42,7 +42,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
             <Show when={mod} fallback={<ScoreStatic score={x.stats?.score ?? 0} />}>
                 {(m) => {
                     const Capsule = m().ScoreCapsule;
-                    return <Capsule id={x.id} score={x.stats?.score ?? 0} vote={itemVote} size="compact" />;
+                    return <Capsule id={x.id} score={x.stats?.score ?? 0} vote={itemVote} size="compact" bordered />;
                 }}
             </Show>
         );
@@ -223,7 +223,7 @@ export function DiscussionList(props: BlockProps): JSX.Element {
                                         </div>
                                         <div class="discussion-row-aside">
                                             {ScoreFor(x)}
-                                            <a class="button ghost mini" data-ui="discussion-replies" href={`${href()}#comments`}>
+                                            <a class="button bordered mini pill" data-ui="discussion-replies" href={`${href()}#comments`}>
                                                 <CardGlyph name="msg" size={16} />
                                                 <span class="visually-hidden">{t('web.discussions.replies_label')} </span>
                                                 <span class="num">{x.stats.replies}</span>

@@ -12,6 +12,7 @@ New UI uses them; `npm run check-build` fails a control that doesn't
 | `button` | Secondary, the default: the ink at 8% with no edge, 12% hovered, 16% pressed, as UNA's and NEO's (`--tint*`). |
 | `button primary` | The accent: the one thing a form or a screen is for (Send, Post, Save). |
 | `button ghost` | No fill or line until hovered: toolbars, rows, the bar, the social bar. |
+| `bordered` | No fill and a 1px edge, a field's (`--control-border-soft`, 3:1 or more with more contrast), the tint hovered: quiet actions that sit in a row, where a filled control would be loud and a ghost one would vanish into the row's hover. On a `button` or a `button-group`, whose edge is drawn over its segments. A discussion row's votes and replies are `mini` bordered pills, 28 px (24 compact). |
 | `button danger` | The danger colour, for what can't be undone. |
 | `button link` | Words in the link colour, no box: an in-page action inside text or a list row (navigation stays a plain `<a href>`). |
 | `button floating` | Orthogonal **floating surface** for overlay chrome above scrolling content or media (FABs, media overlays, sticky pills). Composes with `primary`, `danger`, `ghost`, `icon`, and sizes; never mix next to flat controls inside in-flow cards. |

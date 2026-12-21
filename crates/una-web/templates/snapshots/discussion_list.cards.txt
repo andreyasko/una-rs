@@ -33,13 +33,13 @@
             <a class="author" href="/people/101">
               "Ana Lima"
           <span class="discussion-foot-actions">
-            <span class="compact score-capsule static" data-ui="score-capsule">
-              <span class="score-static-icon">
+            <span class="bordered button-group compact pill score-capsule static" data-ui="score-capsule">
+              <span aria-hidden="true" class="button ghost icon mini">
                 <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                   <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
               <span class="score-value" data-ui="score">
                 "12"
-              <span class="score-static-icon">
+              <span aria-hidden="true" class="button ghost icon mini">
                 <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                   <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
             <span class="content-card-stat">

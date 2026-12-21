@@ -69,6 +69,8 @@ export function ScoreView(props: {
     disabled?: boolean;
     title?: string;
     size?: 'compact' | 'regular';
+    /** A row's votes: no fill, a 1px edge, as the replies button beside them. */
+    bordered?: boolean;
     onVote?: (value: 1 | -1) => void;
 }): JSX.Element {
     const btnSize = () => (props.size === 'compact' ? 'mini' : 'small');
@@ -76,7 +78,7 @@ export function ScoreView(props: {
     const down = () => props.vote === -1;
     return (
         <span
-            class={`social-votes score-capsule${props.size === 'compact' ? ' compact' : ''}`}
+            class={`button-group pill${props.bordered ? ' bordered' : ''} social-votes score-capsule${props.size === 'compact' ? ' compact' : ''}`}
             data-ui="score-capsule"
             data-vote={props.vote ?? 0}
             role="group"
@@ -127,6 +129,7 @@ export function ScoreCapsule(props: {
     vote: number | null | undefined;
     canReact?: boolean;
     size?: 'compact' | 'regular';
+    bordered?: boolean;
     onChanged?: (score: number | null, currentVote: 1 | -1 | null) => void;
 }): JSX.Element {
     const [stored, setStored] = createSignal<Social>({
@@ -165,6 +168,7 @@ export function ScoreCapsule(props: {
             score={stored().score}
             vote={stored().vote}
             size={props.size ?? 'compact'}
+            bordered={props.bordered}
             disabled={busy() || !!needsNetwork() || props.canReact === false}
             title={needsNetwork()}
             onVote={(v) => void cast(v)}

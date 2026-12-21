@@ -81,7 +81,7 @@
 {%- endmacro %}
 
 {% macro score_static(score) -%}
-<span class="score-capsule compact static" data-ui="score-capsule"><span class="score-static-icon">{{ glyph("up", 16) }}</span><span class="score-value" data-ui="score">{{ score }}</span><span class="score-static-icon">{{ glyph("down", 16) }}</span></span>
+<span class="button-group pill bordered score-capsule compact static" data-ui="score-capsule"><span class="button ghost icon mini" aria-hidden="true">{{ glyph("up", 16) }}</span><span class="score-value" data-ui="score">{{ score }}</span><span class="button ghost icon mini" aria-hidden="true">{{ glyph("down", 16) }}</span></span>
 {%- endmacro %}
 
 {% macro byline(p, at, href) -%}

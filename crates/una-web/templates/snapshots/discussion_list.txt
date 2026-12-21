@@ -36,16 +36,16 @@
                   <circle cx="4" cy="20" r="2">
                 "Ideas"
         <div class="discussion-row-aside">
-          <span class="compact score-capsule static" data-ui="score-capsule">
-            <span class="score-static-icon">
+          <span class="bordered button-group compact pill score-capsule static" data-ui="score-capsule">
+            <span aria-hidden="true" class="button ghost icon mini">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
             <span class="score-value" data-ui="score">
               "0"
-            <span class="score-static-icon">
+            <span aria-hidden="true" class="button ghost icon mini">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
-          <a class="button ghost mini" data-ui="discussion-replies" href="/discussions/202#comments">
+          <a class="bordered button mini pill" data-ui="discussion-replies" href="/discussions/202#comments">
             <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
               <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
             <span class="visually-hidden">
@@ -68,16 +68,16 @@
               <time datetime="2026-11-21T10:20:30Z">
                 "2026-11-21"
         <div class="discussion-row-aside">
-          <span class="compact score-capsule static" data-ui="score-capsule">
-            <span class="score-static-icon">
+          <span class="bordered button-group compact pill score-capsule static" data-ui="score-capsule">
+            <span aria-hidden="true" class="button ghost icon mini">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z">
             <span class="score-value" data-ui="score">
               "0"
-            <span class="score-static-icon">
+            <span aria-hidden="true" class="button ghost icon mini">
               <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
                 <path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z">
-          <a class="button ghost mini" data-ui="discussion-replies" href="/discussions/205#comments">
+          <a class="bordered button mini pill" data-ui="discussion-replies" href="/discussions/205#comments">
             <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
               <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
             <span class="visually-hidden">

@@ -36,13 +36,14 @@ function VariantsDemo(): JSX.Element {
             title="Button variants"
             description="Every button in web/ uses one set of classes from src/ui/controls.css (enforced by npm run check-build)."
             source="controls.css"
-            tags={['button', 'primary', 'ghost', 'danger', 'link']}
-            foot={<code>.button · .button.primary · .button.ghost · .button.danger · .button.link</code>}
+            tags={['button', 'primary', 'ghost', 'bordered', 'danger', 'link']}
+            foot={<code>.button · .button.primary · .button.ghost · .button.bordered · .button.danger · .button.link</code>}
         >
             <div class="ui-specimen-row">
                 <button type="button" class="button">Secondary</button>
                 <button type="button" class="button primary">Primary</button>
                 <button type="button" class="button ghost">Ghost</button>
+                <button type="button" class="button bordered">Bordered</button>
                 <button type="button" class="button danger">Danger</button>
                 <button type="button" class="button link">Inline link</button>
             </div>
@@ -58,6 +59,18 @@ function VariantsDemo(): JSX.Element {
                 <button type="button" class="button ghost">
                     <SearchIcon />
                     Search
+                </button>
+                <span class="button-group pill bordered" role="group" aria-label="Votes">
+                    <button type="button" class="button ghost icon mini" aria-label="Vote up">
+                        <PlusIcon />
+                    </button>
+                    <button type="button" class="button ghost icon mini" aria-label="Vote down">
+                        <XIcon />
+                    </button>
+                </span>
+                <button type="button" class="button bordered mini pill">
+                    <SearchIcon />
+                    12
                 </button>
                 <button type="button" class="button" disabled>Disabled</button>
                 <button type="button" class="button primary" aria-disabled="true">Busy (aria-disabled)</button>

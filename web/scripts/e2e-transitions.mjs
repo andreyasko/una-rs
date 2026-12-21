@@ -506,8 +506,22 @@ export async function transitionChecks(ctx) {
             const avatar = h('.discussion-row-avatar :is(img, .avatar-monogram)');
             const lines = h('.discussion-row-top') + h('.discussion-row-meta');
             const replies = r.querySelector('.discussion-row-aside [data-ui="discussion-replies"]')?.getAttribute('href') ?? '';
-            return { want, avatar, lines, replies, more: !!r.querySelector('.discussion-more, [data-ui="menu-trigger"]') };
+            return { want, avatar, lines, replies, more: !!r.querySelector('.discussion-more, [data-ui="menu-trigger"]'), actions: ${actionShape()} };
         })()`);
+        // Its votes and replies are one size, a mini control's (28 px, 24 compact): bordered pills, the votes with no
+        // padding of their own around their buttons (they were 32 px, a mini button and 2 px all round).
+        const actionShape = () => `(() => {
+            const r = document.querySelector('.discussion-rows .discussion-row');
+            const want = parseFloat(getComputedStyle(r).getPropertyValue('--control-xs'));
+            const shape = (e, edge) => {
+                if (!e) return null;
+                const b = e.getBoundingClientRect();
+                return { h: b.height, round: parseFloat(getComputedStyle(e).borderTopLeftRadius) >= b.height / 2, edge: getComputedStyle(e, edge).borderTopWidth };
+            };
+            const votes = shape(r.querySelector('[data-ui="score-capsule"]'), '::after');
+            const replies = shape(r.querySelector('[data-ui="discussion-replies"]'), null);
+            return { want, votes, replies, ok: [votes, replies].every((x) => x && Math.abs(x.h - want) < 0.5 && x.round && x.edge === '1px') };
+        })()`;
         const shapes = {};
         for (const density of ['standard', 'compact']) {
             await js(`document.documentElement.dataset.density = '${density}'`);
@@ -517,9 +531,19 @@ export async function transitionChecks(ctx) {
         await js(`delete document.documentElement.dataset.density`);
         const shaped = Object.values(shapes).every((x) => x.avatar === x.want && Math.abs(x.lines - x.want) < 0.5 && /^\/discussions\/\d+#comments$/.test(x.replies) && !x.more);
         check(S, 'a discussion row is its avatar (--avatar-md) and two lines as tall, in both densities, with its replies a link beside the votes and no menu button', shaped, shapes);
+        check(S, 'a discussion row\'s votes and replies are bordered pills a mini control tall (28 px, 24 compact), before the list\'s controls come', Object.values(shapes).every((x) => x.actions.ok), Object.fromEntries(Object.entries(shapes).map(([k, x]) => [k, x.actions])));
         // Right-click on a row opens its menu, and Copy link copies the row's own address.
         // The rows' menu is the list's controls' code, loaded once the page is idle; until then a row is a link alone.
         await until(`document.querySelector('.discussion-rows .discussion-row[data-slot="menu-context-trigger"]')`, 8000);
+        // Once they have, the live votes (the capsule the static one stood in for) are the same.
+        const live = {};
+        for (const density of ['standard', 'compact']) {
+            await js(`document.documentElement.dataset.density = '${density}'`);
+            await sleep(100);
+            live[density] = await js(actionShape());
+        }
+        await js(`delete document.documentElement.dataset.density`);
+        check(S, 'with the list\'s controls, a row\'s live votes are still bordered pills as tall as its replies', Object.values(live).every((x) => x.ok) && !!(await js(`!!document.querySelector('.discussion-rows .discussion-row [data-ui="vote-up"]')`)), live);
         await js(`window.__copied = null; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }`);
         const rowAt = await js(`(() => { const r = document.querySelector('.discussion-rows .discussion-row .discussion-row-meta').getBoundingClientRect(); return [r.right - 4, r.y + r.height / 2]; })()`);
         const rowHref = await js(`document.querySelector('.discussion-rows .discussion-row-title a').getAttribute('href')`);

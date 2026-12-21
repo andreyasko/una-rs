@@ -9,6 +9,7 @@
  *   button            secondary: the ink at 8% and no edge, as UNA's and NEO's (12% hovered, 16% pressed)
  *   button primary    the accent, for the one thing a form or a screen is for
  *   button ghost      no fill until hovered (8%, 12% pressed): toolbars, rows
+ *   bordered          no fill, a 1px --control-border-soft edge (3:1 with more contrast): quiet actions in a row (votes, replies); on a button or a button-group
  *   button danger     the danger fill, for what can't be undone
  *   button link       words in the link colour, no box: inline in text
  *   floating          orthogonal surface for overlay chrome (FABs, floating bars, media overlays)
@@ -119,6 +120,11 @@
 .button.ghost:is([aria-expanded='true'], [data-open]):hover { background: var(--accent-soft); color: var(--accent-strong); }
 .button.ghost:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
 .button.ghost:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); }
+/* Bordered: no fill, a field's 1px edge (--control-border-soft, 3:1 with more contrast); the tint hovered, as ghost. */
+.button.bordered { background: transparent; border-color: var(--control-border-soft); }
+@media (hover: hover) { .button.bordered:hover { background: var(--tint); } }
+.button.bordered:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
+.button.bordered:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); }
 .button.link {
     block-size: auto; padding: 0; border: 0; background: none; color: var(--accent-strong); font-size: inherit; font-weight: 500;
     text-align: start; white-space: normal;
@@ -229,7 +235,15 @@
 .button-group.floating > .button:last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
 .button-group:has(> .button.small), .button-group.small { border-radius: var(--radius-control-sm); }
 .button-group:has(> .button.mini), .button-group.mini { border-radius: var(--radius-control-xs); }
-.button-group:has(> .button.pill), .button-group.pill { border-radius: var(--radius-full); }
+/* :is() takes its heaviest argument's weight, so a pill group stays round over the size rules above (`:has(> .button.mini)`). */
+.button-group:is(.pill, :has(> .button.pill)) { border-radius: var(--radius-full); }
+/* A pill group's ends are round whatever its segments' size; a bordered one draws the edge over its segments, so a hovered segment doesn't cover it. */
+.button-group.pill > .button:first-child, .button-group.pill > .button.icon:first-child,
+.button-group.pill > .button.icon:is(.mini, .small):first-child { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
+.button-group.pill > .button:last-child, .button-group.pill > .button.icon:last-child,
+.button-group.pill > .button.icon:is(.mini, .small):last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
+.button-group.bordered { position: relative; background: transparent; }
+.button-group.bordered::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--control-border-soft); border-radius: inherit; pointer-events: none; }
 .button-group:has(> .button.chip[aria-pressed='true']), .button-group.accent { background: var(--accent-soft); }
 .button-group:has(> .button.primary), .button-group.primary { background: var(--accent); }
 .button-group > .button { margin: 0; background: transparent; border-color: transparent; box-shadow: none; }
@@ -241,6 +255,8 @@
     .button-group.accent > .button:not(:disabled, [aria-disabled='true']):hover { background: color-mix(in srgb, var(--accent-strong) 10%, transparent); color: var(--accent-strong); }
     .button-group > .button.primary:not(:disabled, [aria-disabled='true']):hover { background: var(--accent-hover); border-color: transparent; color: var(--on-accent); }
 }
+/* In a bordered group (on a row whose hover is --row-hover) a hovered segment takes the tint, as a ghost button. */
+@media (hover: hover) { .button-group.bordered > .button:not(:disabled, [aria-disabled='true'], .primary, [aria-pressed='true']):hover { background: var(--tint); } }
 .button-group > .button:not(:disabled, [aria-disabled='true'], .primary):active { background: var(--row-press); }
 .button-group:has(> .button.chip[aria-pressed='true']) > .button:not(:disabled, [aria-disabled='true']):active,
 .button-group.accent > .button:not(:disabled, [aria-disabled='true']):active { background: color-mix(in srgb, var(--accent-strong) 16%, transparent); }

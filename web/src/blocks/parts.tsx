@@ -176,16 +176,17 @@ export function CardAvatar(props: { p: { avatar?: string | null; display_name?: 
     );
 }
 
+/** The votes before the list's controls come (and a guest's): the live capsule's shape and size, so nothing shifts when it is swapped in. */
 export function ScoreStatic(props: { score: number }): JSX.Element {
     return (
-        <span class="score-capsule compact static" data-ui="score-capsule">
-            <span class="score-static-icon">
+        <span class="button-group pill bordered score-capsule compact static" data-ui="score-capsule">
+            <span class="button ghost icon mini" aria-hidden="true">
                 <CardGlyph name="up" size={16} />
             </span>
             <span class="score-value" data-ui="score">
                 {props.score}
             </span>
-            <span class="score-static-icon">
+            <span class="button ghost icon mini" aria-hidden="true">
                 <CardGlyph name="down" size={16} />
             </span>
         </span>

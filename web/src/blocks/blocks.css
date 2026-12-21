@@ -207,12 +207,13 @@ ul.card-grid:empty { display: none; }
 .disc-badge.resolved { color: var(--ok); }
 .discussion-when { margin-inline-start: auto; white-space: nowrap; }
 .discussion-foot-actions { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
-.score-capsule.static {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
-    border-radius: var(--radius-full); background: var(--tint); color: var(--text);
-    font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; min-block-size: 28px;
+/* Laid out as the live capsule (social.css): the same gap and count, its arrows quiet and inert. */
+.score-capsule.static { gap: 2px; color: var(--text); }
+.score-capsule.static > .button { color: var(--muted); pointer-events: none; }
+.score-capsule.static .score-value {
+    display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.5em; padding-inline: 2px;
+    font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums;
 }
-.score-static-icon { display: inline-flex; color: var(--muted); }
 
 .block-discussion_list:not([data-surface='canvas']) { padding: 0; overflow: hidden; }
 .block-discussion_list:not([data-surface='canvas']) > .block-title,
@@ -253,7 +254,7 @@ ul.card-grid:empty { display: none; }
 .discussion-row-category > svg { flex: none; }
 .discussion-row-meta .author { color: var(--text); font-weight: 500; text-decoration: none; }
 .discussion-row-aside { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
-/* Its replies, beside the votes: one ghost button that opens the discussion at its replies. */
+/* Its replies, beside the votes: one bordered pill, as the votes, that opens the discussion at its replies. */
 .discussion-row-aside [data-ui='discussion-replies'] { color: var(--muted); }
 .discussion-row-aside [data-ui='discussion-replies'] .num { font-weight: 600; font-variant-numeric: tabular-nums; }
 @container discussion-list (max-width: 420px) {

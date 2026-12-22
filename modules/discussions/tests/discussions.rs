@@ -1313,14 +1313,17 @@ async fn a_categorys_count_is_bounded(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
     sqlx::query(
-        "INSERT INTO discussion_categories (id, slug, name, position)
-         SELECT n, 'c' || n, 'C', n FROM generate_series(1, 3) n",
+        "INSERT INTO discussion_categories (id, parent_id, slug, name, visible_to, position)
+         SELECT n, NULL, 'c' || n, 'C', NULL::text[], n FROM generate_series(1, 4) n
+         UNION ALL SELECT 5, 1, 'c5', 'C', '{premium}', 5",
     )
     .execute(&pool)
     .await
     .unwrap();
     // 99 in the first; a hundred in the second; and in the third 600 for
-    // members, with one for everyone among the latest and one long before.
+    // members, with one for everyone among the latest and one long before. The
+    // fourth has only the one long before, and a part of the first that isn't
+    // shown to either has 600.
     let fill = async |first: i64, many: i64, category: i64, audience: &str| {
         sqlx::query(
             "WITH made AS (
@@ -1347,12 +1350,16 @@ async fn a_categorys_count_is_bounded(pool: PgPool) {
     fill(3_000, 1, 3, "public").await;
     fill(4_000, 600, 3, "members").await;
     fill(5_000, 1, 3, "public").await;
+    fill(6_000, 1, 4, "public").await;
+    fill(7_000, 600, 4, "members").await;
+    fill(8_000, 600, 5, "members").await;
     app.sync().await;
     assert_eq!(
         counts(&app, &Auth::None).await,
-        ["c1 99", "c2 99+", "c3 1+"]
+        ["c1 99", "c2 99+", "c3 1+", "c4 0+"]
     );
-    assert_eq!(counts(&app, &ana.auth).await, ["c1 99", "c2 99+", "c3 99+"]);
+    let ana_sees = ["c1 99+", "c2 99+", "c3 99+", "c4 99+"];
+    assert_eq!(counts(&app, &ana.auth).await, ana_sees);
 
     // As many queries for many categories as for few.
     let read = || app.get("/api/v1/discussions/categories", &ana.auth);
@@ -1360,13 +1367,13 @@ async fn a_categorys_count_is_bounded(pool: PgPool) {
     let (_, few) = app.count_queries(read).await;
     sqlx::query(
         "INSERT INTO discussion_categories (id, slug, name, position)
-         SELECT n, 'c' || n, 'C', n FROM generate_series(4, 40) n",
+         SELECT n, 'c' || n, 'C', n FROM generate_series(6, 40) n",
     )
     .execute(&pool)
     .await
     .unwrap();
     app.sync().await;
     let (reply, many) = app.count_queries(read).await;
-    assert_eq!(reply.body.as_array().unwrap().len(), 40);
+    assert_eq!(reply.body.as_array().unwrap().len(), 39);
     assert_eq!(few, many);
 }

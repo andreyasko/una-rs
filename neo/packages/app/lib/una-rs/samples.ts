@@ -264,9 +264,9 @@ const SAMPLES: Partial<{ [K in BlockKind]: () => BlockData[K] }> = {
     'discussions.list': () => page([0, 1, 2, 3].map(discussion)),
     'discussions.view': () => discussion(0),
     'discussions.categories': () => [
-        { id: '95900001', parent_id: null, visible_to: null, slug: 'general', name: 'General', description: 'Anything that doesn’t fit elsewhere.', position: 0, count: 24, count_more: false },
-        { id: '95900002', parent_id: null, visible_to: null, slug: 'events', name: 'Events', description: 'Meetups and plans.', position: 1, count: 99, count_more: true },
-        { id: '95900003', parent_id: null, visible_to: null, slug: 'help', name: 'Help', description: 'Questions about the site.', position: 2, count: 7, count_more: false },
+        { id: '95900001', parent_id: null, visible_to: null, icon: null, slug: 'general', name: 'General', description: 'Anything that doesn’t fit elsewhere.', position: 0, count: 24, count_more: false },
+        { id: '95900002', parent_id: null, visible_to: null, icon: null, slug: 'events', name: 'Events', description: 'Meetups and plans.', position: 1, count: 99, count_more: true },
+        { id: '95900003', parent_id: null, visible_to: null, icon: null, slug: 'help', name: 'Help', description: 'Questions about the site.', position: 2, count: 7, count_more: false },
     ],
     'discussions.participants': () => [0, 1, 2].map((i) => ({ profile: person(i), replies: 5 - i })),
     'groups.list': () => page([0, 1, 2].map(group)),

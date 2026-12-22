@@ -18,7 +18,7 @@ before, and by reading the commits between them.
 - New: `listDiscussionCategories` and `listPostCategories`, and the blocks that
   show them, say how many items the viewer would find in each category:
   `count`, up to 99, those of its subcategories too, and `count_more` when
-  there are more, or may be (show it with a plus). A list's tab, filters and
+  there are more, or may be (show it with a plus, and nothing for 0). A list's tab, filters and
   words don't change them. Their schemas are `ListedDiscussionCategory` and
   `ListedPostCategory`; admins' changes still answer `DiscussionCategory` and
   `PostCategory`.

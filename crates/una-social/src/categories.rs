@@ -27,7 +27,8 @@ pub struct Counted {
     /// Its items the viewer may see, those of its subcategories too, up to
     /// 99. The tab, filters and words of a list don't change it.
     pub count: i64,
-    /// There are more, or may be: show the count with a plus.
+    /// There are more, or may be, as only a category's latest 500 are looked
+    /// through: show the count with a plus, and nothing for a count of 0.
     pub count_more: bool,
 }
 
@@ -36,6 +37,16 @@ impl Counted {
         Self {
             count: seen.min(MOST),
             count_more: seen > MOST || beyond,
+        }
+    }
+
+    /// The count of a category the viewer isn't shown: what they may still
+    /// see in it, their own, but not that it holds items beyond those.
+    #[must_use]
+    pub fn hidden(self) -> Self {
+        Self {
+            count: self.count,
+            count_more: self.count_more && self.count == MOST,
         }
     }
 
@@ -87,7 +98,13 @@ pub async fn counts(
          EXISTS (SELECT 1 FROM {items} i WHERE i.category_id = k.id ORDER BY {latest} OFFSET {READ} LIMIT 1) \
          FROM {categories} k"
     ));
-    let rows: Vec<(i64, i64, bool)> = sql.build_query_as().fetch_all(state.db().ro()).await?;
+    // The planner prices this by the category, as if each were read whole. On
+    // a site with dozens it would compile the query first, which takes longer
+    // than running it.
+    let mut tx = state.db().ro().begin().await?;
+    sqlx::query("SET LOCAL jit = off").execute(&mut *tx).await?;
+    let rows: Vec<(i64, i64, bool)> = sql.build_query_as().fetch_all(&mut *tx).await?;
+    tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(|(id, seen, beyond)| (Id::from_raw(id), Counted::new(seen, beyond)))
@@ -105,6 +122,9 @@ mod tests {
         assert_eq!(Counted::new(100, false), counted(99, true));
         // Fewer seen among those looked through than there may be.
         assert_eq!(Counted::new(3, true), counted(3, true));
+        // One the viewer isn't shown says no more than what they see in it.
+        assert_eq!(counted(3, true).hidden(), counted(3, false));
+        assert_eq!(counted(99, true).hidden(), counted(99, true));
         // A category with its subcategories.
         let sum = |all: &[Counted]| Counted::sum(all.iter().copied());
         assert_eq!(sum(&[]), counted(0, false));

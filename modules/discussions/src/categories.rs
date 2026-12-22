@@ -190,11 +190,14 @@ async fn list_categories(
     let counts = categories::counts(&state, &ctx, TABLES).await?;
     let listed = |category: &Category| Listed {
         // As the list does: a category shows its subcategories' discussions.
-        counted: Counted::sum(
-            tree.subtree(category.id)
-                .iter()
-                .filter_map(|id| counts.get(id).copied()),
-        ),
+        counted: Counted::sum(tree.subtree(category.id).into_iter().filter_map(|id| {
+            let counted = *counts.get(&id)?;
+            Some(if tree.visible(id, &ctx) {
+                counted
+            } else {
+                counted.hidden()
+            })
+        })),
         category: category.clone(),
     };
     let visible = tree.0.iter().filter(|c| tree.visible(c.id, &ctx));

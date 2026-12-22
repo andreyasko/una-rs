@@ -278,7 +278,7 @@ pub(crate) struct BlockView<'a> {
     /// The path its data came from, with the query that chose it.
     pub(crate) endpoint: Option<&'a str>,
     /// The params the page's address sets on it (the resolved block's
-    /// `address`): what the list's Filter and Display offer.
+    /// `address`): what the list's Display menu offers.
     pub(crate) address: &'a Value,
     /// In a side column, where a list draws its narrow rows (as the app's
     /// `compact`, web/src/pages/resolved.tsx).

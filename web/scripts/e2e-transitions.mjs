@@ -699,10 +699,38 @@ export async function transitionChecks(ctx) {
             return out;
         })()`);
         check(S, "a Display menu taller than its room scrolls with Reset and Save view in sight at its foot", foot.scrolls && foot.top === 0 && foot.within, foot);
+        // Two options that no tab has: the count adds up, in the button's name too.
+        await clickOn(choice('period', 'year'));
+        await until(`location.search.includes('period=year') && document.querySelector('[data-ui="list-display-count"]')?.textContent === '2'`, 8000);
+        const two = await displayButton();
+        // The foot never lies over a choice being used: one that takes focus scrolls clear of it, and so does the one
+        // pressed as the foot comes in.
+        const clearOf = (chip) => js(`(() => {
+            const f = document.querySelector('[data-ui="list-views-foot"]').getBoundingClientRect();
+            const c = ${chip}.getBoundingClientRect();
+            const box = document.querySelector('[data-ui="list-display"]').getBoundingClientRect();
+            return { clear: c.bottom <= f.top + 1 && c.top >= box.top - 1, chip: [Math.round(c.top), Math.round(c.bottom)], foot: Math.round(f.top) };
+        })()`);
+        const last = `[...document.querySelectorAll('[data-ui="list-display"] [data-ui="list-views-choice"]')].at(-1)`;
+        await js(`(() => { const p = document.querySelector('[data-ui="list-display"]'); p.style.setProperty('max-block-size', '240px'); const c = ${last}; p.querySelector('[data-ui="list-views-choice"]').focus(); p.scrollTop = 0; p.scrollTop = c.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom + 10; c.focus(); })()`);
+        await sleep(100);
+        const focusClear = await clearOf(last);
+        await js(`document.querySelector('[data-ui="list-display"]').style.removeProperty('max-block-size')`);
+        await clickOn(choice('period', ''));
+        await clickOn(choice('sort', 'activity'));
+        await until(`location.search === '' && !document.querySelector('[data-ui="list-views-foot"]')`, 8000);
+        await js(`(() => { const p = document.querySelector('[data-ui="list-display"]'); p.style.setProperty('max-block-size', '240px'); p.scrollTop = p.scrollHeight; ${last}.click(); })()`);
+        await until(`document.querySelector('[data-ui="list-views-foot"]')`, 8000);
+        await sleep(200);
+        const pressClear = await clearOf(last);
+        await js(`document.querySelector('[data-ui="list-display"]').style.removeProperty('max-block-size')`);
+        await clickOn(choice('period', ''));
+        await until(`location.search === ''`, 8000);
+        check(S, "Display counts two options, and its foot covers neither a choice that takes focus nor the one just pressed", two.count === '2' && two.name === 'Display, 2 options changed' && focusClear.clear && pressClear.clear, { two, focusClear, pressClear });
         // A change that makes the list another tab's view is that tab, at its path, still in place.
         await clickOn(choice('sort', 'top'));
         await until(`location.search === '?sort=top'`, 8000);
-        // The same menu, still open, has the filters: Top and a month are two options, and the button says so on its corner.
+        // The same menu, still open, has the filters: Top with a month is Popular's own, so there is nothing to count.
         await js(`window.__vts.length = 0`);
         await clickOn(choice('period', 'month'));
         const onPopular = await until(`location.pathname === '/discussions/popular' && location.search === '' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions/popular' && !document.querySelector('[data-ui="list-views-foot"]') && !document.querySelector('[data-ui="list-display-count"]')`, 8000);
@@ -999,6 +1027,28 @@ export async function transitionChecks(ctx) {
         const reads = await js(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/layout/resolve')).map((r) => new URL(r.name).searchParams.get('path'))`);
         const asked = reads.filter((p) => !/^\/discussions\/\d+$/.test(p ?? '')).length;
         check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown, no transition and no page asked for', !!saved && savedVts.length === 0 && asked === 0, { saved, asked, reads, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
+        // Opened cold, the view isn't known until the member's views are read (held back here): until then nothing is
+        // counted, rather than all that sets it apart from the tab under it.
+        const savedAt = await js('location.pathname + location.search');
+        const early = await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `if (self === top) {
+                window.__counts = [];
+                const was = window.fetch;
+                window.fetch = async (...a) => {
+                    if (String(a[0]?.url ?? a[0]).includes('/me/saved-views')) { window.__heldViews = true; await new Promise((r) => setTimeout(r, 900)); }
+                    return was(...a);
+                };
+                new MutationObserver(() => {
+                    const c = document.querySelector('[data-ui="list-display-count"]');
+                    if (c) window.__counts.push(c.textContent);
+                }).observe(document, { subtree: true, childList: true, characterData: true });
+            }`,
+        });
+        await ready(savedAt, `${mine}[aria-current="page"]`);
+        await sleep(200);
+        const cold = await js(`({ held: !!window.__heldViews, counts: window.__counts, name: document.querySelector('[data-ui="list-display-trigger"]').getAttribute('aria-label') })`);
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: (early.result ?? early).identifier });
+        check(S, 'a saved view opened cold never counts its own options as changes while the views are read', cold.held && cold.counts.length === 0 && cold.name === 'Display', cold);
         // On Popular, the page it opens on: the address changes, the page doesn't.
         await ready('/discussions/popular', mine);
         // Its menu is the menus' code, loaded once the page is idle; until then the tab is a link alone.

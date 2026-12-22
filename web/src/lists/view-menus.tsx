@@ -45,7 +45,7 @@ async function updateTab(views: Views) {
     }
 }
 
-function Chips(props: { views: Views; facet: Facet }): JSX.Element {
+function Chips(props: { views: Views; facet: Facet; onPress: (chip: HTMLElement) => void }): JSX.Element {
     const value = () => props.views.now()[props.facet.name] ?? '';
     const chip = (v: string, label: string) => (
         <button
@@ -54,7 +54,10 @@ function Chips(props: { views: Views; facet: Facet }): JSX.Element {
             aria-pressed={value() === v ? 'true' : 'false'}
             data-ui="list-views-choice"
             data-value={v}
-            onClick={() => props.views.show({ [props.facet.name]: v })}
+            onClick={(e) => {
+                props.onPress(e.currentTarget);
+                props.views.show({ [props.facet.name]: v });
+            }}
         >
             {label}
         </button>
@@ -73,6 +76,14 @@ function Chips(props: { views: Views; facet: Facet }): JSX.Element {
 /** `title` names the menu, `label` its button, which says how many options differ too. */
 export function ViewMenu(props: { views: Views; title: string; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
     let close = () => {};
+    /** The choice last pressed: the foot comes in over a menu that scrolls, and the choice moves clear of it. */
+    let pressed: HTMLElement | undefined;
+    createEffect(
+        () => props.views.changed().length > 0,
+        (foot) => {
+            if (foot) pressed?.scrollIntoView({ block: 'nearest' });
+        },
+    );
     const [saving, setSaving] = createSignal(false);
     const act = (then: () => void) => {
         close();
@@ -92,7 +103,7 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
                 api={(a) => (close = a.close)}
             >
                 <div class="list-views-panel">
-                    <For each={props.views.facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
+                    <For each={props.views.facets()}>{(f) => <Chips views={props.views} facet={f} onPress={(chip) => (pressed = chip)} />}</For>
                 </div>
                 <Show when={props.views.changed().length}>
                     <div class="list-views-foot" role="group" aria-label={t('web.lists.changes')} data-ui="list-views-foot">
@@ -354,7 +365,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
     const close = () => setDialog(null);
     /**
      * Focus after a write: the tabs are drawn again from the new list, so the tab the menu opened on may be gone.
-     * The renamed tab, the copy, or after a delete the Filter button, once the dialog has let go of focus.
+     * The renamed tab, the copy, or after a delete Display's button, once the dialog has let go of focus.
      */
     const focusAfter = (id: string | null) =>
         setTimeout(() => {
@@ -485,7 +496,7 @@ export function SectionTab(props: { views: Views; path: string; name: string; fi
             else await send('DELETE', `/admin/layout/tabs?path=${encodeURIComponent(path)}`);
             close();
             notify({ kind: 'success', title: t(d.kind === 'rename' ? 'web.lists.tab.updated' : 'web.lists.tab.removed') });
-            // The page again, with its tabs as they are now; focus on the renamed tab, or on Filter.
+            // The page again, with its tabs as they are now; focus on the renamed tab, or on Display.
             props.views.refresh(() => {
                 const to = d.kind === 'rename' ? document.querySelector<HTMLElement>(`[data-ui="page-tab"][href="${CSS.escape(path)}"]`) : null;
                 (to ?? displayButton())?.focus();

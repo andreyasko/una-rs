@@ -348,7 +348,7 @@ function Answered(props: { me: Me }): JSX.Element {
     const leaving = createMemo(() => ours(address()) && !!state().page && pageFor(address()) !== state().path);
     /**
      * The address of the page shown: the browser's, but while that page is being left for one still asked for, the one
-     * it had, so nothing on it (its tabs, its Filter) follows an address that isn't its own.
+     * it had, so nothing on it (its tabs, its Display menu) follows an address that isn't its own.
      */
     const at = createMemo((was?: Where): Where => {
         const now = { pathname: location.pathname, search: location.search, hash: location.hash };

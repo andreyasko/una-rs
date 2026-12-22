@@ -1,5 +1,5 @@
 //! A member's own views of a section's list (docs/list-navigation.md,
-//! "Views"): what the Filter and Display menus changed, kept under a name.
+//! "Views"): what the Display menu changed, kept under a name.
 //! Each is a tab of its section for the profile that saved it alone, a
 //! link to the section's page with what it sets in the address, so it
 //! opens as any changed list does and its link works for anyone who may

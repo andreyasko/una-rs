@@ -3838,7 +3838,7 @@ async fn the_address_changes_a_tabs_list_but_never_its_path(pool: PgPool) {
     );
     let all = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3D").await;
     assert!(!list(&all).contains("sort"), "{}", list(&all));
-    // A discussions tab is a view the Filter and Display menus change
+    // A discussions tab is a view the Display menu changes
     // (docs/list-navigation.md): its filter and period too.
     let unanswered = resolve(&app, &Auth::None, "/discussions/unanswered%3Ffilter%3D").await;
     assert!(

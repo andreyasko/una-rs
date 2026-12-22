@@ -103,6 +103,13 @@ export type SavedView = Schemas['SavedView'];
 /** The signed-in profile's saved views (`/me/saved-views`), read once a list with views asks. */
 const [savedFor, setSavedFor] = createSignal<{ profile: string; items: SavedView[] } | null>(null);
 let asking: string | null = null;
+/** The profile whose saved views couldn't be read: what a page shows no longer waits for them. */
+const [savedFailed, setSavedFailed] = createSignal<string | null>(null);
+/** Whether the profile's saved views are still being read. */
+const savedPending = () => {
+    const profile = me()?.active_profile_id;
+    return !!profile && savedFor()?.profile !== profile && savedFailed() !== profile;
+};
 export function savedViews(): SavedView[] {
     const profile = me()?.active_profile_id;
     if (!profile) return [];
@@ -112,7 +119,10 @@ export function savedViews(): SavedView[] {
         asking = profile;
         get<Schemas['SavedViews']>('/me/saved-views').then(
             (r) => setSavedFor({ profile, items: r.items }),
-            () => (asking = null),
+            () => {
+                asking = null;
+                setSavedFailed(profile);
+            },
         );
     }
     return [];
@@ -206,7 +216,15 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
         const named = new URLSearchParams(search()).get('v');
         return (named ? personal().find((p) => p.id === named) : undefined) ?? views().find((v) => v.path === trim(basePath())) ?? itself();
     });
-    const changed = createMemo(() => facets().filter((f) => now()[f.name] !== here().params[f.name]));
+    /**
+     * What the list shows beyond its view. While the address names one of the member's own views and those are still
+     * being read, nothing: `here` is the tab under it until then, and all that sets the two apart would show as changes.
+     */
+    const changed = createMemo(() => {
+        const view = here();
+        if (!view.id && savedPending() && new URLSearchParams(search()).has('v')) return [];
+        return facets().filter((f) => now()[f.name] !== view.params[f.name]);
+    });
 
     /**
      * Where a list in `state` is. On one of the member's own views it stays that view, so Update view can save the

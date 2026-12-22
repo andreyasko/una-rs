@@ -7,6 +7,8 @@
  *
  * - A feed card's link to its item: the card's first picture, its title and
  *   its author line become the item view's.
+ * - A list row's or card's title (a discussion, a post, a photo, an album):
+ *   its picture and title become the item view's.
  * - A link to a person or a group from a row that shows them, which opts in
  *   with `data-vt-row` (a card's author line, People, a group's members,
  *   search, who reacted): the row's picture and name become the header's.
@@ -16,13 +18,18 @@
  * header into the same card or row, found again in the page drawn for it,
  * and Forward does it again. A card or row that isn't there exactly once is
  * left out: the move is the route's alone.
+ *
+ * Each entry also remembers the link followed from it, morphed or not, so
+ * Back gives that link focus again (`refocus`).
  */
 import { morphs, tag, type Plan } from '../app/transition';
+import { focusOn } from '../frame/title';
 import { itemPath } from './model';
 
-export { arrive, drawsLater, settled } from '../app/transition';
+export { arrive, drawsLater, landed, READY_MS, settled } from '../app/transition';
 
-type Opened = { card: string; item: string } | { row: string | null; path: string };
+/** `card`: a feed's card by its activity. `entry`: a list's row or card by its item. `row`: one showing a person or a group. */
+type Opened = { card: string; item: string } | { entry: string } | { row: string | null; path: string };
 
 /** What each history entry was opened from, by its index (the router's, in each entry's state). */
 const opened = new Map<number, Opened>();
@@ -33,15 +40,20 @@ const one = (selector: string): Element | null => {
     const all = document.querySelectorAll(`main ${selector}`);
     return all.length === 1 ? all[0]! : null;
 };
-const card = (id: string) => one(`[data-ui="feed-card"][data-id="${CSS.escape(id)}"]`);
+/** An activity as a feed draws it: its card, or its row in the list view. */
+const CARD = ':is([data-ui="feed-card"], [data-ui="feed-row"])';
+const card = (id: string) => one(`${CARD}[data-id="${CSS.escape(id)}"]`);
+/** An item as a list draws it: a discussion's row, or a post's, photo's, album's or event's card. The feed's own rows are CARD's. */
+const ENTRY = ':is(.discussion-row:not(.feed-row), .content-card)[data-id]';
+const entry = (id: string) => one(`${ENTRY}[data-id="${CSS.escape(id)}"]`);
 const view = (id: string) => one(`[data-ui="item-view"][data-id="${CSS.escape(id)}"]`);
 const header = () => one(':is([data-ui="profile-header"], [data-ui="group-header"])');
 
 /** A card's or an item view's parts. */
 function item(el: Element | null): boolean {
     if (!el) return false;
-    tag(el.querySelector('.pictures img'), 'media');
-    tag(el.querySelector('.card-title, h1.item-title'), 'title');
+    tag(el.querySelector('.pictures img, .feed-row-thumb img, .content-card-media img'), 'media');
+    tag(el.querySelector('.card-title, .feed-row-title, .discussion-row-title, .content-card-title, h1.item-title'), 'title');
     tag(el.querySelector('.who-line'), 'who');
     return true;
 }
@@ -72,8 +84,11 @@ function rowKey(el: Element): string | null {
 
 /** What `link` was followed from: a card it is the item's link of, or a row with a picture. */
 function from(link: HTMLAnchorElement): Opened | undefined {
-    const c = link.closest<HTMLElement>('[data-ui="feed-card"]');
+    const c = link.closest<HTMLElement>(CARD);
     if (c && c.dataset.kind && c.dataset.item && itemPath(c.dataset.kind, c.dataset.item) === link.pathname) return { card: c.dataset.id!, item: c.dataset.item };
+    // The title's own link: the count of replies beside it leads to the same item, further down it.
+    const e = link.closest<HTMLElement>(ENTRY);
+    if (e && !link.hash && (e.querySelector('.discussion-row-title a, .content-card-title a') as HTMLAnchorElement | null)?.pathname === link.pathname) return { entry: e.dataset.id! };
     const r = link.closest('[data-vt-row]');
     if (r?.querySelector(FACE) && link.textContent?.trim()) return { row: rowKey(r), path: link.pathname };
     return undefined;
@@ -84,14 +99,30 @@ function from(link: HTMLAnchorElement): Opened | undefined {
  * there to be: a history entry the app's code reused since keeps no record of what it was opened from.
  */
 function plan(o: Opened, out: boolean, link?: Element): Plan {
-    const source = () => ('card' in o ? (link?.closest('[data-ui="feed-card"]') ?? card(o.card)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null)));
-    const side = () => ('card' in o ? item(source()) : row(source(), o.path));
-    const target = () => ('card' in o ? item(view(o.item)) : head(header()));
+    const source = () =>
+        'card' in o ? (link?.closest(CARD) ?? card(o.card)) : 'entry' in o ? (link?.closest(ENTRY) ?? entry(o.entry)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null));
+    const side = () => ('row' in o ? row(source(), o.path) : item(source()));
+    const target = () => ('row' in o ? head(header()) : item(view('card' in o ? o.item : o.entry)));
     let named = false;
     return { old: () => void (named = out ? side() : target()), new: () => void (named && (out ? target() : side())) };
 }
 
+/** The link followed from each history entry: where it leads, and which of the page's links there it was. */
+const followed = new Map<number, { href: string; nth: number }>();
+/** The page's links to `href` that Tab reaches: a picture's link beside its title's is hidden from it. */
+const linksTo = (href: string) => [...document.querySelectorAll<HTMLAnchorElement>('main a[href]')].filter((a) => a.href === href && a.tabIndex >= 0);
+
+/** After Back: gives focus to the link this entry was left by, when the page still has it. */
+export function refocus(): void {
+    const it = followed.get((history.state as { i?: number } | null)?.i ?? 0);
+    const all = it ? linksTo(it.href) : [];
+    const link = all[it?.nth ?? 0] ?? all[0];
+    if (link) focusOn(link);
+}
+
 morphs.plan = (motion, was, now, link) => {
+    if (link instanceof HTMLAnchorElement && link.closest('main')) followed.set(was, { href: link.href, nth: linksTo(link.href).indexOf(link) });
+    else if (link) followed.delete(was);
     // A new entry, by a link: what it was opened from replaces what that index had.
     if (link) {
         const o = link instanceof HTMLAnchorElement && motion !== 'section' ? from(link) : undefined;

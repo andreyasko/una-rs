@@ -269,7 +269,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                     {problemText(error())}
                 </p>
             </Show>
-            <nav class="u-tabs group-sections" data-variant="capsule" aria-label={t('web.groups.sections')} data-ui="group-sections" data-vt-nav data-vt-indicator="chip">
+            <nav class="u-tabs group-sections" data-variant="capsule" aria-label={t('web.groups.sections')} data-ui="group-sections" data-vt-nav data-vt-indicator="none">
                 <For each={sections(g())}>
                     {(section) => (
                         <a class="u-tab" href={sectionPath(g().id, section)} data-section={section} aria-current={section === props.section ? 'page' : undefined}>

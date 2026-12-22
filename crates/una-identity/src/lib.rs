@@ -155,6 +155,7 @@ fn extensions(r: &mut Registrar<'_>) {
         rows.declare_menu(row_actions::RowMenuSpec {
             name: row_actions::PROFILE_ROW,
             subject: row_actions::subjects::PROFILE,
+            lists: &[],
         });
         rows.install(std::sync::Arc::new(row_actions::IdentityActions));
         Ok(())

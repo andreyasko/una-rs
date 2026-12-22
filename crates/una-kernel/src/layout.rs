@@ -68,8 +68,35 @@ pub struct BlockSpec {
     /// The endpoint returns a `Page`, and clients fetch more with `cursor`.
     pub paged: bool,
     pub(crate) module: &'static str,
+    /// The list this block filters, when it is one's facet.
+    pub facet: Option<Facet>,
+    /// The params the page's address may set when the block lets it
+    /// (`url_overrides`): its view options, such as `sort`, `category` and
+    /// `featured`, never what makes a list another list (`when`).
+    pub address: &'static [&'static str],
+    /// The endpoint takes `q`, the words its items must have, and the page's
+    /// `?q=` searches the list when the block lets the address change it.
+    pub searchable: bool,
+    /// The list a view block's item is one of (`posts.list` for
+    /// `posts.view`): an item's page leads back to where that list lives.
+    pub item_of: Option<&'static str>,
     schema: fn() -> Value,
     normalize: fn(Value) -> Result<Value, String>,
+}
+
+/// A block that filters a list rather than being read on its own, as the
+/// discussions' categories filter their list: its links set `param` on the
+/// page it's on when that page shows the list, and go to `home` otherwise.
+#[derive(Debug, Clone, Copy)]
+pub struct Facet {
+    /// The kind of the list it filters: `discussions.list`.
+    pub list: &'static str,
+    /// The page that shows that list: `/discussions`.
+    pub home: &'static str,
+    /// The catalog's words for the list with no value chosen ("All
+    /// discussions"). With them the list beside this block is titled by
+    /// what the block has chosen; without, it keeps its own title.
+    pub all: Option<&'static str>,
 }
 
 impl BlockSpec {
@@ -85,6 +112,10 @@ impl BlockSpec {
             endpoint,
             paged,
             module: "",
+            facet: None,
+            address: &[],
+            searchable: false,
+            item_of: None,
             schema: schema_of::<P>,
             normalize: |value| {
                 let params: P = serde_json::from_value(value).map_err(|e| e.to_string())?;
@@ -95,6 +126,45 @@ impl BlockSpec {
 
     pub fn module(&self) -> &'static str {
         self.module
+    }
+
+    /// Declares the block a facet of `list`, whose own page is `home`.
+    pub fn facet_of(mut self, list: &'static str, home: &'static str) -> Self {
+        self.facet = Some(Facet {
+            list,
+            home,
+            all: None,
+        });
+        self
+    }
+
+    /// Titles the facet's list by what is chosen, and by `key` when nothing
+    /// is; after [`Self::facet_of`].
+    pub fn facet_all(mut self, key: &'static str) -> Self {
+        if let Some(facet) = &mut self.facet {
+            facet.all = Some(key);
+        }
+        self
+    }
+
+    /// Names the params the page's address may set, when the block lets it.
+    pub fn address_params(mut self, names: &'static [&'static str]) -> Self {
+        self.address = names;
+        self
+    }
+
+    /// Lets the page's `?q=` search the list, when the block lets the
+    /// address change it. Not one of [`Self::address_params`]: words typed
+    /// into a list are never part of a view of it, nor a block's setting.
+    pub fn searchable(mut self) -> Self {
+        self.searchable = true;
+        self
+    }
+
+    /// Declares the block a view of one item of `list`.
+    pub fn item_of(mut self, list: &'static str) -> Self {
+        self.item_of = Some(list);
+        self
     }
 
     /// JSON Schema of the parameters, with the types it refers to in `$defs`.

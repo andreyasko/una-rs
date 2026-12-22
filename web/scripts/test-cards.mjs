@@ -161,7 +161,7 @@ test('bx-density persists compact/default, reads legacy una.density fallback, an
     assert.equal(dataset.density, undefined);
 });
 
-test('bx-tl-feed-unit persists full/compact feed density and extracts trailing 64x64 thumb', () => {
+test('bx-tl-feed-unit keeps the main feed as cards or a list, and a row takes its picture from the first image or link', () => {
     store.clear();
     assert.equal(feedDensity(), 'full');
 

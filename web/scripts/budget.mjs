@@ -14,7 +14,7 @@
 // waits for is printed beside it but isn't in the budget. Run after
 // `npm run build`:
 //
-//   npm run budget            # 50 KB, 100 KB for the takeover, 57 KB for the first view
+//   npm run budget            # 50 KB, 100 KB for the takeover, 58 KB for the first view
 //   node scripts/budget.mjs --kb 45 --takeover-kb 48 --view-kb 52
 //
 // The first view adds the lazy chunks the frame asks for at once on every
@@ -53,7 +53,7 @@ function kbArg(name, fallback) {
 const budgetKb = kbArg('--kb', 50);
 // 100 since 2 December 2026, the owner's call: the takeover sat 10 bytes under 50, and every guest page's <h1> took 0.25 KB more (docs/web-frame.md).
 const takeoverKb = kbArg('--takeover-kb', 100);
-const viewKb = kbArg('--view-kb', 57);
+const viewKb = kbArg('--view-kb', 58);
 const syncKb = kbArg('--sync-kb', 420);
 const swKb = kbArg('--sw-kb', 8);
 const requireSync = args.includes('--require-sync');

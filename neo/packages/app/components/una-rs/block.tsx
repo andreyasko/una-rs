@@ -31,6 +31,7 @@ import { FormBlock } from './form';
 import { ProfileInfoView } from './profile-info';
 import { IntroView } from './intro';
 import { RsListBlock, RsShowcaseRow } from './list-block';
+import { OrderChips } from './order-chips';
 import { BlockTitle } from 'app/ui/molecules/page/page-block';
 import { AlbumCard, AlbumView, FileItemCard, FileItemView } from './media-items';
 import {
@@ -71,14 +72,19 @@ function list<K extends BlockKind>(Card: ComponentType<{ item: Paged<K>; index?:
             );
         }
         return (
-            <RsListBlock
-                endpoint={block.endpoint}
-                first={block.data as Page<{ id: string }> | null | undefined}
-                title={block.title}
-                layout={preset === 'w-full' ? 'w-full' : layoutForList(preset)}
-                Card={Card as ComponentType<{ item: { id: string }; index?: number }>}
-                empty={empty}
-            />
+            <View className="w-full gap-2">
+                <OrderChips block={block} />
+                <RsListBlock
+                    // A new order or category is a new list: it starts from its own first page.
+                    key={block.endpoint}
+                    endpoint={block.endpoint}
+                    first={block.data as Page<{ id: string }> | null | undefined}
+                    title={block.title}
+                    layout={preset === 'w-full' ? 'w-full' : layoutForList(preset)}
+                    Card={Card as ComponentType<{ item: { id: string }; index?: number }>}
+                    empty={empty}
+                />
+            </View>
         );
     };
 }
@@ -276,7 +282,8 @@ const VIEWS: { [K in BlockKind]?: ComponentType<{ block: TypedBlock<K> }> } = {
     'discussions.view': view<'discussions.view'>(DiscussionView),
     'identity.profile': view<'identity.profile'>(ProfileView),
     'groups.view': view<'groups.view'>(GroupView),
-    'discussions.categories': view<'discussions.categories'>(CategoriesView),
+    'discussions.categories': ({ block }) => (block.data == null ? null : <CategoriesView kind={block.kind} data={block.data} target={block.target} />),
+    'posts.categories': ({ block }) => (block.data == null ? null : <CategoriesView kind={block.kind} data={block.data} target={block.target} />),
     'discussions.participants': view<'discussions.participants'>(ParticipantsView),
     'layout.text': view<'layout.text'>(TextView),
     'layout.menu': view<'layout.menu'>(MenuView),

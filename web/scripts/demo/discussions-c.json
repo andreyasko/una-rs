@@ -1,0 +1,1667 @@
+[
+  {
+    "title": "Community calls in January and February: dates and topics",
+    "category": "events",
+    "author": "mira",
+    "age_days": 9,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "We are keeping the monthly community call going into the new year. Each call is 60 minutes on video, with the first half for a short demo and the second half for open questions.",
+      "January 14, 17:00 UTC: Theo walks through the new sync stream and what it means for custom modules. February 11, 17:00 UTC: Priya shows the redesigned list views and asks for feedback on density settings.",
+      "Recordings go up in this category within two days. If you want to present something you built, reply here and I will find a slot."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Happy to do the sync talk. I will keep the slides light and spend most of the time in a terminal, since that is where the interesting part happens.",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "jonas",
+        "body": "17:00 UTC is right after work for us in Norway, works great. Could the February call also cover how the lists behave on a phone? Half our members only ever use mobile.",
+        "parent": null,
+        "minutes_after": 180
+      },
+      {
+        "author": "priya",
+        "body": "Yes, mobile is a big part of it. I will bring both the compact and the standard density on a real device so you can see the tap targets.",
+        "parent": 1,
+        "minutes_after": 260
+      },
+      {
+        "author": "yuki",
+        "body": "For anyone in Japan this is 2 AM, so recordings matter a lot to us. Would it be possible to add subtitles? I can help translate the transcript afterwards.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "mira",
+        "body": "That would be wonderful, Yuki. We get an automatic transcript from the recording, so if you can clean up the Japanese version I will attach both.",
+        "parent": 3,
+        "minutes_after": 1100
+      },
+      {
+        "author": "sam",
+        "body": "I would like a slot in March to show the push notification setup for the native app. Twenty minutes should be enough.",
+        "parent": null,
+        "minutes_after": 2400
+      },
+      {
+        "author": "mira",
+        "body": "Booked you for March 11. I will add it to the list once we confirm the February agenda.",
+        "parent": 5,
+        "minutes_after": 2600
+      }
+    ],
+    "votes": 22
+  },
+  {
+    "title": "FOSDEM 2027: who is going, and should we book a dinner?",
+    "category": "events",
+    "author": "oliver",
+    "age_days": 4,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "FOSDEM is the first weekend of February in Brussels as usual. I will be there both days, mostly in the self-hosting and Postgres rooms.",
+      "Last year a few of us ran into each other by accident at the waffle stand. This time let us plan it: a dinner on Saturday evening near the ULB campus, nothing fancy. Reply if you are coming and roughly how many people."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Count me in. I am also trying to get a lightning talk accepted about running background jobs in Postgres without a separate queue. Fingers crossed.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "oliver",
+        "body": "Nice, I will be in the front row heckling about vacuum settings.",
+        "parent": 0,
+        "minutes_after": 55
+      },
+      {
+        "author": "ivan",
+        "body": "I come from Berlin by train, arrive Friday night. Dinner Saturday is good for me. Please somewhere with vegetarian options, my colleague is joining also.",
+        "parent": null,
+        "minutes_after": 140
+      },
+      {
+        "author": "lea",
+        "body": "I have never been to FOSDEM. Is it worth going if I am not a developer? I mostly draw and do the design side of our club site.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "oliver",
+        "body": "Absolutely. There is an open design devroom and plenty of people who would love a designer's opinion on their project. Also it is free, so the risk is a train ticket.",
+        "parent": 3,
+        "minutes_after": 330
+      },
+      {
+        "author": "priya",
+        "body": "Go! The design devroom talks last year were some of the best I saw anywhere. Come say hi, I will probably be there on Sunday.",
+        "parent": 3,
+        "minutes_after": 410
+      },
+      {
+        "author": "sam",
+        "body": "Can't make it this year, my daughter's birthday is that weekend. Please take photos of the sticker table for me.",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "fatima",
+        "body": "Two of us from the nonprofit are coming. We would love to talk to anyone who handles GDPR requests for member data, we have a lot of questions.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "ana",
+        "body": "Fatima, I will be there on Saturday only. Let us find each other at the dinner, I can tell you what we do for export and deletion requests.",
+        "parent": 7,
+        "minutes_after": 1620
+      },
+      {
+        "author": "oliver",
+        "body": "Tally so far: me, Theo, Ivan plus one, Lea, Priya maybe, Fatima plus one, Ana. That is eight or nine. I will book something for 19:30 and post the address the week before.",
+        "parent": null,
+        "minutes_after": 2900
+      },
+      {
+        "author": "theo",
+        "body": "Talk got accepted, Saturday 15:20 in the database room. Dinner is on me if anyone actually shows up to it.",
+        "parent": 9,
+        "minutes_after": 4800
+      },
+      {
+        "author": "ivan",
+        "body": "Congratulations! I will be there and I will ask difficult question about advisory locks.",
+        "parent": 10,
+        "minutes_after": 5200
+      }
+    ],
+    "votes": 14
+  },
+  {
+    "title": "How do you handle RSVPs for weekly hikes with limited spots?",
+    "category": "events",
+    "author": "jonas",
+    "age_days": 23,
+    "resolvable": true,
+    "resolved_by_reply": 3,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our hiking club runs a walk almost every Sunday. Some routes are fine for 40 people, but the mountain ones are capped at 12 because of the guide and the minibus.",
+      "Right now people comment I'm in under the event post and I count by hand, which goes wrong every week. Is there a proper way to do RSVPs with a limit here, or do people use an external form?"
+    ],
+    "replies": [
+      {
+        "author": "nora",
+        "body": "Not an answer, sorry, but I have exactly the same problem with our book club. Following.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "diego",
+        "body": "We used a Google Form for a while for our member workshops. It works, but then you have the list in two places and people forget which one is real.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "jonas",
+        "body": "Yes, that is what I want to avoid. Our members are mostly over 50, and two places to sign up is one too many.",
+        "parent": 1,
+        "minutes_after": 260
+      },
+      {
+        "author": "ana",
+        "body": "Events have this built in, it is just hidden a bit. Open the event, choose Edit, then Attendance. Set a participant limit and switch on Join requests. People press Join instead of commenting, and the card shows a counter like 9 of 12.\n\nWhen it is full the button changes to Full, so nobody can sneak in through a comment.",
+        "parent": null,
+        "minutes_after": 410
+      },
+      {
+        "author": "jonas",
+        "body": "Found it! I was looking under the event's settings tab, not under Edit. Setting it up for this Sunday now.",
+        "parent": 3,
+        "minutes_after": 480
+      },
+      {
+        "author": "mira",
+        "body": "Tip from our side: write the cap in the title too, like Skåla summit hike (12 spots). Some people only read the title in the weekly email.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "jonas",
+        "body": "Update after three weeks: zero double bookings, and the guide can see the list on his phone at the meeting point. Thanks, everyone, this saved my Sunday mornings.",
+        "parent": null,
+        "minutes_after": 9800
+      },
+      {
+        "author": "hana",
+        "body": "Stealing this for school trips. Parents signing up for driving spots is the same problem in a different coat.",
+        "parent": 6,
+        "minutes_after": 10400
+      }
+    ],
+    "votes": 11
+  },
+  {
+    "title": "Recap: our first online translation sprint",
+    "category": "events",
+    "author": "yuki",
+    "age_days": 31,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Last Saturday eleven of us spent four hours translating the interface. We started with 61% of strings done for Japanese and ended at 94%. Portuguese and Polish also had big jumps.",
+      "What worked: one shared glossary pinned at the top of the call, and pairs of one translator plus one person who actually uses the feature. What did not: we lost almost an hour on plural forms because the editor did not show the context of each string.",
+      "I would like to do this again in March. If you translate, or want to start, say so below."
+    ],
+    "replies": [
+      {
+        "author": "ivan",
+        "body": "Was very fun. For Russian the plurals are the hardest part, one, few, many, other. Context screenshot in the editor would help a lot, I agree.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "theo",
+        "body": "I opened an issue for showing where each string is used. Even just the key prefix plus a link to the screen would save time.",
+        "parent": 0,
+        "minutes_after": 300
+      },
+      {
+        "author": "mira",
+        "body": "Thanks for organising this, Yuki. The Japanese community has been asking for months, and now we can actually launch a board for them.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "nora",
+        "body": "I speak Swedish and would love to help next time, but I have never translated software. Is there a guide for beginners?",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "yuki",
+        "body": "Yes, please join! There is a short guide in the docs, and in the sprint I will pair you with someone. Swedish is at 40%, so there is a lot of easy work.",
+        "parent": 3,
+        "minutes_after": 2200
+      }
+    ],
+    "votes": 17
+  },
+  {
+    "title": "Event reminders arrive in UTC instead of members' local time",
+    "category": "events",
+    "author": "hana",
+    "age_days": 2,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our school's parent evening was set for 18:30, and the reminder email told parents it starts at 17:30. Several of them wrote to ask if the time had changed. We are in Prague, so UTC+1 right now.",
+      "The event page shows the right time when I am logged in. Only the email is wrong. We run version 14.0.2 on our own server with Docker."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Check the time zone of the worker container, not only the web one. If the worker that sends mail runs in UTC and the template formats the time without the member's zone, you get exactly this.",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "hana",
+        "body": "How do I check that? I can run commands, but I am not really a server person.",
+        "parent": 0,
+        "minutes_after": 95
+      },
+      {
+        "author": "oliver",
+        "body": "Run docker compose exec worker date. If it prints UTC, that is the one. You can set TZ in the compose file, but that only hides the real bug.",
+        "parent": 1,
+        "minutes_after": 120
+      },
+      {
+        "author": "theo",
+        "body": "Oliver is right that it is a bug, not a config issue. The reminder template should use each recipient's time zone from their settings and fall back to the site's zone. I can reproduce it on 14.0.2.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "hana",
+        "body": "Thank you for confirming. For now I will just write the time in the event title as well.",
+        "parent": 3,
+        "minutes_after": 340
+      },
+      {
+        "author": "theo",
+        "body": "Fix is in review. It will ship in 14.0.3, probably next week. Members without a time zone in their settings will get the site's zone.",
+        "parent": null,
+        "minutes_after": 1700
+      },
+      {
+        "author": "mira",
+        "body": "I will leave this open until 14.0.3 is out so Hana can confirm it works on her side.",
+        "parent": 5,
+        "minutes_after": 1900
+      }
+    ],
+    "votes": 6
+  },
+  {
+    "title": "What worked, and what didn't, at our hybrid fundraising evening",
+    "category": "events",
+    "author": "fatima",
+    "age_days": 45,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "We held our yearly fundraiser in November with 80 people in the room and about 140 watching online. Sharing notes in case it helps other nonprofits here.",
+      "The stream itself was fine. The hard part was making online guests feel part of it. We used the site's live chat beside the stream, and one volunteer read the best messages aloud. That was the single best decision of the evening.",
+      "What failed: the donation link went to a page that needed a login, and we lost people there. Next year donations will not require an account."
+    ],
+    "replies": [
+      {
+        "author": "diego",
+        "body": "The login wall on donations is painful. We had the same with paid workshop tickets. Guest checkout doubled our sales.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "fatima",
+        "body": "Good to hear it was not just us. Did you have problems with people paying twice when they had no account to look at?",
+        "parent": 0,
+        "minutes_after": 180
+      },
+      {
+        "author": "diego",
+        "body": "A few. We send the receipt by email with a link to cancel, and that solved most of it.",
+        "parent": 1,
+        "minutes_after": 260
+      },
+      {
+        "author": "hana",
+        "body": "Reading messages aloud is a lovely idea. We did a school concert online and the remote grandparents felt completely invisible.",
+        "parent": null,
+        "minutes_after": 1400
+      },
+      {
+        "author": "jonas",
+        "body": "How many volunteers did you need for the online side? We are thinking about streaming our annual meeting and we are only three people.",
+        "parent": null,
+        "minutes_after": 2900
+      },
+      {
+        "author": "fatima",
+        "body": "Two for the online part: one on camera and sound, one on chat. With three people I would skip the second camera and keep one wide shot.",
+        "parent": 4,
+        "minutes_after": 3100
+      },
+      {
+        "author": "priya",
+        "body": "Would you be open to a short call? I am collecting notes on how people use live chat during events, and this is exactly the kind of story I was hoping to find.",
+        "parent": null,
+        "minutes_after": 5000
+      },
+      {
+        "author": "fatima",
+        "body": "Sure, send me a message and we will find a time.",
+        "parent": 6,
+        "minutes_after": 5300
+      },
+      {
+        "author": "mira",
+        "body": "Moving a few of these tips into the events guide in the docs, with credit to Fatima. Thanks for writing it up so carefully.",
+        "parent": null,
+        "minutes_after": 7200
+      }
+    ],
+    "votes": 19
+  },
+  {
+    "title": "Can a paid event keep a waitlist once it sells out?",
+    "category": "events",
+    "author": "diego",
+    "age_days": 12,
+    "resolvable": true,
+    "resolved_by_reply": 1,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "We run small hands-on workshops for members, 15 seats each. They sell out in a day, and then people email me asking to be told if someone cancels.",
+      "Is there a waitlist option, so the next person gets the seat automatically when someone cancels? Or at least gets notified?"
+    ],
+    "replies": [
+      {
+        "author": "nora",
+        "body": "Wow, sold out in a day, what kind of workshops? Asking out of pure curiosity.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ana",
+        "body": "Notification yes, automatic seat no, at least not for paid events. Turn on Join requests together with the limit: when it is full, people can still request, and they land in a queue you see in order. When someone cancels, you get a notification and can approve the next person, who then gets the payment link.\n\nAutomatic is tricky with payment, because the next person might not pay in time.",
+        "parent": null,
+        "minutes_after": 520
+      },
+      {
+        "author": "diego",
+        "body": "That is good enough, honestly better than my inbox. Nora, it is leather work, wallets and belts.",
+        "parent": 1,
+        "minutes_after": 600
+      }
+    ],
+    "votes": 5
+  },
+  {
+    "title": "Interest check: a spring meetup in Lisbon?",
+    "category": "events",
+    "author": "ana",
+    "age_days": 0,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "A few of you have mentioned being in or near Lisbon. If there is enough interest, I would organise an informal afternoon in April: short talks from people running sites, then dinner.",
+      "No tickets, no sponsors, just people. Reply with whether you would come and what you would like to hear about."
+    ],
+    "replies": [
+      {
+        "author": "diego",
+        "body": "I would fly in for that. Happy to talk about running a members site as a small business, including the boring money part.",
+        "parent": null,
+        "minutes_after": 50
+      },
+      {
+        "author": "priya",
+        "body": "Yes please. April is a good month for me, and I would love to watch people use their own sites instead of only reading feedback.",
+        "parent": null,
+        "minutes_after": 140
+      },
+      {
+        "author": "sam",
+        "body": "Possibly! If it is after the 15th I am in. Could do a short one on the native app if people care.",
+        "parent": null,
+        "minutes_after": 210
+      }
+    ],
+    "votes": 8
+  },
+  {
+    "title": "Forum guidelines, updated for 2026",
+    "category": "moderation",
+    "author": "ana",
+    "age_days": 88,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": true,
+    "locked": false,
+    "body": [
+      "We refreshed the guidelines after the autumn discussions. The short version: be kind, stay on topic in each category, and do not post anyone's personal information.",
+      "What changed: self-promotion is fine in Show and tell if you are an active member, not as your first post. Moderators now leave a public note when they edit or move a thread, so you can see what happened and why.",
+      "If something here feels unclear or unfair, reply in this thread. The guidelines belong to everyone who posts here."
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "One addition from the moderator side: please use Report instead of replying to a post that breaks the rules. Replying keeps the thread going, reporting gets it in front of us.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "ivan",
+        "body": "Is fine to post in other language if the category is English? Sometimes I write question in Russian first and translate after.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "ana",
+        "body": "Write in English in the main categories so everyone can follow. Posting the original Russian below the translation is fine, and sometimes helpful. We also have a Russian board now.",
+        "parent": 1,
+        "minutes_after": 520
+      },
+      {
+        "author": "diego",
+        "body": "Glad to see the public note on edits. Last year a thread of mine got moved and I thought it had been deleted.",
+        "parent": null,
+        "minutes_after": 2100
+      },
+      {
+        "author": "lea",
+        "body": "Thanks for keeping it short. Our club copied the structure of these for its own rules, I hope that is okay.",
+        "parent": null,
+        "minutes_after": 6000
+      },
+      {
+        "author": "ana",
+        "body": "Of course, that is why they are public. Copy and change whatever you like.",
+        "parent": 4,
+        "minutes_after": 6200
+      }
+    ],
+    "votes": 38
+  },
+  {
+    "title": "Wave of spam signups from disposable email domains",
+    "category": "moderation",
+    "author": "oliver",
+    "age_days": 6,
+    "resolvable": true,
+    "resolved_by_reply": 8,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Since Monday I am getting 200 to 300 new accounts a day on my photography club site. All from throwaway email domains, all with random names, and most post a link to a casino within ten minutes.",
+      "I have the honeypot field on and email confirmation on. They confirm the email anyway, so it must be automated. Version 14.0.1, behind Caddy. What else can I do before I close signups completely?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Confirmed email plus a post in ten minutes means a script with access to a mailbox API. The honeypot will not catch that. What does the account creation rate look like per IP?",
+        "parent": null,
+        "minutes_after": 25
+      },
+      {
+        "author": "oliver",
+        "body": "Spread across a few hundred IPs, mostly residential ranges. So not one data center I can block.",
+        "parent": 0,
+        "minutes_after": 60
+      },
+      {
+        "author": "mira",
+        "body": "We had something similar in the spring. The quickest relief was making new accounts need approval before their first post goes public. It is annoying for real people, but it buys you time.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "oliver",
+        "body": "Turned that on. The queue is now 40 posts deep after an hour, and 39 of them are casinos. At least nobody sees them.",
+        "parent": 2,
+        "minutes_after": 130
+      },
+      {
+        "author": "ivan",
+        "body": "There is public list of disposable email domains on GitHub, many thousands. Is possible to import it into the blocked domains setting?",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "theo",
+        "body": "The setting accepts a list, one domain per line. Some of those lists have 100k entries though, so I would pick a curated one, not the biggest.",
+        "parent": 4,
+        "minutes_after": 250
+      },
+      {
+        "author": "sam",
+        "body": "Careful with blocking domains too broadly. We blocked a list once and it had a small German provider on it that a few real members used.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "oliver",
+        "body": "Fair. I will keep a log of blocked signups for a week and look at which real people get caught.",
+        "parent": 6,
+        "minutes_after": 460
+      },
+      {
+        "author": "ana",
+        "body": "Another thing that helps: the link limit for new accounts. Under Moderation, set Links allowed before trust to zero. Accounts then need one approved post before they can post any URL.\n\nThe bots are paid per link that stays up. Once links stop working for them, they usually move on within a few days.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "oliver",
+        "body": "This made the biggest difference. Since I set links to zero for new accounts, signups dropped from 280 yesterday to about 60 today, and none of those posted anything.",
+        "parent": 8,
+        "minutes_after": 1300
+      },
+      {
+        "author": "theo",
+        "body": "Makes sense. No link, no payout, no reason to keep the script pointed at you.",
+        "parent": 9,
+        "minutes_after": 1350
+      },
+      {
+        "author": "nora",
+        "body": "Sorry for a beginner question, but does Links allowed before trust also affect real new people? I just became admin of my first site and do not want to scare people away.",
+        "parent": null,
+        "minutes_after": 1800
+      },
+      {
+        "author": "mira",
+        "body": "A little. New people can still post, just not with links until one post is approved. Most first posts are introductions, so it rarely gets in the way.",
+        "parent": 11,
+        "minutes_after": 1900
+      },
+      {
+        "author": "fatima",
+        "body": "We get the same pattern every December. I think it is the season when spammers have a quota to fill.",
+        "parent": null,
+        "minutes_after": 2500
+      },
+      {
+        "author": "oliver",
+        "body": "Day three: 12 signups, 2 of them real people from our club. Keeping approval on for one more week, then I will switch it off and leave the link rule.",
+        "parent": null,
+        "minutes_after": 3100
+      },
+      {
+        "author": "hana",
+        "body": "Would it make sense to have these settings on by default for new installations? I only found out about them by reading this thread.",
+        "parent": null,
+        "minutes_after": 3500
+      },
+      {
+        "author": "ana",
+        "body": "I think yes, at least the link rule. Let me bring it up with the team, and Theo can tell me if it breaks anything.",
+        "parent": 15,
+        "minutes_after": 3700
+      },
+      {
+        "author": "theo",
+        "body": "It breaks imports of old forums, where every user starts with zero approved posts. We would need to count imported posts as trust. Doable.",
+        "parent": 16,
+        "minutes_after": 3800
+      },
+      {
+        "author": "ivan",
+        "body": "For history: I imported a curated domain list, 3,400 entries, and see no false positives in my log for two days.",
+        "parent": null,
+        "minutes_after": 5000
+      },
+      {
+        "author": "oliver",
+        "body": "Marking this solved with Ana's link setting. My Monday mornings belong to me again.",
+        "parent": null,
+        "minutes_after": 7600
+      }
+    ],
+    "votes": 31
+  },
+  {
+    "title": "Where is the line on self-promotion for people who run a business?",
+    "category": "moderation",
+    "author": "diego",
+    "age_days": 17,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I run a leather workshop and my members site is part of the business. I am active here and I ask and answer questions, but I am never sure if I can mention my own shop.",
+      "For example, someone asked last week how others handle paid memberships. The honest answer was a description of how I do it, with a link. I deleted the link before posting because I was worried it breaks the rules. Where is the line?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "Good question, and thank you for asking instead of guessing. If the link answers the question and you say it is yours, that is fine. What we remove is the same link dropped in five threads where it does not fit.",
+        "parent": null,
+        "minutes_after": 80
+      },
+      {
+        "author": "oliver",
+        "body": "I would go stricter. Once business links are fine in answers, every answer becomes a funnel. I come here for advice, not for a catalog.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "diego",
+        "body": "That is fair, but then the people who actually run things cannot show their work. A screenshot of the setup is fine and a link is not?",
+        "parent": 1,
+        "minutes_after": 260
+      },
+      {
+        "author": "oliver",
+        "body": "A screenshot is fine because it stays here. A link sends people away to a page that can change tomorrow.",
+        "parent": 2,
+        "minutes_after": 330
+      },
+      {
+        "author": "priya",
+        "body": "As someone who learns a lot from looking at real sites, I like the links. I would rather see a live example than a description of one.",
+        "parent": null,
+        "minutes_after": 500
+      },
+      {
+        "author": "jonas",
+        "body": "Our club site has no business behind it, but it is still my thing that I link to. Am I promoting myself too?",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "mira",
+        "body": "No, that is the same as Diego linking to his: an example that answers a question. The problem is only volume and fit.",
+        "parent": 5,
+        "minutes_after": 960
+      },
+      {
+        "author": "fatima",
+        "body": "Maybe a simple rule: disclose it and answer the question first. If the post makes sense without the link, the link is probably okay.",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "ana",
+        "body": "I like that wording. Let me add it to the guidelines almost exactly as you wrote it, Fatima.",
+        "parent": 7,
+        "minutes_after": 2600
+      },
+      {
+        "author": "oliver",
+        "body": "I can live with that. Disclose and answer first is a reasonable test.",
+        "parent": 8,
+        "minutes_after": 2700
+      },
+      {
+        "author": "diego",
+        "body": "Appreciate the honest answers, including the critical ones. I will add the link back with a line saying it is my shop.",
+        "parent": null,
+        "minutes_after": 3000
+      },
+      {
+        "author": "sam",
+        "body": "Late to this, but the new line in the guidelines reads well. Good outcome.",
+        "parent": null,
+        "minutes_after": 12000
+      }
+    ],
+    "votes": 9
+  },
+  {
+    "title": "A long-time member argues with everyone. How do you handle it kindly?",
+    "category": "moderation",
+    "author": "fatima",
+    "age_days": 27,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "One of our most active members has been with us for six years. He helps a lot, but in the last months he replies to almost every thread to say why the plan is wrong. Newer volunteers have started to stop posting.",
+      "He does not break any rule exactly. No insults, nothing I could remove. But the atmosphere is changing. Has anyone dealt with this kindly?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "This is one of the hardest situations in moderation, because the tools are built for rule breaking and this is not that. My first step is always a private, friendly message that starts with what they do well.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "hana",
+        "body": "In school we call it talking to the person, not the behaviour. Ask him what is going on. Sometimes the arguing is about something else entirely.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "oliver",
+        "body": "Or he is right about the plans and nobody likes hearing it. Six years is a long time. I would read his last twenty replies fresh before deciding he is the problem.",
+        "parent": null,
+        "minutes_after": 500
+      },
+      {
+        "author": "fatima",
+        "body": "That is a fair point and a bit uncomfortable. I did go through them. Some are good points, but the tone is the same every time: this will fail.",
+        "parent": 2,
+        "minutes_after": 560
+      },
+      {
+        "author": "theo",
+        "body": "Could you give him a proper role? People who argue a lot often want their experience to count. A review step before plans are announced might channel it.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "fatima",
+        "body": "We tried something like that years ago and he enjoyed it. Maybe worth trying again.",
+        "parent": 4,
+        "minutes_after": 1600
+      },
+      {
+        "author": "ana",
+        "body": "One practical thing, if the private chat does not help: slow mode on a thread limits each person to one reply per hour. It is not a punishment, and it gives quieter people room to answer first.",
+        "parent": null,
+        "minutes_after": 3000
+      },
+      {
+        "author": "ivan",
+        "body": "In my experience, sometimes such person is lonely, and the forum is his main social place. Be kind but also protect the new volunteers, they are your future.",
+        "parent": null,
+        "minutes_after": 4400
+      },
+      {
+        "author": "fatima",
+        "body": "Update: I wrote to him. He was surprised and a bit hurt, but we had a long call. He did not know the new people felt that way. Let us see how the next weeks go.",
+        "parent": null,
+        "minutes_after": 9000
+      },
+      {
+        "author": "mira",
+        "body": "That took courage. Keep us posted, and leave this open, other people will learn from how it goes.",
+        "parent": 8,
+        "minutes_after": 9200
+      }
+    ],
+    "votes": 13
+  },
+  {
+    "title": "Report queue still lists reports for deleted posts",
+    "category": "moderation",
+    "author": "mira",
+    "age_days": 3,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "When the author deletes a post after it was reported, the report stays in the queue with an empty preview. Clicking it opens a not found page, and I cannot dismiss it from there.",
+      "We have 23 of these ghost reports now. Is there a way to clear them, and could deleted posts close their reports automatically?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Deleting a post should resolve its reports, I am surprised it does not. Is this for posts or for comments as well?",
+        "parent": null,
+        "minutes_after": 70
+      },
+      {
+        "author": "mira",
+        "body": "Both. Comments seem worse, maybe because people delete those more often.",
+        "parent": 0,
+        "minutes_after": 110
+      },
+      {
+        "author": "theo",
+        "body": "Found it. Posts resolve their reports, but only when a moderator deletes them. When the author deletes, the event goes a different way. I have a fix for both cases.",
+        "parent": null,
+        "minutes_after": 380
+      },
+      {
+        "author": "ana",
+        "body": "Meanwhile, the bulk select at the top of the queue lets you dismiss many reports at once. It works even with an empty preview.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "mira",
+        "body": "Oh, I never noticed that checkbox. 23 ghosts gone. Thanks, Ana.",
+        "parent": 3,
+        "minutes_after": 640
+      },
+      {
+        "author": "theo",
+        "body": "Fix merged, ships with the next point release. It also clears the old ones on upgrade, so nobody else has to do the bulk dismiss.",
+        "parent": null,
+        "minutes_after": 3200
+      }
+    ],
+    "votes": 7
+  },
+  {
+    "title": "Moderating a school community: parents, teachers and students in one place",
+    "category": "moderation",
+    "author": "hana",
+    "age_days": 52,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Our school site has three groups: teachers, parents and students from age 12. Most of the time it works well, but the mix creates moderation questions I never had in other communities.",
+      "For example, a parent posted a photo of a class trip with students' faces. Another parent complained. The photo was nice and nothing was wrong with it, except that not every family had agreed to photos online.",
+      "How do others handle consent and roles in communities with minors?"
+    ],
+    "replies": [
+      {
+        "author": "fatima",
+        "body": "We work with youth groups too. Our rule: photos with minors go only in private groups, and only teachers or leaders can post them. It sounds strict, but parents trust us more because of it.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "ana",
+        "body": "You can enforce part of that with permissions. Give the Post photos permission only to the teacher role in student groups. Parents can still comment.",
+        "parent": 0,
+        "minutes_after": 400
+      },
+      {
+        "author": "hana",
+        "body": "That is cleaner than asking everyone to remember a rule. Is it possible per group, or is it site wide?",
+        "parent": 1,
+        "minutes_after": 470
+      },
+      {
+        "author": "ana",
+        "body": "Per group. Open the group's settings, then Roles, and change it only for the student groups.",
+        "parent": 2,
+        "minutes_after": 520
+      },
+      {
+        "author": "lea",
+        "body": "Small idea from the art side: we blur faces in trip photos by default, and families can ask for the unblurred version. It takes me ten minutes per album.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "hana",
+        "body": "Lovely idea, but ten minutes per album times forty classes is a lot of my evenings.",
+        "parent": 4,
+        "minutes_after": 1700
+      },
+      {
+        "author": "mira",
+        "body": "For the student side, remember they will test limits. Make reporting easy and visible, and answer every report, even when you do nothing. Kids notice when nobody responds.",
+        "parent": null,
+        "minutes_after": 3000
+      },
+      {
+        "author": "hana",
+        "body": "Changed the permissions as Ana described and wrote a short page for parents about photos. The complaints stopped, and two families thanked us for the page.",
+        "parent": null,
+        "minutes_after": 9000
+      }
+    ],
+    "votes": 15
+  },
+  {
+    "title": "Should a new member's first post wait for approval?",
+    "category": "moderation",
+    "author": "priya",
+    "age_days": 14,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I am designing the onboarding for a client's community and arguing with myself. Approval on first posts stops spam, but the first post is also when people are most excited. Waiting a day for approval feels like a cold welcome.",
+      "What do you use, and how fast do moderators approve in practice?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "We approve first posts and aim for under two hours during the day. The trick is telling people clearly that it is waiting and why, so it feels like a step, not a rejection.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "oliver",
+        "body": "After the spam wave I had, I am firmly on the approval side. A cold welcome is better than a casino link on the front page.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "nora",
+        "body": "As someone who joined recently: I did not mind waiting. The message said a person would read it soon, and it felt kind of nice that a person would.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "priya",
+        "body": "That is really useful, Nora. The wording of the waiting message might matter more than the waiting itself.",
+        "parent": 2,
+        "minutes_after": 360
+      },
+      {
+        "author": "sam",
+        "body": "What about approving automatically when the post has no links and the account is older than a day? Most spam is new and has a link.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "theo",
+        "body": "That rule is possible with the trust settings today: link limit plus a minimum account age. It covers most of what you want without a human in the loop.",
+        "parent": 4,
+        "minutes_after": 1000
+      },
+      {
+        "author": "priya",
+        "body": "Going with Sam's version for the client, with Mira's style of waiting message for posts that do get held.",
+        "parent": null,
+        "minutes_after": 4000
+      }
+    ],
+    "votes": 4
+  },
+  {
+    "title": "Word filter blocks normal words that contain a rude word inside",
+    "category": "moderation",
+    "author": "ivan",
+    "age_days": 40,
+    "resolvable": true,
+    "resolved_by_reply": 2,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I added some rude words to the word filter on our site. Now it blocks normal posts. One member could not write the name of his town, because a rude word is part of it. Another could not write class assignment.",
+      "Is the filter only matching inside words? Can it match whole words only?"
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "The classic Scunthorpe problem. Every filter author meets it eventually.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "ivan",
+        "body": "I did not know it has a name. Is funny and sad at the same time.",
+        "parent": 0,
+        "minutes_after": 140
+      },
+      {
+        "author": "theo",
+        "body": "The filter supports whole word matching, but you have to write the word between two vertical bars, like |word|. Without bars it matches anywhere. The help text should really say that, I will change it.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "Works now, thank you. Town name is free again, and also the class assignment.",
+        "parent": 2,
+        "minutes_after": 380
+      },
+      {
+        "author": "mira",
+        "body": "Good to know about the bars. I also suggest using the filter to hold posts for review instead of blocking them. A false positive then costs a minute of a moderator's time instead of an angry member.",
+        "parent": null,
+        "minutes_after": 2000
+      }
+    ],
+    "votes": 10
+  },
+  {
+    "title": "Show us where you work: desk setups of the forum",
+    "category": "off-topic",
+    "author": "sam",
+    "age_days": 60,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "It is Friday and I just finished tidying my desk for the first time this year. So, show us where the magic happens. Photos welcome, descriptions too.",
+      "Mine: a standing desk I sit at 90% of the time, one 27 inch monitor, a Pixel and an iPhone on a stand for testing, and a plant that has survived two years against all odds."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Kitchen table, laptop, a mug of coffee that went cold an hour ago. I have tried desks. I always come back to the kitchen.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "sam",
+        "body": "This is the most backend developer answer possible.",
+        "parent": 0,
+        "minutes_after": 45
+      },
+      {
+        "author": "lea",
+        "body": "Drawing tablet, two lamps with daylight bulbs, and a cat who sleeps exactly on the sketchbook I need.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "oliver",
+        "body": "Three monitors, one of them only shows Grafana dashboards. My partner calls it the aquarium.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "priya",
+        "body": "The aquarium is perfect. Do you actually look at it, or is it for the calm feeling?",
+        "parent": 3,
+        "minutes_after": 220
+      },
+      {
+        "author": "oliver",
+        "body": "Mostly the calm feeling. But I did catch a full disk at 2 AM once because a graph turned the wrong color.",
+        "parent": 4,
+        "minutes_after": 260
+      },
+      {
+        "author": "jonas",
+        "body": "My desk is in the hallway and has a map of the local trails above it. Members drop by and ask about routes, so it works as an office too.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "yuki",
+        "body": "Split keyboard, Japanese layout. Two monitors, the left one for the source text and the right for the translation. A paper dictionary I still use more than I admit.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "ivan",
+        "body": "Old ThinkPad, mechanical keyboard with Cyrillic keycaps, and a window to a courtyard with very loud crows.",
+        "parent": null,
+        "minutes_after": 1100
+      },
+      {
+        "author": "hana",
+        "body": "The teachers' room at school, shared with eleven colleagues. My desk is the one with the stack of ungraded tests.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "mira",
+        "body": "Solidarity. Mine has a stack of unanswered reports, which is basically the same thing.",
+        "parent": 9,
+        "minutes_after": 1520
+      },
+      {
+        "author": "diego",
+        "body": "My workshop bench doubles as a desk. The laptop has a leather cover, of course. There is always dust.",
+        "parent": null,
+        "minutes_after": 2400
+      },
+      {
+        "author": "nora",
+        "body": "Sofa, laptop, a blanket. I am new to all this, so maybe I will have a real desk after a few months.",
+        "parent": null,
+        "minutes_after": 3000
+      },
+      {
+        "author": "sam",
+        "body": "The sofa is where most of the internet is made, no shame at all.",
+        "parent": 12,
+        "minutes_after": 3050
+      },
+      {
+        "author": "fatima",
+        "body": "Our office is a shared room in a community centre. On Tuesdays it becomes a yoga studio, so I pack everything up every Monday evening.",
+        "parent": null,
+        "minutes_after": 4500
+      },
+      {
+        "author": "priya",
+        "body": "Monitor arm, a small sketch pad for flows, and too many sticky notes. I am trying to stop putting notes on the monitor bezel. It is not working.",
+        "parent": null,
+        "minutes_after": 5000
+      },
+      {
+        "author": "ana",
+        "body": "Desk by the window, one laptop, one external screen. And a printed copy of the forum guidelines, because I forget my own rules sometimes.",
+        "parent": null,
+        "minutes_after": 7000
+      },
+      {
+        "author": "theo",
+        "body": "Printed guidelines on the admin's desk is peak moderator energy.",
+        "parent": 16,
+        "minutes_after": 7200
+      },
+      {
+        "author": "lea",
+        "body": "Update: the cat has now moved to the keyboard. I have been working on the drawing tablet only. Productivity is unchanged.",
+        "parent": 2,
+        "minutes_after": 9000
+      },
+      {
+        "author": "oliver",
+        "body": "Okay, I tidied the cables after seeing everyone's photos. Before and after pictures are in the gallery, and the before is embarrassing.",
+        "parent": null,
+        "minutes_after": 12000
+      },
+      {
+        "author": "jonas",
+        "body": "Those cables looked like the trail map behind my desk. Respect for fixing it.",
+        "parent": 19,
+        "minutes_after": 15000
+      },
+      {
+        "author": "sam",
+        "body": "This was the most fun thread of my week. Maybe we make it a yearly tradition.",
+        "parent": null,
+        "minutes_after": 20000
+      }
+    ],
+    "votes": 35
+  },
+  {
+    "title": "What are you reading over the holidays?",
+    "category": "off-topic",
+    "author": "lea",
+    "age_days": 1,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "My library holds came in all at once, so my break is sorted. I am starting with a graphic novel about a lighthouse keeper and a thick book on the history of typefaces.",
+      "What is on your pile? Fiction, work books, comics, anything."
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "The typeface book sounds right up my alley. I am rereading a classic on how people use everyday objects, because I forgot half of it and I quote it every week anyway.",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "theo",
+        "body": "A book on database internals I have been avoiding for a year. Also a detective series, to recover.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "yuki",
+        "body": "I am reading a Japanese novel in English translation, to see what choices the translator made. It is a strange hobby but I enjoy it.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "lea",
+        "body": "That is not strange, that is a professional reading for fun. Do you agree with the choices?",
+        "parent": 2,
+        "minutes_after": 330
+      },
+      {
+        "author": "yuki",
+        "body": "Mostly. One joke is lost, but the translator found a different joke in the same place, which I respect.",
+        "parent": 3,
+        "minutes_after": 400
+      },
+      {
+        "author": "jonas",
+        "body": "Trail guides for next season, I am afraid. My family says that does not count as reading.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "ivan",
+        "body": "Russian science fiction from the seventies. My son is reading the same book, we discuss in the evenings.",
+        "parent": null,
+        "minutes_after": 800
+      },
+      {
+        "author": "nora",
+        "body": "Your list made me borrow two books already. Can someone recommend something light about running online communities? I am new at it.",
+        "parent": null,
+        "minutes_after": 1000
+      },
+      {
+        "author": "mira",
+        "body": "Look for anything by people who ran forums in the early 2000s, the lessons have not changed much. I will send you a couple of titles in private.",
+        "parent": 7,
+        "minutes_after": 1100
+      }
+    ],
+    "votes": 12
+  },
+  {
+    "title": "Tabs or spaces, settled once and for all",
+    "category": "off-topic",
+    "author": "theo",
+    "age_days": 110,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": true,
+    "body": [
+      "My old team had a tradition of settling this every year at the end of summer, and every year it stayed unsettled. Let us try here. Tabs, spaces, or your formatter decides and you stop caring?",
+      "I will start: spaces, four, and I will not take questions."
+    ],
+    "replies": [
+      {
+        "author": "ivan",
+        "body": "Tabs. Each person sets width as they like. Is accessibility argument, not taste.",
+        "parent": null,
+        "minutes_after": 15
+      },
+      {
+        "author": "theo",
+        "body": "The accessibility argument is the only good one for tabs, and I hate that it is good.",
+        "parent": 0,
+        "minutes_after": 25
+      },
+      {
+        "author": "oliver",
+        "body": "Formatter decides. I have not thought about this since 2019 and I am happier.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "sam",
+        "body": "Two spaces in JavaScript and Swift, four in Kotlin, tabs in Go because the tool said so. I have no principles.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "priya",
+        "body": "As a designer I just want the code in screenshots to line up. That is my whole position.",
+        "parent": null,
+        "minutes_after": 140
+      },
+      {
+        "author": "ivan",
+        "body": "Formatter is chosen by someone, so the war just moves to config file.",
+        "parent": 2,
+        "minutes_after": 200
+      },
+      {
+        "author": "oliver",
+        "body": "Yes, but the war happens once, in one pull request, and then it is over.",
+        "parent": 5,
+        "minutes_after": 230
+      },
+      {
+        "author": "diego",
+        "body": "I learned to code from a book that used three spaces. I have never seen anyone else do this.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "theo",
+        "body": "Three spaces is a war crime, Diego.",
+        "parent": 7,
+        "minutes_after": 430
+      },
+      {
+        "author": "diego",
+        "body": "And yet the book sold well.",
+        "parent": 8,
+        "minutes_after": 470
+      },
+      {
+        "author": "nora",
+        "body": "I am new here. Why are people this passionate about invisible characters?",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "lea",
+        "body": "Because they are invisible. Nobody fights about things they can see.",
+        "parent": 10,
+        "minutes_after": 950
+      },
+      {
+        "author": "ivan",
+        "body": "Spaces people have bigger salary, there was a survey. But maybe they are only older.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "sam",
+        "body": "Correlation, causation, a whole other thread.",
+        "parent": 12,
+        "minutes_after": 1600
+      },
+      {
+        "author": "theo",
+        "body": "Okay, the vote so far: 4 spaces, 2 tabs, 3 formatter, 1 three-spaces outlaw. Spaces win, as expected.",
+        "parent": null,
+        "minutes_after": 2500
+      },
+      {
+        "author": "ivan",
+        "body": "Count is wrong, you did not count Priya as tabs. Her screenshots line up with tabs too.",
+        "parent": 14,
+        "minutes_after": 2600
+      },
+      {
+        "author": "priya",
+        "body": "Please do not recruit me, I am neutral like a small country.",
+        "parent": 15,
+        "minutes_after": 2650
+      },
+      {
+        "author": "mira",
+        "body": "This was fun, but it is starting to go in circles, and three of you reported each other as a joke within the same hour. Locking it until next year's round.",
+        "parent": null,
+        "minutes_after": 3000
+      }
+    ],
+    "votes": 3
+  },
+  {
+    "title": "Your favourite self-hosted tool that is not a community platform",
+    "category": "off-topic",
+    "author": "oliver",
+    "age_days": 35,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "We all run at least one thing ourselves, or we would not be here. What else do you host, and what is the one tool you would recommend to anyone?",
+      "Mine is a small photo library that runs on a Raspberry Pi in the cupboard. It replaced a paid cloud plan and the family actually uses it."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Postgres, obviously. But as a tool, a self-hosted password manager server. Setting it up took an evening, and I have not touched it since.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "sam",
+        "body": "A Git server with CI runners on an old desktop. It builds the Android app faster than the hosted runners I was paying for.",
+        "parent": null,
+        "minutes_after": 150
+      },
+      {
+        "author": "oliver",
+        "body": "Old desktops are the best servers. Nobody wants them and they run forever.",
+        "parent": 1,
+        "minutes_after": 180
+      },
+      {
+        "author": "fatima",
+        "body": "A shared calendar and contacts server for our volunteers. Before that everyone had their own spreadsheet and nobody showed up at the right place.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "yuki",
+        "body": "A translation memory server for my freelance work. Not glamorous, but it means my clients' texts never leave my machine.",
+        "parent": null,
+        "minutes_after": 800
+      },
+      {
+        "author": "ivan",
+        "body": "Matrix server for family chat. My parents use it, which I consider the biggest technical achievement of my life.",
+        "parent": null,
+        "minutes_after": 1100
+      },
+      {
+        "author": "diego",
+        "body": "Getting parents onto anything new deserves an award. Mine still send voice messages to the wrong group.",
+        "parent": 5,
+        "minutes_after": 1400
+      },
+      {
+        "author": "hana",
+        "body": "Honest question: how do you all handle backups? I host one thing and I am already nervous about it.",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "oliver",
+        "body": "Rule of three: two copies at home on different disks, one somewhere else. And test a restore once a month, because a backup you never restored is only a hope.",
+        "parent": 7,
+        "minutes_after": 2100
+      },
+      {
+        "author": "theo",
+        "body": "Plus write down how to restore it while you still remember. Future you will be tired and stressed.",
+        "parent": 7,
+        "minutes_after": 2150
+      },
+      {
+        "author": "hana",
+        "body": "Testing the restore is the part I have never done. Adding it to my calendar now.",
+        "parent": 8,
+        "minutes_after": 2400
+      },
+      {
+        "author": "jonas",
+        "body": "A simple status page that pings our club site and emails me when it is down. Five minutes to set up, and the club thinks I watch it day and night.",
+        "parent": null,
+        "minutes_after": 8000
+      }
+    ],
+    "votes": 21
+  },
+  {
+    "title": "Cats, and other animals, of the forum",
+    "category": "off-topic",
+    "author": "mira",
+    "age_days": 70,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Long moderation week, so I need this. Post your animals. Mine is Pixel, a grey cat who walks across the keyboard only during video calls."
+    ],
+    "replies": [
+      {
+        "author": "lea",
+        "body": "Mine is Ink, black of course, an illustrator's cat. She knocks pens off the desk with great focus.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "jonas",
+        "body": "Our dog Rypa joins every club hike and has more fans on the site than I do. Her photos get three times the likes of mine.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "We have a turtle named Dmitri. He is very slow and very calm. Is a good role model for production deploys.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "hana",
+        "body": "Dmitri is now my favourite member of this forum.",
+        "parent": 2,
+        "minutes_after": 1300
+      },
+      {
+        "author": "yuki",
+        "body": "No pets in my apartment, but there is a cat at the café downstairs that I consider partly mine.",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "mira",
+        "body": "Shared custody of a café cat counts. Welcome to the thread.",
+        "parent": 4,
+        "minutes_after": 2100
+      }
+    ],
+    "votes": 27
+  },
+  {
+    "title": "My grandmother's choir now has its own website",
+    "category": "off-topic",
+    "author": "ivan",
+    "age_days": 20,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "My grandmother sings in a choir of retired people in Novosibirsk. They used group chat for everything and lost the schedule every week. Over one weekend I set up a small site for them.",
+      "Main page is the next rehearsal, big letters. They have a calendar, a photo album, and a place for sheet music. Two weeks later, 31 of 34 members signed in. The 3 others call my grandmother, which is also fine."
+    ],
+    "replies": [
+      {
+        "author": "ana",
+        "body": "This is the best thing I have read here this month. Big letters on the main page is exactly right.",
+        "parent": null,
+        "minutes_after": 100
+      },
+      {
+        "author": "priya",
+        "body": "I would love to know what confused them the most during the first week. Older users find every rough edge.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "Password reset. Many of them wrote the password on paper and then lost the paper. I turned on login link by email, much easier.",
+        "parent": 1,
+        "minutes_after": 360
+      },
+      {
+        "author": "fatima",
+        "body": "The sheet music section is clever. Our choir volunteers spend hours sending PDFs to individual people.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "hana",
+        "body": "Please tell your grandmother that a school in Prague is impressed. Our parents are younger and adapt slower.",
+        "parent": null,
+        "minutes_after": 1600
+      },
+      {
+        "author": "ivan",
+        "body": "I told her. She says thank you and asks if Prague has good choirs.",
+        "parent": 4,
+        "minutes_after": 2000
+      },
+      {
+        "author": "diego",
+        "body": "Did they keep the group chat? In my experience people never fully leave the chat.",
+        "parent": null,
+        "minutes_after": 3500
+      }
+    ],
+    "votes": 24
+  },
+  {
+    "title": "Translators of the forum: how did you learn a language as an adult?",
+    "category": "off-topic",
+    "author": "nora",
+    "age_days": 8,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "I started learning Japanese this autumn, mostly with an app, and I am stuck at the point where I can read hiragana slowly and understand almost nothing.",
+      "Yuki, and anyone else who works with languages, what helped you at the beginning?"
+    ],
+    "replies": [
+      {
+        "author": "yuki",
+        "body": "First, congratulations on hiragana, it is the step many people never take. What helped me with English was reading things I already knew in my own language, like manuals for apps I use every day.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "nora",
+        "body": "Oh, that is clever. Switching my whole phone to Japanese might be too much, but one app could work.",
+        "parent": 0,
+        "minutes_after": 180
+      },
+      {
+        "author": "ivan",
+        "body": "For me it was writing on forums like this one. People correct you kindly, and you learn the words for things you actually care about.",
+        "parent": null,
+        "minutes_after": 500
+      },
+      {
+        "author": "yuki",
+        "body": "Ivan's English is proof that this works.",
+        "parent": 2,
+        "minutes_after": 560
+      },
+      {
+        "author": "lea",
+        "body": "I learned French as an adult by reading comics. Pictures carry you through the sentences you cannot parse yet.",
+        "parent": null,
+        "minutes_after": 1200
+      }
+    ],
+    "votes": 6
+  },
+  {
+    "title": "Coffee or tea while debugging?",
+    "category": "off-topic",
+    "author": "priya",
+    "age_days": 0,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "body": [
+      "Quick poll while my build runs. Coffee, tea, or something else entirely?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Coffee until noon, then tea, then regret.",
+        "parent": null,
+        "minutes_after": 15
+      },
+      {
+        "author": "yuki",
+        "body": "Green tea, all day. Coffee makes my translations faster but worse.",
+        "parent": null,
+        "minutes_after": 70
+      }
+    ],
+    "votes": 2
+  }
+]

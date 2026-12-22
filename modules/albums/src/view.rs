@@ -8,6 +8,7 @@ use serde::Serialize;
 use una_content::{Audience, ContentState, Moderation, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
+use una_identity::row_actions::{ALBUM_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
 use una_social::ItemViewer;
@@ -55,6 +56,10 @@ pub struct Album {
     /// What the viewer did with it and may do; absent for guests.
     /// `can_edit` also means they may add to it.
     pub viewer: Option<ItemViewer>,
+    /// What the row's menu (`album_row`, which Studio edits) offers the
+    /// viewer, in its order: none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -188,6 +193,7 @@ pub(crate) async fn hydrate(
     // An album shows its items' media, not its own.
     let lent: Vec<Id> = preview.values().flatten().copied().collect();
     let mut media = una_media::for_content(state, &lent).await?;
+    let menu = una_social::rows::Menu::new(state, ctx, ALBUM_ROW, lists::ALBUMS);
 
     Ok(rows
         .into_iter()
@@ -199,6 +205,8 @@ pub(crate) async fn hydrate(
                 .flatten()
                 .filter_map(|item| media.remove(item)?.into_iter().next())
                 .collect();
+            let viewer = loaded.viewer(&SPEC, &subject, r.comments_enabled);
+            let actions = menu.shared(viewer.as_ref(), r.id, loaded.owns(&subject), r.featured);
             Album {
                 id: r.id,
                 excerpt: excerpt(&r.text),
@@ -220,7 +228,8 @@ pub(crate) async fn hydrate(
                     reactions: r.reactions,
                     views: r.views,
                 },
-                viewer: loaded.viewer(&SPEC, &subject, r.comments_enabled),
+                viewer,
+                actions,
                 published_at: r.published_at,
                 created_at: r.created_at,
                 updated_at: r.updated_at,

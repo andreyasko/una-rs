@@ -203,6 +203,7 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
+| First view JS (gate: 58 since 21 December 2026) | **57.0** on 21 December 2026, when the owner raised the gate from 57 to 58: it had sat 0.02 KB under, and saved views' lazy chunks importing more of Solid lengthened the minified names the entry and the navigation import by, with no new code in the first view. |
 | First load JS with sign-in through providers (gate: 50) | **42.0** on 22 November 2026 (41.9 before), first view 48.5 (gate 57), takeover 47.6 (gate 50): the entry gained two lazy routes. The pages themselves are lazy chunks (gzip, Vite's report): `sign-in` 1.3, `auth` 2.4 (the requests and `app/external.ts`), `external` 4.0 (the callback page with the sign-up form), `recover` 1.2, and what they share, `sign-in-parts` 1.2 with 0.4 of CSS. |
 | First load JS, stages 2c and 3 together (gate: 50) | **41.8** on 22 November 2026, with first view 48.3 (gate 57) and takeover 47.5 (gate 50): stage 2c's navigation and boot on stage 3's own router. The rows below are each branch's own figures before they were merged. |
 | First load JS (gate: 50) | **49.9** since round 3 of stage 2c's review (the deploy told apart from being offline and its reload in the first load, about 0.4, paid for by moving the socket's start and stop into `app/realtime.ts`, the palette's and the confirm dialog's wiring into their own chunks (`PaletteHost`, `ConfirmHost`), and the account menu's and display popover's loading onto `pressed`; `app/notify.ts` and `app/chunks.ts` now share the Solid chunk); 49.9 since round 2 of it (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
@@ -1021,6 +1022,123 @@ the memberships, however many rows.
   when the list is asked for again.
 - One menu per subject: a site can't give the featured people block
   different actions from People (a block parameter naming the menu would).
+
+### Content's row actions (slice M2, 21 December 2026)
+
+The user's ask: a right-click on a discussion's row is its full manage
+menu, guarded by permissions and composed in Studio's navigation builder
+like the other menus. The author or an admin edits, deletes, pins, locks
+and resolves; everyone who may favorites, marks read, subscribes.
+
+**Design.** A third subject, `content`, and a menu for it,
+`discussion_row`, used by the discussions list (`RowMenuSpec` now names
+the lists that use a menu, and Studio offers and `putMenu` accepts only
+actions of its subject that show in one of them). Actions every kind
+shares are una-social's: `social.edit`, `social.delete`,
+`social.favorite` (favorite, favorited), `social.report`; a
+discussion's own are the discussions module's, in the discussions list
+only: `discussions.subscribe` (subscribe, subscribed),
+`discussions.mark_read`, `discussions.resolve` (resolve, resolved),
+`discussions.pin` (pin, pinned), `discussions.lock` (lock, locked).
+A migration seeds the menu with all nine, shown to everyone: who may do
+what is each row's, decided by the rules the routes check (a group's
+moderator pins and locks in that group without any site role, so a role
+filter would hide it from them), and a site narrows the items by role in
+Studio as with any menu.
+
+**No query for them.** A list of content already reads what decides them
+(`kind::load`: what the viewer may do and has done; the item's flags; the
+viewer's subscription and read position), so content's actions are
+declared (`RowActions::declare`) rather than installed with a source;
+the list asks `RowActions::offered` which items the menu offers this
+viewer (roles, enabled modules, subject, list: memory only) and decides
+each row with its own `RowFacts` (`RowActions::decide`). The decision is
+in `hydrate`, so a discussion's page and the change stream carry the same
+`actions` as its row. `discussion_row_actions_cost_no_query` holds it.
+
+**Fixed with it.** `can_edit` was true for the author of a locked
+discussion, whose `PATCH` answers `discussion_locked`; it is false now
+unless they hold `discussions.moderate`.
+
+**Client.** The row's context menu (`ContentRowsMenu`) is Copy link,
+then the row's `actions` in the menu's order, Delete last and apart.
+Writes are `rows/logic.ts` steps (favorite and subscribe are `PUT`s);
+Edit opens the edit page, and Delete and Report ask first in the bar's
+dialogs. After a write the row is read again (`GET /discussions/{id}`),
+so its badges and its menu say where it stands, and a deleted row leaves
+the list.
+
+**Not done, and open.**
+
+- Other kinds: done in slice M3, below.
+- NEO Studio: done in slice M3, below (`neo/apps/studio/lib/row-menus.ts`).
+- "Remind me", which needs a reminder to be sent at a time.
+
+Closed is Locked (decided 21 December 2026): a discussion's status is
+open, resolved or locked, and "close" is Lock, with no status of its
+own, no migration and no second menu item.
+- No mark as unread: the read position moves forward only.
+- Edit is offered by `can_edit`, which every kind answers as the author or
+  edit-any. `PATCH` also refuses an author who can no longer post in the
+  item's group (left, banned, or no longer an admin where only admins
+  post), so such an author sees Edit and the save is refused. Answering it
+  needs the viewer's memberships of a page's groups, one more query for
+  every kind's lists.
+- A row's new state after a write from its menu is kept in the pages read
+  after the list's first, not in the first page Back draws from this tab's
+  copy: back on the list, a pinned row on its first page shows as it was
+  until the list is read again. A deleted row stays gone (the bus's
+  `deleted`, as every list hears it).
+
+### Every kind's row actions (slice M3, 21 December 2026)
+
+The user's ask: the discussions' manage menu on the other kinds too.
+
+**Server.** One menu per kind, so a site narrows each on its own in
+Studio: `post_row` (`/posts`, `/me/posts`), `media_row` (photos, videos,
+files and an album's items, which mix photos and videos), `album_row`,
+`event_row`, and `feed_row` for the feed's cards. A migration seeds each
+with edit, favorite, feature, report and delete, `event_row` with
+`events.rsvp` first. Two actions are new: `social.feature` (feature,
+featured: `PUT`/`DELETE /content/{id}/featured`, for whoever holds
+`social.feature`) and `events.rsvp` (attend, attending: `PUT` with going,
+`DELETE` to take it back; offered while the event is published, not over
+and has places, taking it back always). Every kind's answer carries
+`actions` as discussions do, decided from what its page already read; the
+feed's are in `Item.actions`, never in the cached document.
+
+**Client.** The discussions' menu is now every content list's
+(`rows/content-menu.tsx`, `ContentRowsMenu`), loaded before a member's page
+that lists items is drawn, else once the page is idle
+(`lists/row-menu.tsx`): the lists of posts, photos, videos, files, albums,
+an album's items and events. Its entries are `rows/entries.tsx`'s, which
+the item's bar (`social/actions.tsx`) shares: a card's menu, and an item's
+on its page, is what una-rs offers there, so Report is gone where the
+viewer may not report or a site took it out. The bar holds the actions
+every kind shares (`social.*`); a kind's own are its page's controls.
+Favorite is left out of the bar's menu where the bar has its own Save
+button, so the two never disagree.
+A comment's menu is still Edit, Delete and Report by its `viewer`.
+
+The same menu drives an item's page: an action a site takes out of
+`post_row` is gone from a post's page too, which Studio says beside each
+row menu (`row_menu.<name>`). There is no fallback to the old entries: una-rs
+leaves an empty `actions` out, so absent and emptied can't be told apart.
+An account acting as no profile is offered what needs none (Delete,
+Feature, Pin, Lock), not what does (Edit, Favorite, Report, Going,
+Subscribe, Mark read, Resolve). An item opened by id only for reading
+(`content.view_unpublished`, report access, an elevation) offers nothing
+that takes part in it (`una_social::rows::for_reading`), since those routes
+would refuse it; taking one back (favorited, going, subscribed) stays. A press of Feature from a feed card's menu reads the
+activity anew and tells the store (`tell`), so a card drawn again says the
+same.
+
+**Not done, and open.**
+
+- A feed card's menu changes no more than its words after a write (no
+  card shows a featured mark), so it has no transition
+  ([web-transitions.md](web-transitions.md), "A row's menu").
+- Approve and reject, and removing an item from an album (no route yet).
 
 ## The boot's resilience
 

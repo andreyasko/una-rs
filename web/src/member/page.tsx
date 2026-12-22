@@ -13,8 +13,11 @@
  *   otherwise is drawn anew. A page this tab doesn't hold is asked for.
  * - A profile's and a group's sections are their page's, which stays with
  *   its header while the address moves between them.
- * - While an item's page loads, what a feed held of the item is shown in
- *   its place, never a blank frame.
+ * - While a page is asked for, the one being left stays, up to `READY_MS`,
+ *   and then its room is shown, with an item's way back in its header; an item
+ *   a feed held is shown from the feed's copy at once. An item's page is
+ *   asked for as its link is pointed at (ahead.ts).
+ * - An item shown a moment was viewed, and a discussion read (seen.ts).
  * - A page is drawn once the chunks its first view needs are in
  *   (`prepare`), so none of its parts comes in later, in a fallback's
  *   place, and moves what is under it (docs/web-member.md, "What the page
@@ -29,6 +32,7 @@ import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCl
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
 import { pause } from '../app/boot';
+import { resolveAt, sameButWords } from '../app/page-at';
 import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
@@ -37,9 +41,12 @@ import { viaWorker } from '../app/realtime';
 import { drawable, holdView, keepView, noNetwork, readView, viewNow, type Kept } from '../app/views';
 import { has, loadRenderer, t } from '../app/i18n';
 import { problemText } from '../app/problems';
-import { arrival, fromServer, useLocation } from '../app/router';
+import { arrival, fromServer, useLocation, type Where } from '../app/router';
 import { loadDiscussionControls } from '../blocks/discussion_list';
+import { forgetLists } from '../lists/kept';
+import { loadRowMenu } from '../lists/row-menu';
 import { BLOCKS } from '../blocks/registry';
+import { showsSomething } from '../blocks/shows';
 import { Profile } from '../blocks/profile';
 import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
@@ -49,7 +56,7 @@ import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
-import { useTitle } from '../frame/title';
+import { focusOn, useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { Dashboard } from './dashboard';
 import { NotFound } from '../pages/not-found';
@@ -57,11 +64,17 @@ import { Elsewhere } from './elsewhere';
 import { LiveFeed } from './feed';
 import { ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
-import { arrive, drawsLater, settled } from './morph';
+import { askPage, dropAhead, takeAhead } from './ahead';
+import { arrive, drawsLater, landed, READY_MS, refocus, settled } from './morph';
 import { restore } from './scroll';
+import { hasNew, watchSeen } from './seen';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { PageHeader } from './page-header';
-import { activity, activityOfItem, claim, drawing, itemGone, itemKnown, keep, keepPage, pageAt, pin, refreshed, rememberPage, subjectGone } from './store';
+import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
+
+/** A block as its views read it (lists/views.tsx). */
+const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data });
+import { activity, activityOfItem, claim, drawing, dropped, itemGone, itemKnown, keep, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
 import { Wait } from '../ui/wait';
@@ -86,13 +99,15 @@ const GroupSection = lazy(patient(() => import('../groups/screen').then((m) => (
 const isDiscussionsBrowse = (path: string) =>
     path === '/discussions' || path === '/discussions/popular' || path === '/discussions/unanswered';
 
+dropped.add(dropAhead).add(forgetLists);
+
+/** Lists of cards whose menu (right-click) a page waits for, as the discussions' waits for its rows' controls. */
+const ROW_MENUS = new Set(['posts.list', 'photos.list', 'videos.list', 'files.list', 'albums.list', 'events.list']);
+
+/** The page asked for at `at`: a section's entity page, else the path with the query its blocks may take (`resolveAt`). */
 const pageFor = (at: string): string => {
     const [path, query] = at.split('?');
-    if (path && isDiscussionsBrowse(path) && query) {
-        const category = new URLSearchParams(query).get('category');
-        if (category) return `${path}?category=${encodeURIComponent(category)}`;
-    }
-    return groupSectionAt(path!)?.page ?? (sectionAt(path!, '')?.page ?? path!);
+    return groupSectionAt(path!)?.page ?? sectionAt(path!, '')?.page ?? resolveAt(path!, query ?? '');
 };
 
 // Stage 4h (docs/web-member-messenger.md): every address under /messages is the messenger's, a chunk of its own.
@@ -153,6 +168,8 @@ const PREPARE_MS = 3000;
  * way, so it waits longer.
  */
 const STORE_READ_MS = 100;
+/** How long the store is asked alone before the network is asked too: the first to answer is drawn. */
+const STORE_ALONE_MS = 15;
 const OFFLINE_READ_MS = 4000;
 /** A page asked for with no network that the store doesn't keep: it says it needs a connection. */
 const UNSAVED = Symbol('unsaved');
@@ -177,6 +194,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
                 if (groupSectionAt(at)) wait.push(GroupSection.preload());
             }
             else if (b.kind === 'discussions.list' && main) wait.push(loadDiscussionControls().catch(() => {}));
+            else if (ROW_MENUS.has(b.kind) && main) wait.push(loadRowMenu().catch(() => {}));
             else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
@@ -211,7 +229,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
 }
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; searchable?: boolean; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -271,6 +289,25 @@ export function MemberPage(props: { me: Me }): JSX.Element {
 /** `held`: a copy this tab kept, reached by a link, drawn at once and asked for again behind it. */
 type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean };
 
+const trimmed = (path: string) => path.replace(/\/+$/, '');
+/** Whether `at` is another list of the section `page` is: its header and its columns stay while its rows are asked for. */
+const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
+    const path = at.split('?')[0]!;
+    return (
+        !!page &&
+        (trimmed(page.uri) === trimmed(path) ||
+            (page.header?.tabs ?? []).some((tab) => tab.target.type === 'route' && trimmed(tab.target.path) === trimmed(path)) ||
+            (isDiscussionsBrowse(page.uri) && isDiscussionsBrowse(path)))
+    );
+};
+/** Whether the layout answers `at`, rather than one of the app's own screens. */
+const ours = (at: string): boolean => {
+    const p = at.split('?')[0]!;
+    return !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p);
+};
+/** The entry whose `#fragment` was gone to: once for each, not when its page is drawn anew. */
+let aimed = '';
+
 const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.data as { items?: unknown } | null)?.items);
 
 const sameSlots = (a: ResolvedPage, b: ResolvedPage) =>
@@ -287,6 +324,9 @@ const sameSlots = (a: ResolvedPage, b: ResolvedPage) =>
             })
         );
     });
+
+/** Whether the page has a list its address may search (`?q=`, lists/search.tsx). */
+const searched = (page: ResolvedPage): boolean => page.cells.some((c) => (c.blocks as Block[]).some((b) => b.searchable));
 
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -307,6 +347,49 @@ function Answered(props: { me: Me }): JSX.Element {
         return { path, page, held: !came && !!page && !arrival.back };
     };
     const [state, setState] = createSignal<State>({ path: pageFor(location.pathname + location.search) });
+    /** The page on its way, or shown when none is: a press on it again asks for nothing, one on the page shown drops it. */
+    let going = state().path;
+    const address = () => location.pathname + location.search;
+    /**
+     * The page the address `to` names. A list with a search box of its own (the groups') keeps its words in `?q=` on
+     * whatever page it is, which stays the page shown.
+     */
+    const pageOf = (to: string): string => {
+        const path = pageFor(to);
+        const shown = state();
+        return shown.page && !searched(shown.page) && sameButWords(path, shown.path) ? shown.path : path;
+    };
+    /** Whether the page the address names isn't drawn yet: the one shown is being left. */
+    const leaving = createMemo(() => ours(address()) && !!state().page && pageOf(address()) !== state().path);
+    /**
+     * The address of the page shown: the browser's, but while that page is being left for one still asked for, the one
+     * it had, so nothing on it (its tabs, its Display menu) follows an address that isn't its own.
+     */
+    const at = createMemo((was?: Where): Where => {
+        const now = { pathname: location.pathname, search: location.search, hash: location.hash };
+        return was && (!ours(address()) || (leaving() && !sameSection(state().page, address()))) ? was : now;
+    });
+    /**
+     * A page is drawn that a navigation led to: its scroll and focus. A link's starts at its top, or at the part its
+     * address names; Back's where its reader left it, on the link it was left by.
+     */
+    const landing = () => {
+        const put = landed();
+        if (arrival.back) {
+            restore();
+            return refocus();
+        }
+        const entry = `${(history.state as { i?: number } | null)?.i ?? 0}${location.hash}`;
+        // The thread goes to a comment the address names itself, once it is there (social/thread.tsx).
+        if (location.hash !== '#comments' || aimed === entry) return;
+        aimed = entry;
+        const part = document.getElementById('comments');
+        // Not when the reader has scrolled on, while the page they saw was still the feed's copy of the item.
+        if (!part || (!put && scrollY > 0)) return;
+        part.scrollIntoView();
+        part.tabIndex = -1;
+        focusOn(part);
+    };
     /** The newest copy of the page shown, of the same shape, as the stream or a revalidation brought it. */
     const [latest, setLatest] = createSignal<ResolvedPage | undefined>(undefined);
     /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
@@ -320,11 +403,13 @@ function Answered(props: { me: Me }): JSX.Element {
             const cur = state();
             // When switching tabs or categories within the same section and matching block slots, keep <View>
             // mounted so the page header, categories sidebar, and sort controls stay motionless while rows update.
-            const sameSection =
+            const stays =
                 cur.page &&
                 ((cur.page.uri === next.page!.uri && isDiscussionsBrowse(cur.page.uri)) ||
+                    // The same page searched for other words, in no section: its field is being typed in.
+                    (cur.path.split('?')[0] === next.path.split('?')[0] && searched(cur.page)) ||
                     (!!cur.page.header?.section && cur.page.header.section === next.page!.header?.section));
-            if (sameSection && sameSlots(cur.page!, next.page!)) {
+            if (stays && sameSlots(cur.page!, next.page!)) {
                 setLatest(next.page);
                 setState({ ...cur, path: next.path, held: next.held });
             } else {
@@ -344,7 +429,7 @@ function Answered(props: { me: Me }): JSX.Element {
         // Where the worker keeps the store, the page shown holds its view, and the stream answers it when it changed
         // (`followed`): nothing to ask.
         if (viaWorker() && drawable() && subjectOf(held.page)) return;
-        get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(held.path)}`).then(
+        askPage(held.path).then(
             (page) => {
                 if (mine !== turn) return;
                 keepPage(held.path, page);
@@ -376,69 +461,99 @@ function Answered(props: { me: Me }): JSX.Element {
         rememberPage(shown.path, now.data);
         anew(shown, now.data, turn);
     };
+    /** With no network, a page the store doesn't keep says plainly that it needs one. */
+    const refused = (path: string, error: unknown) => {
+        setState({ path, error: offline() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error });
+        landed();
+    };
+    /** Asks for the page at `path` again, where it is the page shown: another profile's, a retry, a write that changed it. */
     const ask = (path: string, then?: () => void) => {
         const mine = ++turn;
-        get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
+        going = path;
+        askPage(path).then(
             (page) => {
                 if (mine !== turn) return;
                 keepPage(path, page);
                 draw({ path, page }, mine, then);
             },
-            // With no network, a page the store doesn't keep says plainly that it needs one.
-            (error: unknown) => mine === turn && setState({ path, error: offline() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error }),
+            (error: unknown) => mine === turn && refused(path, error),
         );
     };
     /**
-     * A page this tab doesn't hold, from the store when it keeps it (another tab read it, or this one before a
-     * reload): drawn at once, and held as a view, so the stream answers what changed since. Answers false, at once,
-     * where no worker keeps a store.
+     * Opens a page this tab doesn't hold: from the store when it keeps it (another tab read it, or this one before a
+     * reload), held as a view so the stream answers what changed since, or from the network, asked a moment after it;
+     * the first to answer is drawn, once `after` settles. An answer that comes behind the store's copy is put in it.
      */
-    const fromStore = (path: string, after = Promise.resolve()): boolean => {
-        const id = storedAt(path);
-        if (!id || !viaWorker() || !drawable()) return false;
+    const open = (path: string, after: Promise<void> = Promise.resolve()) => {
         const mine = ++turn;
-        void Promise.all([readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS), after]).then(([kept]) => {
-            if (mine !== turn) return;
+        going = path;
+        let stored: Promise<State> | undefined;
+        let asked = false;
+        let answered = false;
+        const network = () => {
+            if (asked || mine !== turn) return;
+            asked = true;
+            (takeAhead(path) ?? askPage(path)).then(
+                async (page) => {
+                    if (mine !== turn) return;
+                    answered = true;
+                    keepPage(path, page);
+                    if (stored) return anew(await stored, page, mine);
+                    await after;
+                    draw({ path, page }, mine, landing);
+                },
+                (error: unknown) => mine === turn && !stored && refused(path, error),
+            );
+        };
+        const id = storedAt(path);
+        if (!id || !viaWorker() || !drawable()) return network();
+        const alone = noNetwork() ? OFFLINE_READ_MS : STORE_ALONE_MS;
+        const timer = setTimeout(network, alone);
+        void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then(async (kept) => {
+            if (mine !== turn || answered) return;
             const page = kept && pageIs(kept.data, path) ? kept.data : undefined;
-            if (page) {
-                rememberPage(path, page);
-                return draw({ path, page, held: true }, mine, () => restore());
-            }
-            setState({ path });
-            ask(path);
+            if (!page) return network();
+            // The store has it: the network isn't asked while the page waits its turn to be drawn.
+            clearTimeout(timer);
+            await after;
+            if (mine !== turn || answered) return;
+            rememberPage(path, page);
+            const next: State = { path, page, held: true };
+            stored = new Promise((drawn) => draw(next, mine, () => (landing(), drawn(next))));
         });
-        return true;
     };
     const show = (at: string) => {
         // The home as the store kept it, the network gone (app/offline.tsx): asked for again once it is back.
         const kept = offline();
         const next = start(at);
+        going = next.path;
         if (next.page) {
             const mine = ++turn;
-            draw(next, mine, () => {
-                restore();
+            return draw(next, mine, () => {
+                landing();
                 if (next.held) revalidate(next, mine);
                 else if (kept) whenBack(() => mine === turn && revalidate(next, mine));
             });
         }
-        else {
-            // An item a feed held is drawn at once from the feed's copy (`Pending`), whose transition runs with the
-            // click (drawsLater says so), and then from the store's page or the network's.
-            const held = !!activityOfItem(itemAt(next.path)?.id ?? '');
-            if (held) setState(next);
-            // After the feed's copy's transition: drawn sooner, the page would skip it for one of its own.
-            if (!fromStore(next.path, held ? settled() : undefined)) {
-                const targetPath = next.path.split('?')[0] ?? '';
-                const curPage = state().page;
-                const inSectionTabs = (curPage?.header?.tabs ?? []).some(
-                    (tab) => tab.target.type === 'route' && tab.target.path.replace(/\/+$/, '') === targetPath.replace(/\/+$/, ''),
-                );
-                const sameSectionBrowse =
-                    inSectionTabs || (isDiscussionsBrowse(curPage?.uri ?? '') && isDiscussionsBrowse(targetPath));
-                if (!held && !sameSectionBrowse) setState(next);
-                ask(next.path);
-            }
+        // An item a feed held is drawn at once from the feed's copy (`Pending`), whose transition runs with the
+        // click (drawsLater says so), and then from the store's page or the network's: after that transition, since
+        // drawn sooner the page would skip it for one of its own.
+        if (activityOfItem(itemAt(next.path)?.id ?? '')) {
+            setState(next);
+            return open(next.path, settled());
         }
+        // Any other page: the one being left stays until its answer has come, for as long as a page drawn late has its
+        // transition, and then its room (`Pending`). Another list of the same section stays longer: its tabs are there.
+        if (!state().page) setState(next);
+        else if (!sameSection(state().page, at)) {
+            const mine = turn + 1;
+            setTimeout(() => {
+                if (mine !== turn || state().path === next.path) return;
+                setState(next);
+                landed();
+            }, READY_MS);
+        }
+        open(next.path);
     };
     // Before anything held is read: what another viewer was answered in this tab is forgotten,
     // then the initial address is shown outside this component's owned scope (Solid 2 dev mode).
@@ -447,17 +562,18 @@ function Answered(props: { me: Me }): JSX.Element {
         show(location.pathname + location.search);
     });
     // Between a profile's sections the page stays: only what its main column shows changes.
-    const shows = (at: string) => {
-        const p = at.split('?')[0];
-        return pageFor(at) !== state().path && !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p);
-    };
+    const shows = (at: string) => ours(at) && pageOf(at) !== state().path;
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
     onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at.split('?')[0])?.id ?? ''))));
     createEffect(
         () => location.pathname + location.search,
         (at) => {
-            if (shows(at)) show(at);
+            if (!ours(at) || pageOf(at) === going) return;
+            if (shows(at)) return void show(at);
+            // Back on the page shown before the one asked for came: that one is dropped.
+            turn++;
+            going = state().path;
         },
     );
     // Another profile, another viewer: nothing held is theirs. The page stays as it is until theirs has come,
@@ -490,8 +606,9 @@ function Answered(props: { me: Me }): JSX.Element {
             }
         >
             <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
-                {(page) => <View page={page} latest={latest} follow={followed} me={props.me} refresh={(then) =>
-                            ask(state().path, () => {
+                {(page) => <View page={page} at={at} busy={leaving()} latest={latest} follow={followed} me={props.me} refresh={(then) =>
+                            // The page is being left: the one coming is as the write left it.
+                            leaving() ? then?.() : ask(state().path, () => {
                                 // The page asked for again is drawn before `then` looks for what is on it.
                                 flush();
                                 then?.();
@@ -502,21 +619,29 @@ function Answered(props: { me: Me }): JSX.Element {
     );
 }
 
-/** While the page is asked for: what a feed held of the item the address names, else the page's room. */
+/**
+ * While the page is asked for: an item's with what a feed held of it, or with its room; any other page's room.
+ */
 function Pending(props: { path: string }): JSX.Element {
-    const held = () => {
-        const item = itemAt(props.path);
-        return item ? activityOfItem(item.id) : undefined;
-    };
+    const item = () => itemAt(props.path);
+    const held = () => activityOfItem(item()?.id ?? '');
+    // As the page itself will be: its header with the way back, its columns and its width, so nothing moves when it
+    // comes. From the last page of its kind this tab showed, else as una-rs lays out that kind unless a site changed it.
+    const like = () => pageLike(props.path);
+    const base = () => `/${props.path.split('/')[1] ?? ''}`;
+    const up = () => like()?.up?.slice(0, 1) ?? [{ label: '', label_key: null, path: base() }];
+    const layout = () => like()?.layout ?? (base() === '/discussions' ? 'sidebar_right' : 'single');
+    const width = () => like()?.design?.width ?? (layout() === 'single' ? 'narrow' : 'wide');
     return (
-        <Show when={held()} fallback={<Wait class="page narrow" ui="member-pending" />}>
-            {(a) => (
-                <div class="page narrow member-page" data-ui="member-page" data-pending>
-                    <div class="member-main">
-                        <ItemView shown={fromActivity(a())} activity={a()} />
-                    </div>
+        <Show when={item()} fallback={<Wait class="page narrow" ui="member-pending" />}>
+            <div class="page layout-page member-page" data-ui="member-page" data-pending data-layout={layout()} data-width={width()}>
+                <PageHeader header={null} up={up()} />
+                <div class="layout-main member-main">
+                    <Show when={held()} fallback={<Wait ui="member-pending" />}>
+                        {(a) => <ItemView shown={fromActivity(a())} activity={a()} />}
+                    </Show>
                 </div>
-            )}
+            </div>
         </Show>
     );
 }
@@ -562,10 +687,24 @@ function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | nu
     return null;
 }
 
+/** Whether the page's main column lists items with pages of their own. */
+const hostsItems = (page: ResolvedPage) => blocksOf(page, false).some((b) => b.kind.endsWith('.list') || isFeed(b));
+
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
-    const location = useLocation();
+function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
+    /** Where the page is shown, which isn't yet the browser's address while the page is being left (`Answered`). */
+    const location: Where = {
+        get pathname() {
+            return props.at().pathname;
+        },
+        get search() {
+            return props.at().search;
+        },
+        get hash() {
+            return props.at().hash;
+        },
+    };
     const about = subject(props.page);
     // An item's, a profile's or a group's page is a view the stream checks while it is shown: it answers what
     // changed since the copy drawn, and says when the viewer may no longer see it.
@@ -582,6 +721,9 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return b;
     };
     const id = about ? (props.page.params.id ?? about.shown?.id ?? '') : '';
+    if (id && about?.shown) onCleanup(watchSeen(id, () => hasNew(about.block.kind, newest(about.block).data)));
+    // A list of items opens a thread next, whose code is asked for while the list is read.
+    else if (hostsItems(props.page)) (self.requestIdleCallback ?? setTimeout)(() => void preloadThread()?.catch?.(() => {}));
     // `/` is whichever page the site gives members there (the dashboard, the feed or the landing): the home, named by
     // who is signed in, with the account beside it. At its own address the page is only itself.
     const home = location.pathname === '/';
@@ -613,6 +755,10 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
     // The section's tabs in the header stand for a block's own (the group browser's All and Yours).
     const hasHeaderTabs = () => (header()?.tabs?.length ?? 0) > 0;
+    // The page's list that shows as views (lists/views.tsx): the header draws its Display menu.
+    // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
+    const hostedBlock = blocksOf(props.page, false).find((b) => hasViews(asViews(b)));
+    const viewsList = () => (hostedBlock ? asViews(newest(hostedBlock)) : undefined);
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
     const groupSection = createMemo(() => (groupBlock ? (groupSectionAt(location.pathname)?.section ?? null) : null));
@@ -621,7 +767,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         return groupOf(g.id) ?? g;
     };
     // A section names the tab itself (groups/screen.tsx).
-    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : named());
+    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : withCategory(currentPage().cells.flatMap((c) => c.blocks as Block[]), named()));
     // The home is named by who is signed in (member-home.tsx), as before.
     if (!home) useTitle(title);
     const headed = () =>
@@ -630,7 +776,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         hasForm ||
         !!header()?.title_visible ||
         props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'identity.profile' || b.kind === 'groups.view'));
-    const side = blocksOf(props.page, true);
+    const side = blocksOf(props.page, true).filter(showsSomething);
     // A list that is the page's one block is where a member browses (searches, filters, creates); among others, as on
     // Explore, it is a shelf of what it lists.
     const browsing = blocksOf(props.page, false).length === 1;
@@ -650,8 +796,10 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
     })();
     const section = () =>
         person && (!person.profile.restricted || props.me.profiles.some((p) => p.id === person.profile.id)) ? sectionAt(location.pathname, location.search) : null;
+    // The main column's last block that shows: a list there reads on as it is scrolled; one with blocks under it keeps its button.
+    const lastMain = () => blocksOf(props.page, false).filter((b) => !b.error && b.data != null).at(-1);
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} endless={main && b === lastMain()} hasSide={hasSide} hasHeaderCreate={hasHeaderCreate()} hasHeaderTabs={hasHeaderTabs()} hosted={!!header() && b === hostedBlock} at={location} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -701,7 +849,7 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
         const w = (currentPage().design as { width?: string } | undefined)?.width;
         if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
         const l = effectiveLayout();
-        return l === 'single' ? 'narrow' : l === 'three_columns' ? 'wide' : 'standard';
+        return l === 'single' ? 'narrow' : 'wide';
     };
     const sticky = () => ((currentPage().design as { sticky_columns?: boolean } | undefined)?.sticky_columns === false ? 'false' : 'true');
     return (
@@ -715,8 +863,11 @@ function View(props: { page: ResolvedPage; latest: () => ResolvedPage | undefine
                 data-sticky={sticky()}
                 data-pad-hidden={padHidden()}
                 data-gap-hidden={gapHidden()}
+                aria-busy={props.busy ? 'true' : undefined}
             >
-                <Show when={header()}>{(h) => <PageHeader header={h()} />}</Show>
+                <Show when={header() || currentPage().up?.length}>
+                    <PageHeader header={header()} up={currentPage().up} list={viewsList()} submenu={props.page.submenu} at={props.at} refresh={(then?: () => void) => props.refresh(then)} />
+                </Show>
                 <Show when={!headed()}>
                     <h1 class="visually-hidden">{named()}</h1>
                 </Show>
@@ -763,9 +914,15 @@ function BlockView(props: {
     /** The block's newest answer, for what a page puts in place (its comments). */
     newest: () => Block;
     main: boolean;
+    /** The main column's last block (lists read on as they are scrolled). */
+    endless?: boolean;
     hasSide: boolean;
     hasHeaderCreate?: boolean;
     hasHeaderTabs?: boolean;
+    /** The block is the list whose views the page's header shows. */
+    hosted?: boolean;
+    /** Where the page is shown (`View`). */
+    at: Where;
     browsing: boolean;
     /** The page's name, which a form's page shows as the form's heading. */
     heading?: string;
@@ -776,7 +933,7 @@ function BlockView(props: {
     me: Me;
     refresh: (then?: () => void) => void;
 }): JSX.Element {
-    const location = useLocation();
+    const location = props.at;
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
@@ -807,7 +964,7 @@ function BlockView(props: {
         primed.delete(profile.id);
         return (
             <Loading fallback={<Profile block={shown} />}>
-                <ProfileHeader profile={profile} me={props.me} refresh={props.refresh} connections={connections} />
+                <ProfileHeader profile={profile} me={props.me} refresh={props.refresh} connections={connections} at={location} />
             </Loading>
         );
     }
@@ -853,5 +1010,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, full, compact }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title: words(props.newest()), data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, searchable: b.searchable, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
 }

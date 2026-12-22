@@ -38,7 +38,7 @@ export const SYSTEM_APPS: App[] = [
     { id: 'agents', title: 'Agents', description: 'AI agents: chats, events, schedules and webhooks, with the tools they use.', href: '/agents', icon: 'agents', group: 'configuration', needs: STUDIO.configuration },
     { id: 'pages', title: 'Pages', description: 'Server-driven pages and their blocks.', href: '/pages', icon: 'pages', group: 'structure', needs: STUDIO.structure },
     { id: 'forms', title: 'Forms', description: 'Profile fields of people and organizations, and the lists they choose from.', href: '/forms', icon: 'forms', group: 'structure', needs: STUDIO.structure },
-    { id: 'menus', title: 'Menus', description: 'Site navigation.', href: '/menus', icon: 'menus', group: 'structure', needs: STUDIO.structure },
+    { id: 'menus', title: 'Menus', description: 'Site navigation, and the actions on the rows of lists.', href: '/menus', icon: 'menus', group: 'structure', needs: STUDIO.structure },
     { id: 'moderation', title: 'Moderation', description: 'Reports and items waiting for approval.', href: '/moderation', icon: 'moderation', group: 'oversight', needs: MODERATE },
     { id: 'accounts', title: 'Accounts', description: 'Find accounts and give them roles.', href: '/accounts', icon: 'accounts', group: 'oversight', needs: [STUDIO.users, ASSIGN_ROLES] },
     { id: 'audit', title: 'Audit log', description: 'Every administrative change.', href: '/audit', icon: 'audit', group: 'oversight', needs: STUDIO.extensions },

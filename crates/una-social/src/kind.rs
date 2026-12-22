@@ -72,10 +72,36 @@ impl Paths {
     }
 }
 
-/// Says where the kind's items have their page ([`KindSpec::path`]); for
-/// `Registrar::install`.
+/// The kinds' rules, by kind, for what shows items of many kinds (a feed's
+/// row menu): who may edit and delete anyone's.
+#[derive(Default)]
+pub struct Specs {
+    kinds: RwLock<HashMap<String, KindSpec>>,
+}
+
+impl Specs {
+    pub fn install(&self, spec: &KindSpec) {
+        self.kinds
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(spec.kind.to_owned(), *spec);
+    }
+
+    /// The rules of content kind `kind`, if one installed them.
+    pub fn get(&self, kind: &str) -> Option<KindSpec> {
+        self.kinds
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(kind)
+            .copied()
+    }
+}
+
+/// Says where the kind's items have their page ([`KindSpec::path`]) and
+/// what its rules are ([`Specs`]); for `Registrar::install`.
 pub fn install_path(state: &AppState, spec: &KindSpec) {
     state.ext::<Paths>().install_item(spec.kind, spec.path);
+    state.ext::<Specs>().install(spec);
 }
 
 /// The viewer as content rules see them, for a handler that needs both.
@@ -303,6 +329,22 @@ pub async fn visible(
         return Err(Error::not_found(spec.noun));
     }
     Ok(item)
+}
+
+/// [`visible`], also answering whether the viewer may take part in the
+/// item ([`una_content::opened`]): a single item's answer offers nothing
+/// that takes part (`rows::for_reading`) when they may only read it.
+pub async fn opened(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    spec: &KindSpec,
+    id: Id,
+) -> Result<una_content::Opened> {
+    let opened = una_content::opened(state, ctx, id).await?;
+    if opened.item.kind != spec.kind {
+        return Err(Error::not_found(spec.noun));
+    }
+    Ok(opened)
 }
 
 /// The item `id` of this kind, if the viewer may take part in it
@@ -640,6 +682,54 @@ pub async fn page_ids(
         items: page.items.iter().map(|k| Id::from_raw(k.id)).collect(),
         next_cursor: page.next_cursor,
     })
+}
+
+/// How far back a list reaches, by when its items were published: a
+/// list's Popular tab is its top items of the month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ListPeriod)]
+pub enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl Period {
+    /// The condition on `c.published_at`, which the database's clock sets:
+    /// static SQL, no values, to append after `WHERE`.
+    pub fn condition(self) -> &'static str {
+        match self {
+            Self::Day => " AND c.published_at >= now() - interval '1 day'",
+            Self::Week => " AND c.published_at >= now() - interval '7 days'",
+            Self::Month => " AND c.published_at >= now() - interval '1 month'",
+            Self::Year => " AND c.published_at >= now() - interval '1 year'",
+        }
+    }
+}
+
+/// Keeps a listing to the items whose text has `words`, as the search page
+/// finds them (`websearch_to_tsquery`'s quotes, `or` and `-`), except that the
+/// last word may be the start of one, so a list narrows as it is typed; one
+/// left out (`-word`) is left out whole. The `content` row is aliased `c`; no
+/// words push nothing.
+pub fn push_words(sql: &mut QueryBuilder<Postgres>, words: Option<&str>) {
+    let Some(words) = words else { return };
+    // The query as text ends in its last word's closing quote, which `:*`
+    // after makes a prefix (the inner replacement). A compound is itself and
+    // its parts, 'wi-f' <-> 'wi' <-> 'f':*, so half typed it needs the prefix
+    // too (the outer one). One expression of a bound value and immutable
+    // functions, so the planner still sees how much the words match.
+    sql.push(
+        " AND EXISTS (SELECT 1 FROM content_search found WHERE found.content_id = c.id \
+         AND found.document @@ regexp_replace(regexp_replace(websearch_to_tsquery('simple', ",
+    )
+    .push_bind(words.to_owned())
+    .push(
+        ")::text, '(^|[^!])(''[^'']+'')$', '\\1\\2:*'), \
+         '(''[^'']*[-/][^'']*'')(( <-> ''[^'']+'')+:\\*)$', '\\1:*\\2')::tsquery)",
+    );
 }
 
 /// A page of the ids of the items of `source` the viewer may see (its

@@ -139,6 +139,13 @@ pub struct BlockInput {
     /// How it's drawn per screen; absent for the default frame.
     #[serde(default, skip_serializing_if = "BlockDesign::is_default")]
     pub design: BlockDesign,
+    /// The page's address may change its settings: a value of the query
+    /// string (`?sort=recent`) replaces the block's own, which are then
+    /// defaults, and an empty one (`?filter=`) removes it. Values taken
+    /// from the path never change. Off: the query only fills settings the
+    /// block leaves unset.
+    #[serde(default)]
+    pub url_overrides: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -591,8 +598,9 @@ async fn write_blocks(
             serde_json::to_value(block.design.clone().normalized()).map_err(anyhow::Error::from)?;
         sqlx::query!(
             "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, title, title_key,
-                 description, description_key, icon, header_icon, visible_to, platforms, design, enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                 description, description_key, icon, header_icon, visible_to, platforms, design, enabled,
+                 url_overrides)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             state.new_id()?.get(),
             page.get(),
             block.cell,
@@ -609,6 +617,7 @@ async fn write_blocks(
             platforms.as_deref() as Option<&[String]>,
             design,
             block.enabled,
+            block.url_overrides,
         )
         .execute(&mut *conn)
         .await?;
@@ -617,7 +626,7 @@ async fn write_blocks(
     Ok(())
 }
 
-async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
+pub(crate) async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     let page = sqlx::query!(
         r#"SELECT uri, system, layout AS "layout: Layout", title, title_key, visible_to,
                   section, submenu, actions_menu, icon, cover_media_id AS "cover_media_id: Id", design
@@ -629,7 +638,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
     .ok_or(Error::not_found("page"))?;
     let blocks = sqlx::query!(
         r#"SELECT id AS "id: Id", cell, kind, params, title, title_key, description, description_key,
-                  icon, header_icon, visible_to, platforms, design, enabled
+                  icon, header_icon, visible_to, platforms, design, enabled, url_overrides
            FROM page_blocks WHERE page_id = $1 ORDER BY cell, position"#,
         id.get()
     )
@@ -671,6 +680,7 @@ async fn load_page(conn: &mut PgConnection, id: Id) -> Result<PageDefinition> {
                             .collect()
                     }),
                     design: BlockDesign::from_stored(b.design),
+                    url_overrides: b.url_overrides,
                     enabled: b.enabled,
                 },
             })
@@ -1051,7 +1061,7 @@ pub async fn insert_menu_item(
     insert_link(conn, id, menu, None, position, link).await
 }
 
-async fn insert_link(
+pub(crate) async fn insert_link(
     conn: &mut PgConnection,
     id: Id,
     menu: &str,
@@ -1181,7 +1191,7 @@ fn link_of(r: &MenuRow) -> Option<LinkInput> {
 /// the menu's subject, once, with no sub-items.
 fn check_actions(
     rows: &una_identity::RowActions,
-    subject: &str,
+    menu: &una_identity::row_actions::RowMenuSpec,
     items: &[ItemInput],
     errors: &mut Vec<FieldError>,
 ) {
@@ -1190,7 +1200,7 @@ fn check_actions(
         let at = format!("items[{i}]");
         match &item.link.target {
             Target::RowAction { action } => {
-                if !rows.spec(action).is_some_and(|a| a.subject == subject) {
+                if !rows.spec(action).is_some_and(|a| menu.takes(&a)) {
                     errors.push(FieldError::new(
                         format!("{at}.target"),
                         "unknown_action",
@@ -1287,7 +1297,7 @@ async fn put_menu(
     let rows = state.ext::<una_identity::RowActions>();
     let row_menu = rows.row_menu(&name);
     match row_menu {
-        Some(menu) => check_actions(&rows, menu.subject, &input.items, &mut errors),
+        Some(menu) => check_actions(&rows, &menu, &input.items, &mut errors),
         None => check_no_actions(&input.items, &mut errors),
     }
     if !errors.is_empty() {
@@ -1378,7 +1388,7 @@ pub struct RowActionInfo {
     pub name: String,
     /// The module that declared it.
     pub module: String,
-    /// What it acts on: `profile` or `group`.
+    /// What it acts on: `profile`, `group` or `content`.
     pub subject: String,
     /// The lists it shows in; empty for every list of its subject.
     pub lists: Vec<String>,
@@ -1396,6 +1406,9 @@ pub struct RowActionInfo {
 pub struct RowMenuInfo {
     pub name: String,
     pub subject: String,
+    /// The lists that show it; empty for every list of its subject. It
+    /// holds the actions of its subject that show in one of them.
+    pub lists: Vec<String>,
 }
 
 /// The actions rows can offer and the menus that offer them.
@@ -1437,6 +1450,7 @@ async fn row_actions(
             .map(|m| RowMenuInfo {
                 name: m.name.to_owned(),
                 subject: m.subject.to_owned(),
+                lists: owned(m.lists),
             })
             .collect(),
     }))

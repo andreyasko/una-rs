@@ -38,8 +38,21 @@ const LAYOUTS: Record<string, string> = {
     three_columns: 'layout_3_columns',
 };
 
-/** Views of one item: a 404 there is the page's 404. */
-const ITEM_VIEWS = ['posts.view', 'discussions.view', 'groups.view', 'identity.profile'];
+/**
+ * Views of one item, one per kind that has item pages: the page takes the item's title,
+ * shows no cover title over the item's own heading, and a 404 there is the page's 404.
+ */
+const ITEM_VIEWS = [
+    'posts.view',
+    'discussions.view',
+    'events.view',
+    'photos.view',
+    'videos.view',
+    'albums.view',
+    'files.view',
+    'groups.view',
+    'identity.profile',
+];
 
 /** una-rs pages that take UNA's URI, for NEO's layout of that page. */
 const UNA_URIS: Record<string, string> = { '/login': 'login', '/register': 'create-account' };
@@ -697,6 +710,14 @@ export function pageData(page: ResolvedPage, normalized: string, messages: Messa
         const key = cells[cell.name] ?? 'cell_center';
         const blocks = cell.blocks.map((block) => toElement(block, messages)).filter((b): b is PageElement => b !== null);
         elements[key] = [...(elements[key] ?? []), ...blocks];
+    }
+    // An item's way back, above it (components/una-rs/up-bar.tsx), its places named in the catalog's words.
+    if (page.up?.length) {
+        const up = page.up.map((c) => ({ ...c, label: c.label || (c.label_key ? (messages[c.label_key] ?? '') : '') }));
+        elements.cell_center = [
+            { id: 'rs-up', source: 'una-rs:up', module: 'una_rs', title: '', designbox_id: 0, config_api: '', menu: '', hidden_on: '', content_empty: '', content: [{ id: 1, type: 'una_rs_up', data: { up } }] },
+            ...(elements.cell_center ?? []),
+        ];
     }
     // A guest on the home page gets the splash instead (settings in Studio's Designer). It shows
     // the home page's sign-in form block, as UNA's splash shows its Log in block.

@@ -9,11 +9,13 @@
 import type { JSX } from '@solidjs/web';
 import type { BlockProps } from './parts';
 import { Activity } from './activity';
+import { Album } from './album';
 import { AlbumList } from './album_list';
 import { Categories } from './categories';
 import { Comments } from './comments';
 import { Discussion } from './discussion';
 import { DiscussionList } from './discussion_list';
+import { Event } from './event';
 import { EventList } from './event_list';
 import { Feed } from './feed';
 import { Form } from './form';
@@ -21,6 +23,7 @@ import { Group } from './group';
 import { Intro } from './intro';
 import { Media } from './media';
 import { MediaList } from './media_list';
+import { People } from './people';
 import { Post } from './post';
 import { PostList } from './post_list';
 import { Profile } from './profile';
@@ -42,11 +45,15 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'discussions.view': Discussion,
     'discussions.list': DiscussionList,
     'discussions.categories': Categories,
+    'discussions.participants': People,
+    'posts.categories': Categories,
     'identity.profile': Profile,
     'identity.people': Profiles,
     'groups.view': Group,
     'groups.list': Profiles,
+    'albums.view': Album,
     'albums.list': AlbumList,
+    'events.view': Event,
     'events.list': EventList,
     'timeline.public': Feed,
     'timeline.hot': Feed,
@@ -58,6 +65,8 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'files.view': Media,
     'photos.list': MediaList,
     'videos.list': MediaList,
+    // An album's photos and videos: the same items as those lists, in the album's order.
+    'albums.items': MediaList,
     'files.list': MediaList,
     'social.comments': Comments,
     'fields.profile_info': ProfileInfo,

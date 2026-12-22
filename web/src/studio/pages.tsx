@@ -730,6 +730,7 @@ function BlockCard(props: {
     const summary = () =>
         [
             b().enabled === false ? t('web.studio.pages.off') : '',
+            b().url_overrides ? t('web.studio.pages.url_overrides_on') : '',
             b().visible_to?.length ? t('web.studio.pages.for_roles', { roles: b().visible_to!.join(', ') }) : '',
             b().platforms?.length ? b().platforms!.map((p) => t(`web.studio.pages.platform.${p}`)).join(', ') : '',
             design().hidden_on?.length ? t('web.studio.pages.hidden_on', { screens: design().hidden_on!.map((s) => t(`web.studio.pages.screen.${s}`)).join(', ') }) : '',
@@ -773,6 +774,13 @@ function BlockCard(props: {
                         <input type="checkbox" role="switch" class="ui-switch" checked={b().enabled !== false} disabled={!props.editable} onChange={(e) => props.onChange({ enabled: e.currentTarget.checked })} data-ui="block-enabled" />
                         <span class="ui-label">{t('web.studio.pages.shown')}</span>
                     </label>
+                    <Show when={props.type?.endpoint}>
+                        <label class="ui-field inline">
+                            <input type="checkbox" role="switch" class="ui-switch" checked={b().url_overrides === true} disabled={!props.editable} onChange={(e) => props.onChange({ url_overrides: e.currentTarget.checked })} data-ui="block-url-overrides" />
+                            <span class="ui-label">{t('web.studio.pages.url_overrides')}</span>
+                        </label>
+                        <p class="muted">{t('web.studio.pages.url_overrides_help')}</p>
+                    </Show>
                     <div class="field-row">
                         <PlainField label={t('web.studio.pages.title')} value={b().title ?? ''} readonly={!props.editable} error={err('title')} onInput={(title) => props.onChange({ title })} ui="block-title" />
                         <PlainField label={t('web.studio.pages.title_key')} help={t('web.studio.pages.key_help')} value={b().title_key ?? ''} readonly={!props.editable} error={err('title_key')} onInput={(k) => props.onChange({ title_key: k.trim() || null })} ui="block-title-key" />

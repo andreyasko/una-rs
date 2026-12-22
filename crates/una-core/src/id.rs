@@ -686,14 +686,19 @@ mod tests {
         let ids = Arc::new(IdGenerator::unclaimed(clock.clone()));
         // Node 3 gets (T0 - 1, T0 + 400]; node 4 gets (T0 + 400, T0 + 900].
         ids.grant(3, T0 - 1, T0 + 50);
+        let count = Arc::new(AtomicUsize::new(0));
         let workers: Vec<_> = (0..4)
             .map(|_| {
                 let ids = ids.clone();
+                let count = count.clone();
                 thread::spawn(move || {
                     let mut made = Vec::new();
                     loop {
                         match ids.next_id() {
-                            Ok(id) => made.push(id),
+                            Ok(id) => {
+                                count.fetch_add(1, Ordering::Relaxed);
+                                made.push(id);
+                            }
                             Err(NoId::Stopped) => return made,
                             Err(_) => thread::yield_now(),
                         }
@@ -701,6 +706,11 @@ mod tests {
                 })
             })
             .collect();
+        // On a busy machine the threads may not have run yet: the clock moves once one has made an id.
+        let started = std::time::Instant::now();
+        while count.load(Ordering::Relaxed) == 0 && started.elapsed() < Duration::from_secs(10) {
+            thread::yield_now();
+        }
         for step in 1..=1_000_i64 {
             set(&clock, T0 + step);
             match step {

@@ -34,9 +34,17 @@ const i18n = 'data:text/javascript,' + encodeURIComponent(
      export const catalog = () => null;`,
 );
 
+// Code loaded on intent (frame/intent.tsx): a render on the server draws the stand-in, which loads nothing, so the
+// boot that loading needs (app/boot.ts, the browser's) stays out.
+const chunks = 'data:text/javascript,' + encodeURIComponent(
+    `export const pressed = (load) => ({ get: load });
+     export const failed = () => {};`,
+);
+
 registerHooks({
     resolve(specifier, context, next) {
         if (/(^|\/)app\/i18n$/.test(specifier)) return { url: i18n, shortCircuit: true };
+        if (/(^|\/)app\/chunks$/.test(specifier)) return { url: chunks, shortCircuit: true };
         if (/^\.\.?\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier)) {
             for (const ext of ['.tsx', '.ts']) {
                 try {

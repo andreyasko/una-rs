@@ -603,7 +603,10 @@ its blocks in order: a block shows its title (the catalog's words for its
 key, else as typed, else its kind's description), its kind and chips for
 what is unusual (hidden, for some roles, one platform, hidden on some
 screens); its name opens its settings in place: shown or not, title and
-key, the line under the title, both icons, who sees it, the platforms
+key, the line under the title, both icons, whether the page's address
+can change it (a block that reads data: its settings become defaults that
+`?sort=recent` and the like replace for that visit, never what the path
+gives; the discussions tabs' lists have it on), who sees it, the platforms
 (one at least: the last can't be unchecked, as una-rs reads none as
 both, and Shown switches a block off),
 the screens it is hidden on, its frame (as its kind draws it, or title,

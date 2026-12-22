@@ -1,0 +1,12 @@
+[
+    { "slug": "announcements", "name": "Announcements", "icon": "megaphone", "description": "News from the team: releases, changes and events." },
+    { "slug": "help", "name": "Help & support", "icon": "circle-question-mark", "description": "Stuck? Ask here, and mark the answer that helped." },
+    { "slug": "ideas", "name": "Ideas & feedback", "icon": "sparkles", "description": "What should come next, and what should change." },
+    { "slug": "show-and-tell", "name": "Show & tell", "icon": "star", "description": "Sites, themes and tools you made." },
+    { "slug": "design", "name": "Design", "icon": "palette", "description": "Layouts, themes, type and the words on screens." },
+    { "slug": "development", "name": "Development", "icon": "code-xml", "description": "The API, modules, hosting and performance." },
+    { "slug": "mobile", "name": "Mobile apps", "icon": "smartphone", "description": "The apps for phones and tablets." },
+    { "slug": "events", "name": "Events & meetups", "icon": "calendar", "description": "Meetups, calls and conferences." },
+    { "slug": "moderation", "name": "Moderation & safety", "icon": "shield-check", "description": "Rules, reports and keeping a community kind." },
+    { "slug": "off-topic", "name": "Off-topic", "icon": "coffee", "description": "Everything else. Be nice." }
+]

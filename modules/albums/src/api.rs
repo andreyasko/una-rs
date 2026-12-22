@@ -7,6 +7,7 @@ use una_content::{Audience, ContentState, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_files::{AlbumPlacement, FileItem};
+use una_identity::row_actions::lists;
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
@@ -173,11 +174,15 @@ pub(crate) async fn load_album(
     id: Id,
     with_text: bool,
 ) -> Result<Album> {
-    kind::visible(state, ctx, &SPEC, id).await?;
-    view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
+    let opened = kind::opened(state, ctx, &SPEC, id).await?;
+    let mut album = view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
         .await?
         .pop()
-        .ok_or(Error::not_found("album"))
+        .ok_or(Error::not_found("album"))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut album.actions, &[]);
+    }
+    Ok(album)
 }
 
 /// Creates an album, with its first photos and videos when given.
@@ -476,6 +481,6 @@ async fn add_items(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    let items = una_files::items(&state, &ctx, &ids).await?;
+    let items = una_files::items(&state, &ctx, &ids, lists::ALBUM_ITEMS).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }

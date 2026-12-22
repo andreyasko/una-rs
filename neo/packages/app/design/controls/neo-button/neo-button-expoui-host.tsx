@@ -7,7 +7,7 @@
  */
 
 import React, { type ReactElement } from 'react';
-import { Pressable, StyleSheet, View, type Insets, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type Insets, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
 type HostSize = { width: number; height: number };
@@ -115,10 +115,15 @@ export type NativeTouchHandlers = Pick<PressableProps, 'onTouchStart' | 'onTouch
  * VoiceOver, TalkBack, Switch Control, a hardware keyboard.
  * The lock keeps both from firing for one tap, which would open and close a
  * toggle (composer Plus) in one gesture.
+ *
+ * On Android a Compose button takes the gesture once it starts, and React
+ * Native then cancels the wrapper's touch: the wrapper never presses, and the
+ * Compose click that follows is the tap. A scroll that starts on the button
+ * cancels the Compose click as well, so after a cancel the Host's press counts.
  */
 export function useNativeButtonPress(handler: (() => void) | undefined) {
     const lock = React.useRef(0);
-    const touch = React.useRef({ down: false, at: 0 });
+    const touch = React.useRef({ down: false, at: 0, cancelled: false });
 
     const press = React.useCallback(() => {
         if (!handler) return;
@@ -129,17 +134,17 @@ export function useNativeButtonPress(handler: (() => void) | undefined) {
     }, [handler]);
 
     const hostPress = React.useCallback(() => {
-        const { down, at } = touch.current;
-        if (Date.now() - at < (down ? TOUCH_STALE_MS : PRESS_LOCK_MS)) return;
+        const { down, at, cancelled } = touch.current;
+        const nativeTookTouch = cancelled && Platform.OS === 'android';
+        if (!nativeTookTouch && Date.now() - at < (down ? TOUCH_STALE_MS : PRESS_LOCK_MS)) return;
         press();
     }, [press]);
 
     const touchHandlers = React.useMemo<NativeTouchHandlers>(() => {
-        const end = () => { touch.current = { down: false, at: Date.now() }; };
         return {
-            onTouchStart: () => { touch.current = { down: true, at: Date.now() }; },
-            onTouchEnd: end,
-            onTouchCancel: end,
+            onTouchStart: () => { touch.current = { down: true, at: Date.now(), cancelled: false }; },
+            onTouchEnd: () => { touch.current = { down: false, at: Date.now(), cancelled: false }; },
+            onTouchCancel: () => { touch.current = { down: false, at: Date.now(), cancelled: true }; },
         };
     }, []);
 

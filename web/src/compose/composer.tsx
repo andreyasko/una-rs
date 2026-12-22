@@ -352,7 +352,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             };
             // A new post comes into its feed softly, the rest of the page as it is (docs/web-transitions.md, "Lists").
             if (editing) done();
-            else void swap(done, 'same', { new: () => tag(document.querySelector(`main [data-ui="feed-card"][data-id="${CSS.escape(posted.id)}"]`), 'row') }, 'list');
+            else void swap(done, 'same', { new: () => tag(document.querySelector(`main :is([data-ui="feed-card"], [data-ui="feed-row"])[data-id="${CSS.escape(posted.id)}"]`), 'row') }, 'list');
         } catch (e) {
             setError(e);
             // Focus goes to the first field una-rs refused, so its words are read; drawn now, so it is there to focus when the words show.

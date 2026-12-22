@@ -8,6 +8,7 @@ use serde::Serialize;
 use una_content::{Audience, ContentState, Moderation, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
+use una_identity::row_actions::{POST_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
 use una_social::ItemViewer;
@@ -62,6 +63,10 @@ pub struct Post {
     pub revision: i32,
     /// What the viewer did with it and may do; absent for guests.
     pub viewer: Option<ItemViewer>,
+    /// What the row's menu (`post_row`, which Studio edits) offers the
+    /// viewer, in its order: none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
     pub published_at: Option<DateTime<Utc>>,
     pub publish_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -159,12 +164,16 @@ pub(crate) async fn hydrate(
     let (mut loaded, categories) =
         futures::try_join!(kind::load(state, ctx, &subjects, &[], needs), categories)?;
     let categories: HashMap<Id, Category> = categories.into_iter().map(|c| (c.id, c)).collect();
+    let menu = una_social::rows::Menu::new(state, ctx, POST_ROW, lists::POSTS);
 
     Ok(rows
         .into_iter()
         .map(|r| {
             let subject = r.subject();
-            let reveal = !r.anonymous || loaded.owns(&subject) || ctx.reveal_anonymous;
+            let own = loaded.owns(&subject);
+            let reveal = !r.anonymous || own || ctx.reveal_anonymous;
+            let viewer = loaded.viewer(&SPEC, &subject, r.comments_enabled);
+            let actions = menu.shared(viewer.as_ref(), r.id, own, r.featured);
             let (cover, media) = una_media::split_cover(loaded.media(r.id), r.cover_media_id);
             Post {
                 id: r.id,
@@ -196,7 +205,8 @@ pub(crate) async fn hydrate(
                     views: r.views,
                 },
                 revision: r.revision,
-                viewer: loaded.viewer(&SPEC, &subject, r.comments_enabled),
+                viewer,
+                actions,
                 published_at: r.published_at,
                 publish_at: r.publish_at,
                 created_at: r.created_at,

@@ -10,6 +10,7 @@ import {
     hideRoutesOnTier,
     conductorHref,
     conductorListQueryKey,
+    normalizeConductorLink,
 } from './helpers'
 import {
     LeftColumnContent,
@@ -24,6 +25,7 @@ import { useConductorCover, resolveConductorHeaderMode } from './use-conductor-c
 import { useConductorCommands } from './use-conductor-commands'
 import { useConductorFocusRefresh } from './use-conductor-focus-refresh'
 import { PageHeaderOptions } from 'app/ui/molecules/header/options'
+import { TabListAddress } from 'app/lib/una-rs/list-address-context'
 import { useCurrentUser } from 'app/context/user'
 import { useBottomSheetStore } from 'app/context/bottomsheet'
 import emitter, { EVENTS } from 'app/context/emitter'
@@ -197,11 +199,14 @@ export function Conductor({
                 setRoutes((prev) => mergeConductorRoutes(tabs, prev))
             },
             // In-app links (`emitter`) may target another tab of this same page.
-            subscribeExternalHref: (onHref) => {
+            subscribeExternalHref: (onHref, { routesRef: tabsRef, useSectionAsMenu: sectionMenu }) => {
                 const sub = emitter.addListener(EVENTS.link, (payload) => {
                     if (!isFocusedRef.current) return
                     const href = payload?.href
                     if (!href) return
+                    // Only a link to one of these tabs switches it. An item's link (`events/<id>`, under the
+                    // `events` tab) opens the item over this screen, which keeps its tab for the way back.
+                    if (findConductorRouteIndex(tabsRef.current, href, sectionMenu, { nested: false }) === -1) return
                     onHref(href)
                 })
                 return () => sub.remove()
@@ -490,6 +495,30 @@ export function Conductor({
 
     useConductorFocusRefresh({ routesRef, indexRef, onStartRefresh })
 
+    /**
+     * A tab that is a page of its own (`discussions/popular`) is its lists' address: a chip or a
+     * category rewrites the tab's link and loads the tab again, and the viewer stays on it. The tab of
+     * the screen's own page leaves them the screen's address (lib/una-rs/list-address).
+     */
+    const activeLink = activeRoute?.link
+    const activeIndex = activeRoute?.index
+    const tabAddress = useMemo(() => {
+        const link = normalizeConductorLink(activeLink)
+        const [path = '', query = ''] = link.split('?')
+        if (!path || activeIndex == null || path === normalizeConductorLink(data?.url).split('?')[0]) return null
+        return {
+            path: `/${path}`,
+            search: new URLSearchParams(query),
+            go: (href) => {
+                const reload = (route) => route.index === activeIndex
+                    ? { ...route, link: normalizeConductorLink(href), inited: false, data: [], blocks: undefined, endpoint: undefined }
+                    : route
+                setRoutes((current) => current.map(reload))
+                void ensureRouteInited(routesRef.current.map(reload), activeIndex, setRoutes, prepareData)
+            },
+        }
+    }, [activeLink, activeIndex, data?.url, setRoutes, routesRef, prepareData])
+
     // ==================================================================
     // Render
     // ==================================================================
@@ -506,6 +535,7 @@ export function Conductor({
                 : <PageHeaderOptions sub={headerComponent} />}
             <View className="w-full flex-1 " style={headerMode === 'dynamic' ? { overflow: 'hidden' } : undefined}>
                 {useLocalHeader && headerMode !== 'dynamic' ? headerComponent : null}
+                <TabListAddress.Provider value={tabAddress}>
                 <TabScene
                     skeleton={skeleton}
                     numColumns={1}
@@ -528,6 +558,7 @@ export function Conductor({
                     coverScrollY={headerMode === 'dynamic' ? coverScrollY : undefined}
                     isInited={!!activeRoute?.inited}
                 />
+                </TabListAddress.Provider>
                 {useLocalHeader && headerMode === 'dynamic' ? headerComponent : null}
             </View>
         </View>

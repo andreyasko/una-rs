@@ -102,10 +102,10 @@ impl HeaderAudience {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TabVariant {
-    /// Words over a full-width rule, the current one over a line (the default).
-    #[default]
+    /// Words over a full-width rule, the current one over a line.
     Underline,
-    /// Pills, the current one under an accent fill.
+    /// Pills, the current one under an accent fill (the default).
+    #[default]
     Capsule,
 }
 
@@ -231,7 +231,7 @@ impl HeaderDesign {
 }
 
 /// Container max-width for a page (`auto` picks by column count: 768px for
-/// single, 1080px for two columns, 1280px for three columns).
+/// single, 1280px for two or three columns).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PageWidth {

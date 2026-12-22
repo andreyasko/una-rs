@@ -515,7 +515,7 @@ jobs:
           POSTGRES_USER: una
           POSTGRES_PASSWORD: una
           POSTGRES_DB: una
-        ports: ["55432:5432"]
+        ports: ["5432:5432"]
         options: >-
           --shm-size=512m
           --health-cmd "pg_isready -U una -d una"
@@ -547,6 +547,8 @@ jobs:
         working-directory: web
         env:
           CHROME: /usr/bin/google-chrome
+          # 5432 as the other jobs have it: 55432, the compose port, is one Linux hands to outgoing connections.
+          PG_ADMIN_URL: postgres://una:una@localhost:5432/postgres
           E2E_ONLY: smoke
         run: scripts/e2e-server.sh --json e2e-smoke-results.json
       - uses: actions/upload-artifact@v4
@@ -569,7 +571,7 @@ jobs:
           POSTGRES_USER: una
           POSTGRES_PASSWORD: una
           POSTGRES_DB: una
-        ports: ["55432:5432"]
+        ports: ["5432:5432"]
         options: >-
           --shm-size=512m
           --health-cmd "pg_isready -U una -d una"
@@ -601,6 +603,8 @@ jobs:
         working-directory: web
         env:
           CHROME: /usr/bin/google-chrome
+          # 5432 as the other jobs have it: 55432, the compose port, is one Linux hands to outgoing connections.
+          PG_ADMIN_URL: postgres://una:una@localhost:5432/postgres
         run: scripts/e2e-server.sh --json e2e-results.json
       - uses: actions/upload-artifact@v4
         if: always()

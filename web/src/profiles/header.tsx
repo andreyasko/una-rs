@@ -35,7 +35,7 @@ import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
-import { useLocation } from '../app/router';
+import type { Where } from '../app/router';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
@@ -70,10 +70,12 @@ export type HeaderProps = {
     refresh: (then?: () => void) => void;
     /** Its connections as the page asked for them with this chunk (member/page.tsx, `prepare`), so the counts and the buttons are there when it is first drawn. */
     connections?: api.Connections | null;
+    /** Where the page is shown, which stays while the page after it is being fetched. */
+    at: Where;
 };
 
 export function ProfileHeader(props: HeaderProps): JSX.Element {
-    const location = useLocation();
+    const location = props.at;
     const [profile, setProfile] = createSignal(props.profile);
     const [stored, setLinks] = createSignal<api.Connections | null>(props.connections ?? null);
     // A follow or unfollow the server doesn't have yet (the outbox's: offline, before a reload, in another tab) is
@@ -340,7 +342,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                     </div>
                 </header>
                 <Show when={!profile().restricted || mine()}>
-                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav>
+                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav data-vt-indicator="none">
                         <For each={nav}>
                             {(s) => (
                                 <a href={sectionHref(pageOf(location.pathname), s)} {...KEEP_SCROLL} data-section={s ?? 'timeline'} aria-current={section() === s ? 'page' : undefined}>

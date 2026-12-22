@@ -22,6 +22,8 @@
     <li>
       <article class="activity item" data-id="402">
         <p class="byline">
+          <span aria-hidden="true" class="avatar-monogram">
+            "B"
           <a class="author" href="/people/102">
             "Bo <Chen>"
           <a class="when" href="/posts/502">

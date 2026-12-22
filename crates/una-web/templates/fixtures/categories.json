@@ -1,6 +1,6 @@
 {
   "words": {
-    "web.discussions.categories": "Categories",
+    "web.categories": "Categories",
     "web.discussions.all_categories": "All discussions"
   },
   "block": {
@@ -26,6 +26,7 @@
         "visible_to": null,
         "position": 1
       }
-    ]
+    ],
+    "target": "/discussions/popular"
   }
 }

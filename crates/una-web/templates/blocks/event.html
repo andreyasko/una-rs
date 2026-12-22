@@ -1,0 +1,14 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% macro when(at, all_day) -%}
+<time datetime="{{ at }}">{% if all_day %}{{ at|day }}{% else %}{{ at|moment }}{% endif %}</time>
+{%- endmacro %}
+{% call m.frame(block, "event") %}<article class="item event" data-id="{{ d.id }}">
+<h1>{{ d.title }}</h1>{{ m.byline(d.author, d.published_at or d.created_at, none) }}<dl class="info">
+<dt>{{ t("web.event.starts") }}</dt>
+<dd>{{ when(d.starts_at, d.all_day) }}</dd>{% if d.ends_at %}<dt>{{ t("web.event.ends") }}</dt>
+<dd>{{ when(d.ends_at, d.all_day) }}</dd>{% endif %}{% if d.location %}<dt>{{ t("web.event.where") }}</dt>
+<dd>{{ d.location }}</dd>{% endif %}{% if d.going_count > 0 %}<dt>{{ t("web.event.going") }}</dt>
+<dd>{{ d.going_count }}</dd>{% endif %}
+</dl>{% if d.cover %}<figure class="cover">{{ m.image(d.cover, d.title) }}</figure>{% endif %}
+{% if d.body_html %}<div class="body prose">{{ d.body_html|safe }}</div>{% endif %}</article>{% endcall %}

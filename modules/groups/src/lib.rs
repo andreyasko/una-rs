@@ -427,12 +427,10 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
         "/groups",
         true,
     ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "groups.view",
-        "One group's card.",
-        "/groups/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>("groups.view", "One group's card.", "/groups/{id}", false)
+            .item_of("groups.list"),
+    );
     r.form(FormSpec::new::<api::NewGroup>(
         "groups.new",
         "Create a group.",

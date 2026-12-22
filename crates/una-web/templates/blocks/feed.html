@@ -1,3 +1,9 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
+{% if block.compact %}
+{% call m.frame(block, "feed") %}<ol class="feed-list sidebar-rows">{% for a in d.items %}{% set o = a.object %}{% set who = o.author or a.actor %}<li>
+<a class="sidebar-row" href="{{ item_href(o.kind, o.id) }}" data-id="{{ a.id }}"><span class="sidebar-row-icon" aria-hidden="true">{{ m.card_avatar(who) }}</span><span class="sidebar-row-body"><span class="sidebar-row-title">{{ o.card.title or o.card.text or t("web.kind." ~ o.kind) }}</span><span class="sidebar-row-sub">{% if who %}{{ who.display_name }} · {% endif %}<time datetime="{{ o.published_at or a.created_at }}">{{ (o.published_at or a.created_at)|day }}</time></span></span></a>
+</li>{% endfor %}</ol>{% endcall %}
+{% else %}
 {% call m.frame(block, "feed") %}<ol class="feed">{% for a in d.items %}<li>{{ m.activity(a, block.heading) }}</li>{% endfor %}</ol>{% endcall %}
+{% endif %}

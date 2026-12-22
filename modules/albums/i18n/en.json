@@ -16,5 +16,6 @@
   "form.albums.max_items": "Items per album",
   "form.albums.max_items.help": "Photos and videos one album may hold.",
   "form.albums.max_per_upload": "Items per upload",
-  "form.albums.max_per_upload.help": "Photos and videos one upload may add."
+  "form.albums.max_per_upload.help": "Photos and videos one upload may add.",
+  "row_menu.album_row": "On each album in the albums list and the blocks that list albums: what a right-click on a row offers. The menu on an album's own page offers the same, so an action taken out here is gone there too."
 }

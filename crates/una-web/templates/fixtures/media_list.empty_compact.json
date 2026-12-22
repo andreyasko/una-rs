@@ -1,0 +1,11 @@
+{
+  "words": { "web.block.empty": "Nothing here yet" },
+  "block": {
+    "kind": "photos.list",
+    "title": "Photos",
+    "endpoint": "/api/v1/photos",
+    "address": ["sort", "featured", "period"],
+    "compact": true,
+    "data": { "items": [], "next_cursor": null }
+  }
+}

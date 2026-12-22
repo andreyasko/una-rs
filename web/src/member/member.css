@@ -17,7 +17,7 @@
 
 /* A feed: steady 20px shadow-only cards on canvas (`data-surface="canvas"`). */
 .live-feed { display: grid; gap: var(--space-4); min-inline-size: 0; }
-.feed-density-bar { display: flex; align-items: center; justify-content: flex-end; }
+.feed-view-bar { display: flex; align-items: center; justify-content: flex-end; }
 .block[data-surface='canvas'] .feed-list { gap: var(--space-4); }
 .block[data-surface='canvas'] .feed-list > li + li { border-block-start: 0; padding-block-start: 0; }
 /* The button for what arrived floats over the feed's top and takes no room: showing it moves nothing. */
@@ -56,29 +56,23 @@
 .item-body table { max-inline-size: 100%; overflow-x: auto; display: block; }
 /* A card shows the start of a long text; the item's page has it all. */
 .feed-card .clamp { max-block-size: 22em; overflow: hidden; mask-image: linear-gradient(#000 18em, transparent); }
-/* Compact feed card: compact author header, 2-line title + 2-line excerpt beside a 64x64 (12px radius) trailing thumb, action bar kept. */
-.feed-card[data-compact='true'] { gap: var(--space-2); }
-.feed-card[data-compact='true'] .face { inline-size: var(--avatar-sm); block-size: var(--avatar-sm); }
-.feed-card[data-compact='true'] .who-line { gap: var(--space-2); }
-.feed-compact-row { display: flex; align-items: flex-start; gap: var(--space-3); min-inline-size: 0; }
-.feed-compact-copy { flex: 1 1 0%; min-inline-size: 0; display: grid; gap: 4px; }
-.feed-card[data-compact='true'] .card-title {
-    font-size: var(--text-m); line-height: 1.35;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+/* A feed's list view (feed.tsx `FeedRow`): Discussions' rows (blocks.css) on one card, edge to edge, with the
+   item's picture at the row's end, no taller than the row; and a side column's feed, as that column's other lists. */
+.block-feed:not([data-surface='canvas']):not([data-compact='true']) { padding: 0; overflow: clip; }
+.block-feed:not([data-surface='canvas']):not([data-compact='true']) > :is(.block-title, .block-head) { padding: var(--card-pad) var(--card-pad) 0; }
+.live-feed[data-view='list'] { gap: 0; }
+.live-feed[data-view='list'] > .feed-view-bar { padding: var(--space-3) var(--card-pad); border-block-end: 1px solid var(--line); }
+.live-feed[data-view='list'] > .feed-more:has(> *) { padding: var(--space-3) var(--card-pad); border-block-start: 1px solid var(--line); }
+.live-feed:not([data-view='cards']) .feed-empty { box-shadow: none; background: none; }
+.live-feed[data-view='side'] { gap: var(--space-2); }
+.feed-row:focus-visible { outline-offset: -2px; border-radius: 0; }
+.feed-row .discussion-row-top { flex-wrap: nowrap; }
+.feed-row-thumb { flex: none; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); display: block; overflow: hidden; }
+.feed-row-thumb img, .block .feed-row-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; border-radius: inherit; }
+@container discussion-list (max-width: 420px) {
+    .feed-row { flex-wrap: nowrap; align-items: flex-start; }
+    .feed-row .discussion-row-main { flex: 1 1 auto; }
 }
-.feed-card[data-compact='true'] .clamp {
-    max-block-size: none; mask-image: none; -webkit-mask-image: none;
-    font-size: var(--text-s); line-height: 1.4; color: var(--muted);
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.feed-card[data-compact='true'] .clamp > * { margin: 0; }
-.feed-card[data-compact='true'] .clamp :is(img, video, iframe, pre, blockquote) { display: none; }
-.feed-compact-thumb {
-    flex: none; inline-size: 64px; block-size: 64px;
-    border-radius: calc(12px * var(--radius-scale, 1));
-    display: block; text-decoration: none;
-}
-.feed-compact-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; border-radius: inherit; }
 .item-media { display: grid; gap: var(--space-2); min-inline-size: 0; }
 .item-media .pictures { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .item-media .pictures[data-count='1'] { grid-template-columns: minmax(0, 1fr); }
@@ -175,3 +169,6 @@
 .dashboard-tile { display: grid; gap: var(--space-1); padding: var(--space-4); color: inherit; text-decoration: none; }
 .dashboard-tile:hover { background: var(--surface-2); }
 .dashboard-count { font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+/* Gone to by its address (#comments), the thread starts under the page's header, which stays at the top. */
+#comments { scroll-margin-block-start: var(--sticky-top); }
+#comments:focus { outline: none; }

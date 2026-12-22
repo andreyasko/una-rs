@@ -23,6 +23,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{ALBUM_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, Manifest,
     Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
@@ -87,6 +88,13 @@ fn install_kind(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
         state
+            .ext::<una_identity::RowActions>()
+            .declare_menu(RowMenuSpec {
+                name: ALBUM_ROW,
+                subject: subjects::CONTENT,
+                lists: &[lists::ALBUMS],
+            });
+        state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::AlbumsExport))?;
         una_social::kind::install_path(&state, &SPEC);
@@ -129,18 +137,25 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "albums.list",
-        "Albums, by author or group, in an order.",
-        "/albums",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "albums.view",
-        "One album with its description.",
-        "/albums/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "albums.list",
+            "Albums, by author or group, in an order.",
+            "/albums",
+            true,
+        )
+        .address_params(&["sort", "featured", "period"])
+        .searchable(),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "albums.view",
+            "One album with its description.",
+            "/albums/{id}",
+            false,
+        )
+        .item_of("albums.list"),
+    );
     r.block(BlockSpec::new::<ItemListParams>(
         "albums.items",
         "An album's photos and videos, in order.",

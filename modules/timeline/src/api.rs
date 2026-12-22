@@ -121,8 +121,19 @@ async fn ctx_of(state: &AppState, viewer: &Viewer) -> Result<(MaybeViewer, Viewe
 
 /// The `posted` activity of a feed post the viewer may see.
 async fn posted_activity(state: &AppState, ctx: &ViewerCtx, post: Id) -> Result<(ContentMeta, Id)> {
-    let item = una_content::visible(state, ctx, post).await?;
-    if item.kind != KIND {
+    let (opened, activity) = opened_post(state, ctx, post).await?;
+    Ok((opened.item, activity))
+}
+
+/// [`posted_activity`], also answering whether the viewer may take part in
+/// the post ([`una_content::opened`]).
+async fn opened_post(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    post: Id,
+) -> Result<(una_content::Opened, Id)> {
+    let opened = una_content::opened(state, ctx, post).await?;
+    if opened.item.kind != KIND {
         return Err(Error::not_found("feed_post"));
     }
     let activity = sqlx::query_scalar!(
@@ -132,7 +143,22 @@ async fn posted_activity(state: &AppState, ctx: &ViewerCtx, post: Id) -> Result<
     .fetch_optional(state.db().rw())
     .await?
     .ok_or(Error::not_found("feed_post"))?;
-    Ok((item, activity))
+    Ok((opened, activity))
+}
+
+/// [`one`], offering nothing that takes part in an object the viewer may
+/// only read (`una_social::rows::for_reading`).
+async fn opened_one(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    activity: Id,
+    take_part: bool,
+) -> Result<Activity> {
+    let mut activity = one(state, ctx, activity).await?;
+    if !take_part {
+        una_social::rows::for_reading(&mut activity.object.actions, &[]);
+    }
+    Ok(activity)
 }
 
 async fn one(state: &AppState, ctx: &ViewerCtx, activity: Id) -> Result<Activity> {
@@ -310,8 +336,10 @@ async fn get_feed_post(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Activity>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    let (_, activity) = posted_activity(&state, &ctx, id).await?;
-    Ok(Json(one(&state, &ctx, activity).await?))
+    let (opened, activity) = opened_post(&state, &ctx, id).await?;
+    Ok(Json(
+        opened_one(&state, &ctx, activity, opened.take_part).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -438,6 +466,8 @@ struct Seen {
     owner_id: Option<Id>,
     reposted: bool,
     object: ContentMeta,
+    /// The viewer may take part in the object, not only read it.
+    take_part: bool,
 }
 
 async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
@@ -450,7 +480,7 @@ async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
     .fetch_optional(state.db().rw())
     .await?
     .ok_or(Error::not_found("activity"))?;
-    let object = una_content::visible(state, ctx, row.object_id)
+    let opened = una_content::opened(state, ctx, row.object_id)
         .await
         .map_err(|_| Error::not_found("activity"))?;
     if let Some(me) = ctx.acting
@@ -466,7 +496,8 @@ async fn seen(state: &AppState, ctx: &ViewerCtx, id: Id) -> Result<Seen> {
         actor_id: row.actor_id,
         owner_id: row.owner_id,
         reposted: row.reposted,
-        object,
+        object: opened.item,
+        take_part: opened.take_part,
     })
 }
 
@@ -480,8 +511,8 @@ async fn get_activity(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Activity>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    seen(&state, &ctx, id).await?;
-    Ok(Json(one(&state, &ctx, id).await?))
+    let seen = seen(&state, &ctx, id).await?;
+    Ok(Json(opened_one(&state, &ctx, id, seen.take_part).await?))
 }
 
 /// Undoes one of your own reposts. A post is deleted through its own

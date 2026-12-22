@@ -1,0 +1,11 @@
+{
+  "words": { "web.discussions.replies_label": "Replies" },
+  "block": {
+    "kind": "discussions.participants",
+    "title": "Participants",
+    "data": [
+      { "profile": { "id": "501", "kind": "person", "handle": "ana", "display_name": "Ana & <Co>", "avatar": "/media/7" }, "replies": 3 },
+      { "profile": { "id": "502", "kind": "organization", "handle": null, "display_name": "Makers", "avatar": null }, "replies": 1 }
+    ]
+  }
+}

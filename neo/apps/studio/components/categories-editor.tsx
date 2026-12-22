@@ -18,11 +18,15 @@ type Category = {
     description?: string;
     visible_to?: string[] | null;
     position?: number;
+    icon?: string | null;
 };
 
-type Draft = { slug: string; name: string; position: string; parent_id: string; description: string; visible_to: string };
+/** The Lucide icons the web app draws for a category (web/src/cards/glyphs.tsx, CATEGORY_GLYPHS); others show a folder. */
+const CATEGORY_ICONS = ['folder', 'layout-grid', 'megaphone', 'messages-square', 'sparkles', 'palette', 'code-xml', 'smartphone', 'calendar', 'circle-question-mark', 'star', 'shield-check', 'trending-up', 'coffee', 'wrench', 'book-open', 'flame', 'hash', 'users'];
 
-const EMPTY: Draft = { slug: '', name: '', position: '0', parent_id: '', description: '', visible_to: '' };
+type Draft = { slug: string; name: string; position: string; parent_id: string; description: string; visible_to: string; icon: string };
+
+const EMPTY: Draft = { slug: '', name: '', position: '0', parent_id: '', description: '', visible_to: '', icon: '' };
 
 function draftOf(c: Category): Draft {
     return {
@@ -32,6 +36,7 @@ function draftOf(c: Category): Draft {
         parent_id: c.parent_id ?? '',
         description: c.description ?? '',
         visible_to: c.visible_to?.join(', ') ?? '',
+        icon: c.icon ?? '',
     };
 }
 
@@ -53,6 +58,7 @@ function save(module: CategoryModule, id: string | null, d: Draft): Promise<{ er
         description: d.description,
         parent_id: d.parent_id || null,
         visible_to: parseList(d.visible_to) ?? null,
+        icon: d.icon || null,
     };
     return id
         ? api.PUT('/api/v1/admin/discussions/categories/{id}', { params: { path: { id } }, body })
@@ -200,9 +206,21 @@ function CategoryForm({ tree, initial, others, errors, onCancel, onSubmit, onDel
             </div>
             {tree && (
                 <>
-                    <Field label="Description" error={errors.description}>
-                        <Input value={draft.description} onChange={(e) => set({ description: e.target.value })} />
-                    </Field>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+                        <Field label="Description" error={errors.description}>
+                            <Input value={draft.description} onChange={(e) => set({ description: e.target.value })} />
+                        </Field>
+                        <Field label="Icon" hint="Shown beside its name in lists." error={errors.icon}>
+                            <Select value={draft.icon} onChange={(e) => set({ icon: e.target.value })}>
+                                <option value="">None</option>
+                                {/* One set by an import or the API that isn't in the list stays chosen. */}
+                                {draft.icon && !CATEGORY_ICONS.includes(draft.icon) && <option value={draft.icon}>{draft.icon}</option>}
+                                {CATEGORY_ICONS.map((i) => (
+                                    <option key={i} value={i}>{i}</option>
+                                ))}
+                            </Select>
+                        </Field>
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <Field label="Inside" error={errors.parent_id}>
                             <Select value={draft.parent_id} onChange={(e) => set({ parent_id: e.target.value })}>

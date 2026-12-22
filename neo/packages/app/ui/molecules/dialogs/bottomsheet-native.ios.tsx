@@ -53,7 +53,7 @@ const MENU_FIT_FRACTION = 0.75;
  * Glass material (`theme.expo_ui.bottom_sheet`). A menu's rows (`menu`, from DropdownMenu)
  * are drawn natively and the sheet fits them; other content is hosted in the sheet, sized by
  * its `snapPoints`. `modal` requests and `bottom_sheet: false` use the JS sheet
- * (bottomsheet-content.js), which Android always uses (bottomsheet-native.tsx).
+ * (bottomsheet-content.js); Android has its own native sheet (bottomsheet-native.android.tsx).
  */
 export default function ElementBottomSheetContent() {
     const { bottomSheetData, setBottomSheetData } = useBottomSheetData();

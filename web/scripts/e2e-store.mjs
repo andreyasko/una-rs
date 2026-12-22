@@ -240,14 +240,16 @@ export async function storeChecks(t) {
     // ---------- Back draws at once from what is kept, with no request, the transition once ----------
     for (const [what, n] of Object.entries(numbers)) {
         // At once: with no request, in the one transition Back starts; as the transitions' check allows, a plain swap
-        // only when the page drew later than READY_MS (150 ms), which CI's slower Linux runner's first Back can.
+        // only when the page drew later than READY_MS (300 ms), which CI's slower Linux runner's first Back can.
         const once = n.transitions.length === 1 && n.transitions[0].ready === 'ok' && n.transitions[0].types.includes('back');
-        const swapped = n.transitions.length === 0 && n.ms > 150;
+        const swapped = n.transitions.length === 0 && n.ms > 300;
         check(s, `Back to the ${what} makes no request and draws at once, its view transition running once`, n.there && n.requests === 0 && n.ms >= 0 && n.ms < 1000 && (once || swapped), n);
     }
+    /** What an open page tells una-rs once it has been in view a second (src/member/seen.ts): asks for nothing. */
+    const SAID = /^(POST|PUT) \S*\/(content\/\d+\/view|discussions\/\d+\/read)\b/;
     for (const [what, n] of Object.entries(reloaded)) {
         // Data: what the API answers, not a picture of the page (a file the page shows, `/api/v1/files/...`).
-        const api = n.urls.filter((u) => u.includes('/api/v1/') && !u.includes('/api/v1/files/'));
+        const api = n.urls.filter((u) => u.includes('/api/v1/') && !u.includes('/api/v1/files/') && !SAID.test(u));
         if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no request for its data`, n.ms >= 0 && api.length === 0, n);
         else check(s, 'after a reload, a link to the conversation draws its messages from the store: no request for them', n.ms >= 0 && !api.some((u) => /\/messages\?/.test(u)), n);
     }
@@ -267,7 +269,7 @@ export async function storeChecks(t) {
         await home.until(DRAWN.item, 5000);
         const came = await home.until(`document.querySelector('[data-ui="thread"]')?.textContent.includes(${JSON.stringify(words)}) || !!document.querySelector('[data-ui="thread-new"]')`, 6000);
         await sleep(800);
-        const asked = reqs(home, since, /\/api\/v1\/(layout|content)\//);
+        const asked = reqs(home, since, /\/api\/v1\/(layout|content)\//).filter((r) => !SAID.test(r));
         check(s, 'a comment made elsewhere while the item was left comes with Back from the stream (the page held as a view), with no request for the page or its comments', came && asked.length === 0, { came, asked });
     }
     {

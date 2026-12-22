@@ -1,0 +1,16 @@
+[
+    { "handle": "ana", "name": "Ana", "about": "Runs this site. Ask me anything about the platform, the roadmap or the rules.", "moderator": true },
+    { "handle": "mira", "name": "Mira Kovač", "about": "Community manager. I read every report, and most threads twice.", "moderator": true },
+    { "handle": "theo", "name": "Theo Laurent", "about": "Backend developer. Postgres, queues and the occasional flame graph.", "moderator": false },
+    { "handle": "priya", "name": "Priya Raman", "about": "Product designer. Forms, empty states and the words on buttons.", "moderator": false },
+    { "handle": "jonas", "name": "Jonas Berg", "about": "I run the site of a hiking club with 400 members and too many photos.", "moderator": false },
+    { "handle": "lea", "name": "Léa Martin", "about": "Illustrator. Makes the stickers and banners for a few community sites.", "moderator": false },
+    { "handle": "sam", "name": "Sam Okafor", "about": "Mobile developer. Builds the apps, breaks the builds, fixes the builds.", "moderator": false },
+    { "handle": "yuki", "name": "Yuki Tanaka", "about": "Translator, Japanese and English. Plurals keep me employed.", "moderator": false },
+    { "handle": "diego", "name": "Diego Alvarez", "about": "Owner of a bakery that grew a members' club. Not a developer, learning.", "moderator": false },
+    { "handle": "hana", "name": "Hana Novak", "about": "Teacher. Runs the community of a secondary school: parents, pupils, staff.", "moderator": false },
+    { "handle": "oliver", "name": "Oliver Hughes", "about": "Sysadmin. Self-hosts everything, including things that shouldn't be.", "moderator": false },
+    { "handle": "fatima", "name": "Fatima Zahra", "about": "Organiser at a nonprofit. Volunteers, events and the newsletter.", "moderator": false },
+    { "handle": "ivan", "name": "Ivan Petrov", "about": "Developer from Novosibirsk. Writes plugins, files good bug reports.", "moderator": false },
+    { "handle": "nora", "name": "Nora Lindqvist", "about": "New here. Setting up a site for a choir and asking a lot of questions.", "moderator": false }
+]

@@ -14,6 +14,7 @@ import Mockup from './mockup';
 // revealed hundreds of milliseconds apart (late paint, layout shift).
 import UnaRsBlock from 'app/components/una-rs/block';
 import UnaRsSplash from 'app/components/una-rs/splash';
+import UnaRsUpBar from 'app/components/una-rs/up-bar';
 
 // Everything else is its own chunk: fetched when a page renders it, and
 // preloaded in the HTML when it was rendered during SSR (see lib/dynamic-fallback.js).
@@ -147,6 +148,7 @@ export const componentsMapDefault = {
     entity_text: EntityText,
     una_rs_block: UnaRsBlock,
     una_rs_splash: UnaRsSplash,
+    una_rs_up: UnaRsUpBar,
     una_rs_oauth: UnaRsOAuth,
     credits_checkout:CreditsCheckout,
     payment_order_add: PaymentOrderAdd,

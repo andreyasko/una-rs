@@ -1,6 +1,5 @@
 import type { JSX } from '@solidjs/web';
 import { BLOCKS } from '../../blocks/registry';
-import { ScoreView } from '../../social/actions';
 import { InlineSwitch } from '../../ui/switch';
 import { ACTIVITY_FEED, DISCUSSIONS, GROUPS, POSTS, PROFILES } from '../fixtures';
 import { Specimen, type SpecimenMeta } from '../specimen';
@@ -29,7 +28,7 @@ function CardsDemo(): JSX.Element {
             <Specimen
                 id="cards-posts"
                 title="Archetype 1: Browse Content Cards & Featured Discussions"
-                description="Shadow-only u-card elevation, 16:9 wells, Lucide metadata icons, Option A Featured Discussion cards and flat bx_score capsule."
+                description="Shadow-only u-card elevation, 16:9 wells, Lucide metadata icons, Option A Featured Discussion cards and bordered bx_score capsule."
                 source="blocks/post_list.tsx + blocks/discussion_list.tsx"
                 tags={['archetype-1', 'cards', 'posts', 'discussions', 'bx_score']}
             >
@@ -54,7 +53,7 @@ function CardsDemo(): JSX.Element {
             <Specimen
                 id="cards-discussions-rows"
                 title="Archetype 3: Grouped Compact Discussion Rows & Feed Activity"
-                description="Grouped 20px discussion rows (68px min height, reply mark, bx_score capsule, Created/Commented segmented switcher) alongside Feed Activity card."
+                description="Grouped 20px discussion rows (68px min height, reply mark, bx_score capsule, order chips) alongside Feed Activity card."
                 source="blocks/discussion_list.tsx + member/parts.tsx"
                 tags={['archetype-3', 'discussions', 'feed', 'poll']}
             >
@@ -65,10 +64,6 @@ function CardsDemo(): JSX.Element {
                         data: { items: DISCUSSIONS, next_cursor: null },
                     }}
                 />
-                <div class="social-bar">
-                    <ScoreView score={42} vote={1} />
-                    <ScoreView score={-2} vote={-1} size="compact" />
-                </div>
                 <ActivityBlock
                     block={{
                         kind: 'timeline.feed_post',

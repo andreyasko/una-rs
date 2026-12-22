@@ -34,6 +34,26 @@ fn without_gate(body: &str) -> String {
     }
 }
 
+/// `body` without when its media links expire and their signatures: a page
+/// drawn a second later signs the same pictures anew.
+fn without_signatures(body: &str) -> String {
+    let mut out = body.to_owned();
+    for name in ["expires=", "signature="] {
+        out = out
+            .split(name)
+            .enumerate()
+            .map(|(i, part)| match i {
+                0 => part,
+                _ => part.trim_start_matches(|c: char| {
+                    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+                }),
+            })
+            .collect::<Vec<_>>()
+            .join(name);
+    }
+    out
+}
+
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixture/dist")
 }
@@ -368,18 +388,56 @@ async fn a_guests_header_keeps_to_the_sites_column(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_guests_page_tabs_are_the_apps_underline_with_a_sliding_mark(pool: PgPool) {
+async fn a_guests_page_tabs_are_the_apps_capsules_that_crossfade(pool: PgPool) {
     let app = app(&pool).await;
     let page = guest(&app, "/discussions").await;
     assert_eq!(page.status, StatusCode::OK);
-    // The same tabs the app draws, so nothing changes when it takes over: underline tabs, the chosen one marked by the
-    // line that slides between them, and the labels in their own element above it.
+    // The same tabs the app draws, so nothing changes when it takes over: capsules with no sliding mark, the chosen
+    // one's fill crossfading in place as the sidebar's does.
     for part in [
-        r#"data-vt-tabs="" data-vt-indicator="line" data-variant="underline""#,
-        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="underline""#,
+        r#"data-vt-tabs="" data-vt-indicator="none" data-variant="capsule""#,
+        r#"<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule""#,
         r#"<a href="/discussions" class="u-tab" aria-current="page" data-ui="page-tab"><span>"#,
     ] {
         assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_categories_say_how_much_they_hold(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name, position)
+         VALUES (1, 'none', 'None', 1), (2, 'few', 'Few', 2), (3, 'many', 'Many', 3)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO content (id, kind, author_id, audience, state, published_at)
+             SELECT 1000 + n, 'post', $1, 'public', 'published', now() FROM generate_series(1, 102) n
+             RETURNING id
+         ), posts AS (
+             INSERT INTO posts (id, title, summary, body_html, body_text, category_id)
+             SELECT id, 'T', '', '', '', CASE WHEN id <= 1002 THEN 2 ELSE 3 END FROM made
+         )
+         INSERT INTO content_stats (content_id) SELECT id FROM made ON CONFLICT DO NOTHING",
+    )
+    .bind(ana.profile_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/posts").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for row in [
+        r#"<span class="u-menu-row-label">None</span></a>"#,
+        r#"<span class="u-menu-row-label">Few</span><span class="u-count">2</span></a>"#,
+        r#"<span class="u-menu-row-label">Many</span><span class="u-count">99+</span></a>"#,
+    ] {
+        assert!(page.body.contains(row), "{row} in {}", page.body);
     }
 }
 
@@ -676,6 +734,157 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
         .await;
     let secret = reply.body["id"].as_str().unwrap().to_owned();
     assert!(guest(&app, &format!("/groups/{secret}")).await.is_shell());
+}
+
+/// Creates what `body` says at `uri` and answers its id.
+async fn made(app: &TestApp, member: &Member, uri: &str, body: Value) -> String {
+    let reply = app.post(uri, &member.auth, body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// An album's page: its title and description, then its photos from their
+/// own block; one guests may not see says nothing, its photos included.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let album = async |title: &str, audience: &str| {
+        let photo = app.upload(&ana.auth, "leaf.jpg", &jpeg()).await;
+        assert_eq!(photo.status, StatusCode::CREATED, "{}", photo.body);
+        made(
+            &app,
+            &ana,
+            "/api/v1/albums",
+            json!({
+                "title": title,
+                "text_html": "<p>Along the <b>river</b></p><script>x()</script>",
+                "media_ids": [photo.body["id"]],
+                "audience": audience,
+            }),
+        )
+        .await
+    };
+    let public = album("Autumn <walk>", "public").await;
+    let hidden = [
+        album("Friends only", "friends").await,
+        album("Members only", "members").await,
+    ];
+    app.kernel.run_pending().await.unwrap();
+
+    let path = format!("/albums/{public}");
+    let page = guest(&app, &path).await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        "<h1>Autumn &lt;walk&gt;</h1>",
+        "<title>Autumn &lt;walk&gt; · UNA</title>",
+        "<div class=\"body prose\"><p>Along the <b>river</b></p></div>",
+        "<span class=\"num\">1</span>",
+        "data-kind=\"albums.items\"",
+        "href=\"/photos/",
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    assert_eq!(page.body.matches("<h1").count(), 1);
+    let tags = page.header("cache-tag").unwrap();
+    assert!(tags.starts_with(&format!("content:{public},")), "{tags}");
+    let cookie = browser(&app, "bob").await;
+    let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
+    assert_eq!(
+        without_signatures(&theirs.body),
+        without_signatures(&page.body)
+    );
+
+    for id in hidden {
+        let page = guest(&app, &format!("/albums/{id}")).await;
+        assert!(page.is_shell(), "{}", page.body);
+        assert_eq!(page.header("cache-control"), Some("no-cache"));
+    }
+    // Closed to guests after it was read: the page is the shell from then on.
+    let reply = app
+        .patch(
+            &format!("/api/v1/albums/{public}"),
+            &ana.auth,
+            json!({ "audience": "members" }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(guest(&app, &path).await.is_shell());
+}
+
+/// An event's page: when and where it is, who made it, its description; a
+/// draft's and a friends-only one's are the shell.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let event = async |title: &str, more: Value| {
+        let mut body = json!({
+            "title": title,
+            "body_html": "<p>Talks and <b>pizza</b></p>",
+            "starts_at": "2032-05-04T18:00:00Z",
+            "ends_at": "2032-05-04T21:30:00Z",
+            "timezone": "Europe/Berlin",
+            "location": "Main <hall>",
+            "online_url": "https://meet.example.com/rust",
+            "audience": "public",
+        });
+        for (key, value) in more.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        made(&app, &ana, "/api/v1/events", body).await
+    };
+    let public = event("Rust <meetup>", json!({})).await;
+    let all_day = event("Fair", json!({ "all_day": true, "ends_at": null })).await;
+    let hidden = [
+        event("Friends only", json!({ "audience": "friends" })).await,
+        event("Members only", json!({ "audience": "members" })).await,
+        event("Draft", json!({ "status": "draft" })).await,
+    ];
+    let going = app.member("cleo").await;
+    let reply = app
+        .put(
+            &format!("/api/v1/events/{public}/rsvp"),
+            &going.auth,
+            json!({ "status": "going" }),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let path = format!("/events/{public}");
+    let page = guest(&app, &path).await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        "<h1>Rust &lt;meetup&gt;</h1>",
+        "<title>Rust &lt;meetup&gt; · UNA</title>",
+        "<dt>Starts</dt>",
+        "<dt>Where</dt>",
+        "2032-05-04 18:00 UTC</time>",
+        "2032-05-04 21:30 UTC</time>",
+        "<dd>Main &lt;hall&gt;</dd>",
+        "<dd>1</dd>",
+        "<div class=\"body prose\"><p>Talks and <b>pizza</b></p></div>",
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    assert_eq!(page.body.matches("<h1").count(), 1);
+    let tags = page.header("cache-tag").unwrap();
+    assert!(tags.starts_with(&format!("content:{public},")), "{tags}");
+    let cookie = browser(&app, "bob").await;
+    let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
+    assert_eq!(theirs.body, page.body);
+
+    // A day's event says the day alone.
+    let day = guest(&app, &format!("/events/{all_day}")).await;
+    assert!(day.body.contains("\">2032-05-04</time>"), "{}", day.body);
+    assert!(!day.body.contains(" UTC</time>"), "{}", day.body);
+
+    for id in hidden {
+        let page = guest(&app, &format!("/events/{id}")).await;
+        assert!(page.is_shell(), "{}", page.body);
+        assert_eq!(page.header("cache-control"), Some("no-cache"));
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

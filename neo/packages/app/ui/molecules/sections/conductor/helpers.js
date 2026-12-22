@@ -96,7 +96,7 @@ export function firstShownConductorRoute(routes) {
 }
 
 /** Match URL to a tab index; supports nested paths. Returns -1 if none. */
-export function findConductorRouteIndex(tabRoutes, url, useSectionAsMenu) {
+export function findConductorRouteIndex(tabRoutes, url, useSectionAsMenu, { nested = true } = {}) {
     if (!tabRoutes?.length || url == null || url === '') return -1
 
     if (useSectionAsMenu) {
@@ -119,7 +119,7 @@ export function findConductorRouteIndex(tabRoutes, url, useSectionAsMenu) {
 
     // A URL with a query that matched nothing exactly is a different page
     // (e.g. a filtered view) — do not fuzzy-match it onto a tab.
-    if (pageLink.includes('?')) return -1
+    if (pageLink.includes('?') || !nested) return -1
 
     // Pass 2: nested path — `groups/123/members` belongs to tab `groups/123`.
     // Longest matching tab wins so a parent never shadows a more specific child.

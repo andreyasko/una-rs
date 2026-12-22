@@ -294,6 +294,22 @@ struct CheckedRow {
 /// stays even if the rest of the request fails. One query for everyone
 /// else, as before.
 pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<ContentMeta> {
+    Ok(opened(state, viewer, id).await?.item)
+}
+
+/// An item [`visible`] opens, and whether the viewer may also take part in
+/// it ([`visible_to_take_part`]).
+#[derive(Debug, Clone)]
+pub struct Opened {
+    pub item: ContentMeta,
+    /// Seen as lists show it: not only opened for reading by
+    /// `content.view_unpublished`, report access or an elevation.
+    pub take_part: bool,
+}
+
+/// [`visible`], also answering whether the viewer may take part in the
+/// item, from the same query.
+pub async fn opened(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Opened> {
     let hidden = || Error::not_found("content");
     let Checked {
         item,
@@ -302,8 +318,18 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
         reported,
     } = check(state.db(), viewer, id).await?.ok_or_else(hidden)?;
     if seen || unpublished {
-        return Ok(item);
+        return Ok(Opened {
+            item,
+            take_part: seen,
+        });
     }
+    // What report access or an elevation opens is read, never taken part in.
+    let read = |item| {
+        Ok(Opened {
+            item,
+            take_part: false,
+        })
+    };
     if item.state == ContentState::Deleted {
         return Err(hidden());
     }
@@ -324,7 +350,7 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
         }
         .write_in(&mut conn, state.ids())
         .await?;
-        return Ok(item);
+        return read(item);
     }
     if let Some(elevation) = &viewer.private {
         una_acl::elevation::record_read(
@@ -337,7 +363,7 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
             serde_json::json!({ "kind": item.kind }),
         )
         .await?;
-        return Ok(item);
+        return read(item);
     }
     Err(hidden())
 }

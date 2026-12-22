@@ -3,7 +3,9 @@
  * focus goes when the route changes: every page calls `useTitle` once its
  * heading is known. After a navigation (not on the first load) focus moves
  * to the page's `h1`, so a screen reader reads the new page and the next Tab
- * starts from it; a field the page focused itself keeps focus.
+ * starts from it; a field the page focused itself keeps focus, and so does
+ * what the page chose instead (`focusOn`): the link Back returns to, the
+ * comments an address names (member/page.tsx).
  *
  * A member's unread notifications and conversations with unread messages
  * lead the title together, "(3) Home · Site", as the stream's badges count
@@ -47,8 +49,19 @@ export function useTitle(title: () => string | null | undefined) {
     );
 }
 
+/** What a page gave focus to after a navigation, in place of its heading. */
+let given: HTMLElement | null = null;
+/** Gives focus to `el` rather than to the page's heading: the comments an address names, the link Back returns to. */
+export function focusOn(el: HTMLElement): void {
+    given = el;
+    el.focus({ preventScroll: true });
+}
+
 function focusHeading() {
     const active = document.activeElement;
+    const kept = given;
+    given = null;
+    if (kept && kept === active) return;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) return;
     const h = document.querySelector<HTMLElement>('main h1');
     if (!h) return;

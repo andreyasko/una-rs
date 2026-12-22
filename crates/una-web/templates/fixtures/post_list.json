@@ -1,8 +1,13 @@
 {
-  "words": {},
+  "words": {
+    "web.lists.display": "Display",
+    "web.thread.title": "Comments"
+  },
   "block": {
     "kind": "posts.list",
     "title": "Posts",
+    "endpoint": "/api/v1/posts?sort=popular&category=7",
+    "address": ["sort", "category", "featured", "period"],
     "data": {
       "items": [
         {

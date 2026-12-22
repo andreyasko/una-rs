@@ -329,13 +329,13 @@ export async function memberApp(ctx) {
         await api('POST', `/content/${poll.object.id}/comments`, { body: 'A comment of the check' }, author.token);
         await go(`/feed-posts/${poll.object.id}`);
         await until(ui('item-view'));
-        check(I, 'the bar counts its comments in words, once, and the comments are under it in their thread', (await text(`[data-ui="item-view"] [data-ui="comments-link"]`)) === plural('web.social.comments', 1) && (await count(`[data-ui="item-view"] [data-count="comments"]`)) === 0 && (await until(`document.querySelector('#comments [data-ui="thread"]')?.textContent.includes('A comment of the check')`, 8000)), await text(`[data-ui="item-view"] [data-ui="item-bar"]`));
+        const said = () => js(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')?.getAttribute('aria-label')`);
+        check(I, 'the bar counts its comments, named in words, once, and the comments are under it in their thread', (await said()) === plural('web.social.comments', 1) && (await count(`[data-ui="item-view"] [data-count="comments"]`)) === 0 && (await until(`document.querySelector('#comments [data-ui="thread"]')?.textContent.includes('A comment of the check')`, 8000)), await text(`[data-ui="item-view"] [data-ui="item-bar"]`));
         await shot('member-item-1280');
 
         // The bar's count follows the thread, without a reload: another's comment and its deletion arriving by the
         // stream on a page that holds the item's activity, and the reader's own on each kind's page.
-        const said = () => text(`[data-ui="item-view"] [data-ui="comments-link"]`);
-        const counts = (n) => until(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')?.textContent.trim() === ${JSON.stringify(plural('web.social.comments', n))}`, 10000);
+        const counts = (n) => until(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')?.getAttribute('aria-label') === ${JSON.stringify(plural('web.social.comments', n))}`, 10000);
         await js(`window.e2eNoReload = true`);
         const another = await api('POST', `/content/${poll.object.id}/comments`, { body: 'Another comment of the check' }, author.token);
         check(I, 'another’s comment arriving by the stream: the bar counts one more, without a reload', (await counts(2)) && (await js(`window.e2eNoReload === true`)), await said());

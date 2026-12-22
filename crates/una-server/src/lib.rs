@@ -1198,7 +1198,7 @@ mod tests {
             names,
             [
                 "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
-                "admin", "jobs", "count"
+                "skills", "docs", "admin", "jobs", "count"
             ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
@@ -1231,7 +1231,7 @@ mod tests {
             names,
             [
                 "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
-                "admin", "jobs"
+                "skills", "docs", "admin", "jobs"
             ]
         );
         assert!(

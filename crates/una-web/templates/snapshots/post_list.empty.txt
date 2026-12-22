@@ -1,0 +1,14 @@
+<section class="block block-post_list" data-kind="posts.list" data-surface="canvas">
+  <h2 class="block-title">
+    "Posts"
+  <div class="list-views-bar" data-ui="list-views-bar">
+    <div class="list-views-tools" data-ui="list-views-tools">
+      <button aria-haspopup="dialog" aria-label="Display" class="bordered button icon list-views-menu small" data-ui="list-display-trigger" title="Display" type="button">
+        <svg aria-hidden="true" class="icon" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18">
+          <path d="M20 7h-9M14 17H5">
+          <circle cx="17" cy="17" r="3">
+          <circle cx="7" cy="7" r="3">
+  <ul class="card-grid">
+  <div class="list-empty" data-ui="list-empty">
+    <p class="block-empty muted" data-ui="block-empty">
+      "Nothing here yet"

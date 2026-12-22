@@ -19,6 +19,8 @@ export function Popover(props: {
     trigger: JSX.Element;
     /** The button's name when its content doesn't say it. */
     label?: string;
+    /** A hover label for a button drawn as its icon alone (as `Segmented`'s `iconOnly` does). */
+    tip?: string;
     title: string;
     children: JSX.Element;
     openOnMount?: boolean;
@@ -38,7 +40,7 @@ export function Popover(props: {
     });
     return (
         <Root controller={controller} onOpenChange={(open) => props.onOpenChange?.(open)}>
-            <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui={`${props.ui ?? 'popover'}-trigger`} aria-label={props.label}>
+            <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui={`${props.ui ?? 'popover'}-trigger`} aria-label={props.label} title={props.tip}>
                 {props.trigger}
             </PopoverTrigger>
             <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={6} side={props.side ?? 'bottom'} align={props.align ?? 'end'}>

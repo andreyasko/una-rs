@@ -404,6 +404,44 @@ async fn a_guests_page_tabs_are_the_apps_capsules_that_crossfade(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_categories_say_how_much_they_hold(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name, position)
+         VALUES (1, 'none', 'None', 1), (2, 'few', 'Few', 2), (3, 'many', 'Many', 3)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO content (id, kind, author_id, audience, state, published_at)
+             SELECT 1000 + n, 'post', $1, 'public', 'published', now() FROM generate_series(1, 102) n
+             RETURNING id
+         ), posts AS (
+             INSERT INTO posts (id, title, summary, body_html, body_text, category_id)
+             SELECT id, 'T', '', '', '', CASE WHEN id <= 1002 THEN 2 ELSE 3 END FROM made
+         )
+         INSERT INTO content_stats (content_id) SELECT id FROM made ON CONFLICT DO NOTHING",
+    )
+    .bind(ana.profile_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/posts").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for row in [
+        r#"<span class="u-menu-row-label">None</span></a>"#,
+        r#"<span class="u-menu-row-label">Few</span><span class="u-count">2</span></a>"#,
+        r#"<span class="u-menu-row-label">Many</span><span class="u-count">99+</span></a>"#,
+    ] {
+        assert!(page.body.contains(row), "{row} in {}", page.body);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_tag_answers_304_until_the_page_changes(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;

@@ -217,6 +217,10 @@ export async function outboxChecks(t) {
     await api('POST', `/content/${item}/comments`, { body: `A comment to be notified of ${tag}` }, counterpart.token);
     let note = null;
     for (let i = 0; i < 50 && !note; i++, await sleep(200)) note = (await api('GET', '/notifications?limit=10', undefined, me.token)).items.find((n) => n.kind === 'social.comment' && !n.read) ?? null;
+    // The composer's code, which comes on intent: without a network only what has been read can open.
+    await home.js(`${ui('compose-open')}.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    const composer = await home.until(`performance.getEntriesByType('resource').some((r) => /\\/assets\\/composer-[^/]*\\.js$/.test(r.name) && r.responseStatus === 200)`, 10_000);
+    if (!composer) throw new Error('the composer’s code did not come');
     await sleep(1500);
 
     await setOffline(true);

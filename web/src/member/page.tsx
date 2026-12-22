@@ -492,11 +492,14 @@ function Answered(props: { me: Me }): JSX.Element {
         if (!id || !viaWorker() || !drawable()) return network();
         const alone = noNetwork() ? OFFLINE_READ_MS : STORE_ALONE_MS;
         const timer = setTimeout(network, alone);
-        void Promise.all([readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS), after]).then(([kept]) => {
+        void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then(async (kept) => {
             if (mine !== turn || answered) return;
             const page = kept && pageIs(kept.data, path) ? kept.data : undefined;
             if (!page) return network();
+            // The store has it: the network isn't asked while the page waits its turn to be drawn.
             clearTimeout(timer);
+            await after;
+            if (mine !== turn || answered) return;
             rememberPage(path, page);
             const next: State = { path, page, held: true };
             stored = new Promise((drawn) => draw(next, mine, () => (landing(), drawn(next))));

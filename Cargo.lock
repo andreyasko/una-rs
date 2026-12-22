@@ -4715,6 +4715,7 @@ dependencies = [
  "una-kernel",
  "una-layout",
  "una-search",
+ "una-social",
  "una-testkit",
  "utoipa",
  "utoipa-axum",

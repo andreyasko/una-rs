@@ -37,6 +37,7 @@ pub fn platform_modules() -> Vec<Arc<dyn Module>> {
 /// `default-features = false` on `una-server` and enabling only the features
 /// it wants, or filter them declaratively with [`ModuleSet`].
 pub fn standard_modules() -> Vec<Arc<dyn Module>> {
+    #[allow(unused_mut, reason = "without any feature nothing is added")]
     let mut modules = platform_modules();
     #[cfg(feature = "groups")]
     modules.push(Arc::new(una_groups::GroupsModule));

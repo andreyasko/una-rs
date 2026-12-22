@@ -17,8 +17,9 @@ before, and by reading the commits between them.
 
 - New: lists searched in place. `listDiscussions`, `listPosts`, `listAlbums`
   and the photo, video and file lists take `q` (2 to 200 characters, `422
-  invalid_input` otherwise; the last word matches as the start of one), with
-  their other filters and orders, and no discussion is pinned first. A resolved
+  invalid_input` otherwise; the last word matches as the start of one, one
+  left out with `-` as a whole word), with their other filters and orders, and
+  no discussion is pinned first. A resolved
   page's `?q=` reaches the lists that say so (`ResolvedBlock.searchable`, always
   sent); it is no param of a saved view or a tab.
 - Changed: a resolved page's `discussions.list` beside its categories is

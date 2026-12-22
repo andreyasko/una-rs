@@ -954,6 +954,17 @@ export async function transitionChecks(ctx) {
             })()`);
             // Three in the category, the first alone with its word, typed in three parts.
             const word = 'lighthouse';
+            /** Has the page's next answers come `ms` later, each changed by `change` (its source), until the tab loads again. */
+            const answers = (change, ms) => js(`(() => {
+                const was = window.fetch;
+                window.fetch = async (...a) => {
+                    const answer = await was(...a);
+                    if (!String(a[0]?.url ?? a[0]).includes('/layout/resolve')) return answer;
+                    await new Promise((r) => setTimeout(r, ${ms}));
+                    return new Response(JSON.stringify((${change})(await answer.json())), { headers: { 'content-type': 'application/json' } });
+                };
+            })()`);
+            const slowly = (ms) => answers('(page) => page', ms);
             const found = [];
             for (const title of ['A lighthouse to search for', 'Another in the category', 'One more in the category'])
                 found.push(await api('POST', '/discussions', { title, body_html: '<p>Its body.</p>', category_id: picked }, me.token));
@@ -1010,11 +1021,83 @@ export async function transitionChecks(ctx) {
             // Words typed as the page is left go nowhere: the next page's address has none.
             await erase();
             await send('Input.insertText', { text: 'kept' });
+            // Its answer comes after the typing rested, so the list left is still shown when it does.
+            await slowly(700);
             await js(`document.querySelector('.rail a[href="/posts"]').click()`);
             await until(`location.pathname === '/posts'`, 4000);
-            await sleep(900);
+            await sleep(1500);
             const leftFor = await js(`location.pathname + location.search`);
             check(S, 'a field an address opened stays while its words are erased and typed again, and words typed as the page is left are not put in the next address', emptied.focused && emptied.value === '' && emptied.q === null && typedAgain && leftFor === '/posts', { emptied, typedAgain, leftFor });
+            // Back from an item, the list is as it was searched.
+            await ready(`/discussions?q=${word}`, '.discussion-row');
+            await js(`document.querySelector('.discussion-row a[href^="/discussions/"]').click()`);
+            await until(`/^\\/discussions\\/\\d+$/.test(location.pathname) && !document.querySelector('.discussion-row')`, 8000);
+            const onItem = await js(`location.pathname + location.search`);
+            await js(`history.back()`);
+            await until(`location.pathname === '/discussions' && document.querySelector('.discussion-row')`, 8000);
+            await sleep(400);
+            const back = await searchedList();
+            check(S, 'Back from an item found by a search shows the list searched, its words in the field', onItem === `/discussions/${found[0].id}` && back.q === word && back.value === word && back.titles.length === 1, { onItem, back });
+            // The field is its button's height, at rest, scrolled and compact, in the button's place.
+            const sizes = () => js(`(() => {
+                const tall = (el) => Math.round(el.getBoundingClientRect().height);
+                const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
+                return { field: tall(${field}), primary: tall(document.querySelector('.page-head-actions .button.primary')), sm: tok('--control-sm'), xs: tok('--control-xs'), head: tall(document.querySelector('[data-ui="page-header"] .page-head-row')) };
+            })()`);
+            await ready('/discussions', '.discussion-row');
+            const without = await js(`Math.round(document.querySelector('[data-ui="page-header"] .page-head-row').getBoundingClientRect().height)`);
+            await clickOn('[data-ui="page-header-search"]');
+            await until(`document.activeElement === ${field}`, 4000);
+            await sleep(400);
+            const resting = await sizes();
+            await js(`(document.documentElement.dataset.density = 'compact', 1)`);
+            await sleep(500);
+            const dense = await sizes();
+            await js(`(delete document.documentElement.dataset.density, 1)`);
+            await wheel(500);
+            await sleep(500);
+            const scrolled = { ...(await sizes()), compact: await js(`document.querySelector('[data-ui="page-header"]').hasAttribute('data-compact')`), focused: await js(`document.activeElement === ${field}`) };
+            check(
+                S,
+                "the search field is as tall as the header's buttons, at rest, in compact density and scrolled, and opening it leaves the header as tall",
+                resting.field === resting.sm && resting.primary === resting.sm && resting.head === without && dense.field === dense.sm && dense.sm < resting.sm && scrolled.compact && scrolled.field === scrolled.xs && scrolled.primary === scrolled.xs && scrolled.focused,
+                { without, resting, dense, scrolled },
+            );
+            // A section whose submenu is off, but for a link to another site: the page stays while its list is searched,
+            // however long the answer takes, and the words aren't given to that site.
+            await ready('/about', '.rail a[href="/files"]');
+            await answers(`(page) => { if (page.uri === '/files' && page.header) page.header.tabs = [{ ...page.header.tabs[0], id: 'away', target: { type: 'url', href: 'https://help.example.com/guide' } }]; return page; }`, 600);
+            await js(`document.querySelector('.rail a[href="/files"]').click()`);
+            await until(`location.pathname === '/files' && document.querySelector('[data-ui="page-header-search"]') && document.querySelector('[href^="https://help.example.com"]')`, 8000);
+            await clickOn('[data-ui="page-header-search"]');
+            await until(`document.activeElement === ${field}`, 4000);
+            await js(`window.__field = ${field}`);
+            await send('Input.insertText', { text: 'zzqx' });
+            await until(`location.search === '?q=zzqx'`, 4000);
+            await sleep(1300);
+            const alone1 = await js(`({ same: window.__field === ${field}, focused: document.activeElement === ${field}, found: !!document.querySelector('[data-ui="list-empty"][data-searched]'), away: document.querySelector('[href^="https://help.example.com"]')?.getAttribute('href') })`);
+            check(S, "a section with no tabs of its own stays while its list is searched, and a tab to another site isn't given the words", alone1.same && alone1.focused && alone1.found && alone1.away === 'https://help.example.com/guide', alone1);
+            // The groups' own box, on a page Studio put elsewhere: its words ask for no page, and the page stays.
+            await ready('/files', '.rail a[href="/albums"]');
+            await js(`(async () => {
+                const was = window.fetch;
+                window.__asked = 0;
+                window.fetch = async (...a) => {
+                    const url = String(a[0]?.url ?? a[0]);
+                    if (!url.includes('/layout/resolve') || !decodeURIComponent(url).includes('/albums')) return was(...a);
+                    window.__asked++;
+                    const page = await (await was(url.replace(encodeURIComponent('/albums'), encodeURIComponent('/groups')))).json();
+                    return new Response(JSON.stringify({ ...page, uri: '/albums', header: null }), { headers: { 'content-type': 'application/json' } });
+                };
+            })()`);
+            await js(`document.querySelector('.rail a[href="/albums"]').click()`);
+            const boxed = await until(`location.pathname === '/albums' && document.querySelector('[data-ui="group-search"]')`, 8000);
+            const askedBefore = await js(`(window.__box = document.querySelector('[data-ui="group-search"]'), window.__box?.focus(), window.__asked)`);
+            await send('Input.insertText', { text: 'zz' });
+            await until(`location.search.includes('q=zz')`, 4000);
+            await sleep(700);
+            const box = await js(`({ asked: window.__asked, same: window.__box === document.querySelector('[data-ui="group-search"]'), focused: document.activeElement === window.__box, at: location.pathname + location.search })`);
+            check(S, "the groups' own search box on another page asks for no page again and stays as it is typed in", !!boxed && box.asked === askedBefore && box.same && box.focused && box.at === '/albums?q=zz', { boxed, askedBefore, box });
             await ready('/groups', '[data-ui="page-header-search"]');
             const linked = await js(`${ui('page-header-search')}.getAttribute('href')`);
             check(S, "a shared address opens the list searched, its words in the field, and a list that can't be searched keeps the link to the search page", shared.value === word && !shared.focused && shared.titles.length === whole.titles.length && linked?.startsWith('/search?kind='), { shared, linked });
@@ -1200,7 +1283,7 @@ export async function transitionChecks(ctx) {
             // Its own path each run: a removed tab's page stays, so a second run's would be taken.
             const stamp = Date.now().toString(36);
             const path = `/discussions/best-${stamp}`;
-            const tab = `[data-ui="page-tab"][href="${path}"]`;
+            let tab = `[data-ui="page-tab"][href="${path}"]`;
             // What a guest is served as HTML, read once before so a stale copy would show.
             const guestHtml = () => fetch(API.replace(/\/api\/v1$/, '') + '/discussions', { headers: { accept: 'text/html' } }).then((r) => r.text());
             await guestHtml();
@@ -1240,7 +1323,14 @@ export async function transitionChecks(ctx) {
             const firstMenu = await js(`[...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent.trim()).join('|')`);
             await key('Escape');
             await until(`!document.querySelector('[role="menuitem"]')`, 4000);
-            // Renamed from its menu, the tab and the guests' HTML say the new name, and focus stays on it.
+            // Renamed from its menu while the list is searched (its link has the words then), the tab and the guests' HTML
+            // say the new name, and focus stays on it.
+            const asIs = tab;
+            await clickOn('[data-ui="page-header-search"]');
+            await until(`document.activeElement?.dataset.ui === 'list-search-field'`, 4000);
+            await send('Input.insertText', { text: 'discussion' });
+            tab = `[data-ui="page-tab"][href="${path}?q=discussion"]`;
+            await until(`document.querySelector('${tab}')`, 8000);
             const tabMenu = await menuOf();
             await pick('/Rename/');
             await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
@@ -1251,6 +1341,9 @@ export async function transitionChecks(ctx) {
             const renamed = await until(`document.querySelector('${tab}')?.textContent === 'Top ${stamp}' && document.activeElement === document.querySelector('${tab}')`, 10000);
             const renamedForGuests = (await guestHtml()).includes(`Top ${stamp}`);
             check(S, 'an admin renames a tab for everyone from its menu, focus kept on it, the first tab offering no Remove', /Rename/.test(firstMenu || '') && !/Remove/.test(firstMenu || '') && /Remove/.test(tabMenu || '') && !!renamed && renamedForGuests, { firstMenu, tabMenu, renamed, renamedForGuests, text: await js(`document.querySelector('${tab}')?.textContent`), focused: await js(`document.activeElement?.outerHTML.slice(0, 120)`) });
+            await js(`document.querySelector('[data-ui="list-search-clear"]').click()`);
+            tab = asIs;
+            await until(`document.querySelector('${tab}')`, 8000);
             await menuOf();
             await pick('/Remove/');
             await until(`document.querySelector('[data-ui="list-views-dialog-confirm"]:not([disabled])')`, 8000);

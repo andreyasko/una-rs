@@ -498,7 +498,7 @@ export function SectionTab(props: { views: Views; path: string; name: string; fi
             notify({ kind: 'success', title: t(d.kind === 'rename' ? 'web.lists.tab.updated' : 'web.lists.tab.removed') });
             // The page again, with its tabs as they are now; focus on the renamed tab, or on Display.
             props.views.refresh(() => {
-                const to = d.kind === 'rename' ? document.querySelector<HTMLElement>(`[data-ui="page-tab"][href="${CSS.escape(path)}"]`) : null;
+                const to = d.kind === 'rename' ? document.querySelector<HTMLElement>(`[data-ui="page-tab"][href="${CSS.escape(props.views.keep(path))}"]`) : null;
                 (to ?? displayButton())?.focus();
             });
         } catch (e) {

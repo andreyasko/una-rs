@@ -666,7 +666,9 @@ export async function transitionChecks(ctx) {
                 name: b.getAttribute('aria-label'),
                 count: b.querySelector('[data-ui="list-display-count"]')?.textContent ?? null,
                 fill: look.backgroundColor,
+                ink: look.color,
                 edge: look.borderTopColor,
+                tabs: ['.u-tab:not([aria-current])', '.u-tab[aria-current="page"]'].map((s) => getComputedStyle(document.querySelector('[data-ui="page-header-tabs"] ' + s))).map((t) => [t.backgroundColor, t.color]),
                 box: [r.x, r.y, r.width, r.height].map(Math.round),
                 facets: [...document.querySelectorAll('[data-ui="list-display"] .list-views-facet')].map((f) => f.dataset.name),
             };
@@ -674,6 +676,8 @@ export async function transitionChecks(ctx) {
         const atRest = await displayButton();
         await clickOn('[data-ui="list-display-trigger"]');
         await until(`document.querySelector('${choice('sort', 'recent')}')`, 8000);
+        await sleep(300);
+        const opened = await displayButton();
         await clickOn(choice('sort', 'recent'));
         const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${choice('sort', 'recent')}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]') && !document.querySelector('[data-ui="list-views-changes"]')`, 8000);
         await sleep(450);
@@ -683,10 +687,11 @@ export async function transitionChecks(ctx) {
         check(S, 'Display puts the order in the address, marks it and offers Reset at the menu\'s foot, nothing under the tabs, the list redrawn in place: no transition, the tabs the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
         check(
             S,
-            'the one menu holds the order and the filters; its button is bordered at rest, and with an option changed is on, counts it on its corner and in its name, and stays where it was, as large',
-            atRest.count === null && atRest.name === 'Display' && atRest.edge !== clearEdge && atRest.fill === clearEdge && on.count === '1' && on.name === 'Display, 1 option changed' && on.fill !== atRest.fill && on.edge !== atRest.edge &&
+            'the one menu holds the order and the filters; its button is filled as a resting tab with no edge, open or with an option changed it has the chosen tab\'s look, and it counts the change on its corner and in its name, and stays where it was, as large',
+            atRest.count === null && atRest.name === 'Display' && [atRest, opened, on].every((b) => b.edge === clearEdge) && atRest.fill !== clearEdge && [atRest.fill, atRest.ink].join() === atRest.tabs[0].join() && opened.count === null && on.count === '1' && on.name === 'Display, 1 option changed' &&
+                [opened, on].every((b) => b.fill !== atRest.fill && [b.fill, b.ink].join() === b.tabs[1].join()) &&
                 on.box.join() === atRest.box.join() && on.facets.join() === 'sort,category,filter,period',
-            { atRest, on },
+            { atRest, opened, on },
         );
         // Where the menu is taller than its room (a phone, many categories) it scrolls, and its foot stays in sight.
         const foot = await js(`(() => {

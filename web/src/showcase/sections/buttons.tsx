@@ -73,7 +73,7 @@ function VariantsDemo(): JSX.Element {
                     12
                 </button>
                 <span data-changed="">
-                    <button type="button" class="button bordered icon small" aria-label="Display, 2 options changed">
+                    <button type="button" class="button icon small list-views-menu" aria-label="Display, 2 options changed">
                         <SearchIcon />
                         <span class="u-corner-count" aria-hidden="true">2</span>
                     </button>

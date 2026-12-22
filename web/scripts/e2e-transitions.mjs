@@ -934,13 +934,16 @@ export async function transitionChecks(ctx) {
                 })()`,
             });
             await send('Network.emulateNetworkConditions', { offline: false, latency: 120, downloadThroughput: -1, uploadThroughput: -1 });
+            // Slow enough that a page cleared before its next one can be drawn shows as frames without the rows.
+            await send('Emulation.setCPUThrottlingRate', { rate: 4 });
             await send('Page.reload');
             for (let i = 0; i < 60; i++) {
                 await mouse(x + (i % 2), y);
                 await sleep(25);
             }
             await until(`document.documentElement.dataset.ready !== undefined`, 8000);
-            await sleep(900);
+            await sleep(1500);
+            await send('Emulation.setCPUThrottlingRate', { rate: 1 });
             await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
             await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: watch.identifier });
             return js(`(() => { const w = window.__stays; return { frames: w.lit.length, drawn: w.drawn.size, gone: w.gone, end: w.lit.at(-1), dips: w.lit.filter((o, i) => i && o < w.lit[i - 1] - 0.01).length }; })()`);
@@ -948,8 +951,8 @@ export async function transitionChecks(ctx) {
         const stayed = { categories: await stays('.categories-nav a'), tabs: await stays('.page-head-tabs a') };
         check(
             S,
-            'a page reloaded under the pointer lights the row there once: it stays lit as the app takes over, with no frame without the rows',
-            Object.values(stayed).every((s) => s.end === 1 && s.dips === 0 && s.gone === 0),
+            'a page reloaded under the pointer lights the row there once: it stays lit as the app takes over, the rows drawn once more and no frame without them',
+            Object.values(stayed).every((s) => s.end === 1 && s.dips === 0 && s.gone === 0 && s.drawn === 2),
             stayed,
         );
         await mouse(700, 2);
@@ -977,7 +980,7 @@ export async function transitionChecks(ctx) {
             const was = rows().findIndex((r) => r.getAttribute('aria-current') === 'page');
             const to = was === 1 ? 2 : 1;
             const target = rows()[to];
-            const icons = [...nav.querySelectorAll('svg')];
+            const icons = [...nav.querySelectorAll('svg > *')];
             const alpha = (c) => (c.startsWith('rgb(') ? 1 : parseFloat(c.split(/[,/ ]+/).at(-1)));
             const left = [];
             let looking = was >= 0;

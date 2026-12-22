@@ -460,7 +460,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 :where(.u-tabs, .u-menu, .ui-menu, .more-list, .settings-list, .switcher-body, .settings-nav) { position: relative; isolation: isolate; }
 [data-glider]::before {
     content: ''; position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none;
-    width: var(--glider-w, 0); height: var(--glider-h, 0); border-radius: var(--glider-r, 0);
+    width: var(--glider-w, 0); max-width: 100%; height: var(--glider-h, 0); border-radius: var(--glider-r, 0);
     background: var(--glider-fill, var(--row-hover)); opacity: 0; translate: var(--glider-x, 0) var(--glider-y, 0);
     transition: opacity 120ms ease, background 120ms ease, scale var(--dur-fast) ease-out,
         translate 150ms cubic-bezier(0.22, 1, 0.36, 1), width 150ms cubic-bezier(0.22, 1, 0.36, 1), height 150ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 150ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -472,6 +472,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 [data-glider][data-snap]::before { transition: opacity 120ms ease; }
 /* A list drawn under the pointer is lit as the one it replaces was: nothing in it fades again. */
 [data-snap='all']::before, [data-snap='all'] * { transition: none !important; }
+/* One that changed size (the sidebar folds, a header turns compact) keeps it on the row; the rows move as they do. */
+[data-glider][data-snap='plate']::before { transition: none; }
 .u-tabs { --glider-fill: var(--chip-rest); --glider-press: var(--chip-rest); }
 .u-tabs[data-variant='underline'] { --glider-fill: transparent; --glider-press: transparent; }
 

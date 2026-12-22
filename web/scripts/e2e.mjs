@@ -1091,8 +1091,33 @@ if (process.env.E2E_ONLY === 'smoke') {
         check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
         await clickOn('[data-ui="studio-switcher-trigger"]');
         await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
+        // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
+        // hover fill of its own.
+        const highlit = async (rows) => {
+            const out = [];
+            for (const n of [1, 2]) {
+                const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+                await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+                await sleep(350);
+                out.push(
+                    await js(`(() => {
+                        const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
+                        const host = row?.closest('[data-glider="on"]');
+                        if (!host) return null;
+                        const s = getComputedStyle(host, '::before');
+                        const [h, r] = [host.getBoundingClientRect(), row.getBoundingClientRect()];
+                        const [dx, dy = 0] = s.translate.split(' ').map(parseFloat);
+                        return { lit: s.opacity, own: getComputedStyle(row).backgroundColor, off: Math.round(Math.abs(h.x + host.clientLeft - host.scrollLeft + dx - r.x) + Math.abs(h.y + host.clientTop - host.scrollTop + dy - r.y) + Math.abs(parseFloat(s.width) - r.width)) };
+                    })()`),
+                );
+            }
+            return out;
+        };
+        const menus = { switcher: await highlit('.switcher-item') };
         await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
         await until(`${ui('settings-form')}`, 8000);
+        menus.settings = await highlit('.settings-groups a');
+        check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
         await clickOn('[role="tab"][data-value="revisions"]');
         const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
         check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);

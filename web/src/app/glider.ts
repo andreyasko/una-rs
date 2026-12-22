@@ -13,7 +13,7 @@
 const HOSTS = '.u-tabs, .u-menu, .more-list, .ui-menu, .settings-list, .switcher-body, .settings-nav';
 const ROWS = '.u-tab, .u-menu-row, .ui-menu-item, .nav-item, .settings-link, .switcher-home, .switcher-item, .settings-groups a';
 /** Rows with a fill of their own, or none to give: the highlight leaves them. */
-const APART = "[aria-current='page'], [aria-selected='true'], [data-selected], [data-current], [disabled], [aria-disabled='true']";
+const APART = "[aria-current='page'], [aria-selected='true'], [data-selected], [data-current], [data-no-glider], [disabled], [aria-disabled='true']";
 /** How long a list drawn under the pointer stays without transitions: until the browser says what is hovered. */
 const STILL_MS = 300;
 
@@ -43,8 +43,11 @@ function hide() {
     lost = false;
 }
 
-/** Lights `r`; `still` puts it there with no fade and no slide, for a row drawn where a lit one was. */
-function light(r: HTMLElement, byKeys = false, still = false) {
+/**
+ * Lights `r`. `still` puts the highlight there with no fade and no slide: `all` for a row drawn where a lit one was,
+ * whose own colours don't fade in again either, `plate` for a list that changed size, whose rows move as they do.
+ */
+function light(r: HTMLElement, byKeys = false, still?: 'all' | 'plate') {
     keys = byKeys;
     if (r === row && !still) return;
     const h = r.closest<HTMLElement>(HOSTS)!;
@@ -64,7 +67,7 @@ function light(r: HTMLElement, byKeys = false, still = false) {
     const put = (name: string, value: number) => h.style.setProperty(`--glider-${name}`, `${value}px`);
     // The first row it lights fades in where it is, later ones slide to theirs; one still fading out slides on.
     const first = !lit && getComputedStyle(h, '::before').opacity === '0';
-    if (still) h.dataset.snap = 'all';
+    if (still) h.dataset.snap = still;
     else if (first) h.dataset.snap = '';
     else h.removeAttribute('data-snap');
     put('x', (box.left + box.width / 2 - list.left) / zoom - w / 2 - h.clientLeft + h.scrollLeft);
@@ -73,7 +76,7 @@ function light(r: HTMLElement, byKeys = false, still = false) {
     put('h', t);
     h.style.setProperty('--glider-r', look.borderRadius);
     h.dataset.glider = r.hasAttribute('data-destructive') ? 'danger' : 'on';
-    if (still) setTimeout(() => h.dataset.snap === 'all' && h.removeAttribute('data-snap'), STILL_MS);
+    if (still === 'all') setTimeout(() => h.dataset.snap === 'all' && h.removeAttribute('data-snap'), STILL_MS);
     if (h !== host) {
         resized.disconnect();
         resized.observe(h);
@@ -87,11 +90,11 @@ function light(r: HTMLElement, byKeys = false, still = false) {
 /** The row drawn where the pointer is, lit at once. */
 function renew() {
     const r = at && rowOf(document.elementFromPoint(...at));
-    if (r) light(r, false, true);
+    if (r) light(r, false, 'all');
 }
 
 // The list changed size under it (the sidebar folds, a header turns compact).
-const resized = new ResizeObserver(() => row?.isConnected && host && sizeOf(host) !== size && light(row, keys, true));
+const resized = new ResizeObserver(() => row?.isConnected && host && sizeOf(host) !== size && light(row, keys, 'plate'));
 
 /** Starts it, once. */
 export function glide() {
@@ -105,7 +108,7 @@ export function glide() {
     if (under) {
         const b = under.getBoundingClientRect();
         at = [b.left + b.width / 2, b.top + b.height / 2];
-        light(under, false, true);
+        light(under, false, 'all');
     }
 
     const on = { capture: true, passive: true };

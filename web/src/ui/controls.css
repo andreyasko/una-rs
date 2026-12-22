@@ -127,6 +127,15 @@
 @media (hover: hover) { .button.bordered:hover { background: var(--tint); } }
 .button.bordered:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
 .button.bordered:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); }
+.button.bordered:is([aria-expanded='true'], [data-open]), .button.bordered:is([aria-expanded='true'], [data-open]):hover { background: var(--accent-soft); color: var(--accent-strong); }
+/* A menu's button whose options differ from what it opens on (Display of a list): on, as a pressed toggle, while its
+ * state stays its popup's (aria-expanded); how many differ is on its corner. */
+[data-changed] > .button.bordered, [data-changed] > .button.bordered:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+.u-corner-count {
+    position: absolute; inset-block-start: -6px; inset-inline-end: -6px; display: grid; place-items: center;
+    min-inline-size: 18px; block-size: 18px; padding: 0 5px; border-radius: var(--radius-full);
+    background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+}
 .button.link {
     block-size: auto; padding: 0; border: 0; background: none; color: var(--accent-strong); font-size: inherit; font-weight: 500;
     text-align: start; white-space: normal;

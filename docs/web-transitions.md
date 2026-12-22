@@ -306,7 +306,7 @@ never does.
   others in place and the scroll doesn't move: a transition would freeze
   the list the reader is scrolling.
 - **A list's filters in the address: none** (`data-vt-skip`). A list's
-  categories, Filter and Display (`?category=`, `?sort=`, every module's
+  categories and Display (`?category=`, `?sort=`, every module's
   list, docs/list-navigation.md)
   change what the list beside them shows, not where the reader is: the
   page and its menus stay the same elements, the chosen chip or row is

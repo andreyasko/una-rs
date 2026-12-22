@@ -72,6 +72,12 @@ function VariantsDemo(): JSX.Element {
                     <SearchIcon />
                     12
                 </button>
+                <span data-changed="">
+                    <button type="button" class="button bordered icon small" aria-label="Display, 2 options changed">
+                        <SearchIcon />
+                        <span class="u-corner-count" aria-hidden="true">2</span>
+                    </button>
+                </span>
                 <button type="button" class="button" disabled>Disabled</button>
                 <button type="button" class="button primary" aria-disabled="true">Busy (aria-disabled)</button>
             </div>

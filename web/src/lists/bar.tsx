@@ -1,6 +1,6 @@
 /**
- * A list's own views bar: Filter and Display at the end of a row of their own, where the page's header doesn't show
- * them (`hosted`; a page without a section). A side column's list has none, and a kind without views neither.
+ * A list's own views bar: Display at the end of a row of its own, where the page's header doesn't show
+ * it (`hosted`; a page without a section). A side column's list has none, and a kind without views neither.
  */
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';

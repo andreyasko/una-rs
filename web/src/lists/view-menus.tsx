@@ -1,6 +1,6 @@
 /**
- * The Filter and Display menus of a list's views (`views.tsx`), loaded when one is first pressed: each a popover of
- * its facets, every facet a row of chips. A chip shows the list with that value at once; the popover stays open, so
+ * The Display menu of a list's views (`views.tsx`), loaded when it is first pressed: a popover of the list's facets (its
+ * order, then its filters), every facet a row of chips. A chip shows the list with that value at once; the popover stays open, so
  * several can be changed in a row. While the list shows more than its view's own, the menu's foot resets it and keeps
  * it: as the member's own view it is, as the section's tab for everyone (an admin), or as a new view.
  */
@@ -70,11 +70,10 @@ function Chips(props: { views: Views; facet: Facet }): JSX.Element {
     );
 }
 
-export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
-    const facets = () => (props.which === 'filter' ? props.views.filters() : props.views.displays());
+/** `title` names the menu, `label` its button, which says how many options differ too. */
+export function ViewMenu(props: { views: Views; title: string; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
     let close = () => {};
     const [saving, setSaving] = createSignal(false);
-    const trigger = () => document.querySelector<HTMLElement>(`[data-ui="list-${props.which}-trigger"]`);
     const act = (then: () => void) => {
         close();
         then();
@@ -82,18 +81,18 @@ export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; lab
     return (
         <>
             <Popover
-                title={props.label}
+                title={props.title}
                 label={props.label}
-                tip={props.label}
-                triggerClass={`button ${props.size} ghost icon list-views-menu`}
-                ui={`list-${props.which}`}
+                tip={props.title}
+                triggerClass={`button ${props.size} bordered icon list-views-menu`}
+                ui="list-display"
                 wide
                 openOnMount
                 trigger={props.face}
                 api={(a) => (close = a.close)}
             >
                 <div class="list-views-panel">
-                    <For each={facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
+                    <For each={props.views.facets()}>{(f) => <Chips views={props.views} facet={f} />}</For>
                 </div>
                 <Show when={props.views.changed().length}>
                     <div class="list-views-foot" role="group" aria-label={t('web.lists.changes')} data-ui="list-views-foot">
@@ -121,10 +120,13 @@ export function ViewMenu(props: { views: Views; which: 'filter' | 'display'; lab
                 </Show>
             </Popover>
             {/* Beside the popover, not in it: closing the menu would take the dialog with it. */}
-            <SaveDialog views={props.views} open={saving()} onClose={() => setSaving(false)} finalFocus={trigger} />
+            <SaveDialog views={props.views} open={saving()} onClose={() => setSaving(false)} finalFocus={displayButton} />
         </>
     );
 }
+
+/** Display's button: where focus goes when what had it is gone. */
+const displayButton = () => document.querySelector<HTMLElement>('[data-ui="list-display-trigger"]');
 
 /** Words for a write that didn't go. */
 const failedWrite = (e: unknown) => notify({ kind: 'error', title: problemText(e) });
@@ -356,7 +358,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
      */
     const focusAfter = (id: string | null) =>
         setTimeout(() => {
-            const to = id ? document.querySelector<HTMLElement>(`[data-saved-view="${CSS.escape(id)}"]`) : document.querySelector<HTMLElement>('[data-ui="list-filter-trigger"]');
+            const to = id ? document.querySelector<HTMLElement>(`[data-saved-view="${CSS.escape(id)}"]`) : displayButton();
             to?.focus();
         }, 0);
     const confirm = async () => {
@@ -486,7 +488,7 @@ export function SectionTab(props: { views: Views; path: string; name: string; fi
             // The page again, with its tabs as they are now; focus on the renamed tab, or on Filter.
             props.views.refresh(() => {
                 const to = d.kind === 'rename' ? document.querySelector<HTMLElement>(`[data-ui="page-tab"][href="${CSS.escape(path)}"]`) : null;
-                (to ?? document.querySelector<HTMLElement>('[data-ui="list-filter-trigger"]'))?.focus();
+                (to ?? displayButton())?.focus();
             });
         } catch (e) {
             failedWrite(e);

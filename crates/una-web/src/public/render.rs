@@ -258,7 +258,7 @@ pub(crate) struct PageHeaderView {
     pub(crate) tabs_size: String,
     pub(crate) actions: Vec<HeaderActionView>,
     pub(crate) search_scope: Option<String>,
-    /// The page's list shows as views: Filter and Display end the tabs' row
+    /// The page's list shows as views: Display ends the tabs' row
     /// (`hosted_list`, as web/src/lists/views.tsx).
     pub(crate) views: bool,
 }

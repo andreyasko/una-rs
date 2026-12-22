@@ -26,7 +26,7 @@ export type Block = {
     endpoint?: string | null;
     /** Where a facet's links go: the page it's on when that shows its list, else the list's own page. */
     target?: string | null;
-    /** The params the page's address sets on it (`sort`, `category`): what the list's Filter and Display offer. */
+    /** The params the page's address sets on it (`sort`, `category`): what the list's Display menu offers. */
     address?: string[];
     /** What the page's own view sets of `address`, and the section's views of the list (lists/views.tsx). */
     preset?: Record<string, unknown>;

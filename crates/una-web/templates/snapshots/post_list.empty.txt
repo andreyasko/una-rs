@@ -3,10 +3,7 @@
     "Posts"
   <div class="list-views-bar" data-ui="list-views-bar">
     <div class="list-views-tools" data-ui="list-views-tools">
-      <button aria-haspopup="dialog" aria-label="Filter" class="button ghost icon list-views-menu small" data-ui="list-filter-trigger" title="Filter" type="button">
-        <svg aria-hidden="true" class="icon" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18">
-          <path d="M3 6h18M7 12h10M10 18h4">
-      <button aria-haspopup="dialog" aria-label="Display" class="button ghost icon list-views-menu small" data-ui="list-display-trigger" title="Display" type="button">
+      <button aria-haspopup="dialog" aria-label="Display" class="bordered button icon list-views-menu small" data-ui="list-display-trigger" title="Display" type="button">
         <svg aria-hidden="true" class="icon" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18">
           <path d="M20 7h-9M14 17H5">
           <circle cx="17" cy="17" r="3">

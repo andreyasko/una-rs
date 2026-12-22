@@ -738,7 +738,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         (header()?.actions ?? []).some((a) => a.target.type === 'route' && a.target.path === '/groups/new');
     // The section's tabs in the header stand for a block's own (the group browser's All and Yours).
     const hasHeaderTabs = () => (header()?.tabs?.length ?? 0) > 0;
-    // The page's list that shows as views (lists/views.tsx): the header draws its Filter and Display and its changes.
+    // The page's list that shows as views (lists/views.tsx): the header draws its Display menu.
     // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
     const hostedBlock = blocksOf(props.page, false).find((b) => hasViews(asViews(b)));
     const viewsList = () => (hostedBlock ? asViews(newest(hostedBlock)) : undefined);

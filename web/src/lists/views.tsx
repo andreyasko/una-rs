@@ -1,8 +1,8 @@
 /**
- * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, and the Filter and Display menus
- * at the end of their row change the one shown. What a view shows beyond its own is shown in those menus, chosen, with
- * Reset and the ways to keep it at their foot; nothing is drawn under the tabs. A "+" after the tabs saves what the
- * list shows as a new view. The address holds every change, so a link, Back and a reload show the same list.
+ * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, and the Display menu at the
+ * end of their row changes the one shown: its order and its filters. What a view shows beyond its own is counted on the
+ * menu's button and chosen in the menu, with Reset and the ways to keep it at its foot; nothing is drawn under the tabs.
+ * A "+" after the tabs saves what the list shows as a new view. The address holds every change, so a link, Back and a reload show the same list.
  *
  * What a list offers is its kind's (`FACETS`); what the address may set is the block's (`address`), what the page's
  * own view sets is `preset`, and the section's views are `views`. A change that lands on one of them is that view, at
@@ -38,7 +38,7 @@ export type Facet = {
 const words = (prefix: string, values: readonly string[], members = false): Choice[] => values.map((value) => ({ value, label: t(`${prefix}.${value}`), members }));
 
 type Category = { id: string; name: string; parent_id?: string | null };
-/** A module's categories, read once a page asks: what Filter offers. */
+/** A module's categories, read once a page asks: what Display offers. */
 const categories = new Map<string, () => Choice[] | undefined>();
 function categoriesOf(module: string): () => Choice[] | undefined {
     let read = categories.get(module);
@@ -72,9 +72,10 @@ const featured = (): Facet => ({
 const posted = (): Facet => ({ name: 'period', where: 'filter', label: t('web.lists.filter.posted'), any: t('web.lists.filter.posted.any'), choices: () => words('web.lists.period', ['day', 'week', 'month', 'year']) });
 const order = (kind: string): Facet => ({ name: 'sort', where: 'display', label: t('web.lists.order'), choices: () => words('web.lists.sort', ORDERS[kind] ?? []) });
 
-/** What each kind of list may be filtered and shown by, in the order the menus offer them. */
+/** What each kind of list may be filtered and shown by, in the order the menu offers them: the order first, in the same place for every kind. */
 const FACETS: Record<string, () => Facet[]> = {
     'discussions.list': () => [
+        order('discussions.list'),
         category('discussions'),
         {
             name: 'filter',
@@ -84,13 +85,12 @@ const FACETS: Record<string, () => Facet[]> = {
             choices: () => [...words('web.lists.filter.value', ['unreplied', 'unresolved', 'resolved']), ...words('web.lists.filter.value', ['subscribed', 'partaken', 'unread'], true)],
         },
         posted(),
-        order('discussions.list'),
     ],
-    'posts.list': () => [category('posts'), featured(), posted(), order('posts.list')],
-    'photos.list': () => [featured(), posted(), order('photos.list')],
-    'videos.list': () => [featured(), posted(), order('videos.list')],
-    'files.list': () => [featured(), posted(), order('files.list')],
-    'albums.list': () => [featured(), posted(), order('albums.list')],
+    'posts.list': () => [order('posts.list'), category('posts'), featured(), posted()],
+    'photos.list': () => [order('photos.list'), featured(), posted()],
+    'videos.list': () => [order('videos.list'), featured(), posted()],
+    'files.list': () => [order('files.list'), featured(), posted()],
+    'albums.list': () => [order('albums.list'), featured(), posted()],
 };
 
 /** Whether a block's list shows as views: its kind has facets and the page's address may change it. */
@@ -231,13 +231,11 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     /** Whether the viewer may change the section's tabs for everyone (Studio's Structure), on a page that shows them. */
     const admin = () => !!submenu() && holds(me(), ['studio.structure']);
     const offered = (f: Facet) => (f.choices() ?? []).filter((c) => !c.members || signedIn());
-    const filters = () => facets().filter((f) => f.where === 'filter');
-    const displays = () => facets().filter((f) => f.where === 'display');
     /** Whether the viewer may keep views of their own (`layout.save_views`). */
     const mayKeep = () => signedIn() && holds(me(), ['layout.save_views']);
     /** Whether the viewer may save a view at all: one of their own, or a tab for everyone. */
     const maySave = () => mayKeep() || admin();
-    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, filters, displays, signedIn, mayKeep, maySave };
+    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
 
@@ -264,34 +262,38 @@ export const XIcon = () => (
     </svg>
 );
 
-/** A menu button: its icon alone, named on hover, until it is pressed and its menu's code is in. */
-function MenuButton(props: { views: Views; which: 'filter' | 'display'; size: 'small' | 'mini' }): JSX.Element {
-    const name = () => t(props.which === 'filter' ? 'web.lists.filter' : 'web.lists.display');
-    const face = () => (props.which === 'filter' ? <FilterIcon /> : <DisplayIcon />);
-    return (
-        <OnIntent
-            load={() => import('./view-menus')}
-            button={(on) => (
-                <button type="button" class={`button ${props.size} ghost icon list-views-menu`} aria-label={name()} title={name()} data-ui={`list-${props.which}-trigger`} aria-haspopup="dialog" {...on}>
-                    {face()}
-                </button>
-            )}
-        >
-            {(m) => <m.ViewMenu views={props.views} which={props.which} label={name()} face={face()} size={props.size} />}
-        </OnIntent>
-    );
-}
-
-/** Filter and Display, at the end of the views' row. */
+/**
+ * Display, at the end of the views' row: the one menu of what the list shows (its order and its filters). A bordered
+ * icon button; while the list shows more than its view's own it is on, with how many of the options differ on its corner.
+ */
 export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX.Element {
+    const size = () => props.size ?? 'small';
+    const count = () => props.views.changed().length;
+    const name = () => t('web.lists.display');
+    /** The button's name takes its content's place, so it says the count. */
+    const label = () => (count() ? t('web.lists.display.changed', { count: count() }) : name());
+    const face = () => (
+        <>
+            <DisplayIcon />
+            <Show when={count()}>
+                <span class="u-corner-count" aria-hidden="true" data-ui="list-display-count">
+                    {count()}
+                </span>
+            </Show>
+        </>
+    );
     return (
-        <div class="list-views-tools" data-ui="list-views-tools">
-            <Show when={props.views.filters().length}>
-                <MenuButton views={props.views} which="filter" size={props.size ?? 'small'} />
-            </Show>
-            <Show when={props.views.displays().length}>
-                <MenuButton views={props.views} which="display" size={props.size ?? 'small'} />
-            </Show>
+        <div class="list-views-tools" data-ui="list-views-tools" data-changed={count() ? '' : undefined}>
+            <OnIntent
+                load={() => import('./view-menus')}
+                button={(on) => (
+                    <button type="button" class={`button ${size()} bordered icon list-views-menu`} aria-label={label()} title={name()} data-ui="list-display-trigger" aria-haspopup="dialog" {...on}>
+                        {face()}
+                    </button>
+                )}
+            >
+                {(m) => <m.ViewMenu views={props.views} title={name()} label={label()} face={face()} size={size()} />}
+            </OnIntent>
         </div>
     );
 }

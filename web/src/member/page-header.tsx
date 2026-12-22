@@ -138,7 +138,7 @@ function toHeaderActions(header: Header): HeaderAction[] {
 }
 
 /**
- * `list`, the page's list that shows as views: its Filter and Display end the tabs' row. `up`, an item's way back,
+ * `list`, the page's list that shows as views: its Display menu ends the tabs' row. `up`, an item's way back,
  * stands in the title's place: the item's own title is its page's heading. `at`, the address the page is shown at,
  * where that isn't yet the browser's (member/page.tsx).
  */

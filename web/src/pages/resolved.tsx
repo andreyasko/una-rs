@@ -211,7 +211,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const width = () => resolveWidth(props.page.design, effectiveLayout());
     const fullMain = () => effectiveLayout() === 'single';
 
-    // The page's list that shows as views (lists/views.tsx): the header draws its Filter and Display and its changes.
+    // The page's list that shows as views (lists/views.tsx): the header draws its Display menu.
     // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
     const hostedOf = () => mainBlocks().find((b) => 'address' in b && hasViews({ kind: b.kind, address: b.address }));
     const viewsList = (): ViewsBlock | undefined => {

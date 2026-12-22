@@ -921,9 +921,9 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
-    // A section's list for a guest: Filter, and no "+" to save a view, which needs an account (layout.save_views).
+    // A section's list for a guest: Display, and no "+" to save a view, which needs an account (layout.save_views).
     await go('/discussions');
-    const listed = await until(`${ui('list-filter-trigger')}`, 10000);
+    const listed = await until(`${ui('list-display-trigger')}`, 10000);
     const noAdd = await js(`!${ui('list-views-add')}`);
     check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
 
@@ -1139,7 +1139,8 @@ if (process.env.E2E_ONLY === 'smoke') {
         await key('Escape');
         await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
         await clickOn('[role="tab"][data-value="types"]');
-        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')}`, 8000);
+        // Until the last tab's panel has gone, it is still above this one, and the button is measured where it won't be.
+        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')} && [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length === 1`, 8000);
         check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);
         await clickOn('[data-ui="type-new-draft"]');
         await until(`${ui('type-draft-dialog')}`, 5000);

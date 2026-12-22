@@ -657,6 +657,21 @@ export async function transitionChecks(ctx) {
         await ready('/discussions', '[data-ui="list-display-trigger"]');
         const choice = (name, value) => `.list-views-facet[data-name="${name}"] [data-ui="list-views-choice"][data-value="${value}"]`;
         await js(`window.__tabsNav = document.querySelector('[data-ui="page-header-tabs"]')`);
+        const clearEdge = 'rgba(0, 0, 0, 0)';
+        const displayButton = () => js(`(() => {
+            const b = document.querySelector('[data-ui="list-display-trigger"]');
+            const look = getComputedStyle(b);
+            const r = b.getBoundingClientRect();
+            return {
+                name: b.getAttribute('aria-label'),
+                count: b.querySelector('[data-ui="list-display-count"]')?.textContent ?? null,
+                fill: look.backgroundColor,
+                edge: look.borderTopColor,
+                box: [r.x, r.y, r.width, r.height].map(Math.round),
+                facets: [...document.querySelectorAll('[data-ui="list-display"] .list-views-facet')].map((f) => f.dataset.name),
+            };
+        })()`);
+        const atRest = await displayButton();
         await clickOn('[data-ui="list-display-trigger"]');
         await until(`document.querySelector('${choice('sort', 'recent')}')`, 8000);
         await clickOn(choice('sort', 'recent'));
@@ -664,19 +679,36 @@ export async function transitionChecks(ctx) {
         await sleep(450);
         const sorted = await records();
         const kept = await js(`document.querySelector('[data-ui="page-header-tabs"]') === window.__tabsNav`);
+        const on = await displayButton();
         check(S, 'Display puts the order in the address, marks it and offers Reset at the menu\'s foot, nothing under the tabs, the list redrawn in place: no transition, the tabs the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
+        check(
+            S,
+            'the one menu holds the order and the filters; its button is bordered at rest, and with an option changed is on, counts it on its corner and in its name, and stays where it was, as large',
+            atRest.count === null && atRest.name === 'Display' && atRest.edge !== clearEdge && atRest.fill === clearEdge && on.count === '1' && on.name === 'Display, 1 option changed' && on.fill !== atRest.fill && on.edge !== atRest.edge &&
+                on.box.join() === atRest.box.join() && on.facets.join() === 'sort,category,filter,period',
+            { atRest, on },
+        );
+        // Where the menu is taller than its room (a phone, many categories) it scrolls, and its foot stays in sight.
+        const foot = await js(`(() => {
+            const p = document.querySelector('[data-ui="list-display"]');
+            p.style.setProperty('max-block-size', '240px');
+            const f = p.querySelector('[data-ui="list-views-foot"]').getBoundingClientRect();
+            const box = p.getBoundingClientRect();
+            const out = { scrolls: p.scrollHeight > p.clientHeight, top: p.scrollTop, within: f.top > box.top && f.bottom <= box.bottom + 1 };
+            p.style.removeProperty('max-block-size');
+            return out;
+        })()`);
+        check(S, "a Display menu taller than its room scrolls with Reset and Save view in sight at its foot", foot.scrolls && foot.top === 0 && foot.within, foot);
         // A change that makes the list another tab's view is that tab, at its path, still in place.
         await clickOn(choice('sort', 'top'));
         await until(`location.search === '?sort=top'`, 8000);
-        await key('Escape');
-        await clickOn('[data-ui="list-filter-trigger"]');
-        await until(`document.querySelector('${choice('period', 'month')}')`, 8000);
+        // The same menu, still open, has the filters: Top and a month are two options, and the button says so on its corner.
         await js(`window.__vts.length = 0`);
         await clickOn(choice('period', 'month'));
-        const onPopular = await until(`location.pathname === '/discussions/popular' && location.search === '' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions/popular' && !document.querySelector('[data-ui="list-views-foot"]')`, 8000);
+        const onPopular = await until(`location.pathname === '/discussions/popular' && location.search === '' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions/popular' && !document.querySelector('[data-ui="list-views-foot"]') && !document.querySelector('[data-ui="list-display-count"]')`, 8000);
         await sleep(450);
         const moved = await records();
-        check(S, 'Top and Past month on All is Popular, at its path and its tab, with no change shown and no transition', onPopular && moved.length === 0, { onPopular, vts: moved.map((v) => v.vt) });
+        check(S, 'Top and Past month on All is Popular, at its path and its tab, with no change shown or counted and no transition', onPopular && moved.length === 0, { onPopular, vts: moved.map((v) => v.vt) });
         await key('Escape');
 
         // The section's header: its tabs crossfade, no sliding mark (/ui/tabs's lab). Scrolled down by the reader it stays
@@ -831,8 +863,8 @@ export async function transitionChecks(ctx) {
                 (cats.was < 0 || (cats.mid[cats.was] !== clear && cats.end[cats.was] === clear)),
             cats,
         );
-        // A category chosen from the menu is a filter of the list, shown in Filter alone: nothing under the tabs, the
-        // header as tall as before, no count on the button; in Filter it is chosen, with Reset and Save view at its foot.
+        // A category chosen from the menu is a filter of the list, shown in Display alone: nothing under the tabs, the
+        // header as tall as before, one more on the button's count; in the menu it is chosen, with Reset and Save view at its foot.
         // The "+" after the tabs saves a view too, and gives focus back when its dialog closes.
         await clickOn('.categories-nav .categories-item:first-of-type');
         await until(`!new URLSearchParams(location.search).has('category')`, 8000);
@@ -842,20 +874,20 @@ export async function transitionChecks(ctx) {
         const picked = await js(`(() => { const a = document.querySelectorAll('.categories-nav a.categories-item')[1]; a.click(); return new URL(a.href).searchParams.get('category'); })()`);
         const filteredBy = await until(`new URLSearchParams(location.search).get('category') === '${picked}'`, 8000);
         await sleep(500);
-        const quiet = await js(`({ row: !!document.querySelector('[data-ui="list-views-changes"]'), count: !!document.querySelector('[data-ui="list-filter-trigger"] .badge, .list-views-count') })`);
+        const quiet = await js(`({ row: !!document.querySelector('[data-ui="list-views-changes"]'), count: document.querySelector('[data-ui="list-display-count"]')?.textContent ?? null })`);
         const tallAfter = await headTall();
-        await clickOn('[data-ui="list-filter-trigger"]');
-        const inFilter = await until(`document.querySelector('${choice('category', picked)}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-filter"] [data-ui="list-views-reset"]') && document.querySelector('[data-ui="list-filter"] [data-ui="list-views-save"]')`, 8000);
+        await clickOn('[data-ui="list-display-trigger"]');
+        const inFilter = await until(`document.querySelector('${choice('category', picked)}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]') && document.querySelector('[data-ui="list-display"] [data-ui="list-views-save"]')`, 8000);
         await key('Escape');
-        await until(`!document.querySelector('[data-ui="list-filter"] [data-ui="list-views-reset"]')`, 4000);
+        await until(`!document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]')`, 4000);
         await clickOn('[data-ui="list-views-add"]');
         const addOpens = await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
         await key('Escape');
         const addBack = await until(`document.activeElement?.dataset.ui === 'list-views-add'`, 4000);
         check(
             S,
-            'a category chosen from the menu filters the list with nothing under the tabs, the header as tall, no count on Filter; Filter shows it chosen with Reset and Save view, and the "+" tab opens the save dialog and takes focus back',
-            !!filteredBy && !quiet.row && !quiet.count && tallAfter === tallBefore && !!inFilter && !!addOpens && !!addBack,
+            'a category chosen from the menu filters the list with nothing under the tabs, the header as tall, counted on Display; the menu shows it chosen with Reset and Save view, and the "+" tab opens the save dialog and takes focus back',
+            !!filteredBy && !quiet.row && quiet.count === '1' && tallAfter === tallBefore && !!inFilter && !!addOpens && !!addBack,
             { picked, quiet, tallBefore, tallAfter, inFilter, addOpens, addBack },
         );
         await clickOn('.categories-nav .categories-item:first-of-type');
@@ -949,11 +981,11 @@ export async function transitionChecks(ctx) {
 
         // A member's own view: saved from what the list shows, it is a tab of the section, current, with no transition;
         // it opens again from another tab, and its menu (Shift+F10 on the tab) deletes it, the list left as it was.
-        await clickOn('[data-ui="list-filter-trigger"]');
+        await clickOn('[data-ui="list-display-trigger"]');
         await until(`document.querySelector('${choice('period', 'year')}')`, 8000);
         await clickOn(choice('period', 'year'));
-        await until(`location.search === '?period=year' && document.querySelector('[data-ui="list-filter"] [data-ui="list-views-save"]')`, 8000);
-        await clickOn('[data-ui="list-filter"] [data-ui="list-views-save"]');
+        await until(`location.search === '?period=year' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-save"]')`, 8000);
+        await clickOn('[data-ui="list-display"] [data-ui="list-views-save"]');
         await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
         await send('Input.insertText', { text: 'Top this year' });
         await js(`window.__vts.length = 0; performance.clearResourceTimings()`);
@@ -963,8 +995,10 @@ export async function transitionChecks(ctx) {
         await sleep(450);
         const savedVts = await records();
         // Which saved view the list is (`?v=`) is the app's own to know: the page isn't asked for again for it.
-        const asked = await js(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/layout/resolve')).length`);
-        check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown, no transition and no page asked for', !!saved && savedVts.length === 0 && asked === 0, { saved, asked, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
+        // (A discussion the pointer comes to rest on as the menu closes is read ahead, which is another page's: ahead.ts.)
+        const reads = await js(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/layout/resolve')).map((r) => new URL(r.name).searchParams.get('path'))`);
+        const asked = reads.filter((p) => !/^\/discussions\/\d+$/.test(p ?? '')).length;
+        check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown, no transition and no page asked for', !!saved && savedVts.length === 0 && asked === 0, { saved, asked, reads, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
         // On Popular, the page it opens on: the address changes, the page doesn't.
         await ready('/discussions/popular', mine);
         // Its menu is the menus' code, loaded once the page is idle; until then the tab is a link alone.
@@ -995,9 +1029,9 @@ export async function transitionChecks(ctx) {
         await key('Enter');
         await until(`document.querySelector('[data-ui="list-views-dialog-confirm"]')`, 8000);
         await clickOn('[data-ui="list-views-dialog-confirm"]');
-        const gone = await until(`!document.querySelector('${mine}') && document.activeElement?.dataset.ui === 'list-filter-trigger'`, 8000);
+        const gone = await until(`!document.querySelector('${mine}') && document.activeElement?.dataset.ui === 'list-display-trigger'`, 8000);
         const left = await api('GET', '/me/saved-views', undefined, me.token);
-        check(S, 'the saved tab opens again from its page’s own tab, keeping focus, and its menu deletes it, focus on Filter', !!reopened && /Rename/.test(menu || '') && gone && left.items.length === 0, { reopened, menu, gone, left: left.items.length });
+        check(S, 'the saved tab opens again from its page’s own tab, keeping focus, and its menu deletes it, focus on Display', !!reopened && /Rename/.test(menu || '') && gone && left.items.length === 0, { reopened, menu, gone, left: left.items.length });
 
         // ---------- An admin's tab for everyone (docs/list-navigation.md): saved from the list, taken away from its menu ----------
         // As the owner, as the whole run has it (a member alone, E2E_ONLY=transitions, has no such choice).
@@ -1017,10 +1051,10 @@ export async function transitionChecks(ctx) {
             // What a guest is served as HTML, read once before so a stale copy would show.
             const guestHtml = () => fetch(API.replace(/\/api\/v1$/, '') + '/discussions', { headers: { accept: 'text/html' } }).then((r) => r.text());
             await guestHtml();
-            await ready('/discussions/popular?period=year', '[data-ui="list-filter-trigger"]');
-            await clickOn('[data-ui="list-filter-trigger"]');
-            await until(`document.querySelector('[data-ui="list-filter"] [data-ui="list-views-save"]')`, 8000);
-            await clickOn('[data-ui="list-filter"] [data-ui="list-views-save"]');
+            await ready('/discussions/popular?period=year', '[data-ui="list-display-trigger"]');
+            await clickOn('[data-ui="list-display-trigger"]');
+            await until(`document.querySelector('[data-ui="list-display"] [data-ui="list-views-save"]')`, 8000);
+            await clickOn('[data-ui="list-display"] [data-ui="list-views-save"]');
             await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
             await send('Input.insertText', { text: `Best ${stamp}` });
             await clickOn('[data-ui="list-views-for"][data-value="everyone"]');
@@ -1069,10 +1103,10 @@ export async function transitionChecks(ctx) {
             await until(`document.querySelector('[data-ui="list-views-dialog-confirm"]:not([disabled])')`, 8000);
             await clickOn('[data-ui="list-views-dialog-confirm"]');
             await confirmIt();
-            const removed = await until(`!document.querySelector('${tab}') && document.activeElement?.dataset.ui === 'list-filter-trigger'`, 10000);
+            const removed = await until(`!document.querySelector('${tab}') && document.activeElement?.dataset.ui === 'list-display-trigger'`, 10000);
             const still = await fetch(`${API}/layout/resolve?path=${path}`).then((r) => r.status);
             const goneForGuests = !(await guestHtml()).includes(`href="${path}"`);
-            check(S, 'its menu takes the tab away for everyone, focus on Filter, gone from the guests’ HTML, and its address still opens', !!removed && still === 200 && goneForGuests, { removed, still, goneForGuests });
+            check(S, 'its menu takes the tab away for everyone, focus on Display, gone from the guests’ HTML, and its address still opens', !!removed && still === 200 && goneForGuests, { removed, still, goneForGuests });
         }
 
         await listFlow(ctx, { ready, records, one, has, unique });

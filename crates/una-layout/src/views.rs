@@ -101,6 +101,13 @@ pub(crate) fn install(state: &AppState) {
     }));
     // A profile's header shows its connections, which the graph module declares.
     sources.install(Arc::new(una_graph::connections_view()));
+    // A member's own views of the sections' lists, named by the profile.
+    sources.install(Arc::new(ViewSync {
+        name: "saved_views",
+        types: &[crate::saved::SAVED_VIEWS],
+        paths: crate::saved::paths,
+        refused: None,
+    }));
 }
 
 #[cfg(test)]

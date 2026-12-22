@@ -5,9 +5,11 @@
 {%- if header.cover_image %}<img src="{{ header.cover_image }}" alt="">{% endif -%}
 </div>
 {%- endif -%}
-{%- if header.title_visible or header.actions or header.search_scope -%}
+{%- if header.up or header.title_visible or header.actions or header.search_scope -%}
 <div class="page-head-row">
-{%- if header.title_visible -%}
+{%- if header.up -%}
+{%- with up = header.up %}{% include "up_bar.html" %}{% endwith -%}
+{%- elif header.title_visible -%}
 <div class="page-head-lead"{% if header.title_hidden %} data-hidden-on="{{ header.title_hidden }}"{% endif %}>
 {%- if header.icon -%}<span class="page-head-icon" aria-hidden="true">{{ m.glyph(header.icon, 26, "icon") }}</span>{%- endif -%}
 {%- if header.breadcrumbs -%}
@@ -40,13 +42,14 @@
 {%- endif -%}
 </div>
 {%- endif -%}
-{%- if header.tabs -%}
-<nav class="page-head-tabs" data-ui="page-header-tabs" data-vt-skip="" data-vt-tabs="" data-vt-indicator="{% if header.tabs_variant == "underline" %}line{% else %}chip{% endif %}" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}" aria-label="{{ header.title or t('web.page.sections') }}">
+{%- if header.tabs or header.views -%}
+<nav class="page-head-tabs" data-ui="page-header-tabs" data-vt-skip="" data-vt-tabs="" data-vt-indicator="none" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}" aria-label="{{ header.title or t('web.page.sections') }}">
 <div class="u-tabs" data-vt-indicator-host="" data-variant="{{ header.tabs_variant }}" data-size="{{ header.tabs_size }}">
 {%- for tab in header.tabs -%}
 <a href="{{ tab.href }}" class="u-tab"{% if tab.current %} aria-current="page"{% endif %} data-ui="page-tab"{% if tab.external %} target="_blank" rel="noopener noreferrer"{% endif %}><span>{{ tab.label }}</span></a>
 {%- endfor -%}
 </div>
+{%- if header.views %}<div class="page-head-tabs-end">{{ m.view_tools() }}</div>{% endif -%}
 </nav>
 {%- endif -%}
 </header>

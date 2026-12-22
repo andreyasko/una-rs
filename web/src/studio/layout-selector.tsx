@@ -56,15 +56,12 @@ function effectiveWidthPx(layout: Layout, width: PageWidth): string {
     if (width === 'wide') return '1280 px';
     if (width === 'full') return '100%';
     if (layout === 'single') return '768 px';
-    if (layout === 'three_columns') return '1280 px';
-    return '1080 px';
+    return '1280 px';
 }
 
 function widthData(layout: Layout, width: PageWidth): 'narrow' | 'standard' | 'wide' | 'full' {
     if (width !== 'auto') return width;
-    if (layout === 'single') return 'narrow';
-    if (layout === 'three_columns') return 'wide';
-    return 'standard';
+    return layout === 'single' ? 'narrow' : 'wide';
 }
 
 function LayoutPicture(props: { layout: Layout }): JSX.Element {

@@ -1,0 +1,38 @@
+<section class="block block-feed" data-compact="true" data-kind="timeline.public">
+  <h2 class="block-title">
+    "Popular now"
+  <ol class="feed-list sidebar-rows">
+    <li>
+      <a class="sidebar-row" data-id="401" href="/feed-posts/501">
+        <span aria-hidden="true" class="sidebar-row-icon">
+          <img alt="" class="avatar mini" height="20" src="/api/v1/images/1019?size=thumb" width="20">
+        <span class="sidebar-row-body">
+          <span class="sidebar-row-title">
+            "Seeded post."
+          <span class="sidebar-row-sub">
+            "Ana Lima ·"
+            <time datetime="2026-11-20T18:19:47.433Z">
+              "2026-11-20"
+    <li>
+      <a class="sidebar-row" data-id="402" href="/posts/502">
+        <span aria-hidden="true" class="sidebar-row-icon">
+          <span aria-hidden="true" class="avatar-monogram mini">
+            "B"
+        <span class="sidebar-row-body">
+          <span class="sidebar-row-title">
+            "A post in the feed"
+          <span class="sidebar-row-sub">
+            "Bo <Chen> ·"
+            <time datetime="2026-11-20T18:19:47.433Z">
+              "2026-11-20"
+    <li>
+      <a class="sidebar-row" data-id="403" href="/photos/503">
+        <span aria-hidden="true" class="sidebar-row-icon">
+          <img alt="" class="avatar mini" height="20" src="/api/v1/images/1019?size=thumb" width="20">
+        <span class="sidebar-row-body">
+          <span class="sidebar-row-title">
+            "web.kind.photo"
+          <span class="sidebar-row-sub">
+            "Ana Lima ·"
+            <time datetime="2026-11-20T18:19:47.433Z">
+              "2026-11-20"

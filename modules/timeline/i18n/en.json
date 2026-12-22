@@ -19,5 +19,6 @@
   "form.timeline.hot_min_engagement.help": "Reactions, replies and reposts a post needs to be popular.",
   "form.timeline.hot_gravity": "Cooling",
   "form.timeline.hot_gravity.help": "How fast popular posts cool down; higher is faster.",
-  "form.timeline.max_pinned": "Pinned per feed"
+  "form.timeline.max_pinned": "Pinned per feed",
+  "row_menu.feed_row": "On each item of the feeds: home, public, popular, and a profile's or a group's. What its menu offers, and the menu on a feed post's own page, so an action taken out here is gone there too."
 }

@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { H1, Text } from 'app/design/typography';
-import { Row, View } from 'app/design/view';
+import { Pressable, Row, View } from 'app/design/view';
+import { useListAddress } from 'app/lib/una-rs/list-address';
 import { Icon } from 'app/ui/atoms/icon';
 import Image from 'app/ui/atoms/image';
 import Link from 'app/ui/atoms/link';
@@ -221,17 +222,55 @@ export function MenuView({ data: items }: { data: BlockData['layout.menu'] }) {
 }
 
 /**
- * The discussion categories, as a list. Not links yet: `/layout/resolve`
- * takes only the path, so a page can't be filtered by category.
+ * The discussion categories, as links that filter the discussions list: on
+ * the page `target` names (this one when it shows the list, else the list's
+ * own), with the category added to the query. Nothing when there are none.
  */
-export function CategoriesView({ data: categories }: { data: BlockData['discussions.categories'] }) {
+/** The words for all of a module's list, beside its categories. */
+const ALL_OF: Record<string, string> = { discussions: 'All discussions', posts: 'All posts' };
+
+/**
+ * A list's categories (`discussions.categories`, `posts.categories`): links to the page that holds
+ * the list (`target`), each with its `?category=`. On that page they keep the order chosen there.
+ */
+export function CategoriesView({ kind, data: categories, target }: { kind: string; data: { id: string; name: string; parent_id?: string | null; count: number; count_more: boolean }[]; target?: string | null }) {
+    const { t } = useTranslation();
+    const address = useListAddress();
+    if (categories.length === 0) return null;
+    const module = kind.split('.')[0] ?? 'discussions';
+    const base = target || `/${module}`;
+    const sort = address.path === base ? address.search.get('sort') : null;
+    const href = (id: string) => {
+        const search = new URLSearchParams();
+        if (sort) search.set('sort', sort);
+        if (id) search.set('category', id);
+        const query = search.toString();
+        return query ? `${base}?${query}` : base;
+    };
+    const rows = [{ id: '', name: t(ALL_OF[module] ?? 'All discussions'), parent_id: null as string | null, count: 0, count_more: false }, ...categories];
+    const chosen = address.path === base ? (address.search.get('category') ?? '') : null;
+    const label = (c: (typeof rows)[number]) => (
+        <Text className={`text-sm ${c.id === chosen ? 'font-semibold text-foreground' : 'text-foreground'}`} style={{ paddingLeft: c.parent_id ? 16 : 0 }}>
+            {c.name}
+            {/* How many it holds, a plus when there are more. */}
+            {c.count > 0 && <Text className="text-xs text-muted-foreground">{`  ${c.count}${c.count_more ? '+' : ''}`}</Text>}
+        </Text>
+    );
+    const rowClass = 'rounded-lg px-2 py-1.5 web:hover:bg-button-hover';
     return (
         <View className="gap-0.5">
-            {categories.map((c) => (
-                <Text key={c.id} className="px-2 py-1.5 text-sm text-foreground" style={{ paddingLeft: c.parent_id ? 24 : 8 }}>
-                    {c.name}
-                </Text>
-            ))}
+            {rows.map((c) =>
+                // On the list's own page a category swaps the list in place, as an order does; elsewhere it opens that page.
+                chosen !== null ? (
+                    <Pressable key={c.id || 'all'} className={rowClass} accessibilityRole="link" accessibilityState={{ selected: c.id === chosen }} onPress={() => c.id !== chosen && address.go(href(c.id))}>
+                        {label(c)}
+                    </Pressable>
+                ) : (
+                    <Link key={c.id || 'all'} href={href(c.id)} className={rowClass}>
+                        {label(c)}
+                    </Link>
+                ),
+            )}
         </View>
     );
 }

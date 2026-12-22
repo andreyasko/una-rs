@@ -91,9 +91,45 @@ test('two actions are buttons; three or more, the first is a button and the rest
     assert.deepEqual(r.split([unknown, f, d], '1'), { inline: [f, d], menu: [] }, 'an unknown one isn’t counted');
 });
 
+test('a discussion row’s actions write to the discussion and its content; edit, delete and report are the client’s', () => {
+    const fav = r.step('social.favorite', 'favorite', '3');
+    assert.deepEqual([fav.method, fav.path, fav.guess], ['PUT', '/content/3/favorite', 'favorited']);
+    assert.equal(r.step('social.favorite', 'favorited', '3').method, 'DELETE');
+    assert.deepEqual([r.step('discussions.subscribe', 'subscribe', '3').method, r.step('discussions.subscribe', 'subscribe', '3').path], ['PUT', '/discussions/3/subscription']);
+    const read = r.step('discussions.mark_read', 'mark_read', '3');
+    assert.deepEqual([read.method, read.path, read.body, read.guess], ['PUT', '/discussions/3/read', {}, null], 'read, it is nothing left to mark');
+    for (const [name, off, on] of [['discussions.resolve', 'resolve', 'resolved'], ['discussions.pin', 'pin', 'pinned'], ['discussions.lock', 'lock', 'locked']]) {
+        const go = r.step(name, off, '3');
+        const back = r.step(name, on, '3');
+        assert.deepEqual([go.method, go.guess, back.method, back.guess], ['POST', on, 'DELETE', off], name);
+        assert.equal(r.shown(action(name, off), on).pressed, true);
+    }
+    for (const local of ['social.edit', 'social.delete', 'social.report']) {
+        assert.equal(r.step(local, local.split('.')[1], '3'), null);
+        assert.ok(r.LOCAL.includes(local));
+    }
+});
+
+test('featuring an item is a toggle on the content’s featured mark', () => {
+    const on = r.step('social.feature', 'feature', '4');
+    assert.deepEqual([on.method, on.path, on.guess, on.settle(undefined)], ['PUT', '/content/4/featured', 'featured', 'featured']);
+    const off = r.step('social.feature', 'featured', '4');
+    assert.deepEqual([off.method, off.path, off.guess], ['DELETE', '/content/4/featured', 'feature']);
+    assert.equal(r.shown(action('social.feature', 'feature', false), 'featured').pressed, true);
+    assert.equal(r.shown(action('social.feature', 'featured', true), 'feature').pressed, false);
+});
+test('going to an event says going, and taking it back withdraws the answer', () => {
+    const go = r.step('events.rsvp', 'attend', '8');
+    assert.deepEqual([go.method, go.path, go.body, go.guess, go.settle(undefined)], ['PUT', '/events/8/rsvp', { status: 'going' }, 'attending', 'attending']);
+    const back = r.step('events.rsvp', 'attending', '8');
+    assert.deepEqual([back.method, back.path, back.body, back.guess], ['DELETE', '/events/8/rsvp', undefined, 'attend']);
+    const s = r.shown(action('events.rsvp', 'attend', false), 'attending');
+    assert.deepEqual([s.label_key, s.named_key, s.pressed], ['row_action.events.rsvp.attending', 'row_action.events.rsvp.attending.named', true]);
+});
+
 // ---------- What the server declares ----------
 const declared = [];
-for (const file of ['crates/una-graph/src/rows.rs', 'crates/una-identity/src/row_actions.rs', 'modules/groups/src/rows.rs']) {
+for (const file of ['crates/una-graph/src/rows.rs', 'crates/una-identity/src/row_actions.rs', 'modules/groups/src/rows.rs', 'crates/una-social/src/rows.rs', 'modules/discussions/src/rows.rs', 'modules/events/src/rows.rs']) {
     const text = readFileSync(root(file), 'utf8');
     const consts = Object.fromEntries([...text.matchAll(/pub const (\w+): &str = "([^"]+)";/g)].map((m) => [m[1], m[2]]));
     // The declarations, not a test of one further down the file.
@@ -102,13 +138,29 @@ for (const file of ['crates/una-graph/src/rows.rs', 'crates/una-identity/src/row
     }
 }
 test('the server declares the actions this client performs', () => {
-    assert.deepEqual(declared.map((d) => d.name).sort(), ['graph.follow', 'graph.friend', 'groups.join', 'identity.dismiss']);
+    assert.deepEqual(declared.map((d) => d.name).sort(), [
+        'discussions.lock',
+        'discussions.mark_read',
+        'discussions.pin',
+        'discussions.resolve',
+        'discussions.subscribe',
+        'events.rsvp',
+        'graph.follow',
+        'graph.friend',
+        'groups.join',
+        'identity.dismiss',
+        'social.delete',
+        'social.edit',
+        'social.favorite',
+        'social.feature',
+        'social.report',
+    ]);
 });
 test('every state an action is declared with is one this client performs', () => {
-    for (const d of declared) for (const s of d.states) assert.ok(r.step(d.name, s, '1'), `${d.name}/${s}`);
+    for (const d of declared) for (const s of d.states) assert.ok(r.step(d.name, s, '1') || r.LOCAL.includes(d.name), `${d.name}/${s}`);
 });
 test('every action and state is worded in English and Russian, with a name for the row', () => {
-    const catalogs = ['crates/una-graph/i18n', 'crates/una-identity/i18n', 'modules/groups/i18n'].flatMap((dir) => ['en', 'ru'].map((l) => [`${dir}/${l}.json`, JSON.parse(readFileSync(root(`${dir}/${l}.json`), 'utf8'))]));
+    const catalogs = ['crates/una-graph/i18n', 'crates/una-identity/i18n', 'modules/groups/i18n', 'crates/una-social/i18n', 'modules/discussions/i18n', 'modules/events/i18n'].flatMap((dir) => ['en', 'ru'].map((l) => [`${dir}/${l}.json`, JSON.parse(readFileSync(root(`${dir}/${l}.json`), 'utf8'))]));
     const has = (lang, key) => catalogs.some(([file, c]) => file.endsWith(`${lang}.json`) && typeof c[key] === 'string');
     for (const d of declared) {
         for (const lang of ['en', 'ru']) {

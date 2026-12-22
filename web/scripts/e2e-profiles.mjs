@@ -215,7 +215,8 @@ export async function profileChecks(t) {
     await until(`${q('[data-ui="profile-list"][data-list="posts"]')} && !${q('[data-ui="profile-list"][aria-busy]')}`, 6000);
     await sleep(200);
     // A card's picture links to its item too, hidden from assistive technology and out of the tab order: one link an item.
-    const shownLinks = (base) => js(`[...document.querySelectorAll('[data-ui="profile-list"] a[href^="/${base}/"]:not([aria-hidden="true"])')].map((a) => a.getAttribute('href').split('/').pop())`);
+    // Each item's own link: a discussion's row also links to its replies (`#comments`), beside its votes.
+    const shownLinks = (base) => js(`[...document.querySelectorAll('[data-ui="profile-list"] a[href^="/${base}/"]:not([aria-hidden="true"]):not([href*="#"])')].map((a) => a.getAttribute('href').split('/').pop())`);
     const theirPosts = (await api('GET', `/posts?author=${authorId}&limit=20`, undefined, reader.token)).items.map((x) => x.id);
     const postsShown = await shownLinks('posts');
     check(s, 'Content: posts first, the author’s as the posts module lists them with author=, one request', postsShown.join() === theirPosts.join() && asked(new RegExp(`/api/v1/posts\\?author=${authorId}`), mark).length === 1, { postsShown, theirPosts });

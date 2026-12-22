@@ -43,10 +43,11 @@ const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.
 
 /**
  * Blocks whose newer answer a page shows in its place without being drawn anew: its feeds (what is new waits behind
- * "N new posts"), its item (the view updates as it does when the stream changes its activity) and its comments
- * (new ones come in as the thread's own reading brings them: below the reader, or behind "Show n new comments").
+ * "N new posts"), its item (the view updates as it does when the stream changes its activity), its comments
+ * (new ones come in as the thread's own reading brings them: below the reader, or behind "Show n new comments") and
+ * who replied, which every reply changes: drawn anew for it, the page would take a reply being written with it.
  */
-export const inPlace = (b: Block): boolean => isFeed(b) || b.kind in ITEM_BLOCKS || b.kind === 'social.comments';
+export const inPlace = (b: Block): boolean => isFeed(b) || b.kind in ITEM_BLOCKS || b.kind === 'social.comments' || b.kind === 'discussions.participants';
 
 /**
  * What a page is made of: its blocks, which of them answered, and what every one not put in place answered. The same

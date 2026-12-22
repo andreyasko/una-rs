@@ -309,12 +309,16 @@ pub(crate) async fn load_event(
     id: Id,
     with_body: bool,
 ) -> Result<Event> {
-    kind::visible(state, ctx, &SPEC, id).await?;
+    let opened = kind::opened(state, ctx, &SPEC, id).await?;
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body)
+    let mut event = view::hydrate(state, ctx, rows, with_body)
         .await?
         .pop()
-        .ok_or(Error::not_found("event"))
+        .ok_or(Error::not_found("event"))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut event.actions, crate::rows::TAKING_PART);
+    }
+    Ok(event)
 }
 
 /// The event, if the viewer may see it and it's an event.

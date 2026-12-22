@@ -119,6 +119,8 @@ export async function formChecks(t) {
     await until(q(addInGroup), 10000);
     await clickOn(addInGroup);
     const inGroup = await until(`location.pathname === '/posts/new' && ${ready('posts.new')}`, 10000);
+    // The group is chosen once the form's choices of where to post have come, a moment after the form shows.
+    await until(`${q('[data-ui="layout-form"] [name="context_id"]')}?.value === ${JSON.stringify(group?.id ?? '')}`, 8000);
     const preset = await js(`${q('[data-ui="layout-form"] [name="context_id"]')}?.value ?? null`);
     check(s, "a group's Content tab opens the post form with the group chosen", inGroup && !!group?.id && preset === group.id, { group: group?.id, preset });
 

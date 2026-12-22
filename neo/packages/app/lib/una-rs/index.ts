@@ -12,6 +12,7 @@
  * uploads and realtime talk to una-rs directly (`components/una-rs`).
  */
 import { NEO_BACKEND } from 'app/config';
+import { requestedPage } from './page-request';
 import type { Schema } from 'una-rs-client';
 import { Platform } from 'react-native';
 import { unaRsRequest } from './http';
@@ -134,13 +135,6 @@ async function fetchViewer() {
     return { status: 200, data: { ...user, notifications: unread.status === 200 ? (unread.body?.unread ?? 0) : 0 } };
 }
 
-/** The page path a `get_page_by_request` / `get_page_content_by_request` call asks for. */
-function requestedPage(url: string): string | null {
-    if (!/[?&]r=system\/get_page(_content)?_by_request\//.test(url)) return null;
-    const query = url.slice(url.indexOf('?') + 1);
-    const first = new URLSearchParams(query).getAll('params[]')[0];
-    return first ?? 'home';
-}
 
 /**
  * Answers a fetcher request from una-rs in pilot mode, or returns undefined when the
@@ -154,7 +148,7 @@ export async function unaRsFetch(request: unknown): Promise<any | undefined> {
     if (/[?&]r=system\/profile_info\//.test(url)) return fetchViewer();
     const page = requestedPage(url);
     if (page !== null) {
-        const result = await unaRsPage(decodeURIComponent(page));
+        const result = await unaRsPage(page);
         return { status: result.status, data: result.data };
     }
     // The messenger (`lib/una-rs/messenger.ts`), loaded for its first call.

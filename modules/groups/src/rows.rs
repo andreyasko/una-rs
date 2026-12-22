@@ -36,6 +36,7 @@ pub(crate) fn install(r: &mut Registrar<'_>) {
         rows.declare_menu(RowMenuSpec {
             name: GROUP_ROW,
             subject: subjects::GROUP,
+            lists: &[lists::GROUPS],
         });
         rows.install(Arc::new(GroupActions));
         Ok(())

@@ -16,6 +16,8 @@ async fn app(pool: &PgPool) -> TestApp {
 async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> TestApp {
     let mut modules: Vec<Arc<dyn una_kernel::Module>> = vec![
         Arc::new(una_admin::AdminModule),
+        // Before layout, as the server lists them: layout installs its sources in the change stream.
+        Arc::new(una_realtime::RealtimeModule),
         Arc::new(una_layout::LayoutModule),
         Arc::new(una_graph::GraphModule),
         Arc::new(una_content::ContentModule),
@@ -23,7 +25,6 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         Arc::new(una_fields::FieldsModule),
         Arc::new(una_social::SocialModule),
         Arc::new(una_media::MediaModule),
-        Arc::new(una_realtime::RealtimeModule),
         Arc::new(una_notify::NotifyModule),
         Arc::new(una_search::SearchModule),
         Arc::new(una_events::EventsModule),
@@ -1602,6 +1603,8 @@ async fn admins_preview_pages_before_saving_them(pool: PgPool) {
     // With one, they're filled; nothing is saved.
     let real = preview(json!({ "page": draft, "path": format!("/showcase/{post_id}") })).await;
     assert_eq!(block(&real.body, "posts.view")["data"]["title"], "A post");
+    // With its way back, as the page itself would have it.
+    assert_eq!(real.body["up"][0]["path"], "/posts");
     assert_eq!(
         resolve(&app, &boss.auth, &format!("/showcase/{post_id}"))
             .await
@@ -3553,7 +3556,7 @@ async fn page_headers_inherit_sections_and_override(pool: PgPool) {
     let boss = admin(&app).await;
     let ana = app.member("ana").await;
 
-    // Seeded Discussions pages inherit the `discussions` section: underline tabs, primary action for members.
+    // Seeded Discussions pages inherit the `discussions` section: capsule tabs, primary action for members.
     let member_disc = app
         .get(
             "/api/v1/layout/resolve?path=/discussions/popular",
@@ -3567,7 +3570,7 @@ async fn page_headers_inherit_sections_and_override(pool: PgPool) {
     assert_eq!(h["icon"], "messages-square");
     assert_eq!(h["title_visible"], true);
     assert_eq!(h["cover_visible"], false);
-    assert_eq!(h["tabs_variant"], "underline");
+    assert_eq!(h["tabs_variant"], "capsule");
     assert_eq!(h["tabs_size"], "md");
     assert_eq!(h["tabs"].as_array().unwrap().len(), 3);
     assert_eq!(h["actions"].as_array().unwrap().len(), 1);
@@ -3804,4 +3807,1123 @@ async fn pages_inherit_section_layout_and_can_override(pool: PgPool) {
         .body;
     assert_eq!(sibling_guest["layout"], "single");
     assert_eq!(sibling_guest["design"]["width"], "narrow");
+}
+
+/// The discussions tabs' lists let the address change them; other blocks
+/// only take what they leave unset, and nothing changes what the path says.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_address_changes_a_tabs_list_but_never_its_path(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let endpoint = |page: &Value, kind: &str| {
+        let b = block(page, kind);
+        assert!(b["error"].is_null(), "{b}");
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    let list = |page: &una_testkit::Reply| {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        endpoint(&page.body, "discussions.list")
+    };
+
+    // A tab's own settings are its defaults.
+    let popular = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert!(list(&popular).contains("sort=top"), "{}", list(&popular));
+    // The address replaces them, an empty value removes one, and a value
+    // that doesn't fit is left out.
+    let recent = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Drecent").await;
+    let recent = list(&recent);
+    assert!(
+        recent.contains("sort=recent") && !recent.contains("top"),
+        "{recent}"
+    );
+    let all = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3D").await;
+    assert!(!list(&all).contains("sort"), "{}", list(&all));
+    // A discussions tab is a view the Display menu changes
+    // (docs/list-navigation.md): its filter and period too.
+    let unanswered = resolve(&app, &Auth::None, "/discussions/unanswered%3Ffilter%3D").await;
+    assert!(
+        !list(&unanswered).contains("filter="),
+        "{}",
+        list(&unanswered)
+    );
+    let period = resolve(&app, &Auth::None, "/discussions/popular%3Fperiod%3Dyear").await;
+    assert!(list(&period).contains("period=year"), "{}", list(&period));
+    // A flag is a word in the address: Featured posts with Show: All are
+    // every post, and every tab can show the featured ones.
+    for (asked, kept) in [
+        ("/posts/featured", true),
+        ("/posts/featured%3Ffeatured%3D", false),
+        ("/posts/featured%3Ffeatured%3Dfalse", false),
+        ("/posts/featured%3Ffeatured%3Dsideways", true),
+        ("/posts%3Ffeatured%3Dtrue", true),
+        ("/photos/popular%3Ffeatured%3Dtrue", true),
+        ("/albums%3Ffeatured%3Dtrue", true),
+    ] {
+        let page = resolve(&app, &Auth::None, asked).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let kind = format!("{}.list", asked[1..].split(['/', '%']).next().unwrap());
+        let url = endpoint(&page.body, &kind);
+        assert_eq!(url.contains("featured=true"), kept, "{asked}: {url}");
+    }
+    let odd = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Dsideways").await;
+    assert!(list(&odd).contains("sort=top"), "{}", list(&odd));
+
+    // Blocks that don't let it keep their own: the feed's side list and
+    // explore's curated rows.
+    let feed = resolve(&app, &ana.auth, "/feed%3Flimit%3D50").await;
+    assert!(endpoint(&feed.body, "discussions.list").contains("limit=5"));
+    let explore = resolve(&app, &Auth::None, "/explore%3Fsort%3Drecent").await;
+    assert!(endpoint(&explore.body, "posts.list").contains("sort=featured"));
+
+    // A list that does still keeps what the path gives it.
+    let people: i64 = sqlx::query_scalar("SELECT id FROM pages WHERE uri = '/people/{id}'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    add_block(
+        &app,
+        &pool,
+        9001,
+        people,
+        "discussions.list",
+        json!({ "author": "{id}" }),
+    )
+    .await;
+    sqlx::query("UPDATE page_blocks SET url_overrides = true WHERE id = 9001")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let bob = app.member("bob").await;
+    let page = resolve(
+        &app,
+        &ana.auth,
+        &format!(
+            "/people/{}%3Fauthor%3D{}%26sort%3Drecent",
+            ana.profile_id, bob.profile_id
+        ),
+    )
+    .await;
+    let mine = list(&page);
+    assert!(
+        mine.contains(&format!("author={}", ana.profile_id)),
+        "{mine}"
+    );
+    assert!(mine.contains("sort=recent"), "{mine}");
+}
+
+/// Studio keeps whether the address may change a block.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_choose_which_blocks_the_address_changes(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let page = json!({
+        "uri": "/talk",
+        "layout": "single",
+        "blocks": [
+            { "cell": "main", "kind": "discussions.list", "params": { "sort": "top" }, "url_overrides": true },
+        ],
+    });
+    let made = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page)
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+    let stored = app
+        .get(&format!("/api/v1/admin/layout/pages/{id}"), &boss.auth)
+        .await;
+    assert_eq!(
+        stored.body["blocks"][0]["url_overrides"], true,
+        "{}",
+        stored.body
+    );
+    let page = resolve(&app, &Auth::None, "/talk%3Fsort%3Drecent").await;
+    let b = block(&page.body, "discussions.list");
+    assert!(
+        b["endpoint"].as_str().unwrap().contains("sort=recent"),
+        "{b}"
+    );
+}
+
+/// The categories filter the discussions list wherever the two sit on a
+/// page, and lead to the list's own page from a page without it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn categories_filter_the_list_on_their_page_or_lead_to_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let target = |page: &Value| block(page, "discussions.categories")["target"].clone();
+
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(target(&page.body), "/discussions/popular");
+    assert!(block(&page.body, "discussions.list")["target"].is_null());
+    // With a query string the target is still the page alone.
+    let page = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Drecent").await;
+    assert_eq!(target(&page.body), "/discussions/popular");
+
+    // Swapped cells change nothing.
+    sqlx::query(
+        "UPDATE page_blocks SET cell = CASE cell WHEN 'main' THEN 'side' ELSE 'main' END,
+             position = position + CASE cell WHEN 'main' THEN 10 ELSE 20 END
+         WHERE page_id = 80",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(
+        blocks(&page.body),
+        ["side/discussions.list", "main/discussions.categories"]
+    );
+    assert_eq!(target(&page.body), "/discussions/popular");
+
+    // Without the list they lead to its page.
+    sqlx::query(
+        "UPDATE page_blocks SET enabled = false WHERE page_id = 80 AND kind = 'discussions.list'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions/popular").await;
+    assert_eq!(target(&page.body), "/discussions");
+
+    // Without the categories the list still takes a category from the address.
+    sqlx::query("UPDATE page_blocks SET enabled = false WHERE page_id = 5 AND kind = 'discussions.categories'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = resolve(&app, &Auth::None, "/discussions%3Fcategory%3D42").await;
+    assert_eq!(blocks(&page.body), ["main/discussions.list"]);
+    let list = block(&page.body, "discussions.list");
+    assert!(
+        list["endpoint"].as_str().unwrap().contains("category=42"),
+        "{list}"
+    );
+}
+
+/// A list beside its categories is titled by the one it shows, as the
+/// categories' lit row says it; a title an admin gave it stands until the
+/// address chooses a category.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_list_is_titled_by_the_category_it_shows(pool: PgPool) {
+    let app = app(&pool).await;
+    // With no categories yet there is nothing beside it to say "all" of.
+    let bare = resolve(&app, &Auth::None, "/discussions").await;
+    assert!(block(&bare.body, "discussions.list")["title_key"].is_null());
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, visible_to)
+         VALUES (42, 'news', 'News & notes', NULL), (43, 'staff', 'Staff only', '{admin}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let title = async |path: &str| {
+        let page = resolve(&app, &Auth::None, path).await;
+        let list = block(&page.body, "discussions.list").clone();
+        (list["title"].clone(), list["title_key"].clone())
+    };
+    let all = (json!(""), json!("web.discussions.all_categories"));
+    let news = (json!("News & notes"), Value::Null);
+    assert_eq!(title("/discussions").await, all);
+    assert_eq!(title("/discussions/popular").await, all);
+    assert_eq!(title("/discussions%3Fcategory%3D42").await, news);
+    assert_eq!(
+        title("/discussions/popular%3Fcategory%3D42%26sort%3Drecent").await,
+        news
+    );
+    // One the viewer may not see isn't named, nor one that isn't there.
+    let none = (json!(""), Value::Null);
+    assert_eq!(title("/discussions%3Fcategory%3D43").await, none);
+    assert_eq!(title("/discussions%3Fcategory%3D99").await, none);
+
+    // A list kept to a category is titled by it.
+    let set = async |params: Value, title: &str| {
+        sqlx::query("UPDATE page_blocks SET params = $1, title = $2 WHERE page_id = 5 AND kind = 'discussions.list'")
+            .bind(params)
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    set(json!({ "category": "42" }), "").await;
+    assert_eq!(title("/discussions").await, news);
+    assert_eq!(title("/discussions%3Fcategory%3D").await, all);
+
+    // Posts' categories don't title their list.
+    let posts = resolve(&app, &Auth::None, "/posts").await;
+    let list = block(&posts.body, "posts.list");
+    assert_eq!(
+        (&list["title"], &list["title_key"]),
+        (&json!(""), &Value::Null)
+    );
+
+    // The admin's own title, until the address chooses.
+    set(json!({}), "Talk").await;
+    assert_eq!(title("/discussions").await, (json!("Talk"), Value::Null));
+    assert_eq!(title("/discussions%3Fsort%3Dtop").await.0, "Talk");
+    assert_eq!(title("/discussions%3Fcategory%3D42").await, news);
+
+    // Without the categories beside it, the list keeps what it has.
+    sqlx::query("UPDATE page_blocks SET enabled = false WHERE page_id = 5 AND kind = 'discussions.categories'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(title("/discussions%3Fcategory%3D42").await.0, "Talk");
+}
+
+/// A list the address may change names the view its page is (`preset`) and
+/// the section's other views of it (`section_views`), so a client can tell a changed
+/// list from its view, reset it, and show a change that lands on another
+/// view as that view. The address may set the discussions' filter and period
+/// too, which makes Unanswered a filter of All.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_list_names_its_view_and_its_sections_views(pool: PgPool) {
+    let app = app(&pool).await;
+    let all = resolve(&app, &Auth::None, "/discussions").await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.body);
+    let list = block(&all.body, "discussions.list");
+    assert_eq!(
+        list["address"],
+        json!(["sort", "category", "filter", "period"])
+    );
+    assert!(list["preset"].is_null(), "All sets nothing: {list}");
+    let views = list["section_views"].as_array().expect("section_views");
+    let by_path = |path: &str| {
+        views
+            .iter()
+            .find(|v| v["path"] == path)
+            .unwrap_or_else(|| panic!("{path} in {views:?}"))["params"]
+            .clone()
+    };
+    assert_eq!(by_path("/discussions"), json!({}));
+    assert_eq!(
+        by_path("/discussions/popular"),
+        json!({ "sort": "top", "period": "month" })
+    );
+    assert_eq!(
+        by_path("/discussions/unanswered"),
+        json!({ "filter": "unreplied" })
+    );
+
+    // Popular is its own preset, and an address can change any of it.
+    let popular = resolve(&app, &Auth::None, "/discussions/popular").await;
+    let list = block(&popular.body, "discussions.list");
+    assert_eq!(list["preset"], json!({ "sort": "top", "period": "month" }));
+    let changed = resolve(
+        &app,
+        &Auth::None,
+        "/discussions/unanswered%3Ffilter%3D%26period%3Dweek",
+    )
+    .await;
+    let endpoint = block(&changed.body, "discussions.list")["endpoint"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        !endpoint.contains("filter=") && endpoint.contains("period=week"),
+        "{endpoint}"
+    );
+}
+
+/// The page's `?q=` searches the list the address may change, beside what
+/// else the address sets: no other block, and no part of a view.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_pages_words_search_its_list(pool: PgPool) {
+    let app = app(&pool).await;
+    let list = async |path: &str, kind: &str| {
+        let page = resolve(&app, &Auth::None, path).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let b = block(&page.body, kind).clone();
+        assert!(b["error"].is_null(), "{b}");
+        b
+    };
+    let endpoint = async |path: &str| {
+        let b = list(path, "discussions.list").await;
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    for (path, kind) in [
+        ("/discussions", "discussions.list"),
+        ("/posts", "posts.list"),
+        ("/photos", "photos.list"),
+        ("/videos", "videos.list"),
+        ("/files", "files.list"),
+        ("/albums", "albums.list"),
+    ] {
+        let b = list(&format!("{path}%3Fq%3Dkay%2520ak"), kind).await;
+        assert_eq!(b["searchable"], true, "{kind}");
+        assert!(b["endpoint"].as_str().unwrap().contains("q=kay+ak"), "{b}");
+        // The words are no part of what a view of it is.
+        let address = b["address"].as_array().unwrap();
+        assert!(!address.contains(&json!("q")), "{b}");
+        assert!(b["preset"]["q"].is_null(), "{b}");
+    }
+    // With a tab's own view and what the address changes in it.
+    let both = endpoint("/discussions/popular%3Fq%3Dkayak%26sort%3Drecent").await;
+    for part in ["q=kayak", "sort=recent", "period=month"] {
+        assert!(both.contains(part), "{part} in {both}");
+    }
+    // Words no list would take leave it whole, rather than failing it.
+    for q in ["", "k", "%2520k%2520"] {
+        let bare = endpoint(&format!("/discussions%3Fq%3D{q}")).await;
+        assert!(!bare.contains("q="), "{bare}");
+    }
+    // A list that keeps its own values, as a side column's, isn't searched.
+    let side = list("/feed%3Fq%3Dkayak", "discussions.list").await;
+    assert_eq!(side["searchable"], false, "{side}");
+    assert!(!side["endpoint"].as_str().unwrap().contains("q="), "{side}");
+}
+
+/// Each module's tabs, the orders its list offers and an item's way back
+/// (docs/list-navigation.md), as the starting site and its migrations made
+/// them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_list_offers_what_suits_its_module(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = |reply: una_testkit::Reply| {
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.body
+    };
+    let endpoint = |page: &Value, kind: &str| {
+        let b = block(page, kind);
+        assert!(b["error"].is_null(), "{b}");
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    let tabs = |page: &Value| -> Vec<String> {
+        page["header"]["tabs"]
+            .as_array()
+            .map(|tabs| {
+                tabs.iter()
+                    .map(|t| t["target"]["path"].as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    // Posts: the order, the category, the time and Featured come from the
+    // address, beside its categories; Popular is the month's top and
+    // Featured a filter, and an address changes either.
+    let posts = page(resolve(&app, &Auth::None, "/posts").await);
+    assert!(
+        blocks(&posts).contains(&"side/posts.categories".to_owned()),
+        "{:?}",
+        blocks(&posts)
+    );
+    assert_eq!(
+        block(&posts, "posts.list")["address"],
+        json!(["sort", "category", "featured", "period"])
+    );
+    let popular = page(
+        resolve(
+            &app,
+            &Auth::None,
+            "/posts/popular%3Fsort%3Drecent%26period%3Dyear",
+        )
+        .await,
+    );
+    let popular = endpoint(&popular, "posts.list");
+    assert!(
+        popular.contains("sort=recent") && popular.contains("period=year"),
+        "{popular}"
+    );
+    let featured = page(
+        resolve(
+            &app,
+            &Auth::None,
+            "/posts/featured%3Fsort%3Dtop%26period%3Dweek",
+        )
+        .await,
+    );
+    let featured = endpoint(&featured, "posts.list");
+    assert!(
+        featured.contains("sort=top")
+            && featured.contains("featured=true")
+            && featured.contains("period=week"),
+        "{featured}"
+    );
+
+    // Media and albums: the same but a category, and no tab that is an
+    // order only. Their headers search their own kind.
+    for (section, kind) in [
+        ("photos", "photos.list"),
+        ("videos", "videos.list"),
+        ("files", "files.list"),
+        ("albums", "albums.list"),
+    ] {
+        let home = page(resolve(&app, &Auth::None, &format!("/{section}")).await);
+        assert_eq!(
+            block(&home, kind)["address"],
+            json!(["sort", "featured", "period"]),
+            "{section}"
+        );
+        assert_eq!(home["header"]["search_scope"], section, "{section}");
+        assert!(
+            !tabs(&home).contains(&format!("/{section}/updated")),
+            "{section}: {:?}",
+            tabs(&home)
+        );
+        let popular = page(resolve(&app, &Auth::None, &format!("/{section}/popular")).await);
+        let popular = endpoint(&popular, kind);
+        assert!(
+            popular.contains("sort=top") && popular.contains("period=month"),
+            "{popular}"
+        );
+    }
+
+    // Events are dated, not ordered: their tabs say which, and the address
+    // sets nothing.
+    let events = page(resolve(&app, &Auth::None, "/events").await);
+    assert!(block(&events, "events.list")["address"].is_null());
+
+    // An item's way back: its list, then its category on that list.
+    let boss = admin(&app).await;
+    let guides = app
+        .post(
+            "/api/v1/admin/posts/categories",
+            &boss.auth,
+            json!({ "slug": "guides", "name": "Guides" }),
+        )
+        .await
+        .body;
+    let guides = guides["id"].as_str().unwrap();
+    let post = app
+        .post(
+            "/api/v1/posts",
+            &boss.auth,
+            json!({ "title": "How", "body_html": "<p>x</p>", "audience": "public", "category_id": guides }),
+        )
+        .await
+        .body;
+    let item = page(
+        resolve(
+            &app,
+            &Auth::None,
+            &format!("/posts/{}", post["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    let up = item["up"].as_array().unwrap();
+    assert_eq!(up.len(), 2, "{up:?}");
+    assert_eq!(up[0]["path"], "/posts");
+    assert_eq!(up[1]["path"], format!("/posts?category={guides}"));
+    assert_eq!(up[1]["label"], "Guides");
+    // A list page has none.
+    assert!(posts["up"].is_null());
+
+    // A feed post leads back to the feed, which is in no section.
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &boss.auth,
+            json!({ "body_html": "<p>Hello</p>" }),
+        )
+        .await
+        .body;
+    let said = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!("/feed-posts/{}", said["object"]["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    let up = said["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(up[0]["path"], "/feed");
+
+    let bakers = app
+        .post(
+            "/api/v1/groups",
+            &boss.auth,
+            json!({ "display_name": "Bakers" }),
+        )
+        .await
+        .body;
+    let group = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!("/groups/{}", bakers["id"].as_str().unwrap()),
+        )
+        .await,
+    );
+    // A group's page leads back to the groups.
+    let up = group["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(up[0]["path"], "/groups");
+
+    // What was said in a group leads back to the group.
+    let said = app
+        .post(
+            "/api/v1/feed-posts",
+            &boss.auth,
+            json!({ "body_html": "<p>Rolls</p>", "context_id": bakers["id"] }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
+    let said = page(
+        resolve(
+            &app,
+            &boss.auth,
+            &format!(
+                "/feed-posts/{}",
+                said.body["object"]["id"].as_str().unwrap()
+            ),
+        )
+        .await,
+    );
+    let up = said["up"].as_array().unwrap();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(
+        up[0]["path"],
+        format!("/groups/{}", bakers["id"].as_str().unwrap())
+    );
+}
+
+/// Changing a tab changes the list its page shows, not one an admin turned
+/// off above it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_tabs_change_skips_a_list_that_is_off(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    sqlx::query(
+        "INSERT INTO page_blocks (id, page_id, cell, position, kind, params, url_overrides, enabled)
+         SELECT 999999, page_id, cell, -1, kind, params, true, false FROM page_blocks b
+         JOIN pages p ON p.id = b.page_id WHERE p.uri = '/discussions' AND b.kind = 'discussions.list'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let changed = app
+        .patch(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/discussions", "params": { "sort": "recent" } }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let all = resolve(&app, &Auth::None, "/discussions").await.body;
+    assert_eq!(
+        block(&all, "discussions.list")["preset"],
+        json!({ "sort": "recent" })
+    );
+}
+
+/// A tab for everyone takes a flag as the address writes it, a word, and
+/// its page's list keeps it as the flag it is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_tab_keeps_a_flag_the_address_set(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let made = app
+        .post(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/photos", "name": "Best", "slug": "best", "params": { "featured": "true", "sort": "top" } }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    app.sync().await;
+    let best = resolve(&app, &Auth::None, "/photos/best").await.body;
+    assert_eq!(
+        block(&best, "photos.list")["preset"],
+        json!({ "featured": true, "sort": "top" })
+    );
+}
+
+/// A member saves a view of a section's list (docs/list-navigation.md,
+/// "Views"): only what that page's address sets, at most fifty, theirs
+/// alone to list, rename and delete, and kept in the change stream named by
+/// their profile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_save_their_own_views_of_a_list(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let saved = app
+        .post(
+            "/api/v1/me/saved-views",
+            &ana.auth,
+            json!({ "path": "/discussions/", "name": " My questions ", "params": { "filter": "partaken", "sort": "recent" } }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.body);
+    assert_eq!(saved.body["path"], "/discussions");
+    assert_eq!(saved.body["name"], "My questions");
+    assert_eq!(
+        saved.body["params"],
+        json!({ "filter": "partaken", "sort": "recent" })
+    );
+    // Shown among the tabs its page shows, as the page is laid out now.
+    assert_eq!(saved.body["submenu"], "discussions");
+    let id = saved.body["id"].as_str().unwrap().to_owned();
+
+    // A flag is kept as the address writes it, on another kind's list too.
+    let best = app
+        .post(
+            "/api/v1/me/saved-views",
+            &bob.auth,
+            json!({ "path": "/posts", "name": "Best", "params": { "featured": "true", "period": "week" } }),
+        )
+        .await;
+    assert_eq!(best.status, StatusCode::CREATED, "{}", best.body);
+    assert_eq!(
+        best.body["params"],
+        json!({ "featured": "true", "period": "week" })
+    );
+    let best = format!(
+        "/api/v1/me/saved-views/{}",
+        best.body["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        app.delete(&best, &bob.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    // What the page's address doesn't set, a page with no such list, and odd values are refused.
+    for (body, field) in [
+        (
+            json!({ "path": "/discussions", "name": "x", "params": { "author": "1" } }),
+            "params",
+        ),
+        (
+            json!({ "path": "/discussions", "name": "x", "params": { "q": "kayak" } }),
+            "params",
+        ),
+        (
+            json!({ "path": "/about", "name": "x", "params": {} }),
+            "path",
+        ),
+        (
+            json!({ "path": "/discussions", "name": "", "params": {} }),
+            "name",
+        ),
+        (
+            json!({ "path": "/discussions", "name": "x", "params": { "sort": "a b" } }),
+            "params",
+        ),
+    ] {
+        let refused = app.post("/api/v1/me/saved-views", &ana.auth, body).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            refused.body
+        );
+        assert_eq!(
+            refused.body["errors"][0]["field"], field,
+            "{}",
+            refused.body
+        );
+    }
+
+    // Each member lists their own; guests have none to list or save.
+    let mine = app.get("/api/v1/me/saved-views", &ana.auth).await.body;
+    assert_eq!(mine["items"].as_array().unwrap().len(), 1, "{mine}");
+    let theirs = app.get("/api/v1/me/saved-views", &bob.auth).await.body;
+    assert_eq!(theirs["items"], json!([]));
+    assert_eq!(
+        app.get("/api/v1/me/saved-views", &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.post(
+            "/api/v1/me/saved-views",
+            &Auth::None,
+            json!({ "path": "/discussions", "name": "x" })
+        )
+        .await
+        .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Another member can neither change nor delete it.
+    let path = format!("/api/v1/me/saved-views/{id}");
+    assert_eq!(
+        app.patch(&path, &bob.auth, json!({ "name": "Mine now" }))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.delete(&path, &bob.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Held in the change stream: a rename changes it, and another profile's id is gone.
+    let held = app
+        .post(
+            "/api/v1/sync",
+            &ana.auth,
+            json!({ "holds": [{ "type": "saved_views", "id": ana.profile_id, "version": "0" }, { "type": "saved_views", "id": bob.profile_id, "version": "0" }] }),
+        )
+        .await
+        .body;
+    let changes = held["changes"].as_array().unwrap();
+    let own = changes
+        .iter()
+        .find(|c| c["id"] == ana.profile_id.to_string())
+        .unwrap_or_else(|| panic!("{held}"));
+    assert_eq!(own["data"]["items"][0]["name"], "My questions", "{held}");
+    let version = own["version"].as_str().unwrap().to_owned();
+    let other = changes
+        .iter()
+        .find(|c| c["id"] == bob.profile_id.to_string())
+        .unwrap_or_else(|| panic!("{held}"));
+    assert!(
+        other["data"].is_null(),
+        "another profile's views are gone: {other}"
+    );
+
+    let renamed = app
+        .patch(
+            &path,
+            &ana.auth,
+            json!({ "name": "Took part", "params": { "filter": "partaken" } }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    assert_eq!(renamed.body["params"], json!({ "filter": "partaken" }));
+    let again = app
+        .post(
+            "/api/v1/sync",
+            &ana.auth,
+            json!({ "holds": [{ "type": "saved_views", "id": ana.profile_id, "version": version }] }),
+        )
+        .await
+        .body;
+    assert_eq!(
+        again["changes"][0]["data"]["items"][0]["name"], "Took part",
+        "{again}"
+    );
+
+    // At most fifty a profile.
+    for n in 1..50 {
+        let made = app
+            .post(
+                "/api/v1/me/saved-views",
+                &ana.auth,
+                json!({ "path": "/discussions", "name": format!("View {n}"), "params": { "sort": "top" } }),
+            )
+            .await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    }
+    let full = app
+        .post(
+            "/api/v1/me/saved-views",
+            &ana.auth,
+            json!({ "path": "/discussions", "name": "One more", "params": {} }),
+        )
+        .await;
+    assert_eq!(full.status, StatusCode::CONFLICT);
+    assert_eq!(full.body["code"], "saved_views_full");
+
+    assert_eq!(
+        app.delete(&path, &ana.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.delete(&path, &ana.auth).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// Saving a view is `layout.save_views`, which members hold unless a site
+/// takes it away: then the save is refused, and `/me` no longer lists it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn saving_a_view_needs_its_permission(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert!(
+        me["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "layout.save_views"),
+        "{me}"
+    );
+    sqlx::query(
+        "INSERT INTO role_permissions (role, permission, allowed) VALUES ('member', 'layout.save_views', false)
+         ON CONFLICT (role, permission) DO UPDATE SET allowed = false",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let refused = app
+        .post(
+            "/api/v1/me/saved-views",
+            &ana.auth,
+            json!({ "path": "/discussions", "name": "Mine", "params": {} }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(
+        refused.body["code"], "permission_denied",
+        "{}",
+        refused.body
+    );
+    let me = app.get("/api/v1/me", &ana.auth).await.body;
+    assert!(
+        !me["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "layout.save_views"),
+        "{me}"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn admins_make_change_and_take_away_a_sections_tabs(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+    let tab = json!({
+        "path": "/discussions/popular",
+        "name": "Top this year",
+        "slug": "top-this-year",
+        "params": { "sort": "top", "period": "year", "filter": "", "category": "" },
+    });
+
+    // Guests, members and an admin who hasn't confirmed lately make none.
+    assert_eq!(
+        app.post("/api/v1/admin/layout/tabs", &Auth::None, tab.clone())
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.post("/api/v1/admin/layout/tabs", &ana.auth, tab.clone())
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let fresh = app.member("fresh").await;
+    app.grant(&fresh, "admin").await;
+    app.grant_studio(&fresh, "owner").await;
+    let unconfirmed = app
+        .post("/api/v1/admin/layout/tabs", &fresh.auth, tab.clone())
+        .await;
+    assert_eq!(
+        unconfirmed.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        unconfirmed.body
+    );
+    assert_eq!(unconfirmed.body["code"], "confirmation_required");
+
+    // A member's own view, which no change to the section's tabs touches.
+    let kept = app
+        .post(
+            "/api/v1/me/saved-views",
+            &ana.auth,
+            json!({ "path": "/discussions/popular", "name": "Week", "params": { "sort": "top", "period": "week" } }),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::CREATED, "{}", kept.body);
+
+    let made = app
+        .post("/api/v1/admin/layout/tabs", &boss.auth, tab.clone())
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(made.body["path"], "/discussions/top-this-year");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'layout.tab_created' AND target = '/discussions/top-this-year'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+
+    // Guests see the tab after the section's others, and its page shows the list as it was saved.
+    let all = resolve(&app, &Auth::None, "/discussions").await.body;
+    let tabs: Vec<&str> = all["header"]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["target"]["path"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(tabs.last(), Some(&"/discussions/top-this-year"), "{tabs:?}");
+    let page = resolve(&app, &Auth::None, "/discussions/top-this-year")
+        .await
+        .body;
+    let list = block(&page, "discussions.list");
+    assert_eq!(
+        list["preset"],
+        json!({ "sort": "top", "period": "year" }),
+        "{list}"
+    );
+    // Its page is called what the tab is.
+    assert_eq!(page["title"], "Top this year");
+    assert_eq!(page["title_key"], Value::Null);
+
+    // A slug an item's id could be, what the address doesn't set, a page with no list, and a taken path are refused.
+    for (body, status) in [
+        (
+            json!({ "path": "/discussions", "name": "x", "slug": "123", "params": {} }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "path": "/discussions", "name": "x", "slug": "mine", "params": { "author": "1" } }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "path": "/about", "name": "x", "slug": "mine", "params": {} }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "path": "/discussions", "name": "x", "slug": "mine", "params": { "sort": "bogus" } }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (tab.clone(), StatusCode::CONFLICT),
+    ] {
+        let refused = app
+            .post("/api/v1/admin/layout/tabs", &boss.auth, body.clone())
+            .await;
+        assert_eq!(refused.status, status, "{body}: {}", refused.body);
+    }
+
+    // The first tab's view is the list's default: an admin sets its display, and renames it.
+    assert_eq!(
+        app.patch(
+            "/api/v1/admin/layout/tabs",
+            &ana.auth,
+            json!({ "path": "/discussions", "name": "Mine" })
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let changed = app
+        .patch(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/discussions", "name": "Everything", "params": { "sort": "recent" } }),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    let all = resolve(&app, &Auth::None, "/discussions").await.body;
+    assert_eq!(
+        block(&all, "discussions.list")["preset"],
+        json!({ "sort": "recent" })
+    );
+    // Its words are the name alone: a client shows a key's words before the label. Its page is still the section's.
+    assert_eq!(all["header"]["tabs"][0]["label"], "Everything");
+    assert_eq!(all["header"]["tabs"][0]["label_key"], Value::Null);
+    assert_eq!(all["title_key"], "page.discussions");
+    // Another tab's page takes the name too.
+    let renamed = app
+        .patch(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/discussions/popular", "name": "Hot" }),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    let hot = resolve(&app, &Auth::None, "/discussions/popular")
+        .await
+        .body;
+    assert_eq!(hot["header"]["tabs"][1]["label"], "Hot");
+    assert_eq!(hot["header"]["tabs"][1]["label_key"], Value::Null);
+    assert_eq!(hot["title"], "Hot");
+    assert_eq!(hot["title_key"], Value::Null);
+    for body in [
+        json!({ "path": "/discussions" }),
+        json!({ "path": "/discussions", "params": { "sort": "bogus" } }),
+    ] {
+        let refused = app
+            .patch("/api/v1/admin/layout/tabs", &boss.auth, body.clone())
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body}: {}",
+            refused.body
+        );
+    }
+    // The first tab, where the section opens, stays.
+    let first = app
+        .delete("/api/v1/admin/layout/tabs?path=/discussions", &boss.auth)
+        .await;
+    assert_eq!(
+        first.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        first.body
+    );
+    assert_eq!(first.body["errors"][0]["code"], "first_tab");
+
+    // Taken away, the tab is gone from the row and its page still opens.
+    assert_eq!(
+        app.delete(
+            "/api/v1/admin/layout/tabs?path=/discussions/top-this-year",
+            &ana.auth
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    let removed = app
+        .delete(
+            "/api/v1/admin/layout/tabs?path=/discussions/top-this-year",
+            &boss.auth,
+        )
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+    let all = resolve(&app, &Auth::None, "/discussions").await.body;
+    assert!(
+        !all["header"]["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["target"]["path"] == "/discussions/top-this-year"),
+        "{}",
+        all["header"]["tabs"]
+    );
+    let others: Vec<&str> = block(&all, "discussions.list")["section_views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["path"].as_str())
+        .collect();
+    assert!(
+        !others.contains(&"/discussions/top-this-year"),
+        "{others:?}"
+    );
+    assert_eq!(
+        resolve(&app, &Auth::None, "/discussions/top-this-year")
+            .await
+            .status,
+        StatusCode::OK
+    );
+    for (action, times) in [("layout.tab_changed", 2), ("layout.tab_removed", 1)] {
+        let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_audit WHERE action = $1")
+            .bind(action)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(audited, times, "{action}");
+    }
+    // The member's view shows what it did, among the same tabs.
+    let mine = app.get("/api/v1/me/saved-views", &ana.auth).await.body;
+    assert_eq!(
+        mine["items"][0]["params"],
+        json!({ "sort": "top", "period": "week" }),
+        "{mine}"
+    );
+    assert_eq!(mine["items"][0]["submenu"], "discussions");
+    assert_eq!(
+        app.delete(
+            "/api/v1/admin/layout/tabs?path=/discussions/top-this-year",
+            &boss.auth
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
 }

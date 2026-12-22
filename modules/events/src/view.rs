@@ -8,6 +8,7 @@ use serde::Serialize;
 use una_content::{Audience, ContentState, Moderation, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
+use una_identity::row_actions::{EVENT_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
 use una_social::kind::{self, Needs, Subject};
@@ -16,6 +17,7 @@ use utoipa::ToSchema;
 use crate::SPEC;
 
 use crate::attendance::RsvpStatus;
+use crate::rows::Facts;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct EventStats {
@@ -73,6 +75,10 @@ pub struct Event {
     pub stats: EventStats,
     /// Absent for guests.
     pub viewer: Option<EventViewer>,
+    /// What the row's menu (`event_row`, which Studio edits) offers the
+    /// viewer, in its order: none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -175,23 +181,41 @@ pub(crate) async fn hydrate(
         kind::load(state, ctx, &subjects, &[], needs),
         answers(state, ctx, &ids),
     )?;
+    let menu = una_social::rows::Menu::new(state, ctx, EVENT_ROW, lists::EVENTS);
+    let now = state.clock().now();
 
     Ok(rows
         .into_iter()
         .map(|r| {
             let subject = r.subject();
             let (cover, media) = una_media::split_cover(loaded.media(r.id), r.cover_media_id);
-            let viewer = loaded
-                .viewer(&SPEC, &subject, r.comments_enabled)
-                .map(|v| EventViewer {
-                    rsvp: answers.get(&r.id).copied(),
-                    reaction: v.reaction,
-                    favorited: v.favorited,
-                    can_react: v.can_react,
-                    can_comment: v.can_comment,
-                    can_edit: v.can_edit,
-                    can_delete: v.can_delete,
-                });
+            let item = loaded.viewer(&SPEC, &subject, r.comments_enabled);
+            let rsvp = answers.get(&r.id).copied();
+            let actions = match &item {
+                Some(v) if !menu.offered.is_empty() => {
+                    let own = loaded.owns(&subject);
+                    let facts = Facts {
+                        item: menu.facts(v, own, r.featured),
+                        rsvp,
+                        state: r.state,
+                        ends: r.ends_at.unwrap_or(r.starts_at),
+                        now,
+                        capacity: r.capacity,
+                        going_count: r.going_count,
+                    };
+                    menu.decide(&facts, r.id, own)
+                }
+                _ => Vec::new(),
+            };
+            let viewer = item.map(|v| EventViewer {
+                rsvp,
+                reaction: v.reaction,
+                favorited: v.favorited,
+                can_react: v.can_react,
+                can_comment: v.can_comment,
+                can_edit: v.can_edit,
+                can_delete: v.can_delete,
+            });
             Event {
                 id: r.id,
                 title: r.title,
@@ -221,6 +245,7 @@ pub(crate) async fn hydrate(
                     views: r.views,
                 },
                 viewer,
+                actions,
                 published_at: r.published_at,
                 created_at: r.created_at,
                 updated_at: r.updated_at,

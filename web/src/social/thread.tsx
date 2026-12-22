@@ -40,6 +40,7 @@ import { queue } from '../app/send';
 import { useLocation } from '../app/router';
 import { activeProfile, me } from '../app/session';
 import { Byline } from '../blocks/parts';
+import { When } from '../member/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
 import { tell } from './bus';
@@ -146,11 +147,18 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
             });
         },
     );
+    // A comment sent here is heard of twice, by the outbox's answer and by `add`: put in place and counted by whichever
+    // comes first. Kept beside the level, which reads back as it was until a change to it settles.
+    const placed = new Set<string>();
+    const place = (key: string, comment: Comment) => {
+        if (placed.has(key)) return;
+        placed.add(key);
+        setLevel((l) => sent(l, key, comment));
+        recount(target);
+    };
     const stopAnswers = outbox.onAnswer((a) => {
         if (a.status < 200 || a.status >= 300 || !a.data) return;
-        if (!level().entries.some((e) => e.pending && e.key === a.key)) return;
-        setLevel((l) => sent(l, a.key, a.data as Comment));
-        recount(target);
+        if (level().entries.some((e) => e.pending && e.key === a.key)) place(a.key, a.data as Comment);
     });
     onCleanup(stopAnswers);
 
@@ -161,9 +169,7 @@ function createLevel(target: string, parent: () => string | null, first?: api.Co
         try {
             const first = await q.first;
             if ('queued' in first) return placeholder;
-            // Its answer may have put it in place already (the outbox's word comes first).
-            setLevel((l) => (l.entries.some((e) => e.pending && e.key === q.key) ? sent(l, q.key, first.sent) : l));
-            recount(target);
+            place(q.key, first.sent);
             return first.sent;
         } catch (e) {
             // Refused at once: the words go back in the box with why, as before, and the outbox forgets it.
@@ -352,10 +358,10 @@ function PendingLine(props: { key: string }): JSX.Element {
     );
 }
 
-/** One comment, with its own replies under it. */
 /** How a comment's replies are opened from outside its row, by the comment's id: an address naming a reply opens them. */
 type Openers = Map<string, () => Promise<void>>;
 
+/** One comment, with its own replies under it. */
 function Row(props: { comment: Comment; pending: boolean; target: string; within: LevelOf; onRemoved: () => void; refreshers: Set<() => void>; openers: Openers }): JSX.Element {
     const c = () => props.comment;
     const [editing, setEditing] = createSignal(false);
@@ -363,7 +369,6 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
     const [open, setOpen] = createSignal(false);
     // The comment's replies are a level of their own, read when first opened or written to.
     const below = createLevel(props.target, () => c().id);
-    const replies = () => below;
     const again = () => {
         if (below.loaded()) void below.refresh().then((fresh) => below.arrived(fresh, true));
     };
@@ -372,25 +377,31 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
         setOpen(true);
         if (!below.loaded()) await below.more();
     };
-    if (!props.pending) props.openers.set(c().id, opener);
-    onCleanup(() => {
-        props.refreshers.delete(again);
-        if (props.openers.get(c().id) === opener) props.openers.delete(c().id);
-    });
+    // One being sent has its id from the server's answer, in this same row: only then can an address name its replies.
+    createEffect(
+        () => (props.pending ? null : c().id),
+        (id) => {
+            if (id === null) return;
+            props.openers.set(id, opener);
+            return () => {
+                if (props.openers.get(id) === opener) props.openers.delete(id);
+            };
+        },
+    );
+    onCleanup(() => void props.refreshers.delete(again));
     const own = () => !!c().author && c().author!.id === activeProfile()?.id;
     const toggle = () => {
         const next = !open();
         setOpen(next);
-        if (next && !replies().loaded()) void replies().more();
+        if (next && !below.loaded()) void below.more();
     };
     const reply = async (body: string) => {
-        const level = replies();
         setOpen(true);
         setReplying(false);
         // What is there is read first, so the new reply lands after it.
-        if (!level.loaded() && c().replies > 0) await level.more();
+        if (!below.loaded() && c().replies > 0) await below.more();
         try {
-            await level.add(body, activeProfile());
+            await below.add(body, activeProfile());
             props.within.replace({ ...c(), replies: c().replies + 1 });
         } catch (e) {
             setReplying(true);
@@ -402,7 +413,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
     return (
         <li id={props.pending ? undefined : `comment-${c().id}`} data-ui="comment" data-id={c().id} data-pending={props.pending ? '' : undefined} aria-busy={props.pending ? 'true' : undefined} ref={(el: HTMLLIElement) => (row = el)}>
             <div class="thread-comment">
-                <Byline p={c().author} at={c().created_at} />
+                <Byline p={c().author} at={c().created_at} when={<When at={c().created_at} />} />
                 <Show
                     when={editing()}
                     fallback={
@@ -449,7 +460,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             }}
                         >
                             <Show when={viewer().can_comment}>
-                                <button type="button" class="button ghost small" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
+                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
                                     {t('web.thread.reply')}
                                 </button>
                             </Show>
@@ -460,13 +471,13 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                     <Box label={t('web.thread.reply_to', { name: c().author?.display_name ?? '' })} submit={t('web.thread.reply')} ui="reply-box" autofocus onSubmit={reply} onCancel={() => setReplying(false)} />
                 </Show>
             </div>
-            <Show when={c().replies > 0 || replies().level().entries.length > 0}>
+            <Show when={c().replies > 0 || below.level().entries.length > 0}>
                 <button type="button" class="button link thread-toggle" data-ui="replies-toggle" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
-                    {open() ? t('web.thread.replies.hide') : t('web.thread.replies.show', { count: Math.max(c().replies, replies().level().entries.length) })}
+                    {open() ? t('web.thread.replies.hide') : t('web.thread.replies.show', { count: Math.max(c().replies, below.level().entries.length) })}
                 </button>
             </Show>
             <Show when={open()}>
-                <List level={replies()} target={props.target} nested refreshers={props.refreshers} openers={props.openers} onRemoved={() => {
+                <List level={below} target={props.target} nested refreshers={props.refreshers} openers={props.openers} onRemoved={() => {
                     props.within.replace({ ...c(), replies: Math.max(0, c().replies - 1) });
                     props.onRemoved();
                 }} />
@@ -574,8 +585,12 @@ export function Thread(props: {
     const seek = async (hash: string) => {
         const want = commentAt(hash);
         if (!want || !section) return;
-        if (want.parent && !section.querySelector(`#comment-${want.id}`)) await openers.get(want.parent)?.();
+        // The rows are drawn and have said how they open.
         await frame();
+        if (want.parent && !section.querySelector(`#comment-${want.id}`)) {
+            await openers.get(want.parent)?.();
+            await frame();
+        }
         const row = section.querySelector<HTMLElement>(`#comment-${want.id}`);
         const target = row ?? section;
         if (row) {

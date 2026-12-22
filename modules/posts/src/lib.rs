@@ -24,9 +24,10 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards, ItemPublished};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{POST_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,
-    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
+    NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -85,6 +86,13 @@ impl Module for PostsModule {
 fn install_kind(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare_menu(RowMenuSpec {
+                name: POST_ROW,
+                subject: subjects::CONTENT,
+                lists: &[lists::POSTS],
+            });
         state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::PostsExport))?;
@@ -151,18 +159,34 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks_and_forms(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "posts.list",
-        "Published posts, by author, category or group, in an order.",
-        "/posts",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "posts.view",
-        "One post with its body.",
-        "/posts/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "posts.list",
+            "Published posts, by author, category or group, in an order.",
+            "/posts",
+            true,
+        )
+        .address_params(&["sort", "category", "featured", "period"])
+        .searchable(),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "posts.view",
+            "One post with its body.",
+            "/posts/{id}",
+            false,
+        )
+        .item_of("posts.list"),
+    );
+    r.block(
+        BlockSpec::new::<NoParams>(
+            "posts.categories",
+            "The post categories, as a filter of the posts list.",
+            "/posts/categories",
+            false,
+        )
+        .facet_of("posts.list", "/posts"),
+    );
     r.form(FormSpec::new::<api::NewPost>(
         "posts.new",
         "Write a post.",

@@ -91,11 +91,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # The generator too: Maven Central answers 429 to runners that share a
+      # busy address, and `npm ci` empties where it is kept by default.
       - uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.openapi-generator
           key: api-kotlin-${{ hashFiles('api/openapitools.json', 'api/kotlin.sh') }}
       - run: npm ci
       - name: Generate the Kotlin client and compile it

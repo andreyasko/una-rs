@@ -56,9 +56,9 @@ pub use idempotency::{ActsAsNow, KeyOwner, SessionCheck};
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use layout::{
-    AudienceHint, BlockSpec, FieldCondition, FieldEntry, FieldHint, FieldLink, FormAdditions,
-    FormChoice, FormExtension, FormMethod, FormNotice, FormRequest, FormSpec, ItemListParams,
-    ItemParams, ListParams, NoParams, NoticeLink, Widget,
+    AudienceHint, BlockSpec, Facet, FieldCondition, FieldEntry, FieldHint, FieldLink,
+    FormAdditions, FormChoice, FormExtension, FormMethod, FormNotice, FormRequest, FormSpec,
+    ItemListParams, ItemParams, ListParams, NoParams, NoticeLink, Widget,
 };
 pub use module::{Manifest, Module, Modules, Registrar, Registry, migrator};
 pub use node::IdSource;

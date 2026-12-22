@@ -1,0 +1,1797 @@
+[
+  {
+    "title": "Our hiking club site after six months: 340 members and counting",
+    "category": "show-and-tell",
+    "author": "jonas",
+    "age_days": 18,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 32,
+    "body": [
+      "We launched the Fjellsti hiking club site in June with 40 people from our WhatsApp group. Six months later we have 340 members, 85 logged hikes and a photo album for almost every trip.",
+      "The thing that made the biggest difference was the events module with a carpool section in each event. People stopped asking who drives in the chat and just sign up for a seat.",
+      "I attached a few screenshots of the home page and the trip report layout. Happy to answer questions about the setup, it runs on a 4 GB VPS for 6 euros a month."
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "This is lovely, Jonas. The trip report layout with the elevation profile on top is something I have not seen anyone do here before. How did you add the profile?",
+        "parent": null,
+        "minutes_after": 35
+      },
+      {
+        "author": "jonas",
+        "body": "It is just an image export from the GPX app we all use, attached as the cover. Nothing clever, but people love scrolling through them.",
+        "parent": 0,
+        "minutes_after": 52
+      },
+      {
+        "author": "theo",
+        "body": "You could render the profile from the GPX file itself if you upload it as an attachment. I have a half-finished snippet for that somewhere, ping me if you want it.",
+        "parent": 1,
+        "minutes_after": 70
+      },
+      {
+        "author": "jonas",
+        "body": "Yes please! Half the club forgets to export the image, so doing it from the file would save me a lot of nagging.",
+        "parent": 2,
+        "minutes_after": 95
+      },
+      {
+        "author": "diego",
+        "body": "340 members on a 6 euro VPS is a good data point. What does memory look like on a busy weekend?",
+        "parent": null,
+        "minutes_after": 140
+      },
+      {
+        "author": "oliver",
+        "body": "I run something similar on 4 GB and the server itself idles around 300 MB. Postgres is the hungry one, so set shared_buffers sensibly and you will be fine.",
+        "parent": 4,
+        "minutes_after": 168
+      },
+      {
+        "author": "jonas",
+        "body": "Roughly what Oliver says. The worst Sunday evening, when everyone uploads photos at once, I saw about 2.6 GB used in total.",
+        "parent": 4,
+        "minutes_after": 190
+      },
+      {
+        "author": "lea",
+        "body": "The photo albums are gorgeous. Did you pick the cover photos yourself or does the club vote on them?",
+        "parent": null,
+        "minutes_after": 260
+      },
+      {
+        "author": "jonas",
+        "body": "Whoever organised the hike picks the cover. We tried voting once and it turned into a week-long argument about a picture of a goat.",
+        "parent": 7,
+        "minutes_after": 300
+      },
+      {
+        "author": "lea",
+        "body": "Honestly the goat deserved to win.",
+        "parent": 8,
+        "minutes_after": 315
+      },
+      {
+        "author": "hana",
+        "body": "How do you handle parents signing up kids for hikes? We have a similar problem at school with trips and permission slips.",
+        "parent": null,
+        "minutes_after": 480
+      },
+      {
+        "author": "jonas",
+        "body": "We only accept adults as members, and kids come along on a parent's booking. For a school I would probably use a custom field on the event form for the slip.",
+        "parent": 10,
+        "minutes_after": 530
+      },
+      {
+        "author": "fatima",
+        "body": "The carpool idea is brilliant. We do volunteer drives for food deliveries and might copy exactly this.",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "sam",
+        "body": "Does the carpool section work well in the mobile app? I remember some event forms rendering oddly on small screens last month.",
+        "parent": null,
+        "minutes_after": 910
+      },
+      {
+        "author": "jonas",
+        "body": "It works, but the seat picker is a bit fiddly on an older iPhone SE. I will post screenshots in the mobile category.",
+        "parent": 13,
+        "minutes_after": 960
+      },
+      {
+        "author": "sam",
+        "body": "Please do, and tag me when you post them.",
+        "parent": 14,
+        "minutes_after": 985
+      },
+      {
+        "author": "nora",
+        "body": "This is inspiring. I am starting a book club site and was worried it would feel empty at first.\n\nHow did you get the first 40 people to actually post?",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "jonas",
+        "body": "I wrote the first ten trip reports myself and asked specific people to add their photos. Once there was something to look at, others followed.",
+        "parent": 16,
+        "minutes_after": 1580
+      },
+      {
+        "author": "ana",
+        "body": "Thanks for sharing the numbers, Jonas. Would you mind if we feature the club in the next newsletter? Only the screenshots you posted here, nothing from inside the site.",
+        "parent": null,
+        "minutes_after": 2100
+      },
+      {
+        "author": "jonas",
+        "body": "Of course, go ahead. The club committee will be very proud.",
+        "parent": 18,
+        "minutes_after": 2240
+      }
+    ]
+  },
+  {
+    "title": "Design category: how to ask for and give useful feedback",
+    "category": "design",
+    "author": "priya",
+    "age_days": 95,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 11,
+    "body": [
+      "When you ask for design feedback, include a screenshot at the size people actually use, and say what the screen is for. A page for parents checking homework needs different things than a page for gamers.",
+      "When you give feedback, describe the problem before the fix. Saying the button is hard to find is more useful than saying it should be orange."
+    ],
+    "replies": [
+      {
+        "author": "lea",
+        "body": "Could we also ask for both light and dark screenshots when colors are part of the question?",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "priya",
+        "body": "Yes, added. Thanks Lea.",
+        "parent": 0,
+        "minutes_after": 200
+      }
+    ]
+  },
+  {
+    "title": "Before posting a bug: versions, logs and steps to reproduce",
+    "category": "development",
+    "author": "theo",
+    "age_days": 118,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 16,
+    "body": [
+      "Before you post a bug, run una --version and include the result, your operating system, and whether you use Valkey. Most threads here stall for a day because the first reply is just a request for versions.",
+      "Paste logs as text, not screenshots, and remove email addresses and tokens first. Steps to reproduce beat a long description every time."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Could you add how to get the logs from a systemd install? Not everyone knows journalctl.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "theo",
+        "body": "Added a line for that: journalctl -u una --since today. Thanks, Oliver.",
+        "parent": 0,
+        "minutes_after": 95
+      }
+    ]
+  },
+  {
+    "title": "Push notifications not arriving on Android 15 phones",
+    "category": "mobile",
+    "author": "fatima",
+    "age_days": 7,
+    "resolvable": true,
+    "resolved_by_reply": 5,
+    "pinned": false,
+    "locked": false,
+    "votes": 9,
+    "body": [
+      "Several volunteers with new Android phones say they get no push notifications from the app, while iPhone users get them fine. The app shows notifications are enabled in its own settings.",
+      "We are on the latest app version from the Play Store. Phones are mostly Pixel 8 and Samsung A55 on Android 15."
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "Android 15 asks for the notification permission separately from the in-app setting. Can someone check Settings, Apps, then Notifications for the app?",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "fatima",
+        "body": "One volunteer checked, and notifications were allowed there. Still nothing arrives.",
+        "parent": 0,
+        "minutes_after": 95
+      },
+      {
+        "author": "sam",
+        "body": "Then it may be battery optimisation. Samsung in particular puts apps to sleep that are not opened for a few days.",
+        "parent": 1,
+        "minutes_after": 120
+      },
+      {
+        "author": "hana",
+        "body": "We had the same on Samsung tablets at school. Setting the app to Unrestricted battery fixed it for us.",
+        "parent": 2,
+        "minutes_after": 300
+      },
+      {
+        "author": "fatima",
+        "body": "Tried Unrestricted on the Samsung, and the first notification came within a minute. The Pixel still gets nothing though.",
+        "parent": 3,
+        "minutes_after": 600
+      },
+      {
+        "author": "sam",
+        "body": "For the Pixel, sign out and in again in the app. Older builds registered the push token before the permission was granted, so the token was never saved.",
+        "parent": 4,
+        "minutes_after": 680
+      },
+      {
+        "author": "fatima",
+        "body": "Signing out and in worked on the Pixel too! I will send both tips to all volunteers.",
+        "parent": 5,
+        "minutes_after": 900
+      },
+      {
+        "author": "sam",
+        "body": "The next build re-registers the token on start, so nobody should need the sign-out trick after that.",
+        "parent": 6,
+        "minutes_after": 960
+      }
+    ]
+  },
+  {
+    "title": "I made a set of hand-drawn badge icons for member ranks",
+    "category": "show-and-tell",
+    "author": "lea",
+    "age_days": 9,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 27,
+    "body": [
+      "I drew a set of twelve badge icons for member ranks on our illustrators' community, from Sketchbook to Master of Ink. They are SVGs with two colors, so they follow the site theme in light and dark mode.",
+      "You are welcome to use them on your own sites under CC BY 4.0. I would love to see where they end up."
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "These are beautiful, and the two-color approach is smart. Did you test them at 16 pixels? The Master of Ink one gets a bit busy when it is tiny.",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "lea",
+        "body": "Good catch. I have a simplified version for small sizes, I will add it to the pack tonight.",
+        "parent": 0,
+        "minutes_after": 75
+      },
+      {
+        "author": "mira",
+        "body": "We would like to use these on the forum here for reputation levels, with credit of course. Is that alright?",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "lea",
+        "body": "Yes, that would make my week.",
+        "parent": 2,
+        "minutes_after": 150
+      },
+      {
+        "author": "yuki",
+        "body": "Could you share the source names of the ranks? I would like to translate them for a Japanese drawing group, and some puns will need adapting.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "lea",
+        "body": "I will put them in a text file in the pack. The pun on Inkling probably does not survive translation, feel free to invent your own.",
+        "parent": 4,
+        "minutes_after": 460
+      },
+      {
+        "author": "ivan",
+        "body": "Very nice work. One small thing, two of the files have a fixed width and height attribute, so they do not scale in my theme.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "lea",
+        "body": "Fixed and re-uploaded, thank you Ivan. That was the export setting in my old drawing app.",
+        "parent": 6,
+        "minutes_after": 1020
+      }
+    ]
+  },
+  {
+    "title": "Is the default card layout too wide on large screens?",
+    "category": "design",
+    "author": "priya",
+    "age_days": 6,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 19,
+    "body": [
+      "On a 27-inch screen the discussion cards stretch to fill the column, and the preview text turns into very long lines. I find it tiring to read, and the cards look sparse even though there is a lot of text.",
+      "I would cap the column width and let the list breathe, but some of you run sites on large monitors on purpose. What do you see on your screens?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "I like the full width, it shows more of the preview without clicking. Long lines do not bother me in a list I am only scanning.",
+        "parent": null,
+        "minutes_after": 25
+      },
+      {
+        "author": "priya",
+        "body": "Scanning is a fair point, but scanning works best when each row has the same shape. With full width, short titles leave huge empty gaps.",
+        "parent": 0,
+        "minutes_after": 40
+      },
+      {
+        "author": "lea",
+        "body": "Agree with Priya. Around 70 to 80 characters per line is where text stops feeling like a wall for me.",
+        "parent": null,
+        "minutes_after": 65
+      },
+      {
+        "author": "ivan",
+        "body": "On my ultrawide it is really too much, I zoom the browser to 125 percent just for the forum.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "oliver",
+        "body": "Zooming the whole browser for one page sounds like the design is failing you, not the other way round.",
+        "parent": 3,
+        "minutes_after": 120
+      },
+      {
+        "author": "ivan",
+        "body": "Maybe, but I do it also for other sites, so I am not angry about it.",
+        "parent": 4,
+        "minutes_after": 150
+      },
+      {
+        "author": "mira",
+        "body": "From the moderation side, I want to see as many threads as possible at once. Narrower cards would mean more scrolling for me.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "priya",
+        "body": "A cap on width does not have to cost height. If the preview is one line instead of three, you would see more threads, not fewer.",
+        "parent": 6,
+        "minutes_after": 225
+      },
+      {
+        "author": "mira",
+        "body": "One line of preview would be fine for me, honestly. I mostly read titles and the last reply time.",
+        "parent": 7,
+        "minutes_after": 260
+      },
+      {
+        "author": "jonas",
+        "body": "My club members are mostly on phones, so I did not even notice. Is this only a desktop issue?",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "priya",
+        "body": "Yes, on phones and tablets the cards are already a good width. It starts around 1400 pixels.",
+        "parent": 9,
+        "minutes_after": 330
+      },
+      {
+        "author": "sam",
+        "body": "For what it is worth, the app uses a max width of 720 points on iPad and nobody has complained.",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "theo",
+        "body": "The app is a different context though, people hold the iPad closer than a monitor.",
+        "parent": 11,
+        "minutes_after": 430
+      },
+      {
+        "author": "diego",
+        "body": "Can this be a setting for site owners? My customers are older and like big text that fills the screen.",
+        "parent": null,
+        "minutes_after": 520
+      },
+      {
+        "author": "ana",
+        "body": "A setting for one layout detail is how we ended up with 200 options in the old admin panel. I would rather pick a good default.",
+        "parent": 13,
+        "minutes_after": 560
+      },
+      {
+        "author": "diego",
+        "body": "Fair enough, as long as the default works with larger font sizes.",
+        "parent": 14,
+        "minutes_after": 590
+      },
+      {
+        "author": "priya",
+        "body": "I mocked it up with a 760 pixel column and the side panel next to it. Screenshot attached, light and dark.",
+        "parent": null,
+        "minutes_after": 640
+      },
+      {
+        "author": "lea",
+        "body": "The mockup looks calmer. The category chips finally line up with the titles.",
+        "parent": 16,
+        "minutes_after": 670
+      },
+      {
+        "author": "theo",
+        "body": "Fine, I am convinced by the mockup. Could we keep the full preview available on hover?",
+        "parent": 16,
+        "minutes_after": 700
+      },
+      {
+        "author": "priya",
+        "body": "Hover does not exist on touch screens, so I would rather not hide anything there. The full text is one click away anyway.",
+        "parent": 18,
+        "minutes_after": 740
+      },
+      {
+        "author": "hana",
+        "body": "Late to this, but the narrow version is also easier to project on the classroom board.",
+        "parent": null,
+        "minutes_after": 1300
+      },
+      {
+        "author": "ana",
+        "body": "Thanks everyone. We will try the capped column in the next preview build and come back with numbers on scroll depth.",
+        "parent": null,
+        "minutes_after": 1800
+      }
+    ]
+  },
+  {
+    "title": "Migration 20261115000226 times out after upgrading to 0.14",
+    "category": "development",
+    "author": "oliver",
+    "age_days": 8,
+    "resolvable": true,
+    "resolved_by_reply": 6,
+    "pinned": false,
+    "locked": false,
+    "votes": 13,
+    "body": [
+      "After upgrading from 0.13.2 to 0.14.0, una migrate stops at 20261115000226 and gives up with a lock timeout. Running it again gives the same result every time.",
+      "Postgres 16 on Debian 12, single server, no Valkey. The previous upgrade went fine."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "It is waiting for a lock that something else holds. Is the server still running while you migrate?",
+        "parent": null,
+        "minutes_after": 20
+      },
+      {
+        "author": "oliver",
+        "body": "No, I stopped the service first. Only the worker could still be up, I run it as a separate unit.",
+        "parent": 0,
+        "minutes_after": 35
+      },
+      {
+        "author": "theo",
+        "body": "That would do it. The worker holds a connection on the jobs table, and that migration needs to alter it.",
+        "parent": 1,
+        "minutes_after": 50
+      },
+      {
+        "author": "oliver",
+        "body": "Stopped the worker too, and it still times out at the same migration. So something else is holding the table.",
+        "parent": 2,
+        "minutes_after": 70
+      },
+      {
+        "author": "theo",
+        "body": "Check pg_stat_activity for anything else connected to the database. A psql session left open in tmux is the usual suspect.",
+        "parent": 3,
+        "minutes_after": 85
+      },
+      {
+        "author": "oliver",
+        "body": "Found it. A backup script from last night was still running a dump, because the disk is slow.",
+        "parent": 4,
+        "minutes_after": 110
+      },
+      {
+        "author": "theo",
+        "body": "Let the dump finish or cancel it, then run the migration again. It should take a few seconds on a database your size.",
+        "parent": 5,
+        "minutes_after": 125
+      },
+      {
+        "author": "oliver",
+        "body": "Dump finished, migration took 3 seconds, everything is running on 0.14.0 now. Marking this as solved.",
+        "parent": 6,
+        "minutes_after": 190
+      },
+      {
+        "author": "mira",
+        "body": "Thanks for writing up the cause, this will help the next person searching for that number.",
+        "parent": null,
+        "minutes_after": 220
+      },
+      {
+        "author": "jonas",
+        "body": "Same thing happened to me with a backup job. Would it make sense if the migrate command printed which session blocks it?",
+        "parent": null,
+        "minutes_after": 3000
+      }
+    ]
+  },
+  {
+    "title": "iPad layout beta: share your feedback here",
+    "category": "mobile",
+    "author": "sam",
+    "age_days": 30,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 20,
+    "body": [
+      "The new build with the iPad layout is in TestFlight. It adds a two-column view, keyboard shortcuts and support for Stage Manager windows.",
+      "Please post your feedback in this thread: what you tried, your iPad model and iPadOS version, and a screenshot if something looks off. I read every reply."
+    ],
+    "replies": [
+      {
+        "author": "lea",
+        "body": "iPad Pro 13 with iPadOS 18.2. The two-column view is lovely, but the reply box covers the last message when the keyboard is up.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "sam",
+        "body": "Thanks, I can reproduce that with the floating keyboard. Fix is on its way.",
+        "parent": 0,
+        "minutes_after": 90
+      },
+      {
+        "author": "yuki",
+        "body": "Command-Enter to send would be wonderful. I keep reaching for it out of habit from desktop.",
+        "parent": null,
+        "minutes_after": 150
+      },
+      {
+        "author": "sam",
+        "body": "Already in this build, but it only works when the reply box has focus. I will make the hint easier to find.",
+        "parent": 2,
+        "minutes_after": 180
+      },
+      {
+        "author": "hana",
+        "body": "iPad 9th generation, the one our school uses. Scrolling long discussions stutters a little, especially with images.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "sam",
+        "body": "That model has 3 GB of memory, so image decoding is probably the bottleneck. Could you tell me which discussion it was?",
+        "parent": 4,
+        "minutes_after": 330
+      },
+      {
+        "author": "hana",
+        "body": "The one with the class trip photos, about 40 images in the replies.",
+        "parent": 5,
+        "minutes_after": 420
+      },
+      {
+        "author": "jonas",
+        "body": "Stage Manager works well, I had the app next to my map app while planning a hike.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "priya",
+        "body": "The sidebar icons are a bit smaller than in the phone app. On a big screen they could be the same size or larger.",
+        "parent": null,
+        "minutes_after": 700
+      },
+      {
+        "author": "sam",
+        "body": "Good point, they are using the compact size by mistake.",
+        "parent": 8,
+        "minutes_after": 740
+      },
+      {
+        "author": "ivan",
+        "body": "Split View with Safari: the app crashes when I make it the narrow one. iPad Air 5, iPadOS 18.1.",
+        "parent": null,
+        "minutes_after": 1000
+      },
+      {
+        "author": "sam",
+        "body": "Ouch, thank you. Do you get a crash report prompt in TestFlight afterwards?",
+        "parent": 10,
+        "minutes_after": 1040
+      },
+      {
+        "author": "ivan",
+        "body": "Yes, I sent it with a short comment. It happens every time.",
+        "parent": 11,
+        "minutes_after": 1100
+      },
+      {
+        "author": "sam",
+        "body": "Found it, the layout picked two columns before the window finished resizing. Fixed in build 412.",
+        "parent": 12,
+        "minutes_after": 1500
+      },
+      {
+        "author": "diego",
+        "body": "Not an iPad user, but my staff use the shop's iPad mini at the counter. Is that size supported?",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "sam",
+        "body": "Yes, the mini gets the one-column layout in portrait and two columns in landscape.",
+        "parent": 14,
+        "minutes_after": 2060
+      },
+      {
+        "author": "hana",
+        "body": "Build 412 scrolls much better with the trip photos. Thank you!",
+        "parent": 6,
+        "minutes_after": 4300
+      },
+      {
+        "author": "sam",
+        "body": "Thanks everyone for testing. Build 415 goes to the App Store next week, and I will keep this thread open for the next round.",
+        "parent": null,
+        "minutes_after": 5200
+      }
+    ]
+  },
+  {
+    "title": "Show & tell guidelines: what to include when you share your site",
+    "category": "show-and-tell",
+    "author": "mira",
+    "age_days": 110,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": true,
+    "votes": 14,
+    "body": [
+      "Show & tell is for things you built or launched: a site, a module, a theme, a workflow that works for your community. Please include a short description of who the site is for and at least one screenshot.",
+      "Blur member names and faces in screenshots unless those people agreed to be shown. If you want feedback, say which kind you want, for example design, performance or onboarding.",
+      "Posts that are only a link without context will be moved to the right category. This thread is locked to keep it readable, so send me a message if you have questions."
+    ],
+    "replies": [
+      {
+        "author": "ana",
+        "body": "Thank you, Mira. I would add one thing: no real member names or faces in screenshots without permission.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "mira",
+        "body": "Good point, I have added that to the list above.",
+        "parent": 0,
+        "minutes_after": 130
+      },
+      {
+        "author": "oliver",
+        "body": "Can we also ask people to mention which version they run? It helps when someone wants to copy a setup.",
+        "parent": null,
+        "minutes_after": 600
+      }
+    ]
+  },
+  {
+    "title": "How do I change the accent color without editing CSS?",
+    "category": "design",
+    "author": "nora",
+    "age_days": 2,
+    "resolvable": true,
+    "resolved_by_reply": 1,
+    "pinned": false,
+    "locked": false,
+    "votes": 5,
+    "body": [
+      "I want the buttons on my book club site to be dark green instead of blue. I found a CSS file in the theme folder, but I am scared to break something during the next update.",
+      "Is there a way to change the main color from the admin panel?"
+    ],
+    "replies": [
+      {
+        "author": "mira",
+        "body": "Welcome, Nora! You do not need to touch CSS for this.",
+        "parent": null,
+        "minutes_after": 20
+      },
+      {
+        "author": "ana",
+        "body": "Go to Studio, then Appearance, then Colors, and set the accent. It updates buttons, links and focus rings together, and it survives updates because it is stored in the database, not in theme files.",
+        "parent": 0,
+        "minutes_after": 45
+      },
+      {
+        "author": "nora",
+        "body": "Found it, and it worked! The green looks great with the logo.",
+        "parent": 1,
+        "minutes_after": 80
+      },
+      {
+        "author": "priya",
+        "body": "Check the contrast of white text on your green. If the checker in that panel shows a warning, pick a slightly darker shade.",
+        "parent": 2,
+        "minutes_after": 120
+      },
+      {
+        "author": "nora",
+        "body": "It showed a warning at first, so I went two steps darker. Thank you all for being so patient with a beginner.",
+        "parent": 3,
+        "minutes_after": 200
+      }
+    ]
+  },
+  {
+    "title": "How to write a module that adds a custom profile field?",
+    "category": "development",
+    "author": "ivan",
+    "age_days": 21,
+    "resolvable": true,
+    "resolved_by_reply": 4,
+    "pinned": false,
+    "locked": false,
+    "votes": 17,
+    "body": [
+      "I want to add a field to profiles for our developers community: the GitHub username, with a check that it exists. I read the module docs but I am not sure where the field should live, in its own table or as part of the profile.",
+      "Also I am not sure if I can add the field to the profile form from my module or I must change the core."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Own table, keyed by the profile id. Your module should not alter tables it does not own, and upgrades will thank you.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "ivan",
+        "body": "Ok, own table. But then how does the profile page show it?",
+        "parent": 0,
+        "minutes_after": 90
+      },
+      {
+        "author": "theo",
+        "body": "Register a profile section in your module and the page will ask your module for it. No core changes needed.",
+        "parent": 1,
+        "minutes_after": 120
+      },
+      {
+        "author": "ivan",
+        "body": "And the check that the username exists, can I call GitHub from the save handler?",
+        "parent": 2,
+        "minutes_after": 180
+      },
+      {
+        "author": "theo",
+        "body": "Yes, but go through the outbound client so the request has timeouts and a size limit. Do the check in the handler, not in a validator, because it needs the network.",
+        "parent": 3,
+        "minutes_after": 240
+      },
+      {
+        "author": "ivan",
+        "body": "It works! The field shows on the profile, and the check refuses a name that does not exist. Thank you very much.",
+        "parent": 4,
+        "minutes_after": 400
+      },
+      {
+        "author": "sam",
+        "body": "Would you publish the module? I would install it on our dev meetup site tomorrow.",
+        "parent": 5,
+        "minutes_after": 500
+      },
+      {
+        "author": "ivan",
+        "body": "I will clean it a little and put it on GitHub this weekend. Code is not so beautiful yet.",
+        "parent": 6,
+        "minutes_after": 800
+      },
+      {
+        "author": "hana",
+        "body": "Could the same approach work for a class name field on student profiles?",
+        "parent": null,
+        "minutes_after": 1900
+      }
+    ]
+  },
+  {
+    "title": "Can parents install the site as an app without the store?",
+    "category": "mobile",
+    "author": "hana",
+    "age_days": 13,
+    "resolvable": true,
+    "resolved_by_reply": 2,
+    "pinned": false,
+    "locked": false,
+    "votes": 14,
+    "body": [
+      "Some parents do not want to install another app from the store, and some school phones are locked down. Can they put the site on their home screen and still get notifications?",
+      "I tested on my own Android phone and it worked, but I am not sure about iPhones."
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "On Android, yes, the site installs as an app and notifications work.",
+        "parent": null,
+        "minutes_after": 50
+      },
+      {
+        "author": "hana",
+        "body": "And on iPhone? Most of our parents have iPhones.",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "sam",
+        "body": "On iPhone it works since iOS 16.4, but only after they use Share, then Add to Home Screen. Notifications in Safari itself do not work, only in the installed version.",
+        "parent": 1,
+        "minutes_after": 100
+      },
+      {
+        "author": "mira",
+        "body": "We wrote a short guide with screenshots for our members, happy to share it if it helps.",
+        "parent": 2,
+        "minutes_after": 200
+      },
+      {
+        "author": "hana",
+        "body": "Yes please, that would save me an evening.",
+        "parent": 3,
+        "minutes_after": 260
+      },
+      {
+        "author": "nora",
+        "body": "Bookmarking this thread, I had the same question for my book club.",
+        "parent": null,
+        "minutes_after": 900
+      }
+    ]
+  },
+  {
+    "title": "Our school community is live for 420 students and their parents",
+    "category": "show-and-tell",
+    "author": "hana",
+    "age_days": 4,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 21,
+    "body": [
+      "After a long summer of preparation, our school community went live on Monday for 420 students, their parents and 38 teachers. Every class has its own group, and parents only see the groups of their own children.",
+      "The hardest part was not the software but the privacy rules. We spent weeks with the school board deciding what parents may see, and the group permissions made it possible to match those rules exactly.",
+      "Next term we want to add a homework calendar. Suggestions welcome!"
+    ],
+    "replies": [
+      {
+        "author": "fatima",
+        "body": "Congratulations, Hana! How did you onboard 420 accounts, did each family register on their own?",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "hana",
+        "body": "We imported the class lists and sent invitation emails, so nobody could join the wrong class. About 70 percent of families signed in during the first week.",
+        "parent": 0,
+        "minutes_after": 85
+      },
+      {
+        "author": "ana",
+        "body": "70 percent in a week is remarkable for a school. Did the teachers need much training?",
+        "parent": 1,
+        "minutes_after": 140
+      },
+      {
+        "author": "hana",
+        "body": "One afternoon session and a one-page cheat sheet. The older teachers asked the most questions and now post the most, which made me laugh.",
+        "parent": 2,
+        "minutes_after": 210
+      },
+      {
+        "author": "priya",
+        "body": "For the homework calendar, consider a weekly view per class instead of a month grid. Parents mostly ask what is due this week.",
+        "parent": null,
+        "minutes_after": 330
+      },
+      {
+        "author": "hana",
+        "body": "That matches what parents told us at the meeting. A month grid would just look scary in March.",
+        "parent": 4,
+        "minutes_after": 390
+      },
+      {
+        "author": "nora",
+        "body": "Did you have to do anything special for GDPR with minors on the site?",
+        "parent": null,
+        "minutes_after": 2900
+      }
+    ]
+  },
+  {
+    "title": "Dark mode avatars look washed out against the header",
+    "category": "design",
+    "author": "lea",
+    "age_days": 12,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 7,
+    "body": [
+      "In dark mode, avatars with a white background turn into glowing squares next to the header, and the round mask makes it worse because the edge looks fuzzy. Screenshots attached.",
+      "Is there a way to add a subtle ring around avatars only in dark mode?"
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "A one pixel ring at low opacity usually fixes this. The trick is to use an inside ring so the avatar does not change size.",
+        "parent": null,
+        "minutes_after": 50
+      },
+      {
+        "author": "lea",
+        "body": "Inside ring is exactly what I want. Is there a token for it or would I need custom CSS?",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "theo",
+        "body": "There is no token yet. It would need a small change in the avatar component, I can look at it next week.",
+        "parent": 1,
+        "minutes_after": 140
+      },
+      {
+        "author": "sam",
+        "body": "The app has the same issue. If you add a token, please tell me the name so we can match it.",
+        "parent": 2,
+        "minutes_after": 300
+      },
+      {
+        "author": "hana",
+        "body": "Kids upload a lot of white-background cartoon avatars, so this would help us too.",
+        "parent": null,
+        "minutes_after": 900
+      },
+      {
+        "author": "lea",
+        "body": "Any news on this, Theo? I am happy to test a branch.",
+        "parent": 2,
+        "minutes_after": 1600
+      }
+    ]
+  },
+  {
+    "title": "Webhook for new members fires twice since I moved behind nginx",
+    "category": "development",
+    "author": "diego",
+    "age_days": 3,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 6,
+    "body": [
+      "I connected a webhook to my newsletter tool so that every new member gets added to the list. Since I put the site behind nginx last week, every new member arrives twice.",
+      "The second call comes about 30 seconds after the first one. Is nginx retrying, or is the site sending it twice?"
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Thirty seconds smells like a proxy timeout. What is proxy_read_timeout set to in your config?",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "diego",
+        "body": "I do not have that line at all, so whatever the default is.",
+        "parent": 0,
+        "minutes_after": 75
+      },
+      {
+        "author": "theo",
+        "body": "Webhooks are sent from the worker, not through nginx, so nginx should not be involved in the outgoing call. Is the newsletter tool answering slowly?",
+        "parent": 1,
+        "minutes_after": 100
+      },
+      {
+        "author": "diego",
+        "body": "Their dashboard says the requests take 31 seconds on average. That cannot be normal.",
+        "parent": 2,
+        "minutes_after": 160
+      },
+      {
+        "author": "theo",
+        "body": "So the worker gives up at 30 seconds and retries, while their side still finishes the first one. Retries are expected, and the receiving side should deduplicate by the delivery id in the header.",
+        "parent": 3,
+        "minutes_after": 190
+      },
+      {
+        "author": "diego",
+        "body": "The newsletter tool has no setting for that, it is a hosted service. Can I raise the timeout on our side?",
+        "parent": 4,
+        "minutes_after": 260
+      },
+      {
+        "author": "oliver",
+        "body": "Even if you can, I would ask their support why a single subscribe takes half a minute.",
+        "parent": 5,
+        "minutes_after": 300
+      },
+      {
+        "author": "diego",
+        "body": "Support said they had a slow database and it is fixed. Now it takes 2 seconds and no duplicates, but I keep this open in case it comes back.",
+        "parent": 6,
+        "minutes_after": 2600
+      }
+    ]
+  },
+  {
+    "title": "Shared discussion links open Safari instead of the app",
+    "category": "mobile",
+    "author": "ivan",
+    "age_days": 1,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 4,
+    "body": [
+      "When someone shares a link to a discussion in Telegram, tapping it on iPhone opens Safari, not the app. The app is installed and signed in.",
+      "On Android the same link asks which app to use, and the app is in the list."
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "Does your site serve the apple-app-site-association file at the well-known path? If it is missing or redirects, iOS opens the browser.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "ivan",
+        "body": "I checked, it gives a redirect to the www domain. So this is the problem?",
+        "parent": 0,
+        "minutes_after": 120
+      },
+      {
+        "author": "sam",
+        "body": "Very likely. iOS refuses the file if there is any redirect, so serve it on the exact domain the links use.",
+        "parent": 1,
+        "minutes_after": 150
+      },
+      {
+        "author": "ivan",
+        "body": "Changed nginx, now the file is served without redirect. But iOS caches it, so I wait until tomorrow to see.",
+        "parent": 2,
+        "minutes_after": 600
+      }
+    ]
+  },
+  {
+    "title": "Built a small volunteer shift scheduler on top of events",
+    "category": "show-and-tell",
+    "author": "fatima",
+    "age_days": 27,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 18,
+    "body": [
+      "Our food bank runs on about 60 volunteers, and until now shifts lived in a shared spreadsheet that broke every other week. I built a small shift board on top of the events module: each shift is an event with a fixed number of places.",
+      "Volunteers get a reminder the evening before, and coordinators see who cancelled. It is not pretty yet, but nobody has opened the spreadsheet in three weeks."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "Nice use of events. Are you limiting places with the attendee cap, or did you write something custom?",
+        "parent": null,
+        "minutes_after": 55
+      },
+      {
+        "author": "fatima",
+        "body": "Just the attendee cap. The only custom part is a cron job that emails coordinators a summary at 7 in the morning.",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "theo",
+        "body": "Make sure that job can run twice without sending two summaries, jobs here are delivered at least once. Storing the date of the last summary is enough.",
+        "parent": 1,
+        "minutes_after": 110
+      },
+      {
+        "author": "fatima",
+        "body": "Ah, that explains the double email last Tuesday! I will add that.",
+        "parent": 2,
+        "minutes_after": 160
+      },
+      {
+        "author": "diego",
+        "body": "Would this work for booking appointment slots too? I have been looking for exactly this for my shop.",
+        "parent": null,
+        "minutes_after": 800
+      },
+      {
+        "author": "fatima",
+        "body": "Probably, as long as each slot is one event. Happy to share the setup if you want to try it.",
+        "parent": 4,
+        "minutes_after": 1100
+      }
+    ]
+  },
+  {
+    "title": "Proposal: show category icons in the discussion list",
+    "category": "design",
+    "author": "mira",
+    "age_days": 33,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 24,
+    "body": [
+      "Right now the discussion list shows the category as a text chip. With 14 categories on our forum, I keep reading the chip to tell threads apart.",
+      "Proposal: let admins pick an icon per category and show it next to the chip. It would make the list easier to scan and give each category a little personality."
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "Yes to icons, but please keep the text. Icons alone are guesswork for new members.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "lea",
+        "body": "I would happily draw a set for the default categories if we agree on a style.",
+        "parent": null,
+        "minutes_after": 60
+      },
+      {
+        "author": "mira",
+        "body": "Lea, that would be amazing. Outline style to match the rest of the interface?",
+        "parent": 1,
+        "minutes_after": 75
+      },
+      {
+        "author": "lea",
+        "body": "Outline at 1.5 pixel stroke, then. I will start with Help, Announcements and Off-topic.",
+        "parent": 2,
+        "minutes_after": 100
+      },
+      {
+        "author": "oliver",
+        "body": "Please do not make it mandatory. Half my categories are internal and I do not want to pick 30 icons.",
+        "parent": null,
+        "minutes_after": 200
+      },
+      {
+        "author": "mira",
+        "body": "Optional, with a neutral fallback icon. I agree that forcing a choice would be annoying.",
+        "parent": 4,
+        "minutes_after": 240
+      },
+      {
+        "author": "yuki",
+        "body": "Colors per category would help me even more than icons, but I suspect that gets messy.",
+        "parent": null,
+        "minutes_after": 500
+      },
+      {
+        "author": "priya",
+        "body": "Color is hard to keep accessible across 14 categories in two themes. Icons scale better.",
+        "parent": 6,
+        "minutes_after": 560
+      },
+      {
+        "author": "ana",
+        "body": "We have added this to the plan for the next release. Lea, send the drafts over when ready.",
+        "parent": null,
+        "minutes_after": 3000
+      }
+    ]
+  },
+  {
+    "title": "Thoughts on moving search from Postgres full-text to Meilisearch",
+    "category": "development",
+    "author": "theo",
+    "age_days": 39,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": true,
+    "votes": 22,
+    "body": [
+      "Search uses Postgres full-text search today. It is good enough for most sites, needs no extra service, and the results respect permissions because they come from the same queries.",
+      "Some of you have asked for typo tolerance and faster search on large forums. Meilisearch would give us both, but it is another service to run and keep in sync.",
+      "Before anyone writes code, I would like to hear how you run your sites and what you would accept. Background reading if you want it: https://www.postgresql.org/docs/current/textsearch.html"
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Please keep Postgres as the default. Every extra service is another thing to back up, update and monitor at three in the morning.",
+        "parent": null,
+        "minutes_after": 40
+      },
+      {
+        "author": "ivan",
+        "body": "For Russian, Postgres search with the right dictionary works well. I am afraid of losing that.",
+        "parent": null,
+        "minutes_after": 70
+      },
+      {
+        "author": "theo",
+        "body": "Meilisearch does handle Russian, but you are right that we tuned the Postgres side a lot already.",
+        "parent": 1,
+        "minutes_after": 95
+      },
+      {
+        "author": "diego",
+        "body": "My customers type recipe names with typos all the time. Searching for sourdoug finds nothing today, and they think the recipe is gone.",
+        "parent": null,
+        "minutes_after": 160
+      },
+      {
+        "author": "oliver",
+        "body": "Trigram similarity in Postgres would catch most of those typos without a new service.",
+        "parent": 3,
+        "minutes_after": 200
+      },
+      {
+        "author": "theo",
+        "body": "Trigrams help for short titles, but they get slow on long post bodies. We would need to be careful where we use them.",
+        "parent": 4,
+        "minutes_after": 230
+      },
+      {
+        "author": "sam",
+        "body": "From the app side I do not mind which engine, as long as results arrive in under 200 milliseconds on a phone network.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "yuki",
+        "body": "Japanese has no spaces between words, and the current search misses half of what I look for. Whatever you choose, please test it with CJK text.",
+        "parent": null,
+        "minutes_after": 420
+      },
+      {
+        "author": "theo",
+        "body": "Noted, that is a real gap today. Meilisearch handles Japanese out of the box, while Postgres needs an extension for it.",
+        "parent": 7,
+        "minutes_after": 460
+      },
+      {
+        "author": "oliver",
+        "body": "And there it is, the argument for a second service. I still think an optional extension is better than a mandatory daemon.",
+        "parent": 8,
+        "minutes_after": 520
+      },
+      {
+        "author": "ivan",
+        "body": "Why not both? Postgres by default, and Meilisearch as an option for big sites.",
+        "parent": null,
+        "minutes_after": 600
+      },
+      {
+        "author": "theo",
+        "body": "Two engines means two sets of bugs and two permission paths. I would rather not, unless the option is very thin.",
+        "parent": 10,
+        "minutes_after": 640
+      },
+      {
+        "author": "oliver",
+        "body": "Then make it thin. Big sites already run extra services, small ones should not have to.",
+        "parent": 11,
+        "minutes_after": 700
+      },
+      {
+        "author": "diego",
+        "body": "I do not understand half of this thread, but I would pay a little more for hosting if search just worked.",
+        "parent": null,
+        "minutes_after": 760
+      },
+      {
+        "author": "ivan",
+        "body": "Oliver, you say this in every thread about new services. Maybe some people want features more than a short list of daemons.",
+        "parent": 12,
+        "minutes_after": 800
+      },
+      {
+        "author": "oliver",
+        "body": "And some of us run these sites for free on weekends. I am allowed to care about upkeep.",
+        "parent": 14,
+        "minutes_after": 830
+      },
+      {
+        "author": "mira",
+        "body": "Let us keep it about the trade-offs, please. Both of you have made good points, and nobody here is wrong for running their site the way they do.",
+        "parent": null,
+        "minutes_after": 860
+      },
+      {
+        "author": "theo",
+        "body": "Summary so far: Postgres stays the default, we look at trigrams for titles and an extension for Japanese, and an external engine stays on the table for very large sites. I will write a proposal.",
+        "parent": null,
+        "minutes_after": 1200
+      },
+      {
+        "author": "mira",
+        "body": "Locking this so the summary stays at the bottom. Theo will open a new thread with the proposal.",
+        "parent": null,
+        "minutes_after": 1260
+      }
+    ]
+  },
+  {
+    "title": "Does the app keep discussions for offline reading on the train?",
+    "category": "mobile",
+    "author": "jonas",
+    "age_days": 60,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 7,
+    "body": [
+      "Half our hikes start with a two-hour train ride through tunnels, and people want to read the trip plan on the way. Does the app keep discussions you opened before, or does everything need a connection?"
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "Discussions you opened recently are cached and readable offline. Replying offline is not supported yet.",
+        "parent": null,
+        "minutes_after": 120
+      },
+      {
+        "author": "jonas",
+        "body": "How long do they stay cached? Some people open the plan on Friday for a Sunday trip.",
+        "parent": 0,
+        "minutes_after": 200
+      },
+      {
+        "author": "sam",
+        "body": "Until the cache needs space, usually days. I would not promise it for longer than a weekend though.",
+        "parent": 1,
+        "minutes_after": 260
+      }
+    ]
+  },
+  {
+    "title": "Members-only recipe archive for my bakery's customers",
+    "category": "show-and-tell",
+    "author": "diego",
+    "age_days": 1,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 9,
+    "body": [
+      "I run a small bakery and started a members site for customers who buy the yearly bread subscription. The newest part is a recipe archive: every month we publish two recipes from the shop, members only.",
+      "Three weeks in, 112 subscribers have joined and the comments on the sourdough recipe turned into a proper troubleshooting thread. My staff love answering them."
+    ],
+    "replies": [
+      {
+        "author": "lea",
+        "body": "This is such a nice idea for a local business. Are the recipe photos yours?",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "diego",
+        "body": "My daughter takes them on the counter by the window, before the shop opens. Natural light only.",
+        "parent": 0,
+        "minutes_after": 70
+      },
+      {
+        "author": "nora",
+        "body": "Do non-members see anything at all, or is the whole archive hidden?",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "diego",
+        "body": "They see the titles and the first paragraph, then a prompt to join. It brought in nine new subscribers so far.",
+        "parent": 2,
+        "minutes_after": 420
+      }
+    ]
+  },
+  {
+    "title": "Which font pairs well for Japanese and Latin text together?",
+    "category": "design",
+    "author": "yuki",
+    "age_days": 51,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 12,
+    "body": [
+      "Our translation group writes in Japanese and English in the same posts. With the default font stack, the Latin text looks fine but the Japanese falls back to a system font with a heavier weight, so mixed lines look uneven.",
+      "Has anyone found a pairing that keeps both scripts at a similar weight and size?"
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "Noto Sans JP pairs well with Inter in my experience, but you need to lower the Japanese size a little, around 95 percent.",
+        "parent": null,
+        "minutes_after": 90
+      },
+      {
+        "author": "yuki",
+        "body": "I tried Noto Sans JP, but the font files are huge. Our members on mobile data complained about the first load.",
+        "parent": 0,
+        "minutes_after": 130
+      },
+      {
+        "author": "theo",
+        "body": "You can subset it, or rely on unicode-range so the browser only loads the parts it needs. Google Fonts already splits it into slices.",
+        "parent": 1,
+        "minutes_after": 180
+      },
+      {
+        "author": "oliver",
+        "body": "If you self-host fonts like me, slicing is more work, but there are scripts that do it. Expect around a hundred small files.",
+        "parent": 2,
+        "minutes_after": 240
+      },
+      {
+        "author": "yuki",
+        "body": "A hundred files feels like a lot, but if the browser only loads ten of them I can live with it.",
+        "parent": 3,
+        "minutes_after": 700
+      },
+      {
+        "author": "ivan",
+        "body": "For Cyrillic we had the same problem with weights, we ended up with one family covering both scripts. Maybe there is such a family for Japanese too?",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "yuki",
+        "body": "Some exist, like the M PLUS family, but the Latin part looks too rounded for our style. Still looking.",
+        "parent": 5,
+        "minutes_after": 2300
+      }
+    ]
+  },
+  {
+    "title": "Getting 429 responses from the API in a nightly import script",
+    "category": "development",
+    "author": "sam",
+    "age_days": 15,
+    "resolvable": true,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 8,
+    "body": [
+      "I am writing a nightly script that imports events from our meetup calendar into the site through the API. After about 60 requests in a minute, I start getting 429 responses.",
+      "Is there a documented limit, and is there a way to raise it for one trusted token?"
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "The answer includes a Retry-After header. If your script waits that many seconds, it will get through the whole import, just slower.",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "sam",
+        "body": "I was ignoring the header, my bad. With the wait it takes 4 minutes instead of 1, which is fine at 3 at night.",
+        "parent": 0,
+        "minutes_after": 70
+      },
+      {
+        "author": "oliver",
+        "body": "You could also batch the writes. Do you create every event with its own request?",
+        "parent": 1,
+        "minutes_after": 150
+      },
+      {
+        "author": "sam",
+        "body": "Yes, one per event. Is there a bulk endpoint?",
+        "parent": 2,
+        "minutes_after": 190
+      },
+      {
+        "author": "theo",
+        "body": "Not for events yet. Fair request though, open an issue and describe how many you import per night.",
+        "parent": 3,
+        "minutes_after": 400
+      }
+    ]
+  },
+  {
+    "title": "Japanese input drops the last character in the reply box",
+    "category": "mobile",
+    "author": "yuki",
+    "age_days": 24,
+    "resolvable": true,
+    "resolved_by_reply": 3,
+    "pinned": false,
+    "locked": false,
+    "votes": 11,
+    "body": [
+      "When I type Japanese in the reply box with the iOS keyboard and send right after converting, the last character disappears. It does not happen with English text.",
+      "iPhone 15, iOS 18.2, app version 2.6. Typing slowly and waiting a second before sending avoids it."
+    ],
+    "replies": [
+      {
+        "author": "sam",
+        "body": "That sounds like the text being read before the input method commits the composition. Does it happen with the Japanese romaji keyboard and with kana?",
+        "parent": null,
+        "minutes_after": 45
+      },
+      {
+        "author": "yuki",
+        "body": "Both. With kana it happens almost every time, with romaji maybe half of the time.",
+        "parent": 0,
+        "minutes_after": 80
+      },
+      {
+        "author": "sam",
+        "body": "I can reproduce it with kana. The send button reads the value while the composition is still open.",
+        "parent": 1,
+        "minutes_after": 300
+      },
+      {
+        "author": "sam",
+        "body": "Build 2.6.1 waits for the composition to end before sending. Yuki, could you try the TestFlight build?",
+        "parent": 2,
+        "minutes_after": 1400
+      },
+      {
+        "author": "yuki",
+        "body": "Tested with twenty messages, kana and romaji, and nothing got lost. Thank you, Sam!",
+        "parent": 3,
+        "minutes_after": 1700
+      },
+      {
+        "author": "ivan",
+        "body": "Russian keyboards do not have composition, but I am glad it is fixed for others.",
+        "parent": null,
+        "minutes_after": 2000
+      },
+      {
+        "author": "priya",
+        "body": "Could the same check go into the web reply box? I have seen a similar report from a Korean user.",
+        "parent": 3,
+        "minutes_after": 2300
+      }
+    ]
+  },
+  {
+    "title": "A tiny Grafana dashboard for my self-hosted instance",
+    "category": "show-and-tell",
+    "author": "oliver",
+    "age_days": 45,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 15,
+    "body": [
+      "Sharing the dashboard I use to watch my instance: request latency by route, job queue depth, cache hit rate and Postgres connections. Everything comes from the built-in metrics endpoint, no extra exporters.",
+      "The panel I look at most is job queue depth. When it climbs, it is almost always the mail provider being slow, not the server.",
+      "JSON export is attached. It assumes a Prometheus data source named prom."
+    ],
+    "replies": [
+      {
+        "author": "theo",
+        "body": "This is great. One tip, the latency panel will look better as a heatmap than an average, because averages hide the slow tail.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "oliver",
+        "body": "Fair, I switched it and found two routes I did not know were slow. Thanks.",
+        "parent": 0,
+        "minutes_after": 65
+      },
+      {
+        "author": "jonas",
+        "body": "I have never set up Prometheus. Is it heavy for a small VPS?",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "oliver",
+        "body": "With a 15 second scrape interval and two weeks of retention it uses about 150 MB on my box. Grafana is the bigger one.",
+        "parent": 2,
+        "minutes_after": 460
+      },
+      {
+        "author": "ivan",
+        "body": "Imported it, works out of the box. Only the cache panel was empty until I renamed the data source.",
+        "parent": null,
+        "minutes_after": 2000
+      }
+    ]
+  },
+  {
+    "title": "Compact density feels cramped on my 13-inch laptop",
+    "category": "design",
+    "author": "ivan",
+    "age_days": 0,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 2,
+    "body": [
+      "I switched to compact density and on my 13-inch laptop the reply buttons are very close to each other. Twice I clicked the like when I wanted to reply.",
+      "Maybe it is my big fingers on the touchpad, but maybe the spacing is too small?"
+    ],
+    "replies": [
+      {
+        "author": "priya",
+        "body": "Which browser zoom do you use? Compact assumes a precise pointer, and at 90 percent zoom the targets get really small.",
+        "parent": null,
+        "minutes_after": 15
+      },
+      {
+        "author": "ivan",
+        "body": "You are right, it was on 90 percent from some other site. At 100 it is ok.",
+        "parent": 0,
+        "minutes_after": 40
+      },
+      {
+        "author": "priya",
+        "body": "Good to know. I will still check the gap between those two buttons, accidental likes are annoying.",
+        "parent": 1,
+        "minutes_after": 60
+      }
+    ]
+  },
+  {
+    "title": "Do I need Valkey if I only run one server?",
+    "category": "development",
+    "author": "nora",
+    "age_days": 5,
+    "resolvable": true,
+    "resolved_by_reply": 1,
+    "pinned": false,
+    "locked": false,
+    "votes": 10,
+    "body": [
+      "The install guide mentions Valkey in a few places, and I am not sure whether I need it. My book club site has 25 members and runs on one small server.",
+      "Will something break if I skip it?"
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Nothing breaks. Valkey matters when you run more than one server, so realtime messages reach all of them.",
+        "parent": null,
+        "minutes_after": 30
+      },
+      {
+        "author": "theo",
+        "body": "Oliver is right. With a single server, realtime goes through Postgres and caches live in memory, so you can leave Valkey out entirely. You can add it later without migrating anything.",
+        "parent": 0,
+        "minutes_after": 50
+      },
+      {
+        "author": "nora",
+        "body": "That is a relief, one less thing to learn this week.",
+        "parent": 1,
+        "minutes_after": 90
+      },
+      {
+        "author": "jonas",
+        "body": "I run 340 members on one server without it, so 25 will be no problem at all.",
+        "parent": null,
+        "minutes_after": 300
+      },
+      {
+        "author": "ivan",
+        "body": "Valkey is still nice for sessions if you restart often, no?",
+        "parent": 1,
+        "minutes_after": 600
+      },
+      {
+        "author": "theo",
+        "body": "Sessions live in Postgres here, so a restart does not log anyone out. That was one of the reasons we made it optional.",
+        "parent": 4,
+        "minutes_after": 680
+      }
+    ]
+  },
+  {
+    "title": "The upgrade checklist we use on this forum",
+    "category": "development",
+    "author": "ana",
+    "age_days": 70,
+    "resolvable": false,
+    "resolved_by_reply": null,
+    "pinned": false,
+    "locked": false,
+    "votes": 28,
+    "body": [
+      "Every time we upgrade this forum, we follow the same short checklist, and it has saved us more than once. Sharing it here so you can copy it.",
+      "1. Read the changelog for breaking changes. 2. Take a database backup and check that it restores. 3. Run una migrate --dry-run against a copy. 4. Stop the server and the worker, migrate, start both. 5. Watch the job queue and error rate for an hour.",
+      "Step two is the one people skip. A backup you have never restored is a hope, not a backup."
+    ],
+    "replies": [
+      {
+        "author": "oliver",
+        "body": "Step two cannot be repeated enough. I restore last night's backup into a scratch database every Sunday, automatically.",
+        "parent": null,
+        "minutes_after": 35
+      },
+      {
+        "author": "ana",
+        "body": "That is the dream setup. Would you share the script?",
+        "parent": 0,
+        "minutes_after": 60
+      },
+      {
+        "author": "oliver",
+        "body": "It is twenty lines of bash, I will post it in show and tell.",
+        "parent": 1,
+        "minutes_after": 90
+      },
+      {
+        "author": "fatima",
+        "body": "This is so helpful for people like me who are not technical. Could the dry run step explain what to look for in the output?",
+        "parent": null,
+        "minutes_after": 400
+      },
+      {
+        "author": "theo",
+        "body": "It lists each pending migration and whether it takes a lock on a big table. If you see anything marked slow, plan the upgrade for a quiet hour.",
+        "parent": 3,
+        "minutes_after": 460
+      },
+      {
+        "author": "jonas",
+        "body": "Step four bit me once, I forgot the worker. Writing it in bold on my notes now.",
+        "parent": null,
+        "minutes_after": 1500
+      },
+      {
+        "author": "ivan",
+        "body": "Maybe add step 6: tell the members before. My users were confused by five minutes of maintenance.",
+        "parent": null,
+        "minutes_after": 3200
+      }
+    ]
+  }
+]

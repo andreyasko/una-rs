@@ -7,6 +7,7 @@
 //! Counters change in the same transaction as the interaction, and each
 //! profile can react, vote or report once per item, enforced by primary keys.
 
+pub mod categories;
 mod comments;
 pub mod defaults;
 pub mod erase;
@@ -19,6 +20,7 @@ mod links;
 mod polls;
 mod reportables;
 pub mod reports;
+pub mod rows;
 pub mod spam;
 mod tags;
 mod viewer;
@@ -112,6 +114,7 @@ fn extensions(r: &mut Registrar<'_>) {
     r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
     r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
+    r.extension(|_state: AppState| async { Ok(kind::Specs::default()) });
     r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
     r.extension(|state: AppState| async move {
@@ -133,6 +136,9 @@ fn extensions(r: &mut Registrar<'_>) {
         state
             .ext::<una_identity::SignupChecks>()
             .install(Arc::new(spam::SpamSignupCheck));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare("social", rows::ACTIONS);
         let reports = state.ext::<reports::Reports>();
         reports.install(Arc::new(reportables::ContentReports));
         reports.install(Arc::new(reportables::ProfileReports));

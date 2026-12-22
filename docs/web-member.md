@@ -159,7 +159,7 @@ prints what moved and from where to where):
    as its fallback (the guests' version) and then replaced. The profile
    header asked for its connections once drawn, and its counts widened its
    section links.
-4. **The bar** drew the reaction chevron (▾) only once `GET /reactions`
+4. **The bar** drew a button for the other reactions only once `GET /reactions`
    answered, and every button after it moved.
 5. **On a phone** the account button's unread badge came from the socket
    after the bar was drawn and widened it.
@@ -186,8 +186,9 @@ size.**
   page it leaves until the next one is ready, and Back's held page waits a
   microtask for chunks it already has.
 - What arrives later and could change a size reserves its room or starts
-  from the likely answer: the chevron is drawn until `GET /reactions` says
-  the site has one kind; the phone's account badge sits on the button's
+  from the likely answer, or takes none: the other reactions open over the
+  page (`social/react-button.tsx`), so whether the site has any doesn't
+  change the bar; the phone's account badge sits on the button's
   corner, as the bell's does.
 - A new block shown by a chunk of its own goes in `prepare`; a new lazy
   part that opens on a press draws its closed state itself.
@@ -311,6 +312,22 @@ you left it.
   their size, a poll as it stands, link previews, the views in words, and
   the action bar, whose controls carry the other counts. A kind the app has no word for is the same plain
   card under a chip that names it ("Other: course").
+- **Cards or a list, the reader's choice.** The main column's feed has a
+  switch over it, two icons for Cards and List, named by their tooltips (`feed-density.ts`; kept per browser as
+  UNA's `bx-tl-feed-unit`, `default` or `compact`, the same in every tab).
+  List draws each activity as a row on one card, as Discussions draws its
+  threads and the messenger its conversations: the author's picture, the
+  title (else the start of the text, else the kind) as the item's link,
+  the kind and pinned or promoted as pills, who reposted it, the author,
+  when, the comments and reactions, and the item's first picture (an
+  image, a video's poster, a link's preview) at the row's end. What a
+  reader does with an item is on its page; a row carries no action bar.
+  This isn't the app-wide compact density (`data-density`), which only
+  tightens whatever is drawn, cards or rows. A side column's feed (Popular
+  now) has no switch: it is always that column's narrow rows, as the other
+  lists there, for guests (`templates/blocks/feed.html`, told it is in a
+  side column) and members alike. Posts not yet on the server take the
+  view's shape too, so the server's item takes their place without a move.
 - **New items wait behind "N new posts".** The home feed (`timeline.home`
   and `timeline.for_you`) tells the change stream its newest entry (`heads:
   { home }`); when a followed profile posts, una-rs's hint makes the socket

@@ -4,11 +4,11 @@
 
 use serde::{Deserialize, Serialize};
 use una_content::{ContentState, ViewerCtx};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Error, Id, Page, PageRequest, search_words};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
-use una_social::kind::{self, SortKey};
+use una_social::kind::{self, Period, SortKey};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -47,10 +47,19 @@ pub struct ListQuery {
     #[serde(default)]
     #[param(inline)]
     pub sort: Sort,
+    /// Only the featured posts, in the order asked for.
+    #[serde(default)]
+    pub featured: bool,
+    /// Only posts published within this long.
+    #[param(inline)]
+    pub period: Option<Period>,
     pub author: Option<Id>,
     pub category: Option<Id>,
     /// Only posts in this group.
     pub context: Option<Id>,
+    /// Only posts with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -61,6 +70,8 @@ pub struct ListQuery {
 #[schema(as = PostListBlock)]
 pub struct ListBlock {
     pub sort: Option<Sort>,
+    pub featured: Option<bool>,
+    pub period: Option<Period>,
     pub author: Option<Id>,
     pub category: Option<Id>,
     pub context: Option<Id>,
@@ -75,6 +86,7 @@ async fn list_posts(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Page<Post>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let words = search_words(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -94,8 +106,11 @@ async fn list_posts(
         key,
         &request,
         |sql| {
-            if query.sort == Sort::Featured {
+            if query.featured || query.sort == Sort::Featured {
                 sql.push(" AND c.featured_at IS NOT NULL");
+            }
+            if let Some(period) = query.period {
+                sql.push(period.condition());
             }
             if let Some(author) = query.author {
                 // Anonymous posts never show up under their author.
@@ -105,6 +120,7 @@ async fn list_posts(
             if let Some(context) = query.context {
                 sql.push(" AND c.context_id = ").push_bind(context.get());
             }
+            kind::push_words(sql, words.as_deref());
             if let Some(category) = query.category {
                 sql.push(
                     " AND EXISTS (SELECT 1 FROM posts p WHERE p.id = c.id AND p.category_id = ",

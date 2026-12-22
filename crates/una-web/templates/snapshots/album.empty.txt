@@ -1,0 +1,11 @@
+<section class="block block-album" data-kind="albums.view">
+  <article class="album item" data-id="802">
+    <h1>
+      "Empty album"
+    <p class="byline">
+      <span aria-hidden="true" class="avatar-monogram">
+        "B"
+      <a class="author" href="/people/102">
+        "Bo Chen"
+      <time datetime="2026-11-19T08:00:00Z">
+        "2026-11-19"

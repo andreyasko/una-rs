@@ -31,7 +31,7 @@ addEventListener('popstate', () => {
     setTimeout(() => pending === mine && (pending = null), 3000);
 });
 
-/** Puts the scroll back where it was on this entry, if the page came here by Back or Forward. Call once the page's content is drawn. */
+/** Puts the scroll back where it was on this entry, if the page came here by Back or Forward and it is known. Call once the page's content is drawn. */
 export function restore(): void {
     const to = pending;
     if (!to || !arrival.back || to.entry !== index()) {

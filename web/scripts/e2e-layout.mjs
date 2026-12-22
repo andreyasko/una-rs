@@ -120,6 +120,48 @@ export async function layoutChecks(ctx) {
     const chat = await js(`!${ui('site-footer')} || getComputedStyle(${ui('site-footer')}).display === 'none'`);
     check(S, 'the messenger, which fills the window, has no footer under it', chat, chat);
 
+    // The sidebar as icons alone (frame/nav.css): every row's icon, and the site's mark, in the middle of the rail, whether it is
+    // icons alone because the window is under 1024 px or because it was folded, and both at once, which twice put each icon
+    // 6 px right of its row (the folded rows' start padding added to the centring).
+    const centred = () =>
+        js(`(() => {
+            const rail = document.querySelector('.rail');
+            if (!rail) return { rail: false };
+            const mid = (b) => b.left + b.width / 2;
+            const r = rail.getBoundingClientRect();
+            const railMid = r.left + (r.width - (rail.offsetWidth - rail.clientWidth)) / 2;
+            const off = [...rail.querySelectorAll('.u-tab')]
+                .filter((e) => e.offsetParent && getComputedStyle(e).display !== 'none')
+                .map((row) => {
+                    const b = row.getBoundingClientRect();
+                    const icon = row.querySelector('svg, .nav-icon, .avatar, img')?.getBoundingClientRect();
+                    return { row: row.dataset.ui ?? '', rowOff: Math.round(mid(b) - railMid), iconOff: icon ? Math.round(mid(icon) - mid(b)) : 0 };
+                })
+                .filter((x) => Math.abs(x.rowOff) > 1 || Math.abs(x.iconOff) > 1);
+            const mark = rail.querySelector('.brand-mark')?.getBoundingClientRect();
+            return { off, mark: mark ? Math.round(mid(mark) - railMid) : 0 };
+        })()`);
+    const isCentred = (m) => m.off?.length === 0 && Math.abs(m.mark) <= 1;
+    const folded = () => js(`'folded' in document.querySelector('.shell').dataset`);
+    await go('/discussions');
+    await until(`document.querySelector('.shell')?.dataset.layout === 'rail'`, 10000);
+    if (await folded()) await clickOn('.rail .rail-toggle');
+    await viewport(768, 1024);
+    await sleep(400);
+    const narrow = await centred();
+    await viewport(1280, 800);
+    await sleep(300);
+    await clickOn('.rail .rail-toggle');
+    await sleep(500);
+    const byChoice = await centred();
+    await viewport(768, 1024);
+    await sleep(400);
+    const both = await centred();
+    await viewport(1280, 800);
+    await sleep(300);
+    if (await folded()) await clickOn('.rail .rail-toggle');
+    check(S, 'the sidebar as icons alone centres every icon and the mark: under 1024 px, folded, and folded under 1024 px', isCentred(narrow) && isCentred(byChoice) && isCentred(both), { narrow, byChoice, both });
+
     // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
     // measures each open menu against the tokens it takes; every part must match in both.
     await viewport(1280, 800);
@@ -140,6 +182,9 @@ export async function layoutChecks(ctx) {
     // Compact applies only to a fine pointer (a touch screen keeps 44 px targets); a browser without one draws both alike.
     const fine = await js(`matchMedia('(pointer: fine)').matches`);
     check(S, 'the account menu in /ui measures to its tokens, standard and compact, which differ only for a fine pointer', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ === fine, { fine, ...measured });
+    // React and votes (docs/web-controls.md, "An item's actions"): one height a bar, the token's; the choice opens over it.
+    const heights = await js(`[...document.querySelectorAll('[data-ui="reactions-bar"]')].map((b) => { const token = getComputedStyle(b).getPropertyValue(b.dataset.size === 'mini' ? '--control-xs' : '--control-sm').trim(); return { size: b.dataset.size, token, got: [...b.querySelectorAll('.button-group')].map((g) => g.getBoundingClientRect().height + 'px') }; })`);
+    check(S, 'React and votes in /ui are one height, their token’s, standard and compact, on an item and a comment', heights.length === 4 && heights.every((h) => h.got.length === 2 && h.got.every((g) => g === h.token)), heights);
     // The same menus through WebMCP (docs/web-ui-sdk.md): the agent's snapshot names both, and its act opens one.
     await clickOn('[data-ui="account-agent-snapshot"]');
     const snap = await until(`(${ui('account-agent-output')}?.textContent ?? '').includes('Account menu, standard') && ${ui('account-agent-output')}.textContent.includes('Account menu, compact')`, 5000);

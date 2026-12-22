@@ -14,6 +14,7 @@ import { elsewhere } from '../app/gate';
 import { t } from '../app/i18n';
 import { useLocation } from '../app/router';
 import { NotFound } from '../pages/not-found';
+import { Wait } from '../ui/wait';
 
 export function Elsewhere(props: { neoUrl: string }): JSX.Element {
     const location = useLocation();
@@ -24,7 +25,7 @@ export function Elsewhere(props: { neoUrl: string }): JSX.Element {
     });
     return (
         <Show when={to()} fallback={<NotFound mark="…" ui="not-here-yet" title={t('web.not_here.title')} text={t('web.not_here.text')} />}>
-            <div class="page narrow" aria-busy="true" data-ui="member-elsewhere" />
+            <Wait class="page narrow" ui="member-elsewhere" />
         </Show>
     );
 }

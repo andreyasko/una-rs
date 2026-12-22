@@ -18,6 +18,7 @@ import { lastBy, type Conversation } from './model';
 import { ContextChip, ConversationFace, nameOf, shortTime } from './parts';
 import { conversationPath, FILTERS, inboxPath, type Filter, type Screen } from './routes';
 import { failure, inbox, moreInbox, older, openInbox, phase } from './store';
+import { Wait } from '../ui/wait';
 
 export function InboxView(props: { screen: Screen; me: Me; open: string | null }): JSX.Element {
     const filter = (): Filter => (props.screen.kind === 'inbox' ? props.screen.filter : 'all');
@@ -109,7 +110,7 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
                     </Show>
                 </Match>
                 <Match when={true}>
-                    <div class="inbox-wait" aria-busy="true" />
+                    <Wait class="inbox-wait" />
                 </Match>
             </Switch>
         </div>

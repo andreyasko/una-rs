@@ -80,6 +80,7 @@ function WaitDemo(): JSX.Element {
         >
             <div class="ui-specimen-stack">
                 <For each={[round()]}>{() => <Wait class="block" ui="effects-wait" />}</For>
+                <For each={[round()]}>{() => <Wait part ui="effects-wait-part" />}</For>
                 <p class="muted">
                     <Busy>Loading…</Busy>
                 </p>

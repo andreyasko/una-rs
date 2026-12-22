@@ -37,6 +37,7 @@ import { ContextChip, ConversationFace, dayKey, dayWords, nameOf, refusal } from
 import { detailsPath, inboxPath, type DetailsTab } from './routes';
 import { openThread, patchRow } from './store';
 import { Writer, type WriterHandle } from './writer';
+import { Wait } from '../ui/wait';
 
 const Details = lazy(patient(() => import('./details').then((m) => ({ default: m.Details }))));
 const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default: m.Ask }))));
@@ -398,7 +399,7 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                 </div>
                 <Show when={props.details && c()}>
                     {(conv) => (
-                        <Loading fallback={<aside class="thread-details" aria-busy="true" />}>
+                        <Loading fallback={<aside class="thread-details"><Wait part /></aside>}>
                             <Details
                                 c={conv()}
                                 me={props.me}

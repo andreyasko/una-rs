@@ -23,6 +23,7 @@ import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 import { ManageActions, ManageBulkBar, ManageThumb, type ManageAction } from './manage';
 import { Workflows } from './workflows';
+import { Busy } from '../ui/wait';
 
 type Job = Schemas['AdminJob'];
 type JobDetail = Schemas['AdminJobDetail'];
@@ -463,7 +464,7 @@ function JobQueue(): JSX.Element {
 
             <ProblemNote error={error()} ui="jobs-error" />
 
-            <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+            <Show when={loaded()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="jobs-empty">{t('web.studio.jobs.empty')}</p>}>
                     <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
                         <button type="button" class="button primary small" data-ui="jobs-bulk-retry" aria-disabled={acting() ? 'true' : undefined} onClick={retrySelected}>

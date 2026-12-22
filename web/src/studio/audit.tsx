@@ -19,6 +19,7 @@ import { me } from '../app/session';
 import { DATE_WORDS } from '../app/control-words';
 import { ChoiceControl, DateControl } from '../ui/form-controls';
 import { ProblemNote, when } from './load';
+import { Busy } from '../ui/wait';
 
 type Entry = Schemas['AuditEntry'] & {
     profile_id?: string | null;
@@ -170,7 +171,7 @@ export function Audit(): JSX.Element {
                 </p>
             </section>
             <ProblemNote error={error()} />
-            <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+            <Show when={loaded()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="audit-empty">{t('web.studio.audit.empty')}</p>}>
                     <div class="manage-wrap card flush" aria-busy={busy() ? 'true' : undefined}>
                         <div class="table-scroll">

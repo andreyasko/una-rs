@@ -16,20 +16,38 @@ import { Orb } from './orb';
 /** How long a wait goes before it shows an orb. */
 const WAIT_DELAY_MS = 1000;
 
-export function Wait(props: { class?: string; ui?: string; size?: 20 | 32 }): JSX.Element {
+/** The orb, once the wait has passed `WAIT_DELAY_MS`. */
+function Late(props: { size: 20 | 32 }): JSX.Element {
     const [late, setLate] = createSignal(false);
     onSettled(() => {
         const timer = setTimeout(() => setLate(true), WAIT_DELAY_MS);
         return () => clearTimeout(timer);
     });
     return (
-        <div class={props.class} aria-busy="true" data-ui={props.ui}>
-            <Show when={late()}>
-                <span class="ui-wait">
-                    <Orb state="working" size={props.size ?? 32} />
-                </span>
-            </Show>
-        </div>
+        <Show when={late()}>
+            <span class="ui-wait">
+                <Orb state="working" size={props.size} />
+            </span>
+        </Show>
+    );
+}
+
+/** `part`: inside a page already drawn (a card's rows under its heading). A 20 px orb on a line kept for it, in a
+ * `<p>`, which a view transition doesn't take for a page still loading (app/transition.ts, `loading`). */
+export function Wait(props: { class?: string; ui?: string; size?: 20 | 32; part?: boolean }): JSX.Element {
+    return (
+        <Show
+            when={props.part}
+            fallback={
+                <div class={props.class} aria-busy="true" data-ui={props.ui}>
+                    <Late size={props.size ?? 32} />
+                </div>
+            }
+        >
+            <p class="ui-wait-part" aria-busy="true" data-ui={props.ui}>
+                <Late size={20} />
+            </p>
+        </Show>
     );
 }
 

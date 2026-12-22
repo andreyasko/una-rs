@@ -835,7 +835,7 @@ function BlockView(props: {
     // A form in the main column; its own words for a site's page that puts one beside it.
     if (b.kind === 'layout.form' && props.main) {
         return (
-            <Loading fallback={<div class="layout-form-place" aria-busy="true" />}>
+            <Loading fallback={<Wait class="layout-form-place" />}>
                 <LayoutForm form={b.data as Schemas['Form']} heading={title || props.heading} />
             </Loading>
         );

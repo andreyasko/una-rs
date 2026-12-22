@@ -20,6 +20,7 @@ import { setTheme, theme, type Theme } from '../app/theme';
 import { loadEmail, type AccountEmail } from './api';
 import { ChoiceControl } from '../ui/form-controls';
 import { Failed, problemCode } from './parts';
+import { Wait } from '../ui/wait';
 
 const AccessChoices = lazy(() => import('../frame/access').then((m) => ({ default: m.AccessChoices })));
 const THEMES: Theme[] = ['light', 'dark', 'system'];
@@ -160,7 +161,7 @@ function Email(props: { me: Me }): JSX.Element {
     return (
         <section class="card" id="email" aria-labelledby="email-heading" data-ui="settings-email">
             <h2 id="email-heading">{t('form.identity.email')}</h2>
-            <Show when={email()} fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
+            <Show when={email()} fallback={<Show when={failure()} fallback={<Wait part />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
                 {(m) => (
                     <>
                         <p class="settings-line">

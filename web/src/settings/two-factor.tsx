@@ -21,6 +21,7 @@ import { branding } from '../app/site';
 import { grouped, recoveryFile } from './model';
 import { FieldError, problemCode } from './parts';
 import { qrMatrix, qrPath } from './qr';
+import { Busy } from '../ui/wait';
 
 type Started = { secret: string; otpauth_uri: string };
 
@@ -115,7 +116,7 @@ export function Setup(props: { done: (said: string) => void }): JSX.Element {
                     </div>
                 </Match>
                 <Match when={true}>
-                    <p aria-busy="true">{t('web.pending')}</p>
+                    <p aria-busy="true"><Busy>{t('web.pending')}</Busy></p>
                 </Match>
             </Switch>
         </div>

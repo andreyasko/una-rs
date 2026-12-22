@@ -5,6 +5,8 @@
 
 /* Loading indicators (ui/wait.tsx): the orb in the middle of a block that waits, fading in. */
 .ui-wait { display: flex; justify-content: center; padding-block: var(--space-6); animation: ui-wait-in 0.4s var(--ease) both; }
+.ui-wait-part { min-block-size: 20px; }
+.ui-wait-part > .ui-wait { padding-block: 0; }
 @keyframes ui-wait-in { from { opacity: 0; } }
 :root[data-motion='reduce'] .ui-wait { animation: none; }
 @media (prefers-reduced-motion: reduce) {

@@ -317,7 +317,9 @@ Their look follows two MIT libraries by Jakub Antalik (libraries.dev),
   loading indicator. `Wait` stands in for a page, a pane or a section while
   it loads (the block it always was, with its classes and `aria-busy`) and
   shows a 32 px orb in its middle only once a second has passed, so a quick
-  load shows nothing. `Busy` goes round the words that say something is
+  load shows nothing. `Wait part` is for a section of a page already drawn
+  (a settings card under its heading): a 20 px orb on a line kept for it.
+  `Busy` goes round the words that say something is
   loading, "Loading…" on a "more" button or "Working…" in a line, with a
   16 px orb before them. What a first visit loads (`main.tsx`,
   `pages/home.tsx`, `pages/resolved.tsx`, `frame/studio-gate.tsx`) uses

@@ -26,6 +26,9 @@ export function ListEmpty(props: BlockProps): JSX.Element {
     /** The words this empty list was asked for with. */
     const words = () => (roomy() && props.block.searchable ? wordsOf(props.block) : '');
     const clearWords = () => {
+        // The header's field does it where it shows, and puts focus back on its button.
+        const clear = document.querySelector<HTMLElement>('[data-ui="list-search-clear"]');
+        if (clear) return clear.click();
         const query = withWords(props.search ?? '', '');
         navigate((props.basePath ?? location.pathname) + (query ? `?${query}` : ''), { replace: true, scroll: false });
     };

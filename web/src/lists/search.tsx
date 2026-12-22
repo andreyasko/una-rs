@@ -26,10 +26,11 @@ export function withWords(search: string, q: string): string {
 }
 
 /**
- * `q`, the address's words; `size`, the header's buttons'; `focus`, whether the reader opened it (rather than an
- * address with words in it); `close` puts the button back, and focus on it when the reader closed the field by it.
+ * `q`, the address's words, and `path`, the page's path; `size`, the header's buttons'; `focus`, whether the reader
+ * opened it (rather than an address with words in it); `open` keeps it while they type, whatever the address has;
+ * `close` puts the button back, and focus on it when the reader closed the field by it.
  */
-export function ListSearch(props: { q: string; list: ViewsBlock; size: 'small' | 'mini'; focus: boolean; close: (refocus: boolean) => void }): JSX.Element {
+export function ListSearch(props: { q: string; path: string; list: ViewsBlock; size: 'small' | 'mini'; focus: boolean; open: () => void; close: (refocus: boolean) => void }): JSX.Element {
     const id = createUniqueId();
     let input: HTMLInputElement | undefined;
     let form: HTMLFormElement | undefined;
@@ -41,10 +42,12 @@ export function ListSearch(props: { q: string; list: ViewsBlock; size: 'small' |
     createEffect(
         () => props.q,
         (q) => {
-            if (q === sent && input?.value) return;
+            if (q === sent) return;
             clearTimeout(timer);
             sent = q;
             if (input && clean(input.value) !== q) input.value = q;
+            // Cleared from elsewhere (a link to the section): a button again.
+            if (!q && !form?.contains(document.activeElement)) queueMicrotask(() => props.close(false));
         },
     );
     onSettled(() => {
@@ -54,6 +57,8 @@ export function ListSearch(props: { q: string; list: ViewsBlock; size: 'small' |
     /** Shows the list searched for `words`: fewer than two characters are none, as una-rs takes no fewer. */
     const search = (words: string) => {
         clearTimeout(timer);
+        // The page is being left, and is shown until the next one comes: its words aren't that one's.
+        if (location.pathname !== props.path) return;
         const q = searchable(words) ? clean(words) : '';
         if (q === sent) return;
         sent = q;
@@ -110,6 +115,7 @@ export function ListSearch(props: { q: string; list: ViewsBlock; size: 'small' |
                 data-ui="list-search-field"
                 onInput={(e) => {
                     const words = e.currentTarget.value;
+                    props.open();
                     clearTimeout(timer);
                     timer = setTimeout(() => search(words), REST_MS);
                 }}

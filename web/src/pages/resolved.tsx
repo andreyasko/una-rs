@@ -78,6 +78,9 @@ function Layout(): JSX.Element {
         () => at(),
         (path) => {
             if (initialEmbedded && path === initialPath && shown() === initialEmbedded) {
+                // Back on it before another's answer came (a search typed and cleared): that one is dropped.
+                turn++;
+                setErr(null);
                 return;
             }
             const mine = ++turn;

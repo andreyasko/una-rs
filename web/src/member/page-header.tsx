@@ -280,7 +280,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                     <Show when={partitioned().visible.length > 0 || partitioned().overflow.length > 0}>
                         <div class="page-head-actions" data-ui="page-header-actions" ref={(el: HTMLDivElement) => (actionsRow = el)}>
                             <Show when={searching()}>
-                                <ListSearch q={words()} list={props.list!} size={control()} focus={opened()} close={closeSearch} />
+                                <ListSearch q={words()} list={props.list!} size={control()} path={location.pathname} focus={opened()} open={() => setOpened(true)} close={closeSearch} />
                             </Show>
                             <For each={partitioned().visible}>
                                 {(action) => {
@@ -372,7 +372,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                 const tab = (p: JSX.HTMLAttributes<HTMLAnchorElement> = {}) => (
                                     <a
                                         {...p}
-                                        href={views.keep(href())}
+                                        href={views.isTab(href()) ? views.keep(href()) : href()}
                                         class="u-tab"
                                         aria-current={current() === href() ? 'page' : undefined}
                                         data-ui="page-tab"

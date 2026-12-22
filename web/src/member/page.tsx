@@ -32,7 +32,7 @@ import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCl
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
 import { pause } from '../app/boot';
-import { resolveAt } from '../app/page-at';
+import { resolveAt, sameButWords } from '../app/page-at';
 import { patient } from '../app/chunks';
 import { gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
@@ -294,7 +294,9 @@ const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
     const path = at.split('?')[0]!;
     return (
         !!page &&
-        ((page.header?.tabs ?? []).some((tab) => tab.target.type === 'route' && trimmed(tab.target.path) === trimmed(path)) || (isDiscussionsBrowse(page.uri) && isDiscussionsBrowse(path)))
+        (trimmed(page.uri) === trimmed(path) ||
+            (page.header?.tabs ?? []).some((tab) => tab.target.type === 'route' && trimmed(tab.target.path) === trimmed(path)) ||
+            (isDiscussionsBrowse(page.uri) && isDiscussionsBrowse(path)))
     );
 };
 /** Whether the layout answers `at`, rather than one of the app's own screens. */
@@ -322,6 +324,9 @@ const sameSlots = (a: ResolvedPage, b: ResolvedPage) =>
         );
     });
 
+/** Whether the page has a list its address may search (`?q=`, lists/search.tsx). */
+const searched = (page: ResolvedPage): boolean => page.cells.some((c) => (c.blocks as Block[]).some((b) => b.searchable));
+
 function Answered(props: { me: Me }): JSX.Element {
     const location = useLocation();
     let turn = 0;
@@ -344,8 +349,17 @@ function Answered(props: { me: Me }): JSX.Element {
     /** The page on its way, or shown when none is: a press on it again asks for nothing, one on the page shown drops it. */
     let going = state().path;
     const address = () => location.pathname + location.search;
+    /**
+     * The page the address `to` names. A list with a search box of its own (the groups') keeps its words in `?q=` on
+     * whatever page it is, which stays the page shown.
+     */
+    const pageOf = (to: string): string => {
+        const path = pageFor(to);
+        const shown = state();
+        return shown.page && !searched(shown.page) && sameButWords(path, shown.path) ? shown.path : path;
+    };
     /** Whether the page the address names isn't drawn yet: the one shown is being left. */
-    const leaving = createMemo(() => ours(address()) && !!state().page && pageFor(address()) !== state().path);
+    const leaving = createMemo(() => ours(address()) && !!state().page && pageOf(address()) !== state().path);
     /**
      * The address of the page shown: the browser's, but while that page is being left for one still asked for, the one
      * it had, so nothing on it (its tabs, its Display menu) follows an address that isn't its own.
@@ -391,6 +405,8 @@ function Answered(props: { me: Me }): JSX.Element {
             const stays =
                 cur.page &&
                 ((cur.page.uri === next.page!.uri && isDiscussionsBrowse(cur.page.uri)) ||
+                    // The same page searched for other words, in no section: its field is being typed in.
+                    (cur.path.split('?')[0] === next.path.split('?')[0] && searched(cur.page)) ||
                     (!!cur.page.header?.section && cur.page.header.section === next.page!.header?.section));
             if (stays && sameSlots(cur.page!, next.page!)) {
                 setLatest(next.page);
@@ -545,14 +561,14 @@ function Answered(props: { me: Me }): JSX.Element {
         show(location.pathname + location.search);
     });
     // Between a profile's sections the page stays: only what its main column shows changes.
-    const shows = (at: string) => ours(at) && pageFor(at) !== state().path;
+    const shows = (at: string) => ours(at) && pageOf(at) !== state().path;
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
     onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(at.split('?')[0])?.id ?? ''))));
     createEffect(
         () => location.pathname + location.search,
         (at) => {
-            if (!ours(at) || pageFor(at) === going) return;
+            if (!ours(at) || pageOf(at) === going) return;
             if (shows(at)) return void show(at);
             // Back on the page shown before the one asked for came: that one is dropped.
             turn++;

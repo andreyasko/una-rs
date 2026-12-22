@@ -1134,6 +1134,14 @@ async fn lists_are_searched_by_words(pool: PgPool) {
         list(&app, &bob.auth, "q=kayaking+-rental").await,
         ["Best paddles"]
     );
+    // A word left out is a whole one: this hides no trip.
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayaking+-tri").await,
+        ["Best paddles"]
+    );
+    // A NUL is refused, as the database would.
+    let nul = app.get("/api/v1/discussions?q=ab%00", &Auth::None).await;
+    assert_eq!(nul.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", nul.body);
     assert_eq!(
         list(&app, &bob.auth, "q=boats+or+rent").await,
         ["It's raining", "Kayak rental"]
@@ -1190,5 +1198,12 @@ async fn lists_are_searched_by_words(pool: PgPool) {
             .await;
         assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused.body["errors"][0]["field"], "q", "{}", refused.body);
+    }
+
+    // A compound is found at every letter of it.
+    start(&app, &ana, with("A wi-fi router", "Кто-нибудь", None)).await;
+    for q in ["wi", "wi-", "wi-f", "router+wi-f", "wi-fi", "кто-ни"] {
+        let found = list(&app, &bob.auth, &format!("q={q}")).await;
+        assert_eq!(found, ["A wi-fi router"], "{q}");
     }
 }

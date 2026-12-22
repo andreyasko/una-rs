@@ -926,6 +926,22 @@ async function guestScenarios() {
     const listed = await until(`${ui('list-display-trigger')}`, 10000);
     const noAdd = await js(`!${ui('list-views-add')}`);
     check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
+    // Search in place is a guest's too (lists/search.tsx); an answer that comes after it was cleared is dropped.
+    const listRows = () => js(`document.querySelectorAll('.block-discussion_list [data-id]').length + (document.querySelector('[data-ui="list-empty"][data-searched]') ? ' searched' : ' whole')`);
+    const allRows = await listRows();
+    await clickOn('[data-ui="page-header-search"]');
+    await until(`document.activeElement === ${ui('list-search-field')}`, 4000);
+    const answer = await hold('GET', '*/layout/resolve*');
+    await send('Input.insertText', { text: 'zzqx' });
+    const searchedFor = await until(`new URLSearchParams(location.search).get('q') === 'zzqx'`, 4000);
+    await sleep(200);
+    await key('Escape');
+    const cleared = await until(`location.search === '' && !${ui('list-search-field')}`, 4000);
+    const wasHeld = await answer.paused;
+    await answer.release();
+    await sleep(700);
+    const keptRows = await listRows();
+    check(s, 'a guest searches a list in place, and an answer that comes after the search was cleared changes nothing', allRows.endsWith('whole') && searchedFor && wasHeld && cleared && keptRows === allRows, { allRows, searchedFor, wasHeld, cleared, keptRows });
 
     // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
     // app's alike, the one contentinfo landmark, last in the page and at the window's bottom when the page is shorter.

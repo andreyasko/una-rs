@@ -9,6 +9,17 @@ const OWN = ['pane', 'v'];
 /** Whether the page at `path` reads `?q=` itself: the groups list's box, which asks its own endpoint. Elsewhere it searches the page's list. */
 const ownWords = (path: string) => /^\/groups(\/|$)/.test(path);
 
+/** Whether the addresses `a` and `b` are the same but for their `?q=`: the same page, where no list of it is searched by it. */
+export function sameButWords(a: string, b: string): boolean {
+    const bare = (at: string) => {
+        const [path, query = ''] = at.split('?');
+        const values = new URLSearchParams(query);
+        values.delete('q');
+        return `${path}?${values}`;
+    };
+    return bare(a) === bare(b);
+}
+
 /**
  * The address `/layout/resolve` is asked for: the path with its query's values, which go to the blocks that take
  * them (a tab's order, a category, the words its list is searched for), less those only analytics or the app itself read.

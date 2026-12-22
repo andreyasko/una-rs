@@ -19,6 +19,7 @@ import { When } from '../member/parts';
 import { loadSessions, type Session } from './api';
 import { deviceOf, sessionOrder } from './model';
 import { Failed } from './parts';
+import { Wait } from '../ui/wait';
 
 /** What a session is called: its app, else its browser on its system, else that it isn't known. */
 export function deviceName(s: Session): string {
@@ -86,7 +87,7 @@ export function Sessions(props: { me: Me; ended: number }): JSX.Element {
             <p class="muted small" role="status" data-ui="sessions-said">
                 {said()}
             </p>
-            <Show when={list()} fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
+            <Show when={list()} fallback={<Show when={failure()} fallback={<Wait part />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
                 {(l) => (
                     <ul class="rows settings-rows" data-ui="sessions-list">
                         <For each={l()} keyed={(s) => s.id}>

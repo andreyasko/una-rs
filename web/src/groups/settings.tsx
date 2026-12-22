@@ -19,6 +19,7 @@ import type { Form } from '../forms/model';
 import * as api from './api';
 import { type Group } from './model';
 import { dropGroup, keepGroup } from './store';
+import { Wait } from '../ui/wait';
 
 const Confirm = lazy(patient(() => import('./confirm').then((m) => ({ default: m.Confirm }))));
 const LayoutForm = lazy(patient(() => import('../forms/form').then((m) => ({ default: m.LayoutForm }))));
@@ -34,8 +35,8 @@ export function GroupForm(props: { group: Group }): JSX.Element {
     return (
         <div class="group-settings stack" data-ui="group-form">
             <Show when={!failed()} fallback={<p class="form-error" role="alert" data-ui="group-form-error">{problemText(failed())}</p>}>
-                <Loading fallback={<div class="layout-form-place" aria-busy="true" />}>
-                    <Show when={form()} fallback={<div class="layout-form-place" aria-busy="true" />}>
+                <Loading fallback={<Wait class="layout-form-place" />}>
+                    <Show when={form()} fallback={<Wait class="layout-form-place" />}>
                         {(f) => <LayoutForm form={f()} onSaved={(answer) => void keepGroup(answer as Group)} />}
                     </Show>
                     {/* With the form, not before it: drawn first, it would be pushed down when the form came. */}

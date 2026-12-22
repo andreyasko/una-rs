@@ -45,6 +45,8 @@
 .ui-specimen-body > * { min-inline-size: 0; }
 .ui-specimen-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ui-specimen-stack { display: grid; gap: var(--space-3); max-inline-size: 460px; }
+.ui-effects-card p { margin: 0; }
+.ui-effects-line { margin: 0; display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); }
 /* Inside a sheet or dialog the stack takes the surface's width: the surface already sets the measure. */
 :is(.ui-sheet, .ui-dialog) .ui-specimen-stack { max-inline-size: none; }
 .ui-specimen-foot {

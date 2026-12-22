@@ -8,6 +8,7 @@ import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { problemText } from '../app/problems';
 import { t } from '../app/i18n';
+import { Busy } from '../ui/wait';
 
 export type Loaded<T> = {
     data: () => T | undefined;
@@ -61,7 +62,7 @@ export function Waiting(props: { loaded: Pick<Loaded<unknown>, "data" | "error" 
         <Show
             when={props.loaded.data() !== undefined}
             fallback={
-                <Show when={props.loaded.error()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+                <Show when={props.loaded.error()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                     <section class="card">
                         <ProblemNote error={props.loaded.error()} ui="load-error" />
                         <button type="button" class="button" onClick={() => void props.loaded.reload()}>

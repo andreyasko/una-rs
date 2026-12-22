@@ -19,6 +19,7 @@ import { Avatar } from '../frame/frame';
 import { When } from '../member/parts';
 import { loadPeople, type Connected, type PeopleList } from './api';
 import { Failed } from './parts';
+import { Wait } from '../ui/wait';
 
 /** Each list's route to undo a row at, and to do it again (`/profiles/{id}/<path>`). */
 const UNDO: Record<PeopleList, string> = { blocks: 'block', mutes: 'mute', dismissed: 'dismiss' };
@@ -88,7 +89,7 @@ function People(props: { list: PeopleList }): JSX.Element {
                     {error()}
                 </p>
             </Show>
-            <Show when={rows()} fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={() => more(null)} />}</Show>}>
+            <Show when={rows()} fallback={<Show when={failure()} fallback={<Wait part />}>{(f) => <Failed error={f()} retry={() => more(null)} />}</Show>}>
                 {(list) => (
                     <Show when={list().length} fallback={<p class="muted" data-ui="people-none">{t(`web.settings.people.${props.list}.none`)}</p>}>
                         <ul class="rows settings-rows">

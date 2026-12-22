@@ -34,6 +34,7 @@ import { CONTENT_KINDS, sectionHref, type ContentKind, type Section } from './ad
 import { sectionPath } from './logic';
 import { PeopleList } from './people-list';
 import './profiles.css';
+import { Wait, Busy } from '../ui/wait';
 
 const KEEP_SCROLL = { noscroll: '' } as Record<string, string>;
 
@@ -187,7 +188,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
     return (
         <div class="profile-list" data-ui="profile-list" data-list={props.section === 'content' ? props.kind : props.section} aria-busy={loading() ? 'true' : undefined} ref={(el: HTMLDivElement) => (list = el)}>
             <Show when={loading() && !done()}>
-                <div aria-busy="true" />
+                <Wait size={20} />
             </Show>
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
@@ -204,7 +205,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
             <Show when={next() || (failed() && !items().length)}>
                 <div class="feed-more">
                     <button type="button" class="button" data-ui="profile-list-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => loading() || void more(true)}>
-                        {loading() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.profile.list.more')}
+                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : failed() ? t('web.retry') : t('web.profile.list.more')}
                     </button>
                 </div>
             </Show>

@@ -23,6 +23,7 @@ import { StudioBar } from './bar';
 import { AppBadge } from './icons';
 import { createStudioShell } from './launcher';
 import { useLeaveGuard } from './unsaved';
+import { Wait } from '../ui/wait';
 import './studio.css';
 
 const Home = lazy(patient(() => import('./home').then((m) => ({ default: m.Home }))));
@@ -100,7 +101,7 @@ export function Studio(): JSX.Element {
                                 </p>
                             </Show>
                             <Show when={opens(a())} fallback={<Closed />}>
-                                <Loading fallback={<div class="card" aria-busy="true" />}>
+                                <Loading fallback={<Wait class="card" />}>
                                     <Switch fallback={<Placeholder api={a().api ?? []} />}>
                                         <Match when={a().slug === 'home'}>
                                             <Home shell={shell} />

@@ -34,6 +34,7 @@ import { useTitle } from '../frame/title';
 import { links, loadLinks, loadMenu } from './api';
 import { attentionSection, checkup, type Attention } from './model';
 import { known, SECTIONS, sectionOf, type Screen, type Section, type SectionId } from './routes';
+import { Wait } from '../ui/wait';
 import './settings.css';
 
 const Account = lazy(patient(() => import('./account').then((m) => ({ default: m.AccountSection }))));
@@ -99,7 +100,7 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
                                 <h1 id="settings-heading" tabindex="-1">
                                     {making() ? t('page.new_profile') : t(sectionOf(id).label)}
                                 </h1>
-                                <Loading fallback={<div class="card" aria-busy="true" />}>
+                                <Loading fallback={<Wait class="card" />}>
                                     <Switch>
                                         <Match when={id === 'account'}>
                                             <Account me={props.me} />

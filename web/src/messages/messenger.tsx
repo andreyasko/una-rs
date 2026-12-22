@@ -22,6 +22,7 @@ import { useTitle } from '../frame/title';
 import { InboxView } from './inbox';
 import { messageIn, type Screen } from './routes';
 import { ThreadView } from './thread';
+import { Wait } from '../ui/wait';
 import '../social/social.css';
 import './messages.css';
 
@@ -62,12 +63,12 @@ export function Messenger(props: { screen: Screen; me: Me }): JSX.Element {
                             {(key) => <ThreadView id={key.split('#')[0]!} at={key.split('#')[1] || null} me={props.me} details={props.screen.kind === 'details' ? { tab: props.screen.tab, q: props.screen.q } : null} />}
                         </Match>
                         <Match when={props.screen.kind === 'new'}>
-                            <Loading fallback={<div class="messenger-wait" aria-busy="true" />}>
+                            <Loading fallback={<Wait class="messenger-wait" />}>
                                 <NewConversation to={props.screen.kind === 'new' ? props.screen.to : []} me={props.me} />
                             </Loading>
                         </Match>
                         <Match when={props.screen.kind === 'saved'}>
-                            <Loading fallback={<div class="messenger-wait" aria-busy="true" />}>
+                            <Loading fallback={<Wait class="messenger-wait" />}>
                                 <Saved me={props.me} />
                             </Loading>
                         </Match>

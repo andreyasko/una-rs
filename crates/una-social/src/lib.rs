@@ -84,6 +84,12 @@ impl Module for SocialModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::SignupChecks>();
         extensions(r);
         declare_permissions(r);
         jobs(r);

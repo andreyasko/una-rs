@@ -67,6 +67,7 @@ impl Module for ContentModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         for (key, description) in [
             (
                 permissions::VIEW_UNPUBLISHED,

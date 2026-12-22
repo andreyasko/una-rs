@@ -26,7 +26,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_db::Db;
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, Json, Valid};
+use una_kernel::http::{ApiResult, Ext, Json, Valid};
 use una_kernel::{AppState, Channel, NotificationGroup, NotificationSpec};
 use utoipa::ToSchema;
 
@@ -353,11 +353,11 @@ pub struct NotificationSettingChange {
 #[utoipa::path(put, path = "/me/notification-settings", tag = "notifications", operation_id = "updateNotificationSettings", request_body = NotificationSettingsUpdate, responses((status = 200, body = Vec<NotificationSetting>)))]
 pub(crate) async fn update_settings(
     State(state): State<AppState>,
+    Ext(defaults): Ext<AdminDefaults>,
     viewer: Viewer,
     Valid(update): Valid<NotificationSettingsUpdate>,
 ) -> ApiResult<Json<Vec<NotificationSetting>>> {
     let profile = viewer.require_profile()?;
-    let defaults = state.ext::<AdminDefaults>();
     for (i, change) in update.changes.iter().enumerate() {
         let Some(spec) = spec(&state, &change.kind) else {
             return Err(Error::invalid(

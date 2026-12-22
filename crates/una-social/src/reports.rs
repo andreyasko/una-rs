@@ -30,7 +30,7 @@ use una_content::{Card, Cards, ContentState, Moderation, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -497,12 +497,12 @@ pub struct ReportQuery {
 )]
 async fn open_reports(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(registry): Ext<Reports>,
     viewer: Viewer,
     Query(query): Query<ReportQuery>,
 ) -> ApiResult<Json<Page<OpenReport>>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MODERATE)?;
+    acl.check(&viewer.roles, permissions::MODERATE)?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -528,7 +528,6 @@ async fn open_reports(
     .await?;
     let page = Page::from_overfetch(rows, request.limit(), |r| Cursor(r.id));
 
-    let registry = state.ext::<Reports>();
     let subjects = page
         .items
         .iter()
@@ -643,14 +642,14 @@ pub struct ResolveRequest {
 )]
 async fn resolve(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(reports): Ext<Reports>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<ResolveRequest>,
 ) -> ApiResult<StatusCode> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MODERATE)?;
+    acl.check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await?;
     let report = sqlx::query!(
         r#"SELECT subject_type, target_id AS "target: Id" FROM reports
@@ -661,7 +660,7 @@ async fn resolve(
     .await?
     .ok_or(Error::not_found("report"))?;
     let target = report.target;
-    let kind = state.ext::<Reports>().get(&report.subject_type);
+    let kind = reports.get(&report.subject_type);
     let found = match &kind {
         Some(kind) => kind.find(&mut tx, target).await?,
         None => None,
@@ -733,12 +732,12 @@ pub struct PendingItem {
 #[utoipa::path(get, path = "/moderation/pending", tag = "moderation", operation_id = "listPendingContent", params(PageRequest), responses((status = 200, body = Page<PendingItem>)))]
 async fn pending(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(sources): Ext<Cards>,
     viewer: Viewer,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<PendingItem>>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MODERATE)?;
+    acl.check(&viewer.roles, permissions::MODERATE)?;
     let after: Option<Cursor> = request.after()?;
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Id", kind, author_id AS "author_id: Id", state AS "state: ContentState", created_at
@@ -783,7 +782,7 @@ async fn pending(
         )
         .await?;
     }
-    let mut cards = state.ext::<Cards>().load(&state, &items).await?;
+    let mut cards = sources.load(&state, &items).await?;
     let authors: Vec<Id> = page.items.iter().map(|r| r.author_id).collect();
     let profiles = una_identity::load_profiles_by_ids(&state, &authors).await?;
     Ok(Json(Page {
@@ -867,14 +866,14 @@ pub struct DecisionRequest {
 )]
 async fn decide(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(moderation_registry): Ext<ModerationRegistry>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<DecisionRequest>,
 ) -> ApiResult<StatusCode> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::MODERATE)?;
+    acl.check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await?;
     let item = una_content::load(&mut tx, id)
         .await?
@@ -895,7 +894,7 @@ async fn decide(
     .execute(&mut *tx)
     .await?;
     if decision == Moderation::Approved {
-        let announce = match state.ext::<ModerationRegistry>().hooks(&item.kind) {
+        let announce = match moderation_registry.hooks(&item.kind) {
             Some(hooks) => hooks.approved(&state, &mut tx, &item).await?,
             // A kind without hooks, such as comments, isn't announced.
             None => false,

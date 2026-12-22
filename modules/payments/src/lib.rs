@@ -48,6 +48,7 @@ impl Module for PaymentsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         r.config::<PaymentsConfig>("payments");
         r.extension(|_state: AppState| async { Ok(Sellers::default()) });
         r.extension(|state: AppState| async move { Payments::new(&state) });

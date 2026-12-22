@@ -16,7 +16,7 @@ use una_content::ViewerCtx;
 use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiError, ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiError, ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -192,11 +192,12 @@ struct UploadForm {
 )]
 async fn upload(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(storage): Ext<Storage>,
     viewer: Viewer,
     multipart: std::result::Result<Multipart, MultipartRejection>,
 ) -> ApiResult<(StatusCode, Json<Media>)> {
     let owner = viewer.require_profile()?;
-    let acl = state.ext::<Acl>();
     acl.consume(state.db(), viewer.account_id, &viewer.roles, UPLOAD)
         .await?;
     // The roles' storage limits: refuse before reading a byte when the
@@ -237,7 +238,6 @@ async fn upload(
 
     let id = state.new_id()?;
     let key = storage_key(id);
-    let storage = state.ext::<Storage>();
     let size = store(&storage, &key, head, field, &limit).await?;
 
     let mut tx = state.db().rw().begin().await?;
@@ -449,11 +449,12 @@ async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Medi
 )]
 async fn get_media(
     State(state): State<AppState>,
+    Ext(storage): Ext<Storage>,
     viewer: MaybeViewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Media>> {
     let row = readable(&state, &viewer, id).await?;
-    Ok(Json(to_media(&state.ext::<Storage>(), row)))
+    Ok(Json(to_media(&storage, row)))
 }
 
 /// Deletes one of your uploads that isn't attached to anything yet.
@@ -494,11 +495,10 @@ pub struct Signed {
     responses((status = 200, description = "The file."), (status = 404, body = Problem, content_type = "application/problem+json")),
 )]
 async fn file(
-    State(state): State<AppState>,
+    Ext(storage): Ext<Storage>,
     Path((media, name)): Path<(Id, String)>,
     Query(signed): Query<Signed>,
 ) -> ApiResult<Response> {
-    let storage = state.ext::<Storage>();
     let key = format!("m/{media}/{name}");
     let inline = signed.disposition == "inline";
     if !(inline || signed.disposition == "attachment") || !storage.verify(&signed, &key) {

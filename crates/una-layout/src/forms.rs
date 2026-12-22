@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use una_acl::Acl;
 use una_core::{Error, Id};
 use una_identity::MaybeViewer;
-use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ApiRouter, Ext, Json, Path, Problem, Query};
 use una_kernel::{
     AppState, FieldHint, FormAdditions, FormMethod, FormNotice, FormRequest, FormSpec,
     SettingsGroup,
@@ -195,6 +195,7 @@ async fn list_forms(State(state): State<AppState>) -> ApiResult<Json<Vec<FormSum
 )]
 pub(crate) async fn get_form(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     Extension(api): Extension<ApiRouter>,
     viewer: MaybeViewer,
     Path(name): Path<String>,
@@ -205,10 +206,9 @@ pub(crate) async fn get_form(
         .ok_or(Error::not_found("form"))?;
     let mut allowed = spec
         .permission
-        .is_none_or(|permission| state.ext::<Acl>().allows(&viewer.roles(), permission));
+        .is_none_or(|permission| acl.allows(&viewer.roles(), permission));
     let mut action = format!("/api/v1{}", spec.action);
-    let mut values = None;
-    let mut edited = None;
+    let (mut values, mut edited) = (None, None);
     let id = query
         .id
         .filter(|_| action.contains("{id}"))

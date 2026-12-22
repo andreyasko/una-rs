@@ -60,6 +60,9 @@ impl Module for TypesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_social::ModerationRegistry>();
         r.extension(|state: AppState| async move {
             let registry = TypeRegistry::default();
             registry.reload(&state).await?;

@@ -52,6 +52,8 @@ impl Module for InvitesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::SignupChecks>();
         r.settings::<InvitesSettings>();
         r.install(|state: AppState| async move {
             state.ext::<SignupChecks>().install(Arc::new(InviteCheck));

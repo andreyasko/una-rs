@@ -10,7 +10,7 @@ use una_identity::{
     Blocking, Connected, FieldAudience, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus,
     RowActions, Ties, Viewer,
 };
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -350,6 +350,7 @@ async fn unfriend(
 )]
 async fn block(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
@@ -391,7 +392,6 @@ async fn block(
             .chain(target.roles)
             .collect::<std::collections::BTreeSet<_>>(),
     );
-    let acl = state.ext::<Acl>();
     let exempt =
         acl.allows(&standing, crate::BLOCK_EXEMPT) || acl.allows(&granted, crate::BLOCK_EXEMPT);
     if exempt {

@@ -5,7 +5,9 @@
 //! `modules` table. Nothing is loaded from class names or file paths stored
 //! in the database.
 
-use std::collections::{HashMap, HashSet};
+use std::any::TypeId;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -14,14 +16,14 @@ use arc_swap::ArcSwap;
 use serde_json::Value;
 use sqlx::migrate::Migrator;
 use una_db::Db;
-use utoipa::openapi::{RefOr, Schema};
+use utoipa::openapi::{PathItem, RefOr, Schema};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::builtin::KernelModule;
 use crate::config::SectionSpec;
 use crate::cron::CronSpec;
 use crate::events::{AnyEvent, AnySubscriber, DomainEvent, Envelope, Subscriber, subscriber_entry};
-use crate::extension::{ChangeHook, ExtensionInit};
+use crate::extension::{self, ChangeHook, ExtensionInit, Requirement};
 use crate::jobs::{Job, JobEntry};
 use crate::layout::{BlockSpec, FormExtension, FormSpec};
 use crate::listener;
@@ -125,6 +127,7 @@ pub struct Registry {
     pub(crate) label_prefixes: Vec<(&'static str, &'static str)>,
     pub(crate) permissions: Vec<PermissionSpec>,
     pub(crate) extensions: Vec<ExtensionInit>,
+    requirements: Vec<Requirement>,
     pub(crate) change_hooks: HashMap<&'static str, Vec<ChangeHook>>,
     pub(crate) background: Vec<(&'static str, BackgroundTask)>,
     pub(crate) gauges: Vec<(&'static str, GaugeSampler)>,
@@ -139,13 +142,16 @@ pub struct Registry {
     /// Each schema name the routes' document has, with the module whose
     /// routes brought it first.
     schemas: HashMap<String, (&'static str, RefOr<Schema>)>,
+    /// Each path the routes have, by its shape ([`path_shape`]).
+    paths: HashMap<String, RoutedPath>,
     migrator: Migrator,
     errors: Vec<String>,
 }
 
 impl Registry {
-    /// Collects the kernel's own module followed by `modules`, checking names
-    /// and dependencies.
+    /// Collects the kernel's own module followed by `modules`, checking
+    /// names, dependencies, the extensions modules require
+    /// ([`Registrar::requires`]) and that no two routes answer one request.
     pub fn build(modules: &[Arc<dyn Module>]) -> anyhow::Result<Self> {
         let all: Vec<Arc<dyn Module>> = std::iter::once(Arc::new(KernelModule) as Arc<dyn Module>)
             .chain(modules.iter().cloned())
@@ -170,6 +176,7 @@ impl Registry {
             label_prefixes: Vec::new(),
             permissions: Vec::new(),
             extensions: Vec::new(),
+            requirements: Vec::new(),
             change_hooks: HashMap::new(),
             background: Vec::new(),
             gauges: Vec::new(),
@@ -182,6 +189,7 @@ impl Registry {
             config_sections: Vec::new(),
             metrics: Vec::new(),
             schemas: HashMap::new(),
+            paths: HashMap::new(),
             migrator,
             errors: migrations_error.into_iter().collect(),
         };
@@ -222,6 +230,11 @@ impl Registry {
         }
 
         registry.check_notification_strings();
+        registry.errors.extend(extension::unmet(
+            &registry.requirements,
+            &registry.extensions,
+            &registry.manifests,
+        ));
         if registry.errors.is_empty() {
             Ok(registry)
         } else {
@@ -315,6 +328,43 @@ impl Registry {
         }
     }
 
+    /// Refuses a path another module already has, when a request could go to
+    /// either: the same method, or the same shape with its parameters named
+    /// differently, which the router can't hold. `/posts/categories` beside
+    /// `/posts/{id}` is neither: the router prefers the literal segment.
+    fn add_path(&mut self, module: &'static str, path: &str, item: &PathItem) {
+        let methods = methods(item);
+        match self.paths.entry(path_shape(path)) {
+            Entry::Vacant(entry) => {
+                entry.insert(RoutedPath {
+                    path: path.to_owned(),
+                    methods: methods.into_iter().map(|m| (m, module)).collect(),
+                });
+            }
+            Entry::Occupied(mut entry) => {
+                let known = entry.get_mut();
+                if known.path != path {
+                    let owners: BTreeSet<&str> = known.methods.values().copied().collect();
+                    self.errors.push(format!(
+                        "route {path} of module `{module}` is {} of module `{}` with its \
+                         parameters named differently; name them alike",
+                        known.path,
+                        owners.into_iter().collect::<Vec<_>>().join("`, `"),
+                    ));
+                    return;
+                }
+                for method in methods {
+                    if let Some(owner) = known.methods.insert(method, module) {
+                        self.errors.push(format!(
+                            "route {method} {path} of module `{module}` is already module \
+                             `{owner}`'s"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     fn add_job(&mut self, module: &str, kind: String, entry: JobEntry) {
         if self.jobs.insert(kind.clone(), entry).is_some() {
             self.errors.push(format!(
@@ -332,6 +382,45 @@ impl Registry {
     }
 }
 
+/// A path of the API and which module answers each of its methods.
+struct RoutedPath {
+    path: String,
+    methods: BTreeMap<&'static str, &'static str>,
+}
+
+/// `path` with its parameters' names left out: `/posts/{id}` and
+/// `/posts/{slug}` are one shape, which the router holds once.
+fn path_shape(path: &str) -> String {
+    path.split('/')
+        .map(|segment| {
+            let name = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}'));
+            match name {
+                Some(name) if name.starts_with('*') => "{*}",
+                Some(_) => "{}",
+                None => segment,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The methods a path of the API document answers.
+fn methods(item: &PathItem) -> Vec<&'static str> {
+    [
+        ("GET", &item.get),
+        ("PUT", &item.put),
+        ("POST", &item.post),
+        ("DELETE", &item.delete),
+        ("OPTIONS", &item.options),
+        ("HEAD", &item.head),
+        ("PATCH", &item.patch),
+        ("TRACE", &item.trace),
+    ]
+    .into_iter()
+    .filter_map(|(method, operation)| operation.is_some().then_some(method))
+    .collect()
+}
+
 /// A module's view of the [`Registry`] while it registers.
 pub struct Registrar<'a> {
     module: &'static str,
@@ -345,6 +434,7 @@ impl Registrar<'_> {
 
     /// Adds HTTP routes, mounted under `/api/v1`. Every route must be
     /// declared with `#[utoipa::path]` so it appears in the API document.
+    /// A method and path another module has is an error at startup.
     ///
     /// A route's `x-una-deprecation` must be a [`Deprecation`]: the headers
     /// and the document are made from it, so a malformed one would
@@ -357,6 +447,7 @@ impl Registrar<'_> {
     pub fn routes(&mut self, routes: OpenApiRouter<AppState>) {
         use crate::http::Deprecation;
         for (path, item) in &routes.get_openapi().paths.paths {
+            self.registry.add_path(self.module, path, item);
             for operation in [&item.get, &item.put, &item.post, &item.delete, &item.patch]
                 .into_iter()
                 .flatten()
@@ -658,15 +749,19 @@ impl Registrar<'_> {
         self.registry.permissions.push(spec);
     }
 
-    /// Provides a service other modules reach with `AppState::ext::<T>()`.
-    /// `init` runs once at startup, after the extensions of earlier modules.
+    /// Provides a service other modules reach with the [`Ext`] extractor or
+    /// `AppState::ext::<T>()`, having declared it with
+    /// [`Registrar::requires`]. `init` runs once at startup, after the
+    /// extensions of earlier modules.
+    ///
+    /// [`Ext`]: crate::http::Ext
     pub fn extension<T, F, Fut>(&mut self, init: F)
     where
         T: Send + Sync + 'static,
         F: FnOnce(AppState) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
-        let init = ExtensionInit::new(init);
+        let init = ExtensionInit::new(self.module, init);
         if self
             .registry
             .extensions
@@ -679,6 +774,23 @@ impl Registrar<'_> {
             return;
         }
         self.registry.extensions.push(init);
+    }
+
+    /// Declares that this module reads another module's extension `T`, with
+    /// the [`Ext`] extractor or `AppState::ext::<T>()`. A process whose
+    /// modules don't register `T` refuses to start, naming both, instead of
+    /// panicking on the request that reads it. So does one where `T` comes
+    /// from a module that isn't core and isn't among this one's
+    /// dependencies, or from a later one. One it can do without is read
+    /// with `AppState::try_ext` and not declared.
+    ///
+    /// [`Ext`]: crate::http::Ext
+    pub fn requires<T: Send + Sync + 'static>(&mut self) {
+        self.registry.requirements.push(Requirement {
+            module: self.module,
+            type_id: TypeId::of::<T>(),
+            type_name: std::any::type_name::<T>(),
+        });
     }
 
     /// Runs `init` once at startup, in registration order among the

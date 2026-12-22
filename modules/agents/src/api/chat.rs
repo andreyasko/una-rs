@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
 
@@ -36,6 +36,7 @@ pub struct ChatAgent {
 #[utoipa::path(get, path = "/agents", tag = "agents", operation_id = "listChatAgents", responses((status = 200, body = Vec<ChatAgent>)))]
 pub(super) async fn chat_agents(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<ChatAgent>>> {
     let roles: Vec<String> = viewer.roles.iter().map(str::to_owned).collect();
@@ -47,7 +48,7 @@ pub(super) async fn chat_agents(
                WHERE a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $1 OR $2)
                ORDER BY a.name LIMIT 100"#,
             &roles,
-            state.ext::<Acl>().allows(&viewer.roles, permissions::CHAT_ANY),
+            acl.allows(&viewer.roles, permissions::CHAT_ANY),
         )
         .fetch_all(state.db().ro())
         .await?,
@@ -206,6 +207,7 @@ fn event(value: Value) -> std::result::Result<Event, Infallible> {
 )]
 pub(super) async fn chat(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
     Json(request): Json<ChatRequest>,
@@ -221,15 +223,13 @@ pub(super) async fn chat(
         )
         .into());
     }
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CHAT,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CHAT,
+    )
+    .await?;
     let thread = chat_thread(&state, &viewer, id, request.thread_id, max_turns).await?;
     let agent = run::load(&state, id)
         .await?

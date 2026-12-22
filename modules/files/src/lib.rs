@@ -211,6 +211,9 @@ fn install(state: &AppState, family: Family) {
 
 /// What the three modules register alike.
 fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6]) {
+    r.requires::<una_acl::Acl>();
+    r.requires::<una_content::Cards>();
+    r.requires::<una_social::ModerationRegistry>();
     let [create, edit_any, delete_any, list, view, new] = description;
     let p = family.permissions();
     r.permission(PermissionSpec {
@@ -438,6 +441,7 @@ impl Module for FilesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_identity::export::ExportSources>();
         r.settings::<FilesSettings>();
         r.install(|state: AppState| async move {
             install(&state, Family::File);

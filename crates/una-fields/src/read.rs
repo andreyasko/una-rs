@@ -17,7 +17,7 @@ use una_core::{Error, Id};
 use una_identity::{
     FieldAudience, FieldValue, Looker, MaybeViewer, Profile, ProfileKind, ProfileStatus, Relation,
 };
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem};
 use una_kernel::{AppState, IdCache};
 use utoipa::ToSchema;
 
@@ -249,6 +249,7 @@ pub struct InfoField {
 )]
 pub(crate) async fn get_profile_info(
     State(state): State<AppState>,
+    Ext(definitions): Ext<Definitions>,
     viewer: MaybeViewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<ProfileInfo>> {
@@ -312,7 +313,7 @@ pub(crate) async fn get_profile_info(
             fields: Vec::new(),
         }));
     }
-    let snapshot = state.ext::<Definitions>().current();
+    let snapshot = definitions.current();
     let cells = stored(&state, id).await?;
     let fields = decode(&snapshot, form, &cells)
         .into_iter()

@@ -43,6 +43,8 @@ impl Module for ExportModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_media::Storage>();
         r.config::<ExportConfig>("export");
         r.extension(|state: AppState| async move { Exports::new(&state) });
         r.job::<build::Build>();

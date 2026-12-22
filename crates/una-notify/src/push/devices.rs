@@ -13,7 +13,7 @@ use futures::future::BoxFuture;
 use serde::Deserialize;
 use una_core::{Error, FieldError, Id};
 use una_identity::{PushDevice, SessionDevicesSource, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem};
 use una_kernel::{AppState, PushService};
 use utoipa::ToSchema;
 
@@ -227,6 +227,7 @@ async fn check_request<'a>(
 )]
 pub(crate) async fn register(
     State(state): State<AppState>,
+    Ext(pusher): Ext<Pusher>,
     viewer: Viewer,
     Json(request): Json<RegisterPushDevice>,
 ) -> ApiResult<Json<PushDevice>> {
@@ -274,7 +275,7 @@ pub(crate) async fn register(
              SELECT id FROM push_devices WHERE account_id = $1
              ORDER BY last_used_at DESC, id DESC LIMIT $2)",
         viewer.account_id.get(),
-        i64::from(state.ext::<Pusher>().max_devices()),
+        i64::from(pusher.max_devices()),
     )
     .execute(&mut *tx)
     .await?;

@@ -105,6 +105,8 @@ impl Module for FieldsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::ProfileFields>();
         r.extension(|state: AppState| async move { Definitions::load(state.db()).await });
         r.on_change(defs::CHANGE_TOPIC, |state: AppState| async move {
             state.ext::<Definitions>().reload(state.db()).await

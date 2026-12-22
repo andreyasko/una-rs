@@ -238,7 +238,10 @@ ul.card-grid:empty { display: none; }
 @media (pointer: fine) {
     :root[data-density='compact'] .discussion-row { padding-block: var(--space-2); }
 }
-.discussion-row:hover { background: var(--row-hover); }
+/* As a menu's row (ui/controls.css, .u-menu-row): hovered only where the pointer can hover, and pressed where the press
+ * opens the row, not on its votes or its author. */
+@media (hover: hover) { .discussion-row:hover { background: var(--row-hover); } }
+.discussion-row:has(.discussion-row-title a:active) { background: var(--row-press); }
 .discussion-row-main { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 auto; min-inline-size: 0; }
 .discussion-row-avatar { flex: none; display: inline-flex; }
 .discussion-row-avatar :is(img.avatar, .avatar-monogram) { inline-size: var(--avatar-md); block-size: var(--avatar-md); font-size: var(--text-m); }

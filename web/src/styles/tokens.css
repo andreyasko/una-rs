@@ -25,9 +25,9 @@
     --tint: rgb(10 10 12 / 8%);
     --tint-hover: rgb(10 10 12 / 12%);
     --tint-pressed: rgb(10 10 12 / 16%);
-    /* A menu row under the pointer or the keyboard, chips and nested wells: pure ink tints aligned across Regular/Compact & Light/Dark. */
+    /* A menu's or a list's row under the pointer or the keyboard, and held down (10% in both schemes), chips and nested wells: pure ink tints aligned across Regular/Compact & Light/Dark. */
     --row-hover: rgb(10 10 12 / 6%);
-    --row-press: rgb(10 10 12 / 11%);
+    --row-press: rgb(10 10 12 / 10%);
     --btn-group-bg: rgb(10 10 12 / 6%);
     --btn-group-divider: rgb(10 10 12 / 12%);
     --chip-rest: rgb(10 10 12 / 6%);
@@ -443,7 +443,7 @@
         --tint-hover: rgb(250 250 252 / 12%);
         --tint-pressed: rgb(250 250 252 / 16%);
         --row-hover: rgb(250 250 252 / 8%);
-        --row-press: rgb(250 250 252 / 14%);
+        --row-press: rgb(250 250 252 / 10%);
         --btn-group-bg: rgb(250 250 252 / 8%);
         --btn-group-divider: rgb(250 250 252 / 16%);
         --chip-rest: rgb(250 250 252 / 5%);
@@ -531,7 +531,7 @@
     --tint-hover: rgb(250 250 252 / 12%);
     --tint-pressed: rgb(250 250 252 / 16%);
     --row-hover: rgb(250 250 252 / 8%);
-    --row-press: rgb(250 250 252 / 14%);
+    --row-press: rgb(250 250 252 / 10%);
     --btn-group-bg: rgb(250 250 252 / 8%);
     --btn-group-divider: rgb(250 250 252 / 16%);
     --chip-rest: rgb(250 250 252 / 5%);

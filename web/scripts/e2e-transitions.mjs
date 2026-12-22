@@ -1199,6 +1199,42 @@ export async function transitionChecks(ctx) {
         // categories check) has no discussions.
         await clickOn('[data-ui="page-tab"][href="/discussions"]');
         await until(`location.pathname === '/discussions' && location.search === '' && document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
+        // The categories' rows and the list's are one design: under the pointer and held down they take the same fill, the
+        // tokens', over the same block's, with nothing else drawn between; a press on a row's votes isn't the row's.
+        const fills = async (row, at = '') => {
+            const place = await js(`(() => { const r = document.querySelector('${row} ${at}').getBoundingClientRect(); return [r.x + 6, r.y + r.height / 2]; })()`);
+            const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+            const read = async () => {
+                await sleep(400);
+                return js(`(() => {
+                    const out = [];
+                    for (let e = document.querySelector('${row}'); e && !e.matches('.block'); e = e.parentElement) out.push(getComputedStyle(e).backgroundColor);
+                    return { row: out[0], between: out.slice(1).every((c) => c === 'rgba(0, 0, 0, 0)'), block: getComputedStyle(document.querySelector('${row}').closest('.block')).backgroundColor };
+                })()`);
+            };
+            await mouse('mouseMoved', 700, 2);
+            const rest = await read();
+            await mouse('mouseMoved', ...place);
+            const hover = await read();
+            await mouse('mousePressed', ...place, { button: 'left', buttons: 1, clickCount: 1 });
+            const pressed = await read();
+            // Let go elsewhere, so nothing opens.
+            await mouse('mouseMoved', 700, 2, { button: 'left', buttons: 1 });
+            await mouse('mouseReleased', 700, 2, { button: 'left', clickCount: 1 });
+            return { rest, hover, pressed };
+        };
+        const token = (name) => js(`(() => { const p = document.createElement('p'); p.style.background = 'var(${name})'; document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; })()`);
+        const rowFill = { hover: await token('--row-hover'), press: await token('--row-press') };
+        const categoryFills = await fills('.categories-nav a:not([aria-current])');
+        const listFills = await fills('.discussion-rows .discussion-row');
+        const voteFills = await fills('.discussion-rows .discussion-row', '.discussion-row-aside .button');
+        check(
+            S,
+            "a category's row and a discussion's have the same fills at rest, hovered and held down, over the same block with nothing between; holding a row's button doesn't press the row",
+            JSON.stringify(categoryFills) === JSON.stringify(listFills) && listFills.rest.between && listFills.rest.row === 'rgba(0, 0, 0, 0)' && listFills.hover.row === rowFill.hover && listFills.pressed.row === rowFill.press &&
+                rowFill.hover !== rowFill.press && voteFills.pressed.row === rowFill.hover,
+            { rowFill, categoryFills, listFills, voteFills },
+        );
         await clickOn('.categories-nav a[href$="category=9102"]');
         const emptied = await until(`new URLSearchParams(location.search).get('category') === '9102' && Number(document.querySelector('[data-ui="list-empty-hidden"]')?.dataset.count) > 0 && document.querySelector('[data-ui="list-empty"][data-filtered]')`, 8000);
         const empty = await js(`(() => {

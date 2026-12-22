@@ -107,6 +107,7 @@ fn documented_caches() -> BTreeSet<String> {
     let (_, caches) = doc.split_once("### Caches").unwrap();
     caches
         .lines()
+        .take_while(|line| !line.starts_with("## "))
         .filter_map(|line| line.strip_prefix("| `"))
         .filter_map(|line| line.split_once('`'))
         .map(|(name, _)| name.to_owned())

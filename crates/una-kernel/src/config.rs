@@ -247,6 +247,7 @@ impl Config {
         if self.database.lost_write_margin_ms > MAX_LOST_WRITE_MARGIN_MS {
             bail!("database.lost_write_margin_ms must be at most {MAX_LOST_WRITE_MARGIN_MS}");
         }
+        self.telemetry.validate()?;
         if self.cache.sessions_seconds > MAX_SESSION_CACHE_SECS {
             bail!("cache.sessions_seconds must be at most {MAX_SESSION_CACHE_SECS}");
         }
@@ -413,6 +414,49 @@ pub struct TelemetryConfig {
     pub log_filter: String,
     /// Defaults to JSON in production and pretty output elsewhere.
     pub log_format: Option<LogFormat>,
+    /// The OpenTelemetry collector traces go to, over OTLP/HTTP:
+    /// `http://localhost:4318`, to which `/v1/traces` is added. Unset, no
+    /// traces. `OTEL_EXPORTER_OTLP_ENDPOINT` overrides it when set.
+    pub otlp_endpoint: Option<String>,
+    /// The share of requests, and of jobs no request queued, that are
+    /// traced, from 0 to 1. What a traced request causes is traced with it.
+    /// `OTEL_TRACES_SAMPLER` overrides it when set.
+    pub trace_sample_ratio: f64,
+}
+
+impl TelemetryConfig {
+    /// Whether traces are to be exported: an endpoint is set here or by
+    /// OpenTelemetry's own variables, and those don't turn them off.
+    pub fn traces(&self) -> bool {
+        use crate::telemetry::env;
+        let exporter = env("OTEL_TRACES_EXPORTER");
+        let off = env("OTEL_SDK_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            || exporter.as_deref() == Some("none");
+        !off && (self.otlp_endpoint.is_some()
+            || exporter.as_deref() == Some("otlp")
+            || env("OTEL_EXPORTER_OTLP_ENDPOINT").is_some()
+            || env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT").is_some())
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        if !(0.0..=1.0).contains(&self.trace_sample_ratio) {
+            bail!(
+                "telemetry.trace_sample_ratio must be from 0 to 1, got {}",
+                self.trace_sample_ratio
+            );
+        }
+        if let Some(endpoint) = &self.otlp_endpoint {
+            // The URL isn't repeated: it may hold a key.
+            let url = reqwest::Url::parse(endpoint).context("telemetry.otlp_endpoint")?;
+            if !matches!(url.scheme(), "http" | "https") {
+                bail!("telemetry.otlp_endpoint must be http or https");
+            }
+            if url.query().is_some() || url.fragment().is_some() {
+                bail!("telemetry.otlp_endpoint can't have a query: /v1/traces is added to it");
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for TelemetryConfig {
@@ -420,6 +464,8 @@ impl Default for TelemetryConfig {
         Self {
             log_filter: "info,una=debug,sqlx=warn".into(),
             log_format: None,
+            otlp_endpoint: None,
+            trace_sample_ratio: 1.0,
         }
     }
 }

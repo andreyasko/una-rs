@@ -195,6 +195,36 @@ The `cache` label is one of:
 | `timeline.docs` | Prebuilt feed documents |
 | `web.redirects` | Where an old UNA address leads (docs/web-public.md, "Redirects"): up to 10,000, dropped when an import or a handle changes |
 
+## Traces
+
+A server sends OpenTelemetry traces to a collector when it is told of one. Each request is a trace, and what the request causes joins it: the statements it runs, the event it writes, the jobs that event becomes, and what those run and queue in turn.
+
+```toml
+[telemetry]
+otlp_endpoint = "http://localhost:4318"
+trace_sample_ratio = 0.1
+```
+
+- **The build has to include it.** It is the `otel` feature of `una` and `una-server`. The images have it; a plain `cargo build -p una` doesn't, and a site's own binary turns it on with `una-server = { ..., features = ["otel"] }`. A binary without it that is given an endpoint says so in its log when it starts, and exports nothing.
+- **`otlp_endpoint`** is the collector's base address, to which `/v1/traces` is added. The protocol is OTLP over HTTP with protobuf bodies, usually port 4318; the gRPC port, 4317, doesn't take it.
+- **`trace_sample_ratio`** is the share of requests that are traced, 1 (all of them) unless set. The choice is made once, at the request, and goes with its jobs, so a trace is whole or absent. A traced request costs a span for each statement it runs; a busy site wants a small share.
+- **OpenTelemetry's own variables win over the file.** `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (used as it is, nothing added), `OTEL_EXPORTER_OTLP_HEADERS` for a vendor's key, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG`, `OTEL_SERVICE_NAME` (`una` unless set), `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_BSP_*`. `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` turns traces off. Only the `otlp` exporter and the `http/protobuf` protocol are built in.
+- **A collector that is down costs no request anything.** Spans are sent from a thread of their own, a few seconds behind; when its queue is full, spans are dropped. A process that stops waits up to 5 seconds to send its last ones.
+
+| Span | Kind | What it covers |
+|---|---|---|
+| `GET /api/v1/posts/{id}` | server | A request, by method and route template, until its answer starts. One no route takes (the web app's pages, a `404`) is its method alone. `/healthz` and `/readyz` have none. |
+| `job posts.publish_scheduled` | consumer | One run of a job. A retry is another span beside it. Under the request or job that queued it or published its event; cron's jobs start traces of their own. |
+| `step agents.plan_run fetch` | internal | A workflow's step when it runs. One answered from its checkpoint has none. |
+| `outbound POST` | client | A call to an address someone supplied (`una_kernel::outbound`), until its headers arrive. |
+| `SELECT posts` | client | A statement inside any of these, by verb and first table. |
+
+**Nothing in a span says who or what it was about.** Only names from the code, counts, statuses and times are exported: no path, query string, id, header, bound value, SQL text or error message. An outbound call's host is left out too, since members and admins supply those. What the log says stays in the log. `bin/una/tests/traces.rs` holds this.
+
+**Traces stop at the server's edge.** A `traceparent` a client sends is ignored, or anyone could have every request of theirs traced, and none is sent to the servers una calls.
+
+Statements outside a trace make no spans: workers asking for jobs, listeners, the gauges. A trace follows its jobs for as long as they queue more, so a workflow that sleeps for a week ends its trace a week later.
+
 ## Node ids
 
 Every id carries the millisecond it was made in, the node id of the process that made it and a sequence number. Two processes that stamp the same node id in the same millisecond make the same ids, so no two may. Each process takes a node id for itself when it starts and gives it back when it stops. Nothing needs to be configured.

@@ -565,6 +565,7 @@ pub(crate) async fn run_loaded(
     // Last: what was still draining needed ids until now.
     let node = kernel.node_status();
     kernel.release_node().await;
+    una_kernel::trace::shutdown().await;
     served?;
     if no_node.is_cancelled() {
         anyhow::bail!(

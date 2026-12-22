@@ -345,7 +345,9 @@ impl Provider {
 
 /// Sends a model call, failing on an answer that isn't a success.
 async fn send(request: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
-    let response = request.send().await.context("calling the model")?;
+    let response = una_kernel::outbound::send(request)
+        .await
+        .context("calling the model")?;
     if !response.status().is_success() {
         let status = response.status();
         let text = response.text().await.unwrap_or_default();

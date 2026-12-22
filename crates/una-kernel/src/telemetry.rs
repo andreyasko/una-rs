@@ -1,5 +1,6 @@
-//! Logging and metrics setup for the `una` binary, and the list of every
-//! metric a process exports ([`METRICS`]).
+//! Logging, tracing and metrics setup for the `una` binary, and the list of
+//! every metric a process exports ([`METRICS`]). The spans are in
+//! [`trace`](crate::trace).
 
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use anyhow::Context;
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{EnvFilter, Layer as _, fmt};
 
 pub use metrics_exporter_prometheus::PrometheusHandle;
 
@@ -317,23 +318,35 @@ pub fn init_tracing(config: &TelemetryConfig, environment: Environment) -> anyho
         Environment::Production => LogFormat::Json,
         _ => LogFormat::Pretty,
     });
-    let registry = tracing_subscriber::registry().with(filter);
-    match format {
-        LogFormat::Json => registry
-            .with(
-                fmt::layer()
-                    .json()
-                    .flatten_event(true)
-                    .with_current_span(true)
-                    .with_writer(std::io::stderr),
-            )
-            .try_init()?,
-        // Logs go to stderr so commands' output on stdout stays clean.
-        LogFormat::Pretty => registry
-            .with(fmt::layer().compact().with_writer(std::io::stderr))
-            .try_init()?,
+    // Logs go to stderr so commands' output on stdout stays clean.
+    let logs = match format {
+        LogFormat::Json => fmt::layer()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_writer(std::io::stderr)
+            .boxed(),
+        LogFormat::Pretty => fmt::layer().compact().with_writer(std::io::stderr).boxed(),
+    };
+    // The filter is the logs' alone: a statement's span is made from an
+    // event the logs normally leave out.
+    let traces = crate::trace::layer(config, environment)?;
+    tracing_subscriber::registry()
+        .with(logs.with_filter(filter))
+        .with(traces)
+        .try_init()?;
+    if config.traces() && !crate::trace::COMPILED {
+        tracing::warn!(
+            "a trace endpoint is set, but this binary was built without the `otel` feature: no traces are exported"
+        );
     }
     Ok(())
+}
+
+/// An environment variable that is set to something: OpenTelemetry's count
+/// as unset when they are empty.
+pub(crate) fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
 /// Installs the process-wide Prometheus recorder and describes every

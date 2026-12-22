@@ -234,6 +234,9 @@ impl WorkflowContext {
 
     /// Runs `f` once and checkpoints its serialized result under `step_key`.
     /// Subsequent replays return the stored value without calling `f`.
+    ///
+    /// Anything put in the key at run time goes after a `:`, as in
+    /// `notify:123`: traces name the step by what comes before it.
     pub async fn step<T, F, Fut>(&mut self, step_key: &str, f: F) -> WorkflowResult<T>
     where
         T: Serialize + DeserializeOwned,

@@ -58,4 +58,8 @@ makes. Build the image from the repository's root with
 | A checked query in a site module | `scripts/sqlx-prepare.sh` (needs `sqlx-cli` 0.9), commit `.sqlx/` |
 | A route or schema | `cargo run -p site -- openapi --out openapi.json`, then generate clients from it |
 | A migration | a new file in the module's `migrations/`, named with `date -u +%Y%m%d%H%M%S`, never in hour 00 |
-| una-rs's tag | `cargo update`, `scripts/sqlx-prepare.sh`, `cargo test` |
+| una-rs's tag | `cargo update`, `scripts/sqlx-prepare.sh`, `cargo test`, `cargo run -p site -- skills sync` |
+
+That last command writes una-rs's agent skills and its rules in `AGENTS.md`
+for the version the site pins. This copy has none, since una-rs's own are
+two directories up; a site made with `una new site` starts with them.

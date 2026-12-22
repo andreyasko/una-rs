@@ -14,7 +14,7 @@ use una_db::sqlx::migrate::Migrator;
 use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, Registry};
 
-const UPGRADE_DOC: &str = include_str!("../../../docs/upgrade.md");
+pub(crate) const UPGRADE_DOC: &str = include_str!("../../../docs/upgrade.md");
 /// Last migration shipped in `v0.5.0`.
 const V0_5_LAST: i64 = 20261115000224;
 /// Last migration shipped in `v0.6.0`.

@@ -1,0 +1,49 @@
+<!-- una-rs:begin __VERSION__. Written by `cargo run -p site -- skills sync`; edits between these markers are lost. -->
+
+## una-rs rules (__VERSION__)
+
+una-rs's rules for the version this site pins. Most are held by tests in
+`site/tests/guardrails.rs` or by checks at startup, so change the feature,
+never the check. `una <command>` means `cargo run -p site -- <command>`.
+
+### Skills
+
+Read the one that fits before starting; each is in `.agents/skills/<name>/SKILL.md`.
+
+__SKILLS__
+
+`una docs` lists una-rs's guides for this version, and `una docs <topic>`
+prints one offline.
+
+### Architecture
+
+- A module is a crate implementing `una_kernel::Module`, listed in `site/src/modules.rs`. Routes, jobs, subscribers, cron entries, settings and translations are declared in `Module::register`; nothing is loaded by name at runtime.
+- Don't edit una-rs's crates or tables from here. A site's module creates and alters only its own tables.
+- Identity is explicit: handlers and services take the viewer and the state as arguments. No globals or thread-locals.
+- Handlers are short lists of steps, inputs check themselves (`Validate`, `Valid<T>`), `?` converts errors, and comments say why (`una docs code-style`).
+- Names of job kinds, cron entries, permissions and event types start with `<module>.`.
+
+### Data
+
+- SQL is static and checked: `sqlx::query!`, `query_as!`, `query_scalar!`, with every value bound. Run `scripts/sqlx-prepare.sh` after changing a query or a migration, and commit `.sqlx/`.
+- Migrations are files in the module's `migrations/`, named with `date -u +%Y%m%d%H%M%S` and never in hour `00`. Never edit one that has been applied anywhere.
+- Index every foreign key to a row that can be deleted. An index on a table that already holds rows in production is built concurrently, in a file of its own.
+- Lists return `Page<T>` with a keyset cursor and cost a fixed number of queries, held by a budget. Never query in a loop.
+- Caches are invalidated by database triggers, never by hand.
+- IDs come from `state.new_id()?`; don't `unwrap` one outside tests.
+
+### Behavior
+
+- A change others react to calls `una_kernel::publish` in its own transaction. Subscribers and jobs run at least once, so they are idempotent.
+- Every write is authorized with a permission, never a role's name. Admin changes are audited in the same transaction. Data its owner didn't share is read only under a sensitive permission, with a reason, and recorded.
+- Errors carry a stable `code` and never translated prose; declare your own with `Registrar::problem_code`. Internal details are logged, never sent, and private data is never logged.
+- Every route has `#[utoipa::path]`, an `operation_id` and a tag. Mutations are never GET. An `Option` field is sent as `null`, not left out. No HTML in JSON, except sanitized rich text in fields named `*_html`.
+- Configuration is typed, with every key in `una.example.toml`; settings admins change are a `SettingsGroup`.
+- A URL someone else supplied is called through `una_kernel::outbound::pinned`.
+
+### Before committing
+
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and `.sqlx/` is current.
+- New behavior has tests, including the denied paths: a guest, a member without the permission, the wrong owner.
+
+<!-- una-rs:end -->

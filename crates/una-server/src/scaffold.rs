@@ -62,7 +62,7 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
             with_module,
             force,
         } => {
-            let tag = una_tag.unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
+            let tag = una_tag.unwrap_or_else(this_tag);
             let dep = match una_path {
                 Some(path) => PlatformDep::Path(path),
                 None => PlatformDep::Git { url: una_git, tag },
@@ -92,12 +92,23 @@ pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
     }
 }
 
+/// The tag this binary's version is released under.
+fn this_tag() -> String {
+    format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
 pub(crate) enum PlatformDep {
     Path(PathBuf),
     Git { url: String, tag: String },
 }
 
 impl PlatformDep {
+    /// Whether the una-rs it names is this binary's version for certain. A
+    /// checkout, or a tag picked by hand, may be another.
+    fn is_this_version(&self) -> bool {
+        matches!(self, Self::Git { tag, .. } if *tag == this_tag())
+    }
+
     fn crate_line(&self, name: &str) -> String {
         match self {
             Self::Path(root) => {
@@ -178,7 +189,7 @@ fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
 }
 
-fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
+pub(crate) fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
@@ -211,6 +222,7 @@ pub(crate) fn scaffold_site(
     ensure_writable_dir(dir, force)?;
     write_site_root_files(dir, dep, with_module)?;
     write_site_crate_files(dir, with_module)?;
+    write_agent_files(dir)?;
     if let Some(m) = with_module {
         scaffold_module(m, &dir.join("modules"), force)?;
     }
@@ -223,6 +235,23 @@ pub(crate) fn scaffold_site(
         println!("  4. cargo run -p site -- dev");
     } else {
         println!("  3. cargo run -p site -- dev");
+    }
+    if !dep.is_this_version() {
+        println!(
+            "\nThe agent skills written are una-rs {}'s. Run `cargo run -p site -- skills sync` to match the una-rs this site builds on.",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+    Ok(())
+}
+
+/// The skills and rules for coding agents. `CLAUDE.md` imports the rules, as
+/// una-rs's own does.
+fn write_agent_files(dir: &Path) -> anyhow::Result<()> {
+    crate::skills_cmd::sync(dir)?;
+    let claude = dir.join("CLAUDE.md");
+    if !claude.exists() {
+        write_file(&claude, "@AGENTS.md\n")?;
     }
     Ok(())
 }
@@ -276,7 +305,7 @@ fn write_site_root_files(
     mark_executable(&prepare)?;
     write_file(
         &dir.join("README.md"),
-        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`\n- Run guardrails: `cargo test -p site --test guardrails`\n",
+        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
     )
 }
 
@@ -627,6 +656,17 @@ mod tests {
         assert!(dir.join("modules/bookmarks/src/lib.rs").is_file());
         assert!(dir.join("modules/bookmarks/src/api.rs").is_file());
         assert!(dir.join("modules/bookmarks/tests/bookmarks.rs").is_file());
+        assert_eq!(
+            fs::read_to_string(dir.join("CLAUDE.md")).expect("CLAUDE.md"),
+            "@AGENTS.md\n"
+        );
+        // Carries what `skills sync` writes, so syncing it changes nothing.
+        assert!(dir.join(".agents/skills/una-module/SKILL.md").is_file());
+        assert!(dir.join("AGENTS.md").is_file());
+        assert_eq!(
+            crate::skills_cmd::sync(&dir).expect("sync"),
+            crate::skills_cmd::Changes::default()
+        );
 
         // Refuses to overwrite non-empty directory without --force.
         assert!(scaffold_site(&dir, &dep, None, false).is_err());

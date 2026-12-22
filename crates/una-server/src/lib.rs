@@ -14,10 +14,12 @@
 //! ```
 
 mod dev_cmd;
+mod docs_cmd;
 mod jobs;
 mod modules;
 mod routes_cmd;
 mod scaffold;
+mod skills_cmd;
 mod upgrade;
 
 use std::future::Future;
@@ -234,6 +236,16 @@ enum Command<C: Commands> {
     /// Generate a new component (e.g. a custom module crate).
     #[command(subcommand)]
     Make(scaffold::MakeCommand),
+    /// The agent skills and rules this version ships into a site.
+    #[command(subcommand)]
+    Skills(skills_cmd::SkillsCommand),
+    /// Print one of this version's guides, or list them.
+    Docs {
+        #[arg(value_parser = clap::builder::PossibleValuesParser::new(
+            docs_cmd::TOPICS.iter().map(|t| t.name),
+        ))]
+        topic: Option<String>,
+    },
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
@@ -402,6 +414,8 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
         }
         Command::New(cmd) => scaffold::run_new(cmd),
         Command::Make(cmd) => scaffold::run_make(cmd),
+        Command::Skills(cmd) => skills_cmd::run(cmd),
+        Command::Docs { topic } => docs_cmd::run(topic.as_deref()),
         Command::Admin(command) => {
             // A kernel of its own for the ids of the audit rows it writes,
             // given back when it ends.

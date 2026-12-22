@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use axum::http::{HeaderMap, Method, StatusCode};
+use anyhow::Context as _;
+use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider, SpanData};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,25 +32,54 @@ use una_testkit::{Auth, TestApp};
 const SECRET: &str = "xylophone";
 const NUMBER: &str = "424242424242";
 
-/// Everything a span may say. A key added here is a promise that its value
-/// is never something a member wrote, or an id.
-const ATTRIBUTES: &[&str] = &[
-    "db.collection.name",
-    "db.operation.name",
-    "db.response.returned_rows",
-    "db.system.name",
-    "error.type",
-    "http.request.method",
-    "http.response.status_code",
-    "http.route",
-    "una.job.attempt",
-    "una.job.kind",
-    "una.job.outcome",
-    "una.workflow.kind",
-    "una.workflow.step",
+/// Each type of span there is, and everything one may say. A new type needs
+/// a row and a case below that puts [`SECRET`] wherever its value could come
+/// from. A key added here is a promise that its value is never something a
+/// member wrote, or an id.
+const SPANS: &[(&str, &[&str])] = &[
+    (
+        "request",
+        &[
+            "error.type",
+            "http.request.method",
+            "http.response.status_code",
+            "http.route",
+        ],
+    ),
+    (
+        "job",
+        &[
+            "error.type",
+            "una.job.attempt",
+            "una.job.kind",
+            "una.job.outcome",
+        ],
+    ),
+    (
+        "step",
+        &["error.type", "una.workflow.kind", "una.workflow.step"],
+    ),
+    (
+        "outbound",
+        &[
+            "error.type",
+            "http.request.method",
+            "http.response.status_code",
+        ],
+    ),
+    (
+        "statement",
+        &[
+            "db.collection.name",
+            "db.operation.name",
+            "db.response.returned_rows",
+            "db.system.name",
+        ],
+    ),
 ];
 
-/// A workflow whose one step calls another server.
+/// A workflow whose one step writes a value into its SQL and calls another
+/// server, with the secret in every part of the call and of its error.
 #[derive(Serialize, Deserialize)]
 struct Calls {
     url: String,
@@ -59,8 +90,16 @@ impl Workflow for Calls {
 
     async fn run(self, ctx: &mut WorkflowContext) -> WorkflowResult<Value> {
         let url = Url::parse(&self.url).map_err(anyhow::Error::from)?;
-        ctx.step(&format!("call:{NUMBER}"), |_| async move {
-            Ok(outbound::get_json::<Value>(&url, true, 1024).await?.value)
+        ctx.step(&format!("call:{NUMBER}"), |state| async move {
+            sqlx::query("SELECT id FROM posts WHERE title = 'from xylophone'")
+                .execute(state.db().rw())
+                .await?;
+            let headers = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static(SECRET))]);
+            let form = [(SECRET, NUMBER)];
+            let answer = outbound::post_form::<Value>(&url, true, &form, headers, 1024)
+                .await
+                .with_context(|| format!("asking {url}"))?;
+            Ok(answer.value)
         })
         .await
     }
@@ -155,15 +194,34 @@ fn is_root(span: &SpanData) -> bool {
     span.parent_span_id.to_string() == "0000000000000000"
 }
 
-/// Nothing exported says what was written, asked for or about whom.
-fn say_nothing(spans: &[SpanData], ids: &[String]) {
-    let allowed: BTreeSet<&str> = ATTRIBUTES.iter().copied().collect();
+/// Which row of [`SPANS`] a span is.
+fn type_of(span: &SpanData) -> &'static str {
+    // The kind is OpenTelemetry's own enum, which this crate doesn't name.
+    match (format!("{:?}", span.span_kind).as_str(), &*span.name) {
+        ("Server", _) => "request",
+        ("Consumer", name) if name.starts_with("job ") => "job",
+        ("Internal", name) if name.starts_with("step ") => "step",
+        ("Client", name) if name.starts_with("outbound ") => "outbound",
+        ("Client", _) if attributes(span).contains_key("db.system.name") => "statement",
+        _ => panic!("a span of no type in SPANS: {span:?}"),
+    }
+}
+
+/// Nothing exported says what was written, asked for or about whom. Returns
+/// the types of span there were.
+fn say_nothing(spans: &[SpanData], ids: &[String]) -> BTreeSet<&'static str> {
+    let mut types = BTreeSet::new();
     for span in spans {
         assert!(span.events.is_empty(), "{span:?}");
         assert!(span.links.is_empty(), "{span:?}");
+        let (name, allowed) = SPANS
+            .iter()
+            .find(|(name, _)| *name == type_of(span))
+            .unwrap();
+        types.insert(*name);
         let mut said = format!("{} {:?}", span.name, span.status);
         for (key, value) in attributes(span) {
-            assert!(allowed.contains(key.as_str()), "`{key}` in {span:?}");
+            assert!(allowed.contains(&key.as_str()), "`{key}` in {span:?}");
             said = format!("{said} {value}");
         }
         for secret in [SECRET, NUMBER, "127.0.0.1", "@"] {
@@ -173,15 +231,16 @@ fn say_nothing(spans: &[SpanData], ids: &[String]) {
             assert!(!said.contains(id), "{id} in {said}");
         }
     }
+    types
 }
 
-/// A server that answers `{}` and keeps the headers it was sent.
+/// A server that answers with the secret and keeps the headers it was sent.
 async fn other_server() -> (String, Arc<Mutex<Vec<HeaderMap>>>) {
     let asked: Arc<Mutex<Vec<HeaderMap>>> = Arc::default();
     let seen = asked.clone();
     let router = axum::Router::new().fallback(move |headers: HeaderMap| async move {
         seen.lock().unwrap().push(headers);
-        axum::Json(json!({}))
+        ([("x-said", SECRET)], axum::Json(json!({ SECRET: NUMBER })))
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
@@ -210,7 +269,14 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
             "/api/v1/posts",
             &ana.auth,
             Some(json!({ "title": SECRET, "body_html": format!("<p>{SECRET} {NUMBER}</p>") })),
-            &[("traceparent", &format!("00-{theirs}-00f067aa0ba902b7-01"))],
+            &[
+                ("traceparent", &format!("00-{theirs}-00f067aa0ba902b7-01")),
+                ("tracestate", &format!("una={SECRET}")),
+                ("baggage", &format!("una={SECRET}")),
+                ("user-agent", SECRET),
+                ("referer", &format!("https://{SECRET}.example/{NUMBER}")),
+                ("idempotency-key", SECRET),
+            ],
         )
         .await;
     assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.body);
@@ -221,6 +287,7 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
         ana.account_id.to_string(),
     ];
 
+    let mut types = BTreeSet::new();
     let asked = exported(&exporter);
     let request = named(&asked, "POST /api/v1/posts").clone();
     assert!(is_root(&request));
@@ -236,7 +303,7 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
         .expect("the event's insert");
     assert_eq!(attributes(wrote)["db.collection.name"], "outbox");
     assert!(wrote.start_time >= request.start_time && wrote.end_time <= request.end_time);
-    say_nothing(&asked, &ids);
+    types.extend(say_nothing(&asked, &ids));
 
     // Its event's subscribers, and the jobs those queue, are in the trace.
     app.kernel.run_pending().await.unwrap();
@@ -253,7 +320,7 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
     }
     // Asking for jobs and handing out events belong to no trace.
     assert!(ran.iter().all(|span| span.name != "UPDATE outbox"));
-    say_nothing(&ran, &ids);
+    types.extend(say_nothing(&ran, &ids));
 
     // A row is asked for by a path that names it, and the span by a
     // template that doesn't; a path no route has isn't in one at all.
@@ -274,7 +341,7 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
     assert!(!attributes(lost).contains_key("http.route"));
     let requests = asked.iter().filter(|span| is_root(span)).count();
     assert_eq!(requests, 2, "a probe has no span");
-    say_nothing(&asked, &ids);
+    types.extend(say_nothing(&asked, &ids));
 
     // A job nothing traced queued starts a trace, down to the call its
     // workflow's step makes; the other server isn't told of it.
@@ -292,14 +359,39 @@ async fn a_request_and_what_it_causes_are_one_trace_that_says_nothing_private(po
         .collect();
     assert_eq!(steps.len(), 1, "a step delivered twice runs once");
     assert_eq!(steps[0].name, "step traced.calls call");
-    let calls = children(&ran, steps[0]);
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    assert_eq!(calls[0].name, "outbound GET");
-    assert_eq!(attributes(calls[0])["http.response.status_code"], "200");
+    let made = children(&ran, steps[0]);
+    let names: BTreeSet<&str> = made.iter().map(|span| &*span.name).collect();
+    assert_eq!(names, BTreeSet::from(["SELECT posts", "outbound POST"]));
+    let call = named(&ran, "outbound POST");
+    assert_eq!(attributes(call)["http.response.status_code"], "200");
     let called = called.lock().unwrap().clone();
     assert_eq!(called.len(), 1);
     assert!(!called[0].contains_key("traceparent"));
-    say_nothing(&ran, &ids);
+    types.extend(say_nothing(&ran, &ids));
+
+    // One that fails says that it did, not the error, which quotes the URL.
+    let url = format!("http://127.0.0.1:1/{SECRET}/{NUMBER}?q={SECRET}");
+    una_kernel::workflow::start(app.state(), &Calls { url })
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let error: String =
+        sqlx::query_scalar("SELECT error FROM workflow_steps WHERE status = 'failed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(error.contains(SECRET), "{error}");
+    let ran = exported(&exporter);
+    for (name, why) in [
+        ("job kernel.workflow_run", "job_failed"),
+        ("step traced.calls call", "step_failed"),
+        ("outbound POST", "network"),
+    ] {
+        assert_eq!(attributes(named(&ran, name))["error.type"], why);
+    }
+    types.extend(say_nothing(&ran, &ids));
+    let listed: BTreeSet<&str> = SPANS.iter().map(|(name, _)| *name).collect();
+    assert_eq!(types, listed, "a type of span nothing here makes");
 
     // Work a request that wasn't sampled queued isn't either.
     app.post(

@@ -77,6 +77,7 @@ const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint,
 import { activity, activityOfItem, claim, drawing, dropped, itemGone, itemKnown, keep, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
+import { Wait } from '../ui/wait';
 
 // The desktop layer (desktop/pane.tsx) draws an item with these, asked for from this chunk so that importing them
 // there splits none of the member page's chunks (`npm run budget`).
@@ -246,7 +247,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
             <Show
                 when={!setting()}
                 fallback={
-                    <Loading fallback={<div class="page narrow" aria-busy="true" data-ui="settings-wait" />}>
+                    <Loading fallback={<Wait class="page narrow" ui="settings-wait" />}>
                         <Show when={setting()?.kind === 'confirm'} fallback={<SettingsScreen screen={setting() as Exclude<NonNullable<ReturnType<typeof settingsAt>>, { kind: 'confirm' }>} me={props.me} />}>
                             <ConfirmPage token={(setting() as { token: string }).token} />
                         </Show>
@@ -256,7 +257,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
             <Show
                 when={!search()}
                 fallback={
-                    <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                    <Loading fallback={<Wait class="page narrow" />}>
                         <Search />
                     </Loading>
                 }
@@ -266,7 +267,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                 fallback={
                     <Show when={screen()} fallback={<Answered me={props.me} />}>
                         {(s) => (
-                            <Loading fallback={<div class="page narrow" aria-busy="true" />}>
+                            <Loading fallback={<Wait class="page narrow" />}>
                                 <GroupScreen screen={s()} />
                             </Loading>
                         )}
@@ -274,7 +275,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                 }
             >
                 {(m) => (
-                    <Loading fallback={<div class="page narrow" aria-busy="true" data-ui="messenger-wait" />}>
+                    <Loading fallback={<Wait class="page narrow" ui="messenger-wait" />}>
                         <Messenger screen={m()} me={props.me} />
                     </Loading>
                 )}
@@ -632,11 +633,11 @@ function Pending(props: { path: string }): JSX.Element {
     const layout = () => like()?.layout ?? (base() === '/discussions' ? 'sidebar_right' : 'single');
     const width = () => like()?.design?.width ?? (layout() === 'single' ? 'narrow' : 'wide');
     return (
-        <Show when={item()} fallback={<div class="page narrow" aria-busy="true" data-ui="member-pending" />}>
+        <Show when={item()} fallback={<Wait class="page narrow" ui="member-pending" />}>
             <div class="page layout-page member-page" data-ui="member-page" data-pending data-layout={layout()} data-width={width()}>
                 <PageHeader header={null} up={up()} />
                 <div class="layout-main member-main">
-                    <Show when={held()} fallback={<div aria-busy="true" data-ui="member-pending" />}>
+                    <Show when={held()} fallback={<Wait ui="member-pending" />}>
                         {(a) => <ItemView shown={fromActivity(a())} activity={a()} />}
                     </Show>
                 </div>
@@ -656,7 +657,7 @@ function Failure(props: { error: unknown; retry: () => void }): JSX.Element {
         );
     const unknown = () => props.error instanceof Problem && (props.error.status === 404 || props.error.code === 'not_resolvable');
     // Reached in the page, it may be an address the server answers itself (a redirect, a file).
-    if (unknown() && fromServer()) return <div class="page narrow" aria-busy="true" />;
+    if (unknown() && fromServer()) return <Wait class="page narrow" />;
     return (
         <Show when={!unknown()} fallback={<NotFound />}>
             <div class="page narrow" data-ui="member-failed">
@@ -808,7 +809,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
                         {blockView(b, main)}
                         <Show when={groupSection()} keyed>
                             {(s) => (
-                                <Loading fallback={<div class="group-section-place" aria-busy="true" />}>
+                                <Loading fallback={<Wait class="group-section-place" />}>
                                     <GroupSection group={groupNow()} section={s} />
                                 </Loading>
                             )}
@@ -825,7 +826,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
                     {blockView(b, main)}
                     <Show when={section()} keyed>
                         {(s) => (
-                            <Loading fallback={<div class="profile-section" aria-busy="true" />}>
+                            <Loading fallback={<Wait class="profile-section" />}>
                                 <ProfileSection profile={person.profile} section={s.section} kind={s.kind} path={s.page} fields={!infoShown} />
                             </Loading>
                         )}
@@ -991,7 +992,7 @@ function BlockView(props: {
     // A form in the main column; its own words for a site's page that puts one beside it.
     if (b.kind === 'layout.form' && props.main) {
         return (
-            <Loading fallback={<div class="layout-form-place" aria-busy="true" />}>
+            <Loading fallback={<Wait class="layout-form-place" />}>
                 <LayoutForm form={b.data as Schemas['Form']} heading={title || props.heading} />
             </Loading>
         );

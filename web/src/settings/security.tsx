@@ -32,6 +32,7 @@ import { links, loadLinks } from './api';
 import { lastWayOut, minutesLeft, passwordRow, providerRows, studioRole, type ProviderRow } from './model';
 import { FieldError, Failed, problemCode } from './parts';
 import { Sessions } from './sessions';
+import { Wait } from '../ui/wait';
 
 const Setup = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Setup }))));
 const Codes = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Codes }))));
@@ -419,12 +420,12 @@ function TwoFactor(props: { me: Me }): JSX.Element {
             </p>
             <Switch>
                 <Match when={mode() === 'setup'}>
-                    <Loading fallback={<p aria-busy="true" />}>
+                    <Loading fallback={<Wait part />}>
                         <Setup done={(words) => back(words)} />
                     </Loading>
                 </Match>
                 <Match when={mode() === 'codes'}>
-                    <Loading fallback={<p aria-busy="true" />}>
+                    <Loading fallback={<Wait part />}>
                         <Codes codes={codes()} me={props.me} done={() => back(t('web.settings.recovery.saved'))} />
                     </Loading>
                 </Match>

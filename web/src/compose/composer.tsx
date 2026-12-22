@@ -50,6 +50,7 @@ import { navigation } from '../app/navigation';
 import * as api from '../social/api';
 import { tell } from '../social/bus';
 import { fieldWords, refusalWords } from '../social/words';
+import { Beam } from '../ui/beam';
 import { ChoiceSelect } from '../ui/form-controls';
 import type { MenuEntry } from '../ui/menu';
 import { OnIntent } from '../frame/intent';
@@ -385,7 +386,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
 
     return (
         <Show when={allowed()}>
-            <section class={editing ? 'composer editing' : 'composer block'} data-ui="composer" aria-label={editing ? t('web.compose.edit') : t('web.compose.title')} ref={(el: HTMLElement) => (root = el)}>
+            <section class={editing ? 'composer editing ui-beam-host' : 'composer block ui-beam-host'} data-ui="composer" aria-label={editing ? t('web.compose.edit') : t('web.compose.title')} ref={(el: HTMLElement) => (root = el)}>
                 <form
                     class="composer-form"
                     data-ui="compose-form"
@@ -704,6 +705,8 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                         </button>
                     </div>
                 </form>
+                {/* Posting waits for the uploads: the composer shows it's at work until they're in (ui/beam.tsx). */}
+                <Beam active={waitingUploads() && uploading()} />
             </section>
         </Show>
     );

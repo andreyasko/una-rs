@@ -20,6 +20,7 @@ import { loadContentDefaults, loadProfileForm, type Form } from './api';
 import { DEFAULT_AUDIENCES, FIELD_AUDIENCES, fieldAudienceBody, privacyFields, type FormHint } from './rules';
 import { ChoiceControl } from '../ui/form-controls';
 import { Failed } from './parts';
+import { Wait } from '../ui/wait';
 
 export function PrivacySection(props: { me: Me }): JSX.Element {
     // The acting profile's: switching profile shows the other's.
@@ -46,7 +47,7 @@ function Privacy(props: { profile: string }): JSX.Element {
     const patch = (body: Record<string, unknown>) => send('PATCH', `/profiles/${encodeURIComponent(props.profile)}`, body);
     return (
         <div class="settings-body" data-ui="settings-privacy">
-            <Show when={form()} fallback={<Show when={failure()} fallback={<div class="card" aria-busy="true" />}>{(f) => <div class="card"><Failed error={f()} retry={load} /></div>}</Show>}>
+            <Show when={form()} fallback={<Show when={failure()} fallback={<Wait class="card" />}>{(f) => <div class="card"><Failed error={f()} retry={load} /></div>}</Show>}>
                 <section class="card" aria-labelledby="privacy-profile-heading">
                     <h2 id="privacy-profile-heading">{t('web.settings.privacy.profile')}</h2>
                     <Choice
@@ -198,7 +199,7 @@ function Defaults(): JSX.Element {
     return (
         <section class="card" aria-labelledby="privacy-defaults-heading" data-ui="privacy-defaults">
             <h2 id="privacy-defaults-heading">{t('web.settings.privacy.defaults')}</h2>
-            <Show when={audience()} keyed fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
+            <Show when={audience()} keyed fallback={<Show when={failure()} fallback={<Wait part />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
                 {(a) => (
                     <Choice
                         name="audience"

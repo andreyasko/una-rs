@@ -91,8 +91,8 @@ export function tag(el: Element | null | undefined, name: string): void {
 /** Takes every part's name away: what <html> carries is the motion, not a name. */
 const untag = () => document.querySelectorAll('[data-vt]:not(:root)').forEach((e) => e.removeAttribute('data-vt'));
 
-/** Whether the view is still loading: an empty `<div>` marked busy is a placeholder (docs/web-transitions.md, "Ready to draw"). */
-const loading = () => !!document.querySelector('main div[aria-busy="true"]:empty');
+/** Whether the view is still loading: a `<div>` marked busy with nothing in it, or only the orb of a long wait (ui/wait.tsx), is a placeholder (docs/web-transitions.md, "Ready to draw"). */
+const loading = () => !!document.querySelector('main div[aria-busy="true"]:is(:empty, :has(> .ui-wait))');
 const tick = () => new Promise((r) => setTimeout(r));
 
 /**

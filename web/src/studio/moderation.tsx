@@ -25,6 +25,7 @@ import { ChoiceControl } from '../ui/form-controls';
 import { ProblemNote, when } from './load';
 import { ManageBulkBar } from './manage';
 import { asksFirst, destructive, TYPES } from './reports';
+import { Busy } from '../ui/wait';
 
 type Report = Schemas['OpenReport'];
 type Action = Schemas['ReportResolution'];
@@ -134,7 +135,7 @@ export function Moderation(): JSX.Element {
                 </div>
             </section>
             <ProblemNote error={error()} ui="moderation-error" />
-            <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+            <Show when={loaded()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="moderation-empty">{t('web.studio.moderation.empty')}</p>}>
                     <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
                         <button type="button" class="button small" data-ui="moderation-bulk-dismiss" aria-disabled={busy() ? 'true' : undefined} onClick={() => void dismissSelected()}>

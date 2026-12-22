@@ -43,7 +43,7 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
         visibilityState: hidden ? 'hidden' : 'visible',
         busy: false,
         querySelector(sel) {
-            if (sel === 'main div[aria-busy="true"]:empty') return this.busy ? {} : null;
+            if (sel === 'main div[aria-busy="true"]:is(:empty, :has(> .ui-wait))') return this.busy ? {} : null;
             throw new Error(`unexpected selector ${sel}`);
         },
         querySelectorAll(sel) {

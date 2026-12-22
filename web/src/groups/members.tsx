@@ -34,6 +34,7 @@ import * as api from './api';
 import { sectionPath } from './routes';
 import { dateWords, refresh } from './header';
 import { addPage, memberActions, memberTabs, withoutRow, type Group, type Member, type MemberAction, type MemberStatus, type Paged } from './model';
+import { Busy } from '../ui/wait';
 
 const Confirm = lazy(patient(() => import('./confirm').then((m) => ({ default: m.Confirm }))));
 
@@ -179,7 +180,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
             </p>
-            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true">{t('web.feed.loading')}</p></Show>}>
+            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true"><Busy>{t('web.feed.loading')}</Busy></p></Show>}>
                 {(l) => (
                     <Show when={l().items.length} fallback={<p class="muted" data-ui="group-members-empty">{t(`web.groups.members.empty.${props.status}`)}</p>}>
                         <ul class="group-people" ref={(el) => (root = el)} aria-busy={loading() ? 'true' : undefined}>
@@ -268,7 +269,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
             <Show when={list()?.next || failed()}>
                 <div class="feed-more">
                     <button type="button" class="button" data-ui="group-members-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more(list() === null)}>
-                        {loading() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.groups.more')}
+                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : failed() ? t('web.retry') : t('web.groups.more')}
                     </button>
                 </div>
             </Show>

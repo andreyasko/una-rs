@@ -21,7 +21,7 @@
  * Idempotency-Key and never again by itself (api.ts, `UNKEYED`), so a
  * second provider isn't made by a retry; the viewer presses again.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { send } from '../app/send';
@@ -31,6 +31,7 @@ import { fieldText } from '../app/problems';
 import { me } from '../app/session';
 import { Prompt } from '../ui/dialog';
 import { ChoiceControl } from '../ui/form-controls';
+import { Orb } from '../ui/orb';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
 import { ManageActions, ManageThumb, type ManageAction } from './manage';
@@ -415,6 +416,9 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
     );
 }
 
+/** How often a run still going is looked at again. */
+const RECHECK_MS = 4000;
+
 /** An agent's runs, newest first, ten at a time. */
 function Runs(props: { agent: Agent }): JSX.Element {
     const [items, setItems] = createSignal<Run[]>([]);
@@ -433,6 +437,31 @@ function Runs(props: { agent: Agent }): JSX.Element {
         } finally {
             setLoading(false);
         }
+        recheck();
+    };
+    // A run still going is read again every few seconds until it ends, so its status, and the orb beside it,
+    // stay true: runs aren't in the sync stream.
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    onCleanup(() => {
+        alive = false;
+        clearTimeout(timer);
+    });
+    const recheck = () => {
+        clearTimeout(timer);
+        if (alive && items().some((r) => r.status === 'running')) timer = setTimeout(() => void refresh(), RECHECK_MS);
+    };
+    const refresh = async () => {
+        try {
+            const page = await get<Schemas['Page_RunInfo']>(`/admin/agents/${encodeURIComponent(props.agent.id)}/runs?limit=10`);
+            if (!alive) return;
+            const fresh = new Map(page.items.map((r) => [r.id, r]));
+            const known = new Set(items().map((r) => r.id));
+            setItems([...page.items.filter((r) => !known.has(r.id)), ...items().map((r) => fresh.get(r.id) ?? r)]);
+        } catch {
+            // Looked at again on the next round.
+        }
+        recheck();
     };
     queueMicrotask(() => void more(null));
     return (
@@ -444,7 +473,12 @@ function Runs(props: { agent: Agent }): JSX.Element {
                         <For each={items()}>
                             {(r) => (
                                 <li class="row run" data-ui="agent-run-row" data-status={r.status}>
-                                    <span class={`chip${r.status === 'failed' ? ' warn' : ''}`}>{t(`web.studio.agents.status.${r.status}`)}</span>
+                                    <span class={`chip${r.status === 'failed' ? ' warn' : ''}`}>
+                                        <Show when={r.status === 'running'}>
+                                            <Orb state="working" size={16} />
+                                        </Show>
+                                        {t(`web.studio.agents.status.${r.status}`)}
+                                    </span>
                                     <span class="muted">{when(r.started_at, i18nLocale())}</span>
                                     <span class="muted">{t(`web.studio.agents.trigger.${r.trigger}`)}</span>
                                     <span class="muted">{t('web.studio.agents.tokens', { input: r.input_tokens, output: r.output_tokens })}</span>

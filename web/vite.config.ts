@@ -90,7 +90,9 @@ export default defineConfig({
                 // three or four first-load chunks (what the lazy UI SDK chunks share with the
                 // entry), each compressed on its own: 2.9 KB more on the wire for the same code. The router is
                 // the app's own (src/app/router.tsx).
-                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) || /[\\/]src[\\/]app[\\/](api|i18n|boot|message-simple|storage|notify|chunks|embedded)\.ts$/.test(id) ? 'solid' : null) }] },
+                // The beam and the orb (src/ui) in one lazy chunk: apart they are six files, which the entry's list of
+                // chunks names for every screen that shows one, and the first view has no room for the names.
+                codeSplitting: { groups: [{ debugName: 'solid', name: (id: string) => (/[\\/]node_modules[\\/](solid-js|@solidjs)[\\/]/.test(id) || /[\\/]src[\\/]app[\\/](api|i18n|boot|message-simple|storage|notify|chunks|embedded|navigation|session|site)\.ts$/.test(id) ? 'solid' : null) }, { debugName: 'busy', name: (id: string) => (/[\\/]src[\\/]ui[\\/](orb|orb-frames|wait|beam|effects)\.(tsx?|css)$/.test(id) ? 'busy' : null) }] },
             },
         },
     },

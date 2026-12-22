@@ -110,8 +110,10 @@ have to be skipped.
    transition, with one macrotask more for a draw a few microtasks behind
    it.
 3. If after that the view is still loading, the transition is skipped and
-   the view is shown as it is: a placeholder is on it (an empty `<div>`
-   with `aria-busy="true"`, the convention every page's loading box keeps),
+   the view is shown as it is: a placeholder is on it (a `<div>`
+   with `aria-busy="true"` that is empty or holds only the loading orb, as
+   `Wait` draws and every page's loading box keeps; a `Wait part` is a
+   `<p>`, so a section still filling in doesn't hold a page back),
    or a draw that `arrive` was given is still on its way; that draw may
    start its own as in 1.
 4. A draw that comes while a transition animates waits for its end, so

@@ -112,6 +112,9 @@ pub struct ResolvedBlock {
     /// `views`: a held page's version leaves every `views` out, as a count.)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub section_views: Vec<SectionView>,
+    /// The page's `?q=` searches this list, together with what `address`
+    /// sets. It is no part of a view, so not one of `address`.
+    pub searchable: bool,
 }
 
 /// One of a section's views of a list (`ResolvedBlock::section_views`).
@@ -907,6 +910,7 @@ async fn fill(
         address: Vec::new(),
         preset: BTreeMap::new(),
         section_views: Vec::new(),
+        searchable: false,
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -945,14 +949,10 @@ async fn fill(
                 block.address = address(spec, &with_path);
                 block.preset = only(&with_path.params, &block.address);
             }
+            block.searchable = row.url_overrides && spec.searchable;
+            let words = searched(&block, asked);
             let params = with_query(spec, row.url_overrides, with_path, asked);
-            let url = spec
-                .normalize(Value::Object(params))
-                .ok()
-                .and_then(|normalized| match normalized {
-                    Value::Object(map) => endpoint_url(spec.endpoint, &map).ok(),
-                    _ => None,
-                });
+            let url = data_url(spec, params, words);
             match url {
                 // A captured value that doesn't fit the type: no such item.
                 None => block.error = Some(failed(StatusCode::NOT_FOUND, "not_found")),
@@ -973,6 +973,27 @@ async fn fill(
         }
     }
     Ok(Some(Shown { block, from_path }))
+}
+
+/// Where a data block's data is read: its endpoint with `params` and the
+/// `words` it is searched for, or `None` when a value doesn't fit.
+fn data_url(
+    spec: &BlockSpec,
+    params: serde_json::Map<String, Value>,
+    words: Option<String>,
+) -> Option<String> {
+    let Value::Object(mut map) = spec.normalize(Value::Object(params)).ok()? else {
+        return None;
+    };
+    map.extend(words.map(|q| ("q".to_owned(), Value::String(q))));
+    endpoint_url(spec.endpoint, &map).ok()
+}
+
+/// The words the page's `?q=` searches `block`'s list for. Too few or too
+/// many are left out, as every value that doesn't fit is.
+fn searched(block: &ResolvedBlock, asked: &BTreeMap<String, String>) -> Option<String> {
+    let q = asked.get("q").filter(|_| block.searchable)?;
+    una_core::search_words(Some(q)).ok().flatten()
 }
 
 /// A block's parameters with the values of the query string it takes,

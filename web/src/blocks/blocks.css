@@ -395,4 +395,6 @@ ul.card-grid:empty { display: none; }
     border: 1px solid var(--line); border-radius: var(--radius-m); font-size: var(--text-s);
 }
 .list-empty-hidden { text-align: start; }
+/* Searched, what to clear alone, in the middle: with no count of what filters hide there is no report to frame. */
+.list-empty[data-searched] .list-empty-report:not(:has([data-count])) { justify-content: center; padding: 0; border: 0; }
 .list-empty-hidden strong { font-weight: 600; color: var(--fg); }

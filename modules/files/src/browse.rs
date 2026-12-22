@@ -5,7 +5,7 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use una_content::ViewerCtx;
-use una_core::{Id, Page, PageRequest, Result};
+use una_core::{Id, Page, PageRequest, Result, search_words};
 use una_identity::MaybeViewer;
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
@@ -57,6 +57,9 @@ pub struct ListQuery {
     pub author: Option<Id>,
     /// Only items in this group.
     pub context: Option<Id>,
+    /// Only items with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -81,6 +84,7 @@ async fn list(
     query: ListQuery,
 ) -> Result<Page<FileItem>> {
     let ctx = ViewerCtx::load(state, viewer).await?;
+    let words = search_words(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -115,6 +119,7 @@ async fn list(
             if let Some(context) = query.context {
                 sql.push(" AND c.context_id = ").push_bind(context.get());
             }
+            kind::push_words(sql, words.as_deref());
         },
     )
     .await?;

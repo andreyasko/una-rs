@@ -20,7 +20,7 @@ import { ORDERS } from './controls';
 
 export type ListView = { path: string; params: Record<string, unknown> };
 /** What the views need of a list block. */
-export type ViewsBlock = { kind: string; endpoint?: string | null; address?: string[]; preset?: Record<string, unknown>; views?: ListView[] };
+export type ViewsBlock = { kind: string; endpoint?: string | null; address?: string[]; preset?: Record<string, unknown>; views?: ListView[]; searchable?: boolean; data?: unknown };
 
 export type Choice = { value: string; label: string; members?: boolean };
 /** Something a list can be filtered or shown by: one param of its endpoint, and its choices. */
@@ -253,9 +253,14 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
         const exact = personal().find((p) => differences(p.params, state) === 0);
         return exact ? exact.href : at(nearest(state, here()), state);
     };
+    /** `to`, a place in this section, with the words the list is searched for (search.tsx): they stay as its view, tab and options change. */
+    const keep = (to: string) => {
+        const q = block().searchable && new URLSearchParams(search()).get('q');
+        return q ? `${to}${to.includes('?') ? '&' : '?'}${new URLSearchParams({ q })}` : to;
+    };
     /** Shows the list with `patch` changed. The entry is replaced, so Back leaves the list rather than stepping through its changes. */
-    const show = (patch: Record<string, string>) => navigate(href({ ...now(), ...patch }), { replace: true, scroll: false });
-    const reset = () => navigate(here().href, { replace: true, scroll: false });
+    const show = (patch: Record<string, string>) => navigate(keep(href({ ...now(), ...patch })), { replace: true, scroll: false });
+    const reset = () => navigate(keep(here().href), { replace: true, scroll: false });
     /** What a view of what the list shows now saves: the page it is saved on, and all the list shows. */
     const toSave = () => ({ path: here().path, params: now() });
     /** Where one of the member's own views opens. */
@@ -269,7 +274,7 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     const mayKeep = () => signedIn() && holds(me(), ['layout.save_views']);
     /** Whether the viewer may save a view at all: one of their own, or a tab for everyone. */
     const maySave = () => mayKeep() || admin();
-    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, signedIn, mayKeep, maySave };
+    return { facets, now, here, personal, changed, keep, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
 
@@ -288,6 +293,12 @@ const DisplayIcon = () => (
         <path d="M20 7h-9M14 17H5" />
         <circle cx="17" cy="17" r="3" />
         <circle cx="7" cy="7" r="3" />
+    </svg>
+);
+export const SearchIcon = () => (
+    <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.3-4.3" />
     </svg>
 );
 export const XIcon = () => (
@@ -362,7 +373,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
             fallback={
                 <For each={props.views.personal()} keyed={(v) => v.id}>
                     {(v) => (
-                        <a href={v().href} class="u-tab" aria-current={props.views.here().id === v().id ? 'page' : undefined} data-ui="page-tab" data-saved-view={v().id}>
+                        <a href={props.views.keep(v().href)} class="u-tab" aria-current={props.views.here().id === v().id ? 'page' : undefined} data-ui="page-tab" data-saved-view={v().id}>
                             <span>{v().name}</span>
                         </a>
                     )}

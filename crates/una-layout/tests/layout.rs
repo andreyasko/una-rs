@@ -4129,6 +4129,54 @@ async fn a_list_names_its_view_and_its_sections_views(pool: PgPool) {
     );
 }
 
+/// The page's `?q=` searches the list the address may change, beside what
+/// else the address sets: no other block, and no part of a view.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_pages_words_search_its_list(pool: PgPool) {
+    let app = app(&pool).await;
+    let list = async |path: &str, kind: &str| {
+        let page = resolve(&app, &Auth::None, path).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let b = block(&page.body, kind).clone();
+        assert!(b["error"].is_null(), "{b}");
+        b
+    };
+    let endpoint = async |path: &str| {
+        let b = list(path, "discussions.list").await;
+        b["endpoint"].as_str().unwrap().to_owned()
+    };
+    for (path, kind) in [
+        ("/discussions", "discussions.list"),
+        ("/posts", "posts.list"),
+        ("/photos", "photos.list"),
+        ("/videos", "videos.list"),
+        ("/files", "files.list"),
+        ("/albums", "albums.list"),
+    ] {
+        let b = list(&format!("{path}%3Fq%3Dkay%2520ak"), kind).await;
+        assert_eq!(b["searchable"], true, "{kind}");
+        assert!(b["endpoint"].as_str().unwrap().contains("q=kay+ak"), "{b}");
+        // The words are no part of what a view of it is.
+        let address = b["address"].as_array().unwrap();
+        assert!(!address.contains(&json!("q")), "{b}");
+        assert!(b["preset"]["q"].is_null(), "{b}");
+    }
+    // With a tab's own view and what the address changes in it.
+    let both = endpoint("/discussions/popular%3Fq%3Dkayak%26sort%3Drecent").await;
+    for part in ["q=kayak", "sort=recent", "period=month"] {
+        assert!(both.contains(part), "{part} in {both}");
+    }
+    // Words no list would take leave it whole, rather than failing it.
+    for q in ["", "k", "%2520k%2520"] {
+        let bare = endpoint(&format!("/discussions%3Fq%3D{q}")).await;
+        assert!(!bare.contains("q="), "{bare}");
+    }
+    // A list that keeps its own values, as a side column's, isn't searched.
+    let side = list("/feed%3Fq%3Dkayak", "discussions.list").await;
+    assert_eq!(side["searchable"], false, "{side}");
+    assert!(!side["endpoint"].as_str().unwrap().contains("q="), "{side}");
+}
+
 /// Each module's tabs, the orders its list offers and an item's way back
 /// (docs/list-navigation.md), as the starting site and its migrations made
 /// them.
@@ -4439,6 +4487,10 @@ async fn members_save_their_own_views_of_a_list(pool: PgPool) {
     for (body, field) in [
         (
             json!({ "path": "/discussions", "name": "x", "params": { "author": "1" } }),
+            "params",
+        ),
+        (
+            json!({ "path": "/discussions", "name": "x", "params": { "q": "kayak" } }),
             "params",
         ),
         (

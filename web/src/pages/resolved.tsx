@@ -216,7 +216,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const hostedOf = () => mainBlocks().find((b) => 'address' in b && hasViews({ kind: b.kind, address: b.address }));
     const viewsList = (): ViewsBlock | undefined => {
         const b = hostedOf();
-        return b && 'address' in b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views } : undefined;
+        return b && 'address' in b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data } : undefined;
     };
     const header = createMemo(() => (!props.page.splash ? (props.page.header ?? null) : null), {
         equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -286,8 +286,9 @@ function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; comp
     const address = 'address' in props.block ? props.block.address : undefined;
     const preset = 'preset' in props.block ? props.block.preset : undefined;
     const views = 'section_views' in props.block ? props.block.section_views : undefined;
+    const searchable = 'searchable' in props.block && props.block.searchable;
     const hosted = !!props.hosted;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, preset, views, hosted, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

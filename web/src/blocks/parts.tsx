@@ -31,6 +31,8 @@ export type Block = {
     /** What the page's own view sets of `address`, and the section's views of the list (lists/views.tsx). */
     preset?: Record<string, unknown>;
     views?: { path: string; params: Record<string, unknown> }[];
+    /** Whether the page's `?q=` searches the list (lists/search.tsx). */
+    searchable?: boolean;
     /** The page's header shows the list's views, so the list draws no bar of its own. */
     hosted?: boolean;
     compact?: boolean;

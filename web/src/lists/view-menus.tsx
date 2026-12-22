@@ -24,7 +24,7 @@ async function update(views: Views) {
     try {
         const saved = await send<SavedView>('PATCH', `/me/saved-views/${id}`, { params: views.toSave().params });
         changeSaved((items) => items.map((i) => (i.id === saved.id ? saved : i)));
-        navigate(views.hrefOf(saved), { replace: true, scroll: false });
+        navigate(views.keep(views.hrefOf(saved)), { replace: true, scroll: false });
         notify({ kind: 'success', title: t('web.lists.view.updated') });
     } catch (e) {
         failedWrite(e);
@@ -208,7 +208,7 @@ function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; f
             const saved = await send<SavedView>('POST', '/me/saved-views', { path, name: n, params });
             changeSaved((items) => [...items, saved]);
             props.onClose();
-            navigate(props.views.hrefOf(saved), { replace: true, scroll: false });
+            navigate(props.views.keep(props.views.hrefOf(saved)), { replace: true, scroll: false });
             notify({ kind: 'success', title: t('web.lists.view.saved') });
         } catch (e) {
             failedWrite(e);
@@ -410,7 +410,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
                         menu={menu}
                         payload={v()}
                         render={(p) => (
-                            <a {...p} href={v().href} class="u-tab" aria-current={props.views.here().id === v().id ? 'page' : undefined} data-ui="page-tab" data-saved-view={v().id} data-menu="">
+                            <a {...p} href={props.views.keep(v().href)} class="u-tab" aria-current={props.views.here().id === v().id ? 'page' : undefined} data-ui="page-tab" data-saved-view={v().id} data-menu="">
                                 <span>{v().name}</span>
                             </a>
                         )}

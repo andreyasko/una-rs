@@ -934,6 +934,71 @@ export async function transitionChecks(ctx) {
             !!filteredBy && !quiet.row && quiet.count === '1' && tallAfter === tallBefore && !!inFilter && !!addOpens && !!addBack,
             { picked, quiet, tallBefore, tallAfter, inFilter, addOpens, addBack },
         );
+
+        // The header's Search narrows the list in place (lists/search.tsx): the category, the count on Display and the
+        // header's height stay, typing goes on where it was while rows come, one letter asks for nothing, the section's
+        // tabs keep the words, and Escape gives the list and the button back.
+        const field = `document.querySelector('[data-ui="list-search-field"]')`;
+        const searchedList = () => js(`(() => {
+            const input = ${field};
+            const q = new URLSearchParams(location.search);
+            return {
+                q: q.get('q'), category: q.get('category'), value: input?.value ?? null, caret: input?.selectionStart ?? null, focused: !!input && document.activeElement === input,
+                titles: [...document.querySelectorAll('.block-discussion_list .discussion-rows > *')].map((r) => r.textContent),
+                count: document.querySelector('[data-ui="list-display-count"]')?.textContent ?? null,
+                tab: document.querySelector('[data-ui="page-tab"][href^="/discussions/popular"]')?.getAttribute('href'),
+                said: document.querySelector('[data-ui="list-search-status"]')?.textContent ?? null,
+                button: !!document.querySelector('[data-ui="page-header-search"]'),
+            };
+        })()`);
+        // Three in the category, the first alone with its word, typed in three parts.
+        const word = 'lighthouse';
+        const found = [];
+        for (const title of ['A lighthouse to search for', 'Another in the category', 'One more in the category'])
+            found.push(await api('POST', '/discussions', { title, body_html: '<p>Its body.</p>', category_id: picked }, me.token));
+        await ready(`/discussions?category=${picked}`, `.discussion-row[data-id="${found[2].id}"]`);
+        const wholeList = await searchedList();
+        await js(`(window.__vts.length = 0, window.__field = null)`);
+        await clickOn('[data-ui="page-header-search"]');
+        await until(`document.activeElement === ${field}`, 4000);
+        await js(`window.__field = ${field}`);
+        await send('Input.insertText', { text: word[0] });
+        await sleep(500);
+        const oneLetter = await searchedList();
+        await send('Input.insertText', { text: word.slice(1, 3) });
+        await until(`new URLSearchParams(location.search).get('q') === '${word.slice(0, 3)}'`, 8000);
+        await sleep(500);
+        const part = await searchedList();
+        await send('Input.insertText', { text: word.slice(3) });
+        await until(`new URLSearchParams(location.search).get('q') === '${word}' && ${ui('list-search-status')}?.textContent`, 8000);
+        const whole = await searchedList();
+        const searchTall = await headTall();
+        const sameField = await js(`window.__field === ${field}`);
+        await send('Input.insertText', { text: 'zzqx' });
+        const nothingMatches = await until(`document.querySelector('[data-ui="list-empty"][data-searched] [data-ui="list-empty-clear"]')`, 8000);
+        const inPlaceVts = await records();
+        await key('Escape');
+        await until(`!new URLSearchParams(location.search).has('q') && !${field}`, 8000);
+        await sleep(500);
+        const after = await searchedList();
+        const buttonFocused = await js(`document.activeElement?.dataset.ui === 'page-header-search'`);
+        check(
+            S,
+            "the header's Search narrows the list in place: the category, Display's count and the header's height stay, typing isn't interrupted, one letter asks for nothing, the tabs keep the words and Escape clears them",
+            oneLetter.q === null && oneLetter.focused && part.q === word.slice(0, 3) && part.focused && part.caret === 3 &&
+                whole.value === word && whole.focused && whole.category === picked && whole.count === '1' && whole.titles.length === 1 && whole.titles[0].includes('A lighthouse to search for') && wholeList.titles.length >= 3 && !!whole.said &&
+                whole.tab === `/discussions/popular?q=${word}` && searchTall === tallBefore && sameField && !!nothingMatches && inPlaceVts.length === 0 &&
+                after.q === null && after.category === picked && after.titles.length === wholeList.titles.length && after.button && buttonFocused,
+            { word, oneLetter, part, whole, searchTall, tallBefore, sameField, nothingMatches, vts: inPlaceVts.map((v) => v.vt), after, buttonFocused },
+        );
+        // Shared, the address opens the list searched, with the field showing the words; a page whose list isn't searched keeps the link.
+        await ready(`/discussions?category=${picked}&q=${word}`, '[data-ui="list-search-field"]');
+        const shared = await searchedList();
+        await ready('/groups', '[data-ui="page-header-search"]');
+        const linked = await js(`${ui('page-header-search')}.getAttribute('href')`);
+        check(S, "a shared address opens the list searched, its words in the field, and a list that can't be searched keeps the link to the search page", shared.value === word && !shared.focused && shared.titles.length === whole.titles.length && linked?.startsWith('/search?kind='), { shared, linked });
+        for (const { id } of found) await api('DELETE', `/discussions/${id}`, undefined, me.token);
+        await ready(`/discussions?category=${picked}`, '.categories-nav .categories-item');
         await clickOn('.categories-nav .categories-item:first-of-type');
         await until(`!new URLSearchParams(location.search).has('category')`, 8000);
         if ((await js('location.pathname')) !== '/discussions/popular') {

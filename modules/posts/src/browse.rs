@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use una_content::{ContentState, ViewerCtx};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Error, Id, Page, PageRequest, search_words};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
@@ -57,6 +57,9 @@ pub struct ListQuery {
     pub category: Option<Id>,
     /// Only posts in this group.
     pub context: Option<Id>,
+    /// Only posts with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -83,6 +86,7 @@ async fn list_posts(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Page<Post>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let words = search_words(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -116,6 +120,7 @@ async fn list_posts(
             if let Some(context) = query.context {
                 sql.push(" AND c.context_id = ").push_bind(context.get());
             }
+            kind::push_words(sql, words.as_deref());
             if let Some(category) = query.category {
                 sql.push(
                     " AND EXISTS (SELECT 1 FROM posts p WHERE p.id = c.id AND p.category_id = ",

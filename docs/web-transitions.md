@@ -312,7 +312,9 @@ never does.
   page and its menus stay the same elements, the chosen chip or row is
   marked at once and the rows are replaced in place, as a filter's are
   (`app/transition.ts`, `go`). A crossfade of the whole list on every
-  press read as a page load.
+  press read as a page load. Searching the list from the header (`?q=`)
+  is the same, on every word typed: a transition would hold the field
+  while it is typed in.
 - **Saving a list's view: none for one's own, at most one for everyone.**
   A member's saved view is the same page under another address, so it
   swaps in place like a filter. A tab saved for everyone is a new page,

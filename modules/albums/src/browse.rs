@@ -5,7 +5,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Error, Id, Page, PageRequest, search_words};
 use una_files::FileItem;
 use una_identity::MaybeViewer;
 use una_identity::row_actions::lists;
@@ -57,6 +57,9 @@ pub struct ListQuery {
     pub author: Option<Id>,
     /// Only albums in this group.
     pub context: Option<Id>,
+    /// Only albums with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -82,6 +85,7 @@ async fn list_albums(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Page<Album>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let words = search_words(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -113,6 +117,7 @@ async fn list_albums(
             if let Some(context) = query.context {
                 sql.push(" AND c.context_id = ").push_bind(context.get());
             }
+            kind::push_words(sql, words.as_deref());
         },
     )
     .await?;

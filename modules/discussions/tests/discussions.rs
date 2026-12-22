@@ -1069,3 +1069,126 @@ async fn lists_keep_to_a_recent_period(pool: PgPool) {
         .await;
     assert_eq!(odd.status, StatusCode::BAD_REQUEST, "{}", odd.body);
 }
+
+/// `q` narrows the list to the discussions with those words, together with
+/// its category, filter and order, and never to one the viewer may not see.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_are_searched_by_words(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    app.grant(&ana, "premium").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, visible_to)
+         VALUES (42, 'gear', 'Gear', NULL), (43, 'lounge', 'Lounge', '{premium}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let with = |title: &str, body: &str, category: Option<&str>| json!({ "title": title, "body_html": format!("<p>{body}</p>"), "category_id": category });
+    let mut ids = Vec::new();
+    for body in [
+        with("Kayak rental", "Where to rent one", None),
+        with("Best paddles", "For a kayaking trip", Some("42")),
+        with("It's raining", "No boats today", Some("42")),
+        with("Kayak club", "Members only", Some("43")),
+    ] {
+        ids.push(start(&app, &ana, body).await);
+        app.clock.advance(chrono::Duration::seconds(1));
+    }
+    let hidden = json!({ "title": "Kayak diary", "body_html": "<p>x</p>", "audience": "private" });
+    start(&app, &ana, hidden).await;
+    let pinned = app
+        .post(
+            &format!("/api/v1/discussions/{}/pin", ids[0]),
+            &mod_.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(pinned.status, StatusCode::OK, "{}", pinned.body);
+
+    // The title and the text, from the start of the last word, whatever its
+    // case; the pinned one keeps its place among what was found.
+    assert_eq!(
+        list(&app, &bob.auth, "q=KAY").await,
+        ["Best paddles", "Kayak rental"]
+    );
+    assert_eq!(
+        list(&app, &Auth::None, "q=kayak").await,
+        ["Best paddles", "Kayak rental"]
+    );
+    // Only the last word may be a part of one.
+    assert_eq!(list(&app, &bob.auth, "q=rent+kay").await, ["Kayak rental"]);
+    assert!(list(&app, &bob.auth, "q=kay+rental").await.is_empty());
+    // As the search page reads words: a phrase, a word left out, either of two.
+    assert_eq!(
+        list(&app, &bob.auth, "q=%22kayak+rental%22").await,
+        ["Kayak rental"]
+    );
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayaking+-rental").await,
+        ["Best paddles"]
+    );
+    assert_eq!(
+        list(&app, &bob.auth, "q=boats+or+rent").await,
+        ["It's raining", "Kayak rental"]
+    );
+    // A search with nothing to look for finds nothing, and odd input is only words.
+    for odd in [
+        "%21%21",
+        "it%27s+%26+%28",
+        "%27%27%3A%2A",
+        "-%22a+b%22+-",
+        "%5C%5C%27",
+    ] {
+        list(&app, &bob.auth, &format!("q={odd}")).await;
+    }
+    assert!(list(&app, &bob.auth, "q=%21%21").await.is_empty());
+    assert_eq!(list(&app, &bob.auth, "q=it%27s").await, ["It's raining"]);
+
+    // With the category, the filter, the order and the author.
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayak&category=42&sort=top").await,
+        ["Best paddles"]
+    );
+    replied(&app, &bob, &ids[0], "At the lake").await;
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayak&filter=unreplied").await,
+        ["Best paddles"]
+    );
+    let theirs = format!("q=kayak&author={}", bob.profile_id);
+    assert!(list(&app, &bob.auth, &theirs).await.is_empty());
+
+    // The private one and the lounge's only for who may see them.
+    assert_eq!(
+        list(&app, &ana.auth, "q=kayak&sort=recent").await,
+        ["Kayak diary", "Kayak club", "Best paddles", "Kayak rental"]
+    );
+
+    // Its next page is of the same search.
+    let first = app
+        .get("/api/v1/discussions?q=kayak&sort=recent&limit=1", &bob.auth)
+        .await
+        .body;
+    assert_eq!(titles(&first), ["Best paddles"]);
+    let next = format!(
+        "q=kayak&sort=recent&limit=1&cursor={}",
+        first["next_cursor"].as_str().unwrap()
+    );
+    assert_eq!(list(&app, &bob.auth, &next).await, ["Kayak rental"]);
+
+    // No words are the whole list; too few or too many are refused.
+    assert_eq!(list(&app, &bob.auth, "q=+").await.len(), 3);
+    for q in ["k".to_owned(), "k".repeat(201)] {
+        let refused = app
+            .get(&format!("/api/v1/discussions?q={q}"), &bob.auth)
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.body["errors"][0]["field"], "q", "{}", refused.body);
+    }
+}

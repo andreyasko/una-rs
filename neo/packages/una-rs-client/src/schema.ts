@@ -3186,8 +3186,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Discussions the viewer may see. With the default listing (no filter,
-         *     sorted by activity or recency) the first page starts with the pinned
+         * Discussions the viewer may see. With the default listing (no filter or
+         *     words, sorted by activity or recency) the first page starts with the pinned
          *     discussions, which then don't appear again further down.
          */
         get: operations["listDiscussions"];
@@ -13209,6 +13209,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13276,6 +13281,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13343,6 +13353,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13410,6 +13425,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -13477,6 +13497,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -13544,6 +13569,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -13611,6 +13641,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13678,6 +13713,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -13745,6 +13785,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -13812,6 +13857,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13879,6 +13929,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -13946,6 +14001,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -14013,6 +14073,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -14080,6 +14145,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -14147,6 +14217,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14214,6 +14289,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -14281,6 +14361,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -14348,6 +14433,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -14415,6 +14505,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -14482,6 +14577,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -14549,6 +14649,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -14616,6 +14721,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -14683,6 +14793,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -14750,6 +14865,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -14817,6 +14937,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -14884,6 +15009,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -14951,6 +15081,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -15018,6 +15153,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -15085,6 +15225,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PostsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -15152,6 +15297,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -15219,6 +15369,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -15286,6 +15441,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -15353,6 +15513,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -15420,6 +15585,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -15487,6 +15657,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -15554,6 +15729,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -15621,6 +15801,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -15688,6 +15873,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -15755,6 +15945,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -15822,6 +16017,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -15889,6 +16089,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -15956,6 +16161,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -16023,6 +16233,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -16090,6 +16305,11 @@ export interface components {
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {
@@ -24727,6 +24947,11 @@ export interface operations {
                 author?: components["schemas"]["Id"];
                 /** @description Only albums in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only albums with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -27328,6 +27553,11 @@ export interface operations {
                 /** @description Only discussions in this group. */
                 context?: components["schemas"]["Id"];
                 author?: components["schemas"]["Id"];
+                /**
+                 * @description Only discussions with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -28950,6 +29180,11 @@ export interface operations {
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -34117,6 +34352,11 @@ export interface operations {
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -34494,6 +34734,11 @@ export interface operations {
                 category?: components["schemas"]["Id"];
                 /** @description Only posts in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only posts with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -37016,6 +37261,11 @@ export interface operations {
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };

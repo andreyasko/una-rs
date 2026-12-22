@@ -74,6 +74,9 @@ pub struct BlockSpec {
     /// (`url_overrides`): its view options, such as `sort`, `category` and
     /// `featured`, never what makes a list another list (`when`).
     pub address: &'static [&'static str],
+    /// The endpoint takes `q`, the words its items must have, and the page's
+    /// `?q=` searches the list when the block lets the address change it.
+    pub searchable: bool,
     /// The list a view block's item is one of (`posts.list` for
     /// `posts.view`): an item's page leads back to where that list lives.
     pub item_of: Option<&'static str>,
@@ -111,6 +114,7 @@ impl BlockSpec {
             module: "",
             facet: None,
             address: &[],
+            searchable: false,
             item_of: None,
             schema: schema_of::<P>,
             normalize: |value| {
@@ -146,6 +150,14 @@ impl BlockSpec {
     /// Names the params the page's address may set, when the block lets it.
     pub fn address_params(mut self, names: &'static [&'static str]) -> Self {
         self.address = names;
+        self
+    }
+
+    /// Lets the page's `?q=` search the list, when the block lets the
+    /// address change it. Not one of [`Self::address_params`]: words typed
+    /// into a list are never part of a view of it, nor a block's setting.
+    pub fn searchable(mut self) -> Self {
+        self.searchable = true;
         self
     }
 

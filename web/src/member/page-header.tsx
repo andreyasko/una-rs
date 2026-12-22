@@ -7,7 +7,7 @@
  * has the same band with its way back in it (`up`, blocks/parts.tsx's
  * UpBar): Back and the places it is in, where a list has its title.
  */
-import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createSignal, flush, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -19,7 +19,8 @@ import { Icon } from '../frame/icon';
 import { UpBar } from '../blocks/parts';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
-import { AddViewTab, hasViews, menusWhen, PersonalTabs, useViews, ViewTools, type ViewsBlock } from '../lists/views';
+import { ListSearch } from '../lists/search';
+import { AddViewTab, hasViews, menusWhen, PersonalTabs, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
@@ -50,13 +51,6 @@ export type HeaderAction = {
     emphasis: Emphasis;
     ui?: string;
 };
-
-const SearchIcon = () => (
-    <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-    </svg>
-);
 
 const labelFor = (text: string, key?: string | null) => text || (key && has(key) ? t(key) : key) || '';
 
@@ -153,6 +147,21 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
         () => location.pathname,
         { search: () => location.search, submenu: () => props.submenu, refresh: (then?: () => void) => (props.refresh ? props.refresh(then) : then?.()) },
     );
+    /**
+     * Whether Search narrows the page's own list (lists/search.tsx): the list may be searched, and is of the kind the
+     * header searches. Elsewhere it is a link to the search page.
+     */
+    const inPlace = () => listed() && !!props.list?.searchable && props.list.kind === `${head().search_scope}.list`;
+    const words = () => (inPlace() ? (new URLSearchParams(location.search).get('q') ?? '') : '');
+    /** Whether the reader opened the field; with words in the address it is open anyway. */
+    const [opened, setOpened] = createSignal(false);
+    const searching = () => inPlace() && (opened() || !!words());
+    let actionsRow: HTMLDivElement | undefined;
+    const closeSearch = (refocus: boolean) => {
+        setOpened(false);
+        flush();
+        if (refocus) actionsRow?.querySelector<HTMLElement>('[data-ui="page-header-search"], [data-ui="page-header-more"]')?.focus();
+    };
     const title = () => labelFor(head().title, head().title_key);
     const coverSrc = () => head().cover_image ?? branding()?.images?.cover ?? null;
     const coverHidden = () => head().cover_hidden_on?.join(' ') || undefined;
@@ -163,6 +172,22 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
     // On one of the member's own views, that tab is the page and none of the section's is.
     const current = () => (listed() && views.here().id ? null : currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/')));
     const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(head()), head().actions_max_visible ?? 3));
+
+    /** Search: a button that opens the field in its place, or a link to the search page. */
+    const SearchAction = () => (
+        <Show
+            when={inPlace()}
+            fallback={
+                <a href={`/search?kind=${encodeURIComponent(head().search_scope ?? '')}`} class={`button ${control()} icon`} aria-label={t('web.search.submit')} data-ui="page-header-search" data-emphasis="icon">
+                    <SearchIcon />
+                </a>
+            }
+        >
+            <button type="button" class={`button ${control()} icon`} aria-label={t('web.lists.search')} title={t('web.lists.search')} data-ui="page-header-search" data-emphasis="icon" onClick={() => setOpened(true)}>
+                <SearchIcon />
+            </button>
+        </Show>
+    );
 
     const overflowEntries = (): MenuEntry[] =>
         partitioned().overflow.map((a) => ({
@@ -175,6 +200,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
     const onOverflowSelect = (value: string) => {
         const action = partitioned().overflow.find((a) => a.id === value);
         if (!action) return;
+        if (action.id === '__search' && inPlace()) return void setOpened(true);
         if (action.external) window.open(action.href, '_blank', 'noopener,noreferrer');
         else navigate(action.href);
     };
@@ -252,9 +278,18 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                     </Show>
 
                     <Show when={partitioned().visible.length > 0 || partitioned().overflow.length > 0}>
-                        <div class="page-head-actions" data-ui="page-header-actions">
+                        <div class="page-head-actions" data-ui="page-header-actions" ref={(el: HTMLDivElement) => (actionsRow = el)}>
+                            <Show when={searching()}>
+                                <ListSearch q={words()} list={props.list!} size={control()} focus={opened()} close={closeSearch} />
+                            </Show>
                             <For each={partitioned().visible}>
                                 {(action) => {
+                                    if (action.id === '__search')
+                                        return (
+                                            <Show when={!searching()}>
+                                                <SearchAction />
+                                            </Show>
+                                        );
                                     const cls = () =>
                                         action.emphasis === 'primary'
                                             ? `button primary ${control()}`
@@ -271,10 +306,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                             target={action.external ? '_blank' : undefined}
                                             rel={action.external ? 'noopener noreferrer' : undefined}
                                         >
-                                            <Show when={action.icon === '__search'}>
-                                                <SearchIcon />
-                                            </Show>
-                                            <Show when={action.icon && action.icon !== '__search' ? action.icon : null}>
+                                            <Show when={action.icon}>
                                                 {(name) => <Icon name={name()} />}
                                             </Show>
                                             <Show when={action.emphasis !== 'icon'}>
@@ -340,7 +372,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                 const tab = (p: JSX.HTMLAttributes<HTMLAnchorElement> = {}) => (
                                     <a
                                         {...p}
-                                        href={href()}
+                                        href={views.keep(href())}
                                         class="u-tab"
                                         aria-current={current() === href() ? 'page' : undefined}
                                         data-ui="page-tab"

@@ -73,7 +73,7 @@ import { PageHeader } from './page-header';
 import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
 
 /** A block as its views read it (lists/views.tsx). */
-const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views });
+const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data });
 import { activity, activityOfItem, claim, drawing, dropped, itemGone, itemKnown, keep, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
@@ -228,7 +228,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
 }
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; searchable?: boolean; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
@@ -993,5 +993,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title: words(props.newest()), data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title: words(props.newest()), data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, searchable: b.searchable, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
 }

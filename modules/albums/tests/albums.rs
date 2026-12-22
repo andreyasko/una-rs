@@ -247,6 +247,13 @@ async fn an_albums_audience_and_deletion_reach_its_media(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
     assert!(field(&app.get("/api/v1/albums", &bob.auth).await.body, "title").is_empty());
+    // Nor is it found by its words, but by who may see it.
+    for (who, words, found) in [(&bob, "fam", 0), (&ana, "fam", 1), (&ana, "work", 0)] {
+        let page = app
+            .get(&format!("/api/v1/albums?q={words}"), &who.auth)
+            .await;
+        assert_eq!(field(&page.body, "title").len(), found, "{}", page.body);
+    }
 
     let deleted = app
         .delete(&format!("/api/v1/albums/{album}"), &ana.auth)

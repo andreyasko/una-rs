@@ -709,6 +709,23 @@ impl Period {
     }
 }
 
+/// Keeps a listing to the items whose text has `words`, as the search page
+/// finds them (`websearch_to_tsquery`'s quotes, `or` and `-`), except that the
+/// last word may be the start of one, so a list narrows as it is typed. The
+/// `content` row is aliased `c`; no words push nothing.
+pub fn push_words(sql: &mut QueryBuilder<Postgres>, words: Option<&str>) {
+    let Some(words) = words else { return };
+    // The query as text ends in its last word's closing quote, which `:*`
+    // after makes a prefix. One expression of a bound value and immutable
+    // functions, so the planner still sees how much the words match.
+    sql.push(
+        " AND EXISTS (SELECT 1 FROM content_search found WHERE found.content_id = c.id \
+         AND found.document @@ regexp_replace(websearch_to_tsquery('simple', ",
+    )
+    .push_bind(words.to_owned())
+    .push(")::text, '''$', ''':*')::tsquery)");
+}
+
 /// A page of the ids of the items of `source` the viewer may see (its
 /// `content` row aliased `c`), in `key` order. `filter` pushes the listing's
 /// own conditions, each starting with ` AND `.

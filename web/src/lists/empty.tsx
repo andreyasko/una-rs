@@ -1,5 +1,6 @@
 /**
- * What a list shows when it has nothing. Its filters changed from its view's (lists/views.tsx), it says nothing
+ * What a list shows when it has nothing. Searched (lists/search.tsx), it says nothing matches the words, and offers to
+ * clear them. Its filters changed from its view's (lists/views.tsx), it says nothing
  * matches them, how many of the view's own they hide, and offers to reset them, so an empty list never reads as an
  * empty section. Otherwise it is "Nothing here yet". Either way it keeps a height of its own, so it sits in the
  * column with room around it rather than as a strip; in a side column or a shelf of cards it is the line alone.
@@ -9,7 +10,10 @@ import type { JSX } from '@solidjs/web';
 import { get } from '../app/api';
 import { t } from '../app/i18n';
 import type { BlockProps } from '../blocks/parts';
-import { FilterIcon, hasViews, useViews, XIcon, type ViewsBlock } from './views';
+import { navigate } from '../app/router';
+import { clean } from '../search/routes';
+import { wordsOf, withWords } from './search';
+import { FilterIcon, hasViews, SearchIcon, useViews, XIcon, type ViewsBlock } from './views';
 
 /** As many as one page may hold: more than this hidden reads "100+". */
 const CAP = 100;
@@ -19,6 +23,12 @@ export function ListEmpty(props: BlockProps): JSX.Element {
     const views = useViews(block, () => props.basePath ?? '', { search: () => props.search ?? '' });
     const roomy = () => !props.block.compact && props.block.design?.view !== 'row';
     const filtered = () => roomy() && hasViews(block()) && views.changed().length > 0;
+    /** The words this empty list was asked for with. */
+    const words = () => (roomy() && props.block.searchable ? wordsOf(props.block) : '');
+    const clearWords = () => {
+        const query = withWords(props.search ?? '', '');
+        navigate((props.basePath ?? location.pathname) + (query ? `?${query}` : ''), { replace: true, scroll: false });
+    };
     /** What the list holds, by its kind: `discussions`, `posts`, `photos`, `videos`, `files`, `albums` (the kinds with views). */
     const noun = () => block().kind.split('.')[0];
     const nothing = () => (
@@ -43,7 +53,7 @@ export function ListEmpty(props: BlockProps): JSX.Element {
     );
     return (
         <Show
-            when={filtered()}
+            when={filtered() || words()}
             fallback={
                 <Show when={roomy()} fallback={nothing()}>
                     <div class="list-empty" data-ui="list-empty">
@@ -52,13 +62,15 @@ export function ListEmpty(props: BlockProps): JSX.Element {
                 </Show>
             }
         >
-            <div class="list-empty" data-ui="list-empty" data-filtered="">
+            <div class="list-empty" data-ui="list-empty" data-filtered={filtered() ? '' : undefined} data-searched={words() ? '' : undefined}>
                 <span class="list-empty-art" aria-hidden="true">
-                    <FilterIcon />
+                    <Show when={words()} fallback={<FilterIcon />}>
+                        <SearchIcon />
+                    </Show>
                 </span>
-                <p class="list-empty-title">{t(`web.lists.empty.filtered.${noun()}`)}</p>
+                <p class="list-empty-title">{words() ? t('web.search.none_here', { query: clean(words()) }) : t(`web.lists.empty.filtered.${noun()}`)}</p>
                 <div class="list-empty-report" data-ui="list-empty-report">
-                    <span class="list-empty-hidden" data-ui="list-empty-hidden" data-count={hidden()?.count}>
+                    <span class="list-empty-hidden" data-ui="list-empty-hidden" data-count={hidden()?.count || undefined}>
                         <Show when={hidden()?.count}>
                             <strong>
                                 {hidden()!.more
@@ -68,10 +80,18 @@ export function ListEmpty(props: BlockProps): JSX.Element {
                             <span class="muted">{t('web.lists.hidden')}</span>
                         </Show>
                     </span>
-                    <button type="button" class="button ghost small" data-ui="list-empty-reset" onClick={() => views.reset()}>
-                        <span>{t('web.lists.reset_filters')}</span>
-                        <XIcon />
-                    </button>
+                    <Show when={words()}>
+                        <button type="button" class="button ghost small" data-ui="list-empty-clear" onClick={clearWords}>
+                            <span>{t('web.lists.search.clear')}</span>
+                            <XIcon />
+                        </button>
+                    </Show>
+                    <Show when={filtered()}>
+                        <button type="button" class="button ghost small" data-ui="list-empty-reset" onClick={() => views.reset()}>
+                            <span>{t('web.lists.reset_filters')}</span>
+                            <XIcon />
+                        </button>
+                    </Show>
                 </div>
             </div>
         </Show>

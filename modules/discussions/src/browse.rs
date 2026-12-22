@@ -6,7 +6,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, QueryBuilder};
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Error, Id, Page, PageRequest, search_words};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Problem, Query};
@@ -75,6 +75,9 @@ pub struct ListQuery {
     /// Only discussions in this group.
     pub context: Option<Id>,
     pub author: Option<Id>,
+    /// Only discussions with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -109,6 +112,7 @@ fn push_filters(
     sql: &mut QueryBuilder<Postgres>,
     ctx: &ViewerCtx,
     query: &ListQuery,
+    words: Option<&str>,
     categories: Option<&[i64]>,
 ) {
     sql.push("c.kind = 'discussion' AND c.state = 'published' AND ");
@@ -130,6 +134,7 @@ fn push_filters(
     if let Some(author) = query.author {
         sql.push(" AND c.author_id = ").push_bind(author.get());
     }
+    kind::push_words(sql, words);
     let me = ctx.acting.map(Id::get);
     match query.filter {
         None => {}
@@ -173,8 +178,8 @@ fn push_unread(sql: &mut QueryBuilder<Postgres>, me: Option<i64>) {
 const SOURCE: &str = "discussions d JOIN content c ON c.id = d.id \
                       JOIN content_stats s ON s.content_id = d.id WHERE ";
 
-/// Discussions the viewer may see. With the default listing (no filter,
-/// sorted by activity or recency) the first page starts with the pinned
+/// Discussions the viewer may see. With the default listing (no filter or
+/// words, sorted by activity or recency) the first page starts with the pinned
 /// discussions, which then don't appear again further down.
 #[utoipa::path(
     get, path = "/discussions", tag = "discussions", operation_id = "listDiscussions", security((), ("session" = []), ("bearer" = [])), params(ListQuery),
@@ -197,6 +202,7 @@ async fn list_discussions(
         cursor: query.cursor.clone(),
         limit: query.limit,
     };
+    let words = search_words(query.q.as_deref())?;
     let categories = match query.category {
         Some(category) => {
             let mut conn = state.db().ro().acquire().await?;
@@ -206,13 +212,22 @@ async fn list_discussions(
         }
         None => None,
     };
-    let pin_first = query.filter.is_none() && matches!(query.sort, Sort::Activity | Sort::Recent);
+    // What was searched for comes first in a search, not what is pinned.
+    let pin_first = query.filter.is_none()
+        && words.is_none()
+        && matches!(query.sort, Sort::Activity | Sort::Recent);
 
     let mut pinned: Vec<Id> = Vec::new();
     if pin_first && request.cursor.is_none() {
         let max = state.settings().get::<DiscussionsSettings>().max_pinned;
         let mut sql = QueryBuilder::new(format!("SELECT d.id FROM {SOURCE}"));
-        push_filters(&mut sql, &ctx, &query, categories.as_deref());
+        push_filters(
+            &mut sql,
+            &ctx,
+            &query,
+            words.as_deref(),
+            categories.as_deref(),
+        );
         sql.push(" AND d.pinned_at IS NOT NULL ORDER BY d.pinned_at DESC, d.id DESC LIMIT ")
             .push_bind(i64::from(max));
         let ids: Vec<i64> = sql.build_query_scalar().fetch_all(state.db().ro()).await?;
@@ -221,7 +236,13 @@ async fn list_discussions(
 
     let key = sort_key(query.sort);
     let mut sql = kind::select_keys(SOURCE, "d.id", key);
-    push_filters(&mut sql, &ctx, &query, categories.as_deref());
+    push_filters(
+        &mut sql,
+        &ctx,
+        &query,
+        words.as_deref(),
+        categories.as_deref(),
+    );
     if pin_first {
         sql.push(" AND d.pinned_at IS NULL");
     }

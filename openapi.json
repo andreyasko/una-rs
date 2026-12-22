@@ -14062,6 +14062,15 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "description": "Only albums with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -18426,7 +18435,7 @@
         "tags": [
           "discussions"
         ],
-        "summary": "Discussions the viewer may see. With the default listing (no filter,\nsorted by activity or recency) the first page starts with the pinned\ndiscussions, which then don't appear again further down.",
+        "summary": "Discussions the viewer may see. With the default listing (no filter or\nwords, sorted by activity or recency) the first page starts with the pinned\ndiscussions, which then don't appear again further down.",
         "operationId": "listDiscussions",
         "parameters": [
           {
@@ -18500,6 +18509,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only discussions with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -21399,6 +21417,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -30325,6 +30352,15 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -31020,6 +31056,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only posts with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -35418,6 +35463,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -53899,6 +53953,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54016,6 +54071,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54028,6 +54087,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54145,6 +54205,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54157,6 +54221,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54274,6 +54339,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54286,6 +54355,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54403,6 +54473,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54415,6 +54489,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54531,6 +54606,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54543,6 +54622,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54660,6 +54740,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54672,6 +54756,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54788,6 +54873,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54800,6 +54889,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -54917,6 +55007,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54929,6 +55023,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55046,6 +55141,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55058,6 +55157,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55175,6 +55275,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55187,6 +55291,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55304,6 +55409,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55316,6 +55425,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55433,6 +55543,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55445,6 +55559,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55562,6 +55677,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55574,6 +55693,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55691,6 +55811,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55703,6 +55827,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55820,6 +55945,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55832,6 +55961,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -55949,6 +56079,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55961,6 +56095,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56077,6 +56212,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56089,6 +56228,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56206,6 +56346,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56218,6 +56362,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56335,6 +56480,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56347,6 +56496,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56463,6 +56613,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56475,6 +56629,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56592,6 +56747,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56604,6 +56763,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56721,6 +56881,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56733,6 +56897,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56850,6 +57015,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56862,6 +57031,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -56978,6 +57148,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56990,6 +57164,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57107,6 +57282,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57119,6 +57298,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57236,6 +57416,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57248,6 +57432,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57364,6 +57549,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57376,6 +57565,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57493,6 +57683,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57505,6 +57699,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57622,6 +57817,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57634,6 +57833,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57750,6 +57950,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57762,6 +57966,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -57879,6 +58084,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57891,6 +58100,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58008,6 +58218,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58020,6 +58234,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58137,6 +58352,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58149,6 +58368,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58265,6 +58485,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58277,6 +58501,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58394,6 +58619,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58406,6 +58635,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58523,6 +58753,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58535,6 +58769,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58652,6 +58887,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58664,6 +58903,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58781,6 +59021,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58793,6 +59037,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -58910,6 +59155,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -58922,6 +59171,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -59039,6 +59289,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -59051,6 +59305,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -59168,6 +59423,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -59180,6 +59439,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -59297,6 +59557,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -59309,6 +59573,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -59426,6 +59691,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -59438,6 +59707,7 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
@@ -59555,6 +59825,10 @@
               "$ref": "#/components/schemas/SectionView"
             },
             "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },

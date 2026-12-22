@@ -144,7 +144,8 @@ fn blocks(r: &mut Registrar<'_>) {
             "/albums",
             true,
         )
-        .address_params(&["sort", "featured", "period"]),
+        .address_params(&["sort", "featured", "period"])
+        .searchable(),
     );
     r.block(
         BlockSpec::new::<ItemParams>(

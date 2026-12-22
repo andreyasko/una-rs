@@ -747,6 +747,31 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     .page-head-actions .button:has(> .icon + .page-head-label) { inline-size: var(--control-sm); padding: 0; border-radius: var(--radius-full); }
     .page-head-actions .page-head-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/*
+ * Search in place (lists/search.tsx): the field takes its button's place and height at the start of the actions and
+ * grows towards the title, so nothing else on the line moves. On a phone it takes the title's room too; the title stays
+ * for screen readers.
+ */
+.page-head-row:has(.page-head-search) { flex-wrap: nowrap; }
+.page-head-actions:has(> .page-head-search) { flex: 0 1 auto; min-inline-size: 0; }
+.page-head-search { position: relative; display: flex; align-items: center; flex: 0 1 auto; min-inline-size: 0; inline-size: 260px; margin: 0; }
+.page-head-search { --glass: var(--icon-sm); }
+.page-head[data-compact] .page-head-search { --glass: var(--icon-xs); }
+/* The glass stays where the button had it. */
+.page-head-search > svg { position: absolute; inset-inline-start: calc((var(--head-size) - var(--glass)) / 2); inline-size: var(--glass); block-size: var(--glass); color: var(--muted); pointer-events: none; }
+.page-head-search > .ui-input { inline-size: 100%; padding-inline: var(--head-size) calc(var(--control-xs) + var(--space-1)); }
+.page-head-search > .ui-input::-webkit-search-cancel-button { display: none; }
+.page-head-search > button { position: absolute; inset-inline-end: calc((var(--head-size) - var(--control-xs)) / 2); }
+/* iOS zooms into a field with text under 16px, which the scrolled header's would have. */
+@media (pointer: coarse) { .page-head-search > .ui-input { font-size: var(--text-m); } }
+@media (max-width: 640px) {
+    .page-head-row:has(.page-head-search) > .page-head-lead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+    .page-head-actions:has(> .page-head-search) { flex: 1 1 auto; }
+    .page-head-search { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .page-head-search { transition: inline-size var(--dur) var(--head-ease); @starting-style { inline-size: var(--head-size); } }
+}
 .page-head-tabs {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
 }

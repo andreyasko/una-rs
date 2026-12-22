@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use una_discussions::DiscussionsSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
@@ -335,7 +336,31 @@ async fn pinned_discussions_lead_the_first_page(pool: PgPool) {
         ["D", "C", "B", "A"]
     );
 
+    // One pinned past the most a site puts first keeps its place too.
+    app.clock.advance(chrono::Duration::seconds(1));
+    let another = format!("/api/v1/discussions/{}/pin", ids[2]);
+    app.post(&another, &mod_.auth, json!({})).await;
+    assert_eq!(list(&app, &Auth::None, "").await, ["C", "A", "D", "B"]);
+    let settings = DiscussionsSettings {
+        max_pinned: 1,
+        ..Default::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let first = app
+        .get("/api/v1/discussions?limit=2", &Auth::None)
+        .await
+        .body;
+    assert_eq!(titles(&first), ["C", "D", "B"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = format!("limit=2&cursor={cursor}");
+    assert_eq!(list(&app, &Auth::None, &second).await, ["A"]);
+
     app.delete(&pin, &mod_.auth).await;
+    app.delete(&another, &mod_.auth).await;
     assert_eq!(list(&app, &Auth::None, "").await, ["D", "C", "B", "A"]);
 }
 

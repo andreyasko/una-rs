@@ -3188,7 +3188,7 @@ export interface paths {
         /**
          * Discussions the viewer may see. With the default listing (no filter or
          *     words, sorted by activity or recency) the first page starts with the pinned
-         *     discussions, which then don't appear again further down.
+         *     discussions, up to `max_pinned`, which then don't appear again further down.
          */
         get: operations["listDiscussions"];
         put?: never;
@@ -7640,7 +7640,10 @@ export interface components {
              *     99. The tab, filters and words of a list don't change it.
              */
             count: number;
-            /** @description There are more, or may be: show the count with a plus. */
+            /**
+             * @description There are more, or may be, as only a category's latest 500 are looked
+             *     through: show the count with a plus, and nothing for a count of 0.
+             */
             count_more: boolean;
         };
         CategoryRef: {

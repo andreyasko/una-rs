@@ -18435,7 +18435,7 @@
         "tags": [
           "discussions"
         ],
-        "summary": "Discussions the viewer may see. With the default listing (no filter or\nwords, sorted by activity or recency) the first page starts with the pinned\ndiscussions, which then don't appear again further down.",
+        "summary": "Discussions the viewer may see. With the default listing (no filter or\nwords, sorted by activity or recency) the first page starts with the pinned\ndiscussions, up to `max_pinned`, which then don't appear again further down.",
         "operationId": "listDiscussions",
         "parameters": [
           {
@@ -38670,7 +38670,7 @@
           },
           "count_more": {
             "type": "boolean",
-            "description": "There are more, or may be: show the count with a plus."
+            "description": "There are more, or may be, as only a category's latest 500 are looked\nthrough: show the count with a plus, and nothing for a count of 0."
           }
         }
       },

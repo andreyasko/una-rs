@@ -15,6 +15,9 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: `listDiscussions` left out discussions pinned past the site's
+  `max_pinned`. They keep their own place in the list now, and only those put
+  first are left out further down.
 - New: `listDiscussionCategories` and `listPostCategories`, and the blocks that
   show them, say how many items the viewer would find in each category:
   `count`, up to 99, those of its subcategories too, and `count_more` when

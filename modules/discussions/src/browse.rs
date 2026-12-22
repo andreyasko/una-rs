@@ -180,7 +180,7 @@ const SOURCE: &str = "discussions d JOIN content c ON c.id = d.id \
 
 /// Discussions the viewer may see. With the default listing (no filter or
 /// words, sorted by activity or recency) the first page starts with the pinned
-/// discussions, which then don't appear again further down.
+/// discussions, up to `max_pinned`, which then don't appear again further down.
 #[utoipa::path(
     get, path = "/discussions", tag = "discussions", operation_id = "listDiscussions", security((), ("session" = []), ("bearer" = [])), params(ListQuery),
     responses((status = 200, body = Page<Discussion>), (status = 422, body = Problem, content_type = "application/problem+json")),
@@ -217,8 +217,10 @@ async fn list_discussions(
         && words.is_none()
         && matches!(query.sort, Sort::Activity | Sort::Recent);
 
-    let mut pinned: Vec<Id> = Vec::new();
-    if pin_first && request.cursor.is_none() {
+    // Every page reads which they are, so one pinned past the most a site
+    // puts first keeps its own place in the list.
+    let mut pinned: Vec<i64> = Vec::new();
+    if pin_first {
         let max = state.settings().get::<DiscussionsSettings>().max_pinned;
         let mut sql = QueryBuilder::new(format!("SELECT d.id FROM {SOURCE}"));
         push_filters(
@@ -230,8 +232,7 @@ async fn list_discussions(
         );
         sql.push(" AND d.pinned_at IS NOT NULL ORDER BY d.pinned_at DESC, d.id DESC LIMIT ")
             .push_bind(i64::from(max));
-        let ids: Vec<i64> = sql.build_query_scalar().fetch_all(state.db().ro()).await?;
-        pinned = ids.into_iter().map(Id::from_raw).collect();
+        pinned = sql.build_query_scalar().fetch_all(state.db().ro()).await?;
     }
 
     let key = sort_key(query.sort);
@@ -243,11 +244,20 @@ async fn list_discussions(
         words.as_deref(),
         categories.as_deref(),
     );
-    if pin_first {
-        sql.push(" AND d.pinned_at IS NULL");
+    if !pinned.is_empty() {
+        sql.push(" AND d.id <> ALL(")
+            .push_bind(pinned.clone())
+            .push(")");
     }
     let page = kind::page_ids(&state, sql, "d.id", key, &request).await?;
-    let ids: Vec<Id> = pinned.into_iter().chain(page.items).collect();
+    if request.cursor.is_some() {
+        pinned.clear();
+    }
+    let ids: Vec<Id> = pinned
+        .into_iter()
+        .map(Id::from_raw)
+        .chain(page.items)
+        .collect();
     let rows = view::rows(&state, &ids).await?;
     let items = view::hydrate(&state, &ctx, rows, false).await?;
     Ok(Json(Page {

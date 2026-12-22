@@ -970,6 +970,15 @@ export async function transitionChecks(ctx) {
                 found.push(await api('POST', '/discussions', { title, body_html: '<p>Its body.</p>', category_id: picked }, me.token));
             await ready(`/discussions?category=${picked}`, `.discussion-row[data-id="${found[2].id}"]`);
             const wholeList = await searchedList();
+            // Each category says how many the list shows with it chosen, an empty one nothing, in a row as tall; the words
+            // the list is searched for change none of it, nor the links themselves.
+            const saysHow = () => js(`[...document.querySelectorAll('.categories-nav a.categories-item')].map((a) => {
+                const r = a.getBoundingClientRect(), n = a.querySelector('.u-count'), c = n?.getBoundingClientRect();
+                return { id: new URL(a.href).searchParams.get('category'), says: n?.textContent ?? '', tall: Math.round(r.height), inside: !c || (c.right <= r.right && c.top >= r.top && c.bottom <= r.bottom) };
+            })`);
+            const says = await saysHow();
+            const holds = await Promise.all(says.slice(1).map(async ({ id }) => (await api('GET', `/discussions?category=${id}&limit=100`, undefined, me.token)).items.length));
+            await js(`(window.__links = [...document.querySelectorAll('.categories-nav a.categories-item')], 1)`);
             await js(`(window.__vts.length = 0, window.__field = null)`);
             await clickOn('[data-ui="page-header-search"]');
             await until(`document.activeElement === ${field}`, 4000);
@@ -985,6 +994,15 @@ export async function transitionChecks(ctx) {
             await until(`new URLSearchParams(location.search).get('q') === '${word}' && ${ui('list-search-status')}?.textContent`, 8000);
             const whole = await searchedList();
             const searchTall = await headTall();
+            const saysSearched = await saysHow();
+            const sameLinks = await js(`[...document.querySelectorAll('.categories-nav a.categories-item')].every((a, i) => a === window.__links[i])`);
+            check(
+                S,
+                'each category says how many discussions the list shows with it chosen, an empty one nothing, and a search changes neither the counts nor the links',
+                says[0].says === '' && holds.some((n) => n >= 3) && holds.includes(0) && says.slice(1).every((c, i) => c.says === (holds[i] > 99 ? '99+' : holds[i] ? String(holds[i]) : '')) &&
+                    says.every((c) => c.inside && c.tall === says[0].tall) && JSON.stringify(saysSearched) === JSON.stringify(says) && sameLinks,
+                { says, holds, saysSearched, sameLinks },
+            );
             const sameField = await js(`window.__field === ${field}`);
             await send('Input.insertText', { text: 'zzqx' });
             const nothingMatches = await until(`document.querySelector('[data-ui="list-empty"][data-searched] [data-ui="list-empty-clear"]')`, 8000);

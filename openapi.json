@@ -18685,7 +18685,7 @@
         "tags": [
           "discussions"
         ],
-        "summary": "Categories the viewer may see, in display order. Build the tree from\n`parent_id`.",
+        "summary": "Categories the viewer may see, in display order, with how many discussions\nthey would find in each. Build the tree from `parent_id`.",
         "operationId": "listDiscussionCategories",
         "responses": {
           "200": {
@@ -18694,7 +18694,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DiscussionCategory"
+                    "$ref": "#/components/schemas/ListedDiscussionCategory"
                   }
                 }
               }
@@ -31222,7 +31222,7 @@
         "tags": [
           "posts"
         ],
-        "summary": "Post categories, in display order.",
+        "summary": "Post categories, in display order, with how many posts the viewer would\nfind in each.",
         "operationId": "listPostCategories",
         "responses": {
           "200": {
@@ -31231,7 +31231,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PostCategory"
+                    "$ref": "#/components/schemas/ListedPostCategory"
                   }
                 }
               }
@@ -38655,6 +38655,25 @@
           }
         }
       },
+      "CategoryCount": {
+        "type": "object",
+        "description": "How many of a category's items the viewer may see.",
+        "required": [
+          "count",
+          "count_more"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its items the viewer may see, those of its subcategories too, up to\n99. The tab, filters and words of a list don't change it."
+          },
+          "count_more": {
+            "type": "boolean",
+            "description": "There are more, or may be: show the count with a plus."
+          }
+        }
+      },
       "CategoryRef": {
         "type": "object",
         "required": [
@@ -44404,6 +44423,28 @@
         "enum": [
           "row"
         ]
+      },
+      "ListedDiscussionCategory": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DiscussionCategory"
+          },
+          {
+            "$ref": "#/components/schemas/CategoryCount"
+          }
+        ],
+        "description": "A category as the list of them gives it, with how much is in it."
+      },
+      "ListedPostCategory": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PostCategory"
+          },
+          {
+            "$ref": "#/components/schemas/CategoryCount"
+          }
+        ],
+        "description": "A category as the list of them gives it, with how much is in it."
       },
       "LoginRequest": {
         "type": "object",
@@ -54560,7 +54601,7 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/DiscussionCategory"
+              "$ref": "#/components/schemas/ListedDiscussionCategory"
             }
           },
           "error": {
@@ -57904,7 +57945,7 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/PostCategory"
+              "$ref": "#/components/schemas/ListedPostCategory"
             }
           },
           "error": {

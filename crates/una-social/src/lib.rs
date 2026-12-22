@@ -7,6 +7,7 @@
 //! Counters change in the same transaction as the interaction, and each
 //! profile can react, vote or report once per item, enforced by primary keys.
 
+pub mod categories;
 mod comments;
 pub mod defaults;
 pub mod erase;

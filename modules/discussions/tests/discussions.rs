@@ -1207,3 +1207,166 @@ async fn lists_are_searched_by_words(pool: PgPool) {
         assert_eq!(found, ["A wi-fi router"], "{q}");
     }
 }
+
+/// Each category the viewer is given: its slug, and its count as shown.
+async fn counts(app: &TestApp, who: &Auth) -> Vec<String> {
+    let reply = app.get("/api/v1/discussions/categories", who).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let shown = |c: &Value| {
+        let more = if c["count_more"].as_bool().unwrap() {
+            "+"
+        } else {
+            ""
+        };
+        format!("{} {}{more}", c["slug"].as_str().unwrap(), c["count"])
+    };
+    reply.body.as_array().unwrap().iter().map(shown).collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn categories_count_what_the_viewer_would_find_in_them(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    app.grant(&ana, "premium").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, parent_id, slug, name, visible_to, position)
+         VALUES (1, NULL, 'gear', 'Gear', NULL, 1), (2, 1, 'boats', 'Boats', NULL, 2),
+                (3, 1, 'lounge', 'Lounge', '{premium}', 3), (4, NULL, 'empty', 'Empty', NULL, 4)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let within = |category: &str, audience: &str| json!({ "title": format!("In {category} for {audience}"), "body_html": "<p>x</p>", "category_id": category, "audience": audience });
+    let mut ids = Vec::new();
+    for (who, body) in [
+        (&ana, within("1", "public")),
+        (&ana, within("1", "members")),
+        (&ana, within("1", "private")),
+        (&bob, within("2", "public")),
+        (&ana, within("3", "public")),
+        (&bob, within("2", "public")),
+        (&bob, within("2", "public")),
+        (&ana, simple("In none")),
+    ] {
+        ids.push(start(&app, who, body).await);
+    }
+    for (id, change) in [
+        (
+            &ids[5],
+            "UPDATE content SET state = 'deleted' WHERE id = $1",
+        ),
+        (
+            &ids[6],
+            "UPDATE content SET moderation = 'pending' WHERE id = $1",
+        ),
+    ] {
+        sqlx::query(change)
+            .bind(id.parse::<i64>().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // Cyd has blocked Bob.
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(cyd.profile_id.get())
+        .bind(bob.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    // A category holds its subcategories' too, those the viewer may see. Its
+    // author has the private one and the one waiting for review.
+    let ana_sees = ["gear 5", "boats 1", "lounge 1", "empty 0"];
+    assert_eq!(counts(&app, &ana.auth).await, ana_sees);
+    assert_eq!(
+        counts(&app, &bob.auth).await,
+        ["gear 4", "boats 2", "empty 0"]
+    );
+    assert_eq!(
+        counts(&app, &cyd.auth).await,
+        ["gear 2", "boats 0", "empty 0"]
+    );
+    assert_eq!(
+        counts(&app, &Auth::None).await,
+        ["gear 2", "boats 1", "empty 0"]
+    );
+    // Which is what the list has.
+    for who in [&ana.auth, &bob.auth, &cyd.auth, &Auth::None] {
+        for (row, id) in counts(&app, who).await.iter().zip([1, 2]) {
+            let listed = list(&app, who, &format!("category={id}&limit=50")).await;
+            assert!(
+                row.ends_with(&format!(" {}", listed.len())),
+                "{row}: {listed:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_categorys_count_is_bounded(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, position)
+         SELECT n, 'c' || n, 'C', n FROM generate_series(1, 3) n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // 99 in the first; a hundred in the second; and in the third 600 for
+    // members, with one for everyone among the latest and one long before.
+    let fill = async |first: i64, many: i64, category: i64, audience: &str| {
+        sqlx::query(
+            "WITH made AS (
+                 INSERT INTO content (id, kind, author_id, audience, state, published_at)
+                 SELECT $1 + n, 'discussion', $4, $5::audience, 'published', now()
+                 FROM generate_series(1, $2) n RETURNING id
+             ), threads AS (
+                 INSERT INTO discussions (id, title, body_html, body_text, category_id, last_activity_at)
+                 SELECT id, 'T', '', '', $3, to_timestamp(id) FROM made
+             )
+             INSERT INTO content_stats (content_id) SELECT id FROM made ON CONFLICT DO NOTHING",
+        )
+        .bind(first)
+        .bind(many)
+        .bind(category)
+        .bind(ana.profile_id.get())
+        .bind(audience)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    fill(1_000, 99, 1, "public").await;
+    fill(2_000, 100, 2, "public").await;
+    fill(3_000, 1, 3, "public").await;
+    fill(4_000, 600, 3, "members").await;
+    fill(5_000, 1, 3, "public").await;
+    app.sync().await;
+    assert_eq!(
+        counts(&app, &Auth::None).await,
+        ["c1 99", "c2 99+", "c3 1+"]
+    );
+    assert_eq!(counts(&app, &ana.auth).await, ["c1 99", "c2 99+", "c3 99+"]);
+
+    // As many queries for many categories as for few.
+    let read = || app.get("/api/v1/discussions/categories", &ana.auth);
+    read().await;
+    let (_, few) = app.count_queries(read).await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, position)
+         SELECT n, 'c' || n, 'C', n FROM generate_series(4, 40) n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let (reply, many) = app.count_queries(read).await;
+    assert_eq!(reply.body.as_array().unwrap().len(), 40);
+    assert_eq!(few, many);
+}

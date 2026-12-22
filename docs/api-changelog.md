@@ -15,6 +15,13 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `listDiscussionCategories` and `listPostCategories`, and the blocks that
+  show them, say how many items the viewer would find in each category:
+  `count`, up to 99, those of its subcategories too, and `count_more` when
+  there are more, or may be (show it with a plus). A list's tab, filters and
+  words don't change them. Their schemas are `ListedDiscussionCategory` and
+  `ListedPostCategory`; admins' changes still answer `DiscussionCategory` and
+  `PostCategory`.
 - New: lists searched in place. `listDiscussions`, `listPosts`, `listAlbums`
   and the photo, video and file lists take `q` (2 to 200 characters, `422
   invalid_input` otherwise; the last word matches as the start of one, one

@@ -3211,8 +3211,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Categories the viewer may see, in display order. Build the tree from
-         *     `parent_id`.
+         * Categories the viewer may see, in display order, with how many discussions
+         *     they would find in each. Build the tree from `parent_id`.
          */
         get: operations["listDiscussionCategories"];
         put?: never;
@@ -5762,7 +5762,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Post categories, in display order. */
+        /**
+         * Post categories, in display order, with how many posts the viewer would
+         *     find in each.
+         */
         get: operations["listPostCategories"];
         put?: never;
         post?: never;
@@ -7628,6 +7631,17 @@ export interface components {
             text: string;
             /** @description Sanitized HTML, for kinds whose whole body belongs in a feed. */
             body_html: string | null;
+        };
+        /** @description How many of a category's items the viewer may see. */
+        CategoryCount: {
+            /**
+             * Format: int64
+             * @description Its items the viewer may see, those of its subcategories too, up to
+             *     99. The tab, filters and words of a list don't change it.
+             */
+            count: number;
+            /** @description There are more, or may be: show the count with a plus. */
+            count_more: boolean;
         };
         CategoryRef: {
             id: components["schemas"]["Id"];
@@ -9646,6 +9660,10 @@ export interface components {
          * @enum {string}
          */
         ListView: "row";
+        /** @description A category as the list of them gives it, with how much is in it. */
+        ListedDiscussionCategory: components["schemas"]["DiscussionCategory"] & components["schemas"]["CategoryCount"];
+        /** @description A category as the list of them gives it, with how much is in it. */
+        ListedPostCategory: components["schemas"]["PostCategory"] & components["schemas"]["CategoryCount"];
         LoginRequest: {
             email: string;
             password: string;
@@ -13465,7 +13483,7 @@ export interface components {
             endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
-            data: components["schemas"]["DiscussionCategory"][] | null;
+            data: components["schemas"]["ListedDiscussionCategory"][] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -15265,7 +15283,7 @@ export interface components {
             endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
-            data: components["schemas"]["PostCategory"][] | null;
+            data: components["schemas"]["ListedPostCategory"][] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
@@ -27671,7 +27689,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DiscussionCategory"][];
+                    "application/json": components["schemas"]["ListedDiscussionCategory"][];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -34843,7 +34861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PostCategory"][];
+                    "application/json": components["schemas"]["ListedPostCategory"][];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */

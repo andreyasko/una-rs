@@ -12,24 +12,11 @@ import { t } from '../app/i18n';
 import { CardGlyph, categoryGlyph } from '../cards/glyphs';
 import { Frame, type BlockProps } from './parts';
 
-type Category = Schemas['DiscussionCategory'] & { icon?: string | null; count?: number | null };
+/** A post's category has no parent, icon or limit. */
+type Category = Schemas['ListedPostCategory'] & Partial<Schemas['ListedDiscussionCategory']>;
 
 export function Categories(props: BlockProps): JSX.Element {
-    // Keep stable item references across /layout/resolve refreshes so Solid's <For> never tears down or
-    // recreates the category links when switching categories, which would cut their fills' crossfade short.
-    const categories = createMemo<Category[]>((prev = []) => {
-        const next = Array.isArray(props.block.data) ? (props.block.data as Category[]) : [];
-        if (
-            prev.length === next.length &&
-            prev.every((p, i) => {
-                const n = next[i]!;
-                return p.id === n.id && p.name === n.name && p.parent_id === n.parent_id && p.icon === n.icon && p.count === n.count;
-            })
-        ) {
-            return prev;
-        }
-        return next;
-    });
+    const categories = createMemo<Category[]>(() => (Array.isArray(props.block.data) ? (props.block.data as Category[]) : []));
     const hasIcons = () => categories().some((c) => !!c.icon);
     // The page the links filter (the server's `target`): this one when it shows the list, else the list's own.
     // The module whose list they filter (`posts` for `posts.categories`), whose words name "all of them".
@@ -70,22 +57,23 @@ export function Categories(props: BlockProps): JSX.Element {
                     </Show>
                     <span class="u-menu-row-label">{t(`web.${module()}.all_categories`)}</span>
                 </a>
-                <For each={categories()}>
+                {/* Rows are kept by their category, so one whose count changed is the same link: a new one would cut its fill's crossfade short. */}
+                <For each={categories()} keyed={(c) => c.id}>
                     {(c) => (
                         <a
                             class="u-menu-row categories-item"
-                            href={href(c.id)}
-                            data-child={c.parent_id ? 'true' : undefined}
-                            aria-current={here() && active() === c.id ? 'page' : undefined}
+                            href={href(c().id)}
+                            data-child={c().parent_id ? 'true' : undefined}
+                            aria-current={here() && active() === c().id ? 'page' : undefined}
                         >
                             <Show when={hasIcons()}>
                                 <span class="u-menu-row-chip" aria-hidden="true">
-                                    <CardGlyph name={categoryGlyph(c.icon)} size={20} class="categories-icon" />
+                                    <CardGlyph name={categoryGlyph(c().icon)} size={20} class="categories-icon" />
                                 </span>
                             </Show>
-                            <span class="u-menu-row-label">{c.name}</span>
-                            <Show when={c.count && c.count > 0}>
-                                <span class="u-count">{c.count}</span>
+                            <span class="u-menu-row-label">{c().name}</span>
+                            <Show when={c().count > 0}>
+                                <span class="u-count">{`${c().count}${c().count_more ? '+' : ''}`}</span>
                             </Show>
                         </a>
                     )}

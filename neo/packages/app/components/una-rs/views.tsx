@@ -233,7 +233,7 @@ const ALL_OF: Record<string, string> = { discussions: 'All discussions', posts: 
  * A list's categories (`discussions.categories`, `posts.categories`): links to the page that holds
  * the list (`target`), each with its `?category=`. On that page they keep the order chosen there.
  */
-export function CategoriesView({ kind, data: categories, target }: { kind: string; data: { id: string; name: string; parent_id?: string | null }[]; target?: string | null }) {
+export function CategoriesView({ kind, data: categories, target }: { kind: string; data: { id: string; name: string; parent_id?: string | null; count: number; count_more: boolean }[]; target?: string | null }) {
     const { t } = useTranslation();
     const address = useListAddress();
     if (categories.length === 0) return null;
@@ -247,11 +247,13 @@ export function CategoriesView({ kind, data: categories, target }: { kind: strin
         const query = search.toString();
         return query ? `${base}?${query}` : base;
     };
-    const rows = [{ id: '', name: t(ALL_OF[module] ?? 'All discussions'), parent_id: null as string | null }, ...categories];
+    const rows = [{ id: '', name: t(ALL_OF[module] ?? 'All discussions'), parent_id: null as string | null, count: 0, count_more: false }, ...categories];
     const chosen = address.path === base ? (address.search.get('category') ?? '') : null;
     const label = (c: (typeof rows)[number]) => (
         <Text className={`text-sm ${c.id === chosen ? 'font-semibold text-foreground' : 'text-foreground'}`} style={{ paddingLeft: c.parent_id ? 16 : 0 }}>
             {c.name}
+            {/* How many it holds, a plus when there are more. */}
+            {c.count > 0 && <Text className="text-xs text-muted-foreground">{`  ${c.count}${c.count_more ? '+' : ''}`}</Text>}
         </Text>
     );
     const rowClass = 'rounded-lg px-2 py-1.5 web:hover:bg-button-hover';

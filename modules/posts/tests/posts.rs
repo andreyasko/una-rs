@@ -770,3 +770,42 @@ async fn lists_are_searched_by_words(pool: PgPool) {
     let short = app.get("/api/v1/posts?q=h", &bob.auth).await;
     assert_eq!(short.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn categories_count_the_posts_the_viewer_may_see(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name, position)
+         VALUES (1, 'news', 'News', 1), (2, 'guides', 'Guides', 2)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (audience, status) in [
+        ("public", "published"),
+        ("members", "published"),
+        ("private", "published"),
+        ("public", "draft"),
+    ] {
+        post(
+            &app,
+            &ana,
+            json!({ "title": "x", "body_html": "<p>x</p>", "category_id": "1", "audience": audience, "status": status }),
+        )
+        .await;
+    }
+    let bob = app.member("bob").await;
+    for (who, news) in [(&ana.auth, 3), (&bob.auth, 2), (&Auth::None, 1)] {
+        let all = app.get("/api/v1/posts/categories", who).await.body;
+        assert_eq!(
+            all,
+            json!([
+                { "id": "1", "slug": "news", "name": "News", "count": news, "count_more": false },
+                { "id": "2", "slug": "guides", "name": "Guides", "count": 0, "count_more": false },
+            ])
+        );
+        let listed = app.get("/api/v1/posts?category=1", who).await.body;
+        assert_eq!(listed["items"].as_array().unwrap().len(), news);
+    }
+}

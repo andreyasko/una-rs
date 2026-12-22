@@ -14,6 +14,7 @@ use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_social::categories::{self, Counted};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -43,6 +44,23 @@ pub struct Category {
     pub visible_to: Option<Vec<String>>,
     pub position: i32,
 }
+
+/// A category as the list of them gives it, with how much is in it.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ListedDiscussionCategory)]
+pub struct Listed {
+    #[serde(flatten)]
+    category: Category,
+    #[serde(flatten)]
+    counted: Counted,
+}
+
+const TABLES: categories::Tables = categories::Tables {
+    kind: "discussion",
+    categories: "discussion_categories",
+    items: "discussions",
+    latest: "i.last_activity_at DESC, i.id DESC",
+};
 
 /// Every category, loaded whole: sites have tens of them, not thousands.
 pub(crate) struct Tree(Vec<Category>);
@@ -157,23 +175,30 @@ async fn apply_limits(conn: &mut PgConnection, tree: &Tree, root: Id) -> Result<
     Ok(())
 }
 
-/// Categories the viewer may see, in display order. Build the tree from
-/// `parent_id`.
-#[utoipa::path(get, path = "/discussions/categories", tag = "discussions", operation_id = "listDiscussionCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<Category>)))]
+/// Categories the viewer may see, in display order, with how many discussions
+/// they would find in each. Build the tree from `parent_id`.
+#[utoipa::path(get, path = "/discussions/categories", tag = "discussions", operation_id = "listDiscussionCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<Listed>)))]
 async fn list_categories(
     State(state): State<AppState>,
     viewer: MaybeViewer,
-) -> ApiResult<Json<Vec<Category>>> {
+) -> ApiResult<Json<Vec<Listed>>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    let mut conn = state.db().ro().acquire().await?;
-    let tree = Tree::load(&mut conn).await?;
-    let visible = tree
-        .0
-        .iter()
-        .filter(|c| tree.visible(c.id, &ctx))
-        .cloned()
-        .collect();
-    Ok(Json(visible))
+    let tree = {
+        let mut conn = state.db().ro().acquire().await?;
+        Tree::load(&mut conn).await?
+    };
+    let counts = categories::counts(&state, &ctx, TABLES).await?;
+    let listed = |category: &Category| Listed {
+        // As the list does: a category shows its subcategories' discussions.
+        counted: Counted::sum(
+            tree.subtree(category.id)
+                .iter()
+                .filter_map(|id| counts.get(id).copied()),
+        ),
+        category: category.clone(),
+    };
+    let visible = tree.0.iter().filter(|c| tree.visible(c.id, &ctx));
+    Ok(Json(visible.map(listed).collect()))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

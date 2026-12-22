@@ -87,6 +87,7 @@ impl Module for DiscussionsModule {
         r.requires::<una_acl::Acl>();
         r.requires::<una_content::Cards>();
         r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::RowActions>();
         r.requires::<una_identity::export::ExportSources>();
         r.requires::<una_social::CommentRegistry>();
         r.requires::<una_social::ModerationRegistry>();

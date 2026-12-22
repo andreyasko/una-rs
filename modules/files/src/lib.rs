@@ -213,6 +213,7 @@ fn install(state: &AppState, family: Family) {
 fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6]) {
     r.requires::<una_acl::Acl>();
     r.requires::<una_content::Cards>();
+    r.requires::<una_identity::RowActions>();
     r.requires::<una_social::ModerationRegistry>();
     let [create, edit_any, delete_any, list, view, new] = description;
     let p = family.permissions();

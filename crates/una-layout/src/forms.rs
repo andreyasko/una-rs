@@ -189,6 +189,19 @@ async fn list_forms(State(state): State<AppState>) -> ApiResult<Json<Vec<FormSum
     Ok(Json(forms))
 }
 
+/// Where a form's values come from: an item's form fills from the item; a
+/// form about the viewer's own account (`/me/email`) fills from its source
+/// without an id.
+fn filled_from(spec: &FormSpec, id: Option<&str>) -> Option<String> {
+    match (spec.source, id) {
+        (Some(source), Some(id)) => Some(source.replace("{id}", id)),
+        (Some(source), None) if !source.contains("{id}") && !spec.action.contains("{id}") => {
+            Some(source.to_owned())
+        }
+        _ => None,
+    }
+}
+
 #[utoipa::path(
     get, path = "/forms/{name}", tag = "layout", operation_id = "getForm", security((), ("session" = []), ("bearer" = [])), params(("name" = String, Path), FormQuery),
     responses((status = 200, body = Form), (status = 404, description = "No such form, or no such item to edit.", body = Problem, content_type = "application/problem+json")),
@@ -208,7 +221,8 @@ pub(crate) async fn get_form(
         .permission
         .is_none_or(|permission| acl.allows(&viewer.roles(), permission));
     let mut action = format!("/api/v1{}", spec.action);
-    let (mut values, mut edited) = (None, None);
+    let mut values = None;
+    let mut edited = None;
     let id = query
         .id
         .filter(|_| action.contains("{id}"))
@@ -216,16 +230,7 @@ pub(crate) async fn get_form(
     if let Some(id) = &id {
         action = action.replace("{id}", id);
     }
-    // An item's form fills from the item; a form about the viewer's own
-    // account (`/me/email`) fills from its source without an id.
-    let source = match (spec.source, &id) {
-        (Some(source), Some(id)) => Some(source.replace("{id}", id)),
-        (Some(source), None) if !source.contains("{id}") && !spec.action.contains("{id}") => {
-            Some(source.to_owned())
-        }
-        _ => None,
-    };
-    if let Some(source) = source {
+    if let Some(source) = filled_from(spec, id.as_deref()) {
         let path = format!("/api/v1{source}");
         let (status, item) = crate::resolve::get(&state, &api, &viewer, &path).await?;
         match status {

@@ -1052,7 +1052,8 @@ export async function transitionChecks(ctx) {
             const resting = await sizes();
             await js(`(document.documentElement.dataset.density = 'compact', 1)`);
             await sleep(500);
-            const dense = await sizes();
+            // Compact is for a mouse alone: without a fine pointer (a CI machine's browser) the sizes stay.
+            const dense = { ...(await sizes()), fine: await js(`matchMedia('(pointer: fine)').matches`) };
             await js(`(delete document.documentElement.dataset.density, 1)`);
             await wheel(500);
             await sleep(500);
@@ -1060,7 +1061,7 @@ export async function transitionChecks(ctx) {
             check(
                 S,
                 "the search field is as tall as the header's buttons, at rest, in compact density and scrolled, and opening it leaves the header as tall",
-                resting.field === resting.sm && resting.primary === resting.sm && resting.head === without && dense.field === dense.sm && dense.sm < resting.sm && scrolled.compact && scrolled.field === scrolled.xs && scrolled.primary === scrolled.xs && scrolled.focused,
+                resting.field === resting.sm && resting.primary === resting.sm && resting.head === without && dense.field === dense.sm && dense.primary === dense.sm && (dense.fine ? dense.sm < resting.sm : dense.sm === resting.sm) && scrolled.compact && scrolled.field === scrolled.xs && scrolled.primary === scrolled.xs && scrolled.focused,
                 { without, resting, dense, scrolled },
             );
             // A section whose submenu is off, but for a link to another site: the page stays while its list is searched,

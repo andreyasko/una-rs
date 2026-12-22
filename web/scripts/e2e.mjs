@@ -397,6 +397,9 @@ const chrome = spawn(
     chromeBinary(),
     [
         '--headless=new',
+        // A desktop's mouse, which the checks drive: on a CI machine with none, headless Chrome says nothing can hover
+        // (`hover: none`), and hover styles and the highlight that follows the pointer never show.
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${profileDir}`,
         '--no-first-run',

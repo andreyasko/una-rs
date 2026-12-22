@@ -102,7 +102,11 @@ pub async fn counts(
     // a site with dozens it would compile the query first, which takes longer
     // than running it.
     let mut tx = state.db().ro().begin().await?;
-    sqlx::query("SET LOCAL jit = off").execute(&mut *tx).await?;
+    // Not prepared: Postgres counts a prepared SET once for each connection,
+    // so how many statements a page costs would depend on which it got.
+    sqlx::raw_sql("SET LOCAL jit = off")
+        .execute(&mut *tx)
+        .await?;
     let rows: Vec<(i64, i64, bool)> = sql.build_query_as().fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows

@@ -15,7 +15,8 @@
 {%- endif -%}
 {{ caller() }}
 {%- if renderer in ["post_list", "album_list", "event_list", "media_list", "discussion_list", "profiles"] and block.data and block.data.items is defined and block.data.items|length == 0 -%}
-<p class="block-empty muted" data-ui="block-empty">{{ t("web.block.empty") }}</p>
+{%- set roomy = renderer != "profiles" and not block.compact and not (d and d.view == "row") -%}
+{% if roomy %}<div class="list-empty" data-ui="list-empty">{% endif %}<p class="block-empty muted" data-ui="block-empty">{{ t("web.block.empty") }}</p>{% if roomy %}</div>{% endif -%}
 {%- endif %}
 </section>
 {%- endmacro %}
@@ -113,16 +114,24 @@
 {% macro view_tools() -%}
 <div class="list-views-tools" data-ui="list-views-tools"><button type="button" class="button small ghost icon list-views-menu" aria-label="{{ t("web.lists.filter") }}" title="{{ t("web.lists.filter") }}" data-ui="list-filter-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M7 12h10M10 18h4"/></svg></button><button type="button" class="button small ghost icon list-views-menu" aria-label="{{ t("web.lists.display") }}" title="{{ t("web.lists.display") }}" data-ui="list-display-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button></div>
 {%- endmacro %}
-{# The order chips a list's page offers when its address sets the list's order (`block.address`), as
-   web/src/lists/controls.tsx draws them: the orders of the list's kind, the first its own. #}
-{% macro order_bar(block) -%}
-{%- if block.kind in ["discussions.list"] and block.address -%}
-{%- if not block.hosted %}<div class="list-views-bar" data-ui="list-views-bar">{{ view_tools() }}</div>{% endif -%}
-{%- else -%}
-{%- set orders = {"posts.list": ["recent", "top", "popular", "updated"], "photos.list": ["recent", "top", "popular"], "videos.list": ["recent", "top", "popular"], "albums.list": ["recent", "updated", "top", "popular"], "files.list": ["recent", "updated", "top", "popular"]}[block.kind] -%}
-{%- if orders and block.address and "sort" in block.address -%}
-{%- set sort = query_value(block.endpoint, "sort") or orders[0] -%}{%- set category = query_value(block.endpoint, "category") -%}
-<nav class="list-order" aria-label="{{ t("web.lists.order") }}" data-ui="list-order">{% for s in orders %}<a class="button chip mini" href="?sort={{ s }}{% if category %}&amp;category={{ category }}{% endif %}" replace noscroll{% if s == sort %} aria-current="true"{% endif %}>{{ t("web.lists.sort." ~ s) }}</a>{% endfor %}</nav>
-{%- endif -%}
-{%- endif -%}
+{#- A list's own views bar (web/src/lists/bar.tsx), where the page's header doesn't show it. A block has an `address`
+    only on a page whose address changes its list; the kinds with views are web/src/lists/views.tsx's FACETS. -#}
+{% macro views_bar(block) -%}
+{%- if block.kind in ["discussions.list", "posts.list", "photos.list", "videos.list", "files.list", "albums.list"] and block.address and not block.hosted and not block.compact %}<div class="list-views-bar" data-ui="list-views-bar">{{ view_tools() }}</div>{% endif -%}
+{%- endmacro %}
+
+{#- A content list's card (web/src/lists/card-list.tsx): `badge` lies over its picture's corner, `meta` above its title,
+    and `end` ends its foot. -#}
+{% macro card(x, kind, class, hx, picture, icon, text, at="", badge="", meta="", end="") -%}
+{%- set href = item_href(kind, x.id) -%}{%- set src = media_src(picture, "medium") if picture else "" -%}
+<article class="item {{ class }} u-card content-card" data-id="{{ x.id }}" data-kind="{{ kind }}">
+<a class="content-card-media u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if src %}<img src="{{ src }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ glyph(icon, 24) }}</span>{% endif %}{{ badge }}</a>
+<div class="content-card-body">{{ meta }}<{{ hx }} class="content-card-title"><a href="{{ href }}">{{ x.title }}</a></{{ hx }}>{% if text %}<p class="content-card-excerpt">{{ text }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if x.author %}{{ card_avatar(x.author) }}<a class="author" href="{{ profile_href(x.author) }}">{{ x.author.display_name }}</a>{% endif %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{{ end }}</div>
+</article>
+{%- endmacro %}
+
+{#- An item's comments on its card: their count, always, and the way to them. -#}
+{% macro card_comments(kind, x) -%}
+<a class="button bordered mini pill" data-ui="card-comments" href="{{ item_href(kind, x.id) }}#comments">{{ glyph("msg", 16) }}<span class="visually-hidden">{{ t("web.thread.title") }} </span><span class="num">{{ x.stats.comments if x.stats else 0 }}</span></a>
 {%- endmacro %}

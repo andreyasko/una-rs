@@ -360,6 +360,9 @@ test('a newer copy of a page is put in place when only its feeds, its item or it
     const first = at({ id: '41', counts: 1 }, { items: [] }, { a: 1 });
     assert.equal(views.shape(first), views.shape(at({ id: '41', counts: 2 }, { items: [{ id: 'c' }] }, { a: 1 })), 'its item and comments: in place');
     assert.notEqual(views.shape(first), views.shape(at({ id: '41' }, { items: [] }, { a: 2 })), 'another block’s answer: drawn anew');
+    // Every reply changes who replied: drawn anew for it, the page would take a reply being written with it.
+    const talk = (people) => pageOf('/discussions/{id}', '41', [block('discussions.view', { id: '41' }), block('discussions.participants', people)]);
+    assert.equal(views.shape(talk([])), views.shape(talk([{ replies: 1 }])), 'who replied: in place');
     const failed = at({ id: '41' }, { items: [] }, { a: 1 });
     failed.cells[0].blocks[0] = block('posts.view', null, { error: { status: 404 } });
     assert.notEqual(views.shape(first), views.shape(failed), 'an item that fails now: drawn anew');

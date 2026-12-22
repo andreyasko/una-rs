@@ -240,9 +240,9 @@ export async function storeChecks(t) {
     // ---------- Back draws at once from what is kept, with no request, the transition once ----------
     for (const [what, n] of Object.entries(numbers)) {
         // At once: with no request, in the one transition Back starts; as the transitions' check allows, a plain swap
-        // only when the page drew later than READY_MS (150 ms), which CI's slower Linux runner's first Back can.
+        // only when the page drew later than READY_MS (300 ms), which CI's slower Linux runner's first Back can.
         const once = n.transitions.length === 1 && n.transitions[0].ready === 'ok' && n.transitions[0].types.includes('back');
-        const swapped = n.transitions.length === 0 && n.ms > 150;
+        const swapped = n.transitions.length === 0 && n.ms > 300;
         check(s, `Back to the ${what} makes no request and draws at once, its view transition running once`, n.there && n.requests === 0 && n.ms >= 0 && n.ms < 1000 && (once || swapped), n);
     }
     for (const [what, n] of Object.entries(reloaded)) {

@@ -264,7 +264,8 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
         ),
     };
     r.block(
-        BlockSpec::new::<ListBlock>(list_kind, list, list_path, true).address_params(&["sort"]),
+        BlockSpec::new::<ListBlock>(list_kind, list, list_path, true)
+            .address_params(&["sort", "featured", "period"]),
     );
     r.block(BlockSpec::new::<ItemParams>(view_kind, view, view_path, false).item_of(list_kind));
     match family {

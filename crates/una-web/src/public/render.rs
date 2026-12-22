@@ -37,7 +37,9 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("identity.people", "profiles"),
     ("groups.view", "group"),
     ("groups.list", "profiles"),
+    ("albums.view", "album"),
     ("albums.list", "album_list"),
+    ("events.view", "event"),
     ("events.list", "event_list"),
     ("timeline.public", "feed"),
     ("timeline.hot", "feed"),
@@ -68,6 +70,8 @@ pub(crate) const SUBJECTS: &[&str] = &[
     "group",
     "activity",
     "media",
+    "album",
+    "event",
 ];
 
 /// Renderers that draw the page's own `<h1>` (the thing it is about, or the
@@ -81,6 +85,8 @@ pub(crate) const OWN_HEADING: &[&str] = &[
     "profile",
     "group",
     "media",
+    "album",
+    "event",
 ];
 
 /// Every template, by name: the blocks' and what they share.
@@ -97,6 +103,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "activity",
         include_str!("../../templates/blocks/activity.html"),
     ),
+    ("album", include_str!("../../templates/blocks/album.html")),
     (
         "album_list",
         include_str!("../../templates/blocks/album_list.html"),
@@ -117,6 +124,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "discussion_list",
         include_str!("../../templates/blocks/discussion_list.html"),
     ),
+    ("event", include_str!("../../templates/blocks/event.html")),
     (
         "event_list",
         include_str!("../../templates/blocks/event_list.html"),
@@ -270,7 +278,7 @@ pub(crate) struct BlockView<'a> {
     /// The path its data came from, with the query that chose it.
     pub(crate) endpoint: Option<&'a str>,
     /// The params the page's address sets on it (the resolved block's
-    /// `address`): `sort` puts the order chips over a list.
+    /// `address`): what the list's Filter and Display offer.
     pub(crate) address: &'a Value,
     /// In a side column, where a list draws its narrow rows (as the app's
     /// `compact`, web/src/pages/resolved.tsx).
@@ -332,10 +340,8 @@ impl Renderer {
         env.add_function("media_src", |m: JValue, size: &str| media_src(&m, size));
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
-        env.add_function("query_value", |url: JValue, name: &str| {
-            query_value(&text(&url), name)
-        });
         env.add_filter("day", |at: JValue| day(&text(&at)));
+        env.add_filter("moment", |at: JValue| moment(&text(&at)));
         env.add_filter("duration", |ms: JValue| duration(&ms));
         env.add_filter("initial", |name: JValue| initial(&text(&name)));
         Ok(Self { env, translate })
@@ -438,16 +444,6 @@ fn notice(n: &JValue, words: &(dyn Fn(&str) -> Option<String> + Send + Sync)) ->
         html = html.replace(&format!("{{{}}}", escape(&attr(&link, "name"))), &anchor);
     }
     html
-}
-
-/// The first value of `name` in `url`'s query string, as the app's
-/// `URLSearchParams` reads it; empty when it has none.
-fn query_value(url: &str, name: &str) -> String {
-    let query = url.split_once('?').map_or("", |(_, query)| query);
-    form_urlencoded::parse(query.as_bytes())
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.into_owned())
-        .unwrap_or_default()
 }
 
 fn text(value: &JValue) -> String {
@@ -554,6 +550,16 @@ fn number(n: &JValue) -> Option<String> {
 /// The day of a timestamp (`2026-11-21T10:20:30Z` → `2026-11-21`).
 pub(crate) fn day(at: &str) -> String {
     at.get(..10).unwrap_or(at).to_owned()
+}
+
+/// The day and time of a timestamp, naming the zone it is written in
+/// (`2026-12-15T18:00:00Z` → `2026-12-15 18:00 UTC`): the hour alone
+/// would read as the event's own.
+pub(crate) fn moment(at: &str) -> String {
+    match at.get(11..16) {
+        Some(time) => format!("{} {time} UTC", day(at)),
+        None => day(at),
+    }
 }
 
 /// Formats milliseconds as `m:ss` or `h:mm:ss` for video duration pills.

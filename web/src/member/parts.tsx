@@ -7,7 +7,7 @@
  * (`body_html`), which una-rs sanitized when it was saved. Everything else
  * is text. A link's address is followed only when it is http or https.
  */
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
 import { formatDuration, profileHref } from '../blocks/parts';
@@ -236,7 +236,10 @@ export function Links(props: { links: LinkPreview[] }): JSX.Element {
 export function Counts(props: { shown: Shown; commentsHref?: string | null }): JSX.Element {
     // Where the viewer has the action row (seams.tsx), its controls carry their own counts: only what it has no control for is said here.
     const bar = () => props.shown.may !== null;
-    const c = () => (bar() ? { reactions: 0, comments: 0, reposts: null, views: props.shown.counts.views } : props.shown.counts);
+    // The first view is the viewer's own, counted while they read (seen.ts): a line that wasn't there when the item came
+    // would push the actions down from under the pointer, so it waits for the next visit.
+    const viewed = createMemo<{ id: string; any: boolean }>((was) => (was?.id === props.shown.id ? was : { id: props.shown.id, any: (props.shown.counts.views ?? 0) > 0 }));
+    const c = () => (bar() ? { reactions: 0, comments: 0, reposts: null, views: viewed().any ? props.shown.counts.views : null } : props.shown.counts);
     const any = () => c().reactions > 0 || c().comments > 0 || (c().reposts ?? 0) > 0 || (c().views ?? 0) > 0;
     return (
         <Show when={any()}>

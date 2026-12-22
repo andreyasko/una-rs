@@ -7,17 +7,22 @@
  * - when a mouse or a pen rests on the button (`OPEN_MS`), and closes a
  *   moment after it leaves both (`CLOSE_MS`), so passing over opens nothing
  *   and the way from the button to the bar doesn't close it;
- * - on a long press of a finger (`HOLD_MS`), whose lift then does nothing;
- * - on ArrowDown or ArrowUp, with focus in it;
+ * - on a long press of a finger or a pen (`HOLD_MS`), whose lift then does
+ *   nothing;
+ * - on ArrowDown or ArrowUp, with focus in it, also when it is open already:
+ *   the mouse resting on the button neither takes focus back out nor closes
+ *   what the keyboard or a finger opened;
  * - by a button of its own that only a screen reader meets, for a touch
  *   screen's, whose gestures are none of these.
  *
- * The button is one element throughout, so a press always lands. The count
+ * Where the choice can't open (its code or the site's kinds didn't come), a
+ * finger and the keyboard are told why; the mouse, which asked for nothing,
+ * isn't. The button is one element throughout, so a press always lands. The count
  * is the group's other button, which opens who reacted.
  */
 import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { pressed as onPress } from '../app/chunks';
+import { failed, pressed as onPress } from '../app/chunks';
 import { has, t } from '../app/i18n';
 import { Icon } from '../frame/icon';
 
@@ -26,6 +31,8 @@ export const CLOSE_MS = 300;
 export const HOLD_MS = 500;
 /** How far a finger may move and still be holding. */
 const HOLD_SLACK = 10;
+/** How long after the finger that held is lifted its click may still come. */
+const LIFT_MS = 300;
 
 const GLYPHS: Record<string, string> = { like: '👍', love: '❤️', laugh: '😄', wow: '😮', sad: '😢', angry: '😠' };
 export const glyph = (kind: string) => (Object.hasOwn(GLYPHS, kind) ? GLYPHS[kind]! : '★');
@@ -37,8 +44,11 @@ export function ReactButton(props: {
     size: 'mini' | 'small';
     /** The site's kinds, its default first; null until they are known. */
     kinds: string[] | null;
+    /** Asks for the kinds, while they aren't known. */
+    ask?: () => Promise<string[]>;
     given: string | null;
     count: number;
+    /** A write is on its way: said, not drawn, as the button still takes a press. */
     busy?: boolean;
     /** Who reacted is open. */
     listing?: boolean;
@@ -48,29 +58,39 @@ export function ReactButton(props: {
     const [open, setOpen] = createSignal<'pointer' | 'touch' | 'keyboard' | null>(null);
     const [mod, setMod] = createSignal<Awaited<ReturnType<typeof picker.get>> | null>(null);
     const first = () => props.kinds?.[0] ?? 'like';
-    const choice = () => (props.kinds?.length ?? 0) > 1;
+    /** There are others to choose from, or may be: the kinds aren't known yet. */
+    const choice = () => (props.kinds ? props.kinds.length > 1 : !!props.ask);
     let button: HTMLButtonElement | undefined;
     let timer = 0;
     let held: { x: number; y: number } | null = null;
-    /** The finger that opened the choice is still down, or its click still to come. */
+    /** The finger that opened the choice is still down, or its click still to come. A lift that brings no click ends it too (`LIFT_MS`). */
     let lifting = false;
-    onCleanup(() => clearTimeout(timer));
+    let lift = 0;
+    onCleanup(() => {
+        clearTimeout(timer);
+        clearTimeout(lift);
+    });
 
-    const warm = () => void picker.get().catch(() => {});
+    const kinds = () => (props.kinds || !props.ask ? Promise.resolve(props.kinds ?? []) : props.ask());
+    const warm = () => {
+        void picker.get().catch(() => {});
+        void kinds().catch(() => {});
+    };
     const later = (ms: number, run: () => void) => {
         clearTimeout(timer);
         timer = window.setTimeout(run, ms);
     };
     const show = (by: 'pointer' | 'touch' | 'keyboard') => {
         if (!choice()) return;
-        void picker.get().then(
-            (m) => {
-                // A pointer that left while the code came opens nothing.
-                if (by === 'pointer' && !button?.matches(':hover')) return;
+        void Promise.all([picker.get(), kinds()]).then(
+            ([m, all]) => {
+                if (all.length < 2) return;
+                // A pointer that left while the code came opens nothing, nor does it take over what is open.
+                if (by === 'pointer' && (open() || !button?.matches(':hover'))) return;
                 setMod(() => m);
                 setOpen(by);
             },
-            () => {},
+            () => by !== 'pointer' && failed(),
         );
     };
     const close = () => {
@@ -81,6 +101,10 @@ export function ReactButton(props: {
     const drop = () => {
         if (held) clearTimeout(timer);
         held = null;
+    };
+    const landed = () => {
+        clearTimeout(lift);
+        lifting = false;
     };
 
     return (
@@ -94,7 +118,7 @@ export function ReactButton(props: {
                     data-kind={props.given ?? ''}
                     aria-label={kindName(props.given ?? first())}
                     aria-pressed={props.given !== null ? 'true' : 'false'}
-                    aria-disabled={props.busy ? 'true' : undefined}
+                    aria-busy={props.busy ? 'true' : undefined}
                     onPointerEnter={(e) => {
                         warm();
                         if (hovers(e)) later(OPEN_MS, () => show('pointer'));
@@ -103,8 +127,8 @@ export function ReactButton(props: {
                         if (hovers(e)) later(CLOSE_MS, () => open() === 'pointer' && close());
                     }}
                     onPointerDown={(e) => {
-                        lifting = false;
-                        if (hovers(e)) return;
+                        landed();
+                        if (e.pointerType === 'mouse') return;
                         warm();
                         held = { x: e.clientX, y: e.clientY };
                         later(HOLD_MS, () => {
@@ -114,8 +138,14 @@ export function ReactButton(props: {
                         });
                     }}
                     onPointerMove={(e) => held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLACK && drop()}
-                    onPointerUp={drop}
-                    onPointerCancel={drop}
+                    onPointerUp={() => {
+                        drop();
+                        if (lifting) lift = window.setTimeout(landed, LIFT_MS);
+                    }}
+                    onPointerCancel={() => {
+                        drop();
+                        landed();
+                    }}
                     onContextMenu={(e) => (held || lifting) && e.preventDefault()}
                     onFocus={warm}
                     onKeyDown={(e) => {
@@ -124,7 +154,7 @@ export function ReactButton(props: {
                         show('keyboard');
                     }}
                     onClick={() => {
-                        if (lifting) return void (lifting = false);
+                        if (lifting) return landed();
                         close();
                         props.onReact(props.given === null ? first() : null);
                     }}

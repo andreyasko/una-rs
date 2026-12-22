@@ -71,8 +71,8 @@ pub struct BlockSpec {
     /// The list this block filters, when it is one's facet.
     pub facet: Option<Facet>,
     /// The params the page's address may set when the block lets it
-    /// (`url_overrides`): its view options, such as `sort` and `category`,
-    /// never what makes a tab the tab it is (`featured`, `when`).
+    /// (`url_overrides`): its view options, such as `sort`, `category` and
+    /// `featured`, never what makes a list another list (`when`).
     pub address: &'static [&'static str],
     /// The list a view block's item is one of (`posts.list` for
     /// `posts.view`): an item's page leads back to where that list lives.

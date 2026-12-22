@@ -102,7 +102,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- The build's chunks, by source ----------
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../dist/.vite/manifest.json', import.meta.url)), 'utf8'));
-const chunkOf = (src) => manifest[src]?.file?.split('/').pop();
+/** The file of a source's chunk; one that several chunks share is in the manifest under its name, not its source. */
+const chunkOf = (src) => (manifest[src] ?? Object.values(manifest).find((c) => c.name === src.split('/').pop().replace(/\.tsx?$/, '') && !c.src))?.file?.split('/').pop();
 const STUDIO_CHUNK = chunkOf('src/studio/studio.tsx');
 /** The sync worker's script, if scripts/build-sync-core.sh put one in this build (docs/web-offline.md). */
 const SYNC_WORKER = (() => {

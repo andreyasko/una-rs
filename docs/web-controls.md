@@ -154,10 +154,19 @@ The bar under an item, in a feed and on its page, and under a comment
   reaction or takes the viewer's back. The others are over the page
   (`ui/reaction-picker.tsx`), so the bar never moves: a mouse resting on the
   button for 500 ms opens them, and they close 300 ms after it leaves both; a
-  finger held for 500 ms opens them; ArrowDown or ArrowUp opens them with
-  focus on the one given, arrows move, Escape returns to the button; a screen
-  reader on a touch screen has "Choose a reaction" beside it. These are NEO's
-  timings; UNA waits 800 ms and closes after 1000.
+  finger or a pen held for 500 ms opens them; ArrowDown or ArrowUp opens them,
+  or enters them if they are open, with focus on the one given, arrows move,
+  Escape returns to the button; a screen reader on a touch screen has "Choose
+  a reaction" beside it. What a finger or the keyboard opened, a mouse passing
+  over doesn't close; what a mouse opened never takes focus or gives it. These
+  are NEO's timings; UNA waits 800 ms and closes after 1000.
+- **On** (a reaction or a vote given): the segment takes the soft fill and the
+  pill's own edge the accent, all round (the danger colour for a vote down); a
+  segment inside a group has no edge of its own.
+- **While a write is on its way** the actions say `aria-busy` and look as they
+  did: a press then shows at once and waits for its turn. `aria-disabled`, half
+  opaque, is for what can't be pressed, with why in its `title`: votes, reposts
+  and saves offline, and votes for one who may not react.
 - `/ui/overlays` shows React and the votes, standard and compact.
 
 ## Tabs and segmented controls

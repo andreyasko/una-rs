@@ -3,11 +3,12 @@
  * a row opens it. Copy link, then what una-rs offers the viewer on the row (`actions`, the kind's row menu Studio
  * edits: `discussion_row`, `post_row`, `media_row`, `album_row`, `event_row`), Delete last and apart. A write is one
  * of the row's routes (logic.ts, `step`); after it the row is read again, so what it shows and its menu say where it
- * stands, and it crossfades into that in its place (docs/web-transitions.md, "A row's menu"), focus back on its title.
- * Edit opens the item's edit page; Delete and Report ask first, in the bar's dialogs. A row deleted leaves every list
- * (social/bus.ts) and stays gone on Back (lists/controls.tsx, `patch`).
+ * stands, and it crossfades into that in its place (docs/web-transitions.md, "A row's menu"), focus on its title.
+ * Edit opens the item's edit page; Delete and Report ask first, in the bar's dialogs. What a write changed shows in
+ * every list the tab holds, and a row deleted leaves them all, on Back too (lists/kept.ts).
  *
- * The lists load it once the page is idle (lists/row-menu.tsx), so a guest's first view carries none of it.
+ * A member's page loads it with its lists, others once they are idle (lists/row-menu.tsx), so a guest's first view
+ * carries none of it.
  */
 import { createSignal, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -67,7 +68,6 @@ export type ContentRowsMenuProps<T extends ContentRow> = {
     row: (id: string) => T | undefined;
     /** The row as una-rs reads it after a write. */
     onChanged: (row: T) => void;
-    onRemoved: (id: string) => void;
 };
 
 /** The rows' menu (see above). */
@@ -100,8 +100,8 @@ export function ContentRowsMenu<T extends ContentRow>(props: ContentRowsMenuProp
             await send(s.method, s.path, s.body);
             notify({ title: t('web.rows.done', { name: props.row(p.id)?.title ?? '' }), kind: 'success' });
             const row = await get<T>(itemUrl(props.kind(p.id), p.id));
-            // The row as it now stands crossfades over the one it was (docs/web-transitions.md, "A row's menu"), and
-            // is drawn anew, so focus goes back to it: the menu would return it to a row that has gone.
+            // The row as it now stands crossfades over the one it was (docs/web-transitions.md, "A row's menu"), and its
+            // title takes focus: the row the menu opened on can't.
             const named = { old: () => tag(rowOf(p.id), 'row'), new: () => tag(rowOf(p.id), 'row') };
             await swap(() => props.onChanged(row), 'same', named).catch(() => {});
             rowLink(p.id)?.focus();
@@ -123,11 +123,8 @@ export function ContentRowsMenu<T extends ContentRow>(props: ContentRowsMenuProp
                             opener={rowLink(q().id)}
                             removedFocus={() => rowLink(q().id, true)}
                             onClosed={() => setAsking(null)}
-                            onRemoved={() => {
-                                // Every list and the item's page learn of it, as from the item's own Delete.
-                                tell({ type: 'deleted', item: q().id });
-                                props.onRemoved(q().id);
-                            }}
+                            // Every list, this one too, and the item's page learn of it, as from the item's own Delete.
+                            onRemoved={() => tell({ type: 'deleted', item: q().id })}
                         />
                     </Loading>
                 )}

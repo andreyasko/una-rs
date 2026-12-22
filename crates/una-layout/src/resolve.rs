@@ -93,7 +93,7 @@ pub struct ResolvedBlock {
     /// on when that shows the list, the list's own page when not.
     pub target: Option<String>,
     /// The params the page's address sets on this block (`sort`,
-    /// `category`): what a client may offer as order chips or a facet.
+    /// `category`): what a client may offer to filter and order it by, or a facet.
     /// Empty when the block keeps its own (`url_overrides` off), and never
     /// one the page's path already gives it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -953,7 +953,7 @@ fn with_query(
             if value.is_empty() {
                 tried.remove(name);
             } else {
-                tried.insert(name.clone(), Value::String(value.clone()));
+                tried.insert(name.clone(), typed(&schema, name, value));
             }
             tried
         } else {
@@ -965,6 +965,21 @@ fn with_query(
         }
     }
     params
+}
+
+/// A param's value as an address writes it: always a word there, and the
+/// flag it is where the kind's `schema` wants one.
+pub(crate) fn typed(schema: &Value, name: &str, value: &str) -> Value {
+    let types = &schema["properties"][name]["type"];
+    let flag = types == "boolean"
+        || types
+            .as_array()
+            .is_some_and(|types| types.iter().any(|t| t == "boolean"));
+    match value {
+        "true" if flag => Value::Bool(true),
+        "false" if flag => Value::Bool(false),
+        _ => Value::String(value.to_owned()),
+    }
 }
 
 /// A block's parameters with values from the page's path.

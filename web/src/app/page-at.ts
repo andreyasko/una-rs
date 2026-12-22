@@ -2,10 +2,11 @@
 const TRACKING = ['fbclid', 'gclid', 'yclid', 'mc_cid', 'mc_eid', 'ref'];
 /**
  * Query values the app reads itself, which no block takes: a list's search box (`?q=`, the groups list's, which asks
- * its own endpoint) and the item open beside a list (`?pane=`, desktop/pane.tsx). Sent, each change would ask for the
- * same page again.
+ * its own endpoint), the item open beside a list (`?pane=`, desktop/pane.tsx) and which of the member's saved views the
+ * list is (`?v=`, lists/views.tsx; what the view shows is in the rest of the query). Sent, each change would ask for
+ * the same page again.
  */
-const OWN = ['q', 'pane'];
+const OWN = ['q', 'pane', 'v'];
 
 /**
  * The address `/layout/resolve` is asked for: the path with its query's values, which go to the blocks that take

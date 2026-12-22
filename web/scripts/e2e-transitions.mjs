@@ -25,6 +25,8 @@
 // It prints how long a click takes to draw the next view (click to the first frame that shows it, and to the end of
 // the animation), with and without transitions, as load/results.md records.
 
+import { listFlow } from './e2e-flow.mjs';
+
 /** The recorder (see above), as a script for Page.addScriptToEvaluateOnNewDocument. */
 const RECORDER = `window.__vts = []; (() => {
     // What a click (or a call) is waited on for: the first frame where __want is drawn, from __t0.
@@ -105,7 +107,7 @@ async function midShot(send, name, ms = 90) {
 }
 
 /** How long after a navigation a page drawn late still has its transition (app/transition.ts). */
-const READY_MS = 150;
+const READY_MS = 300;
 
 const median = (xs) => {
     const s = xs.filter((x) => typeof x === 'number').sort((a, b) => a - b);
@@ -128,9 +130,10 @@ export async function transitionChecks(ctx) {
 
     const { result: installed } = await send('Page.addScriptToEvaluateOnNewDocument', { source: RECORDER });
     const records = () => js(`window.__vts`);
+    /** Opens `path` and waits for `sel`, a CSS selector or an expression. */
     const ready = async (path, sel) => {
         await go(path);
-        await until(sel, 10000);
+        await until(/document\./.test(sel) ? sel : `document.querySelector(${JSON.stringify(sel)})`, 10000);
         // The transitions' chunk comes once the page is up (app/router.tsx).
         await until(`performance.getEntriesByType('resource').some((r) => r.name.endsWith('/${transitionChunk}'))`, 5000);
         await sleep(300);
@@ -953,13 +956,15 @@ export async function transitionChecks(ctx) {
         await clickOn('[data-ui="list-filter"] [data-ui="list-views-save"]');
         await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
         await send('Input.insertText', { text: 'Top this year' });
-        await js(`window.__vts.length = 0`);
+        await js(`window.__vts.length = 0; performance.clearResourceTimings()`);
         await key('Enter');
         const mine = `[data-ui="page-tab"][data-saved-view]`;
         const saved = await until(`(() => { const t = document.querySelector('${mine}'); return t && t.textContent === 'Top this year' && t.getAttribute('aria-current') === 'page' && location.pathname === '/discussions/popular' && new URLSearchParams(location.search).get('period') === 'year' && new URLSearchParams(location.search).get('v') === t.dataset.savedView && !document.querySelector('[data-ui="list-views-foot"]') && !document.querySelector('[data-ui="page-tab"]:not([data-saved-view])[aria-current]') ? t.dataset.savedView : null; })()`, 8000);
         await sleep(450);
         const savedVts = await records();
-        check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown and no transition', !!saved && savedVts.length === 0, { saved, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
+        // Which saved view the list is (`?v=`) is the app's own to know: the page isn't asked for again for it.
+        const asked = await js(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/layout/resolve')).length`);
+        check(S, 'Save view makes the list a tab of the section, current, at its own address, with no change shown, no transition and no page asked for', !!saved && savedVts.length === 0 && asked === 0, { saved, asked, at: await js('location.pathname + location.search'), vts: savedVts.map((v) => v.vt) });
         // On Popular, the page it opens on: the address changes, the page doesn't.
         await ready('/discussions/popular', mine);
         // Its menu is the menus' code, loaded once the page is idle; until then the tab is a link alone.
@@ -1069,6 +1074,8 @@ export async function transitionChecks(ctx) {
             const goneForGuests = !(await guestHtml()).includes(`href="${path}"`);
             check(S, 'its menu takes the tab away for everyone, focus on Filter, gone from the guests’ HTML, and its address still opens', !!removed && still === 200 && goneForGuests, { removed, still, goneForGuests });
         }
+
+        await listFlow(ctx, { ready, records, one, has, unique });
 
         // ---------- An item's Back (docs/list-navigation.md): past its own #fragment moves, to the list as it was ----------
         const talk = await api('POST', '/discussions', { title: 'A discussion to go back from', body_html: '<p>Its body.</p>' }, me.token);

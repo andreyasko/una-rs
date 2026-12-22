@@ -3,6 +3,8 @@
  * place that names una-rs's routes for them. Every write goes through
  * `send` (app/send.ts): an Idempotency-Key made once for the press, the CSRF
  * token, and the retries, so a write whose answer was lost isn't made twice.
+ * A reaction and a new comment may wait for the network, so they go through
+ * the outbox where they are made (`queue`: actions.tsx, thread.tsx).
  */
 import { get, type Schemas } from '../app/api';
 import { send } from '../app/send';
@@ -49,8 +51,6 @@ export function reactionKinds(): Promise<string[]> {
 
 export const summary = (content: string) => get<Summary>(`/content/${id(content)}/social`);
 
-export const setReaction = (content: string, kind: string | null) =>
-    kind === null ? send('DELETE', `/content/${id(content)}/reaction`) : send('PUT', `/content/${id(content)}/reaction`, { kind });
 export const setVote = (content: string, value: number | null) =>
     value === null ? send('DELETE', `/content/${id(content)}/vote`) : send('PUT', `/content/${id(content)}/vote`, { value });
 export const setFavorite = (content: string, on: boolean) => send(on ? 'PUT' : 'DELETE', `/content/${id(content)}/favorite`);
@@ -72,7 +72,6 @@ export const editFeedPost = (item: string, body_html: string) => send<Activity>(
 
 export const comments = (target: string, cursor: string | null) => get<CommentPage>(`/content/${id(target)}/comments${cursor ? `?cursor=${id(cursor)}` : ''}`);
 export const replies = (comment: string, cursor: string | null) => get<CommentPage>(`/comments/${id(comment)}/replies${cursor ? `?cursor=${id(cursor)}` : ''}`);
-export const createComment = (target: string, body: string, parent: string | null) => send<Comment>('POST', `/content/${id(target)}/comments`, { body, parent_id: parent });
 export const editComment = (comment: string, body: string) => send<Comment>('PATCH', `/comments/${id(comment)}`, { body });
 export const deleteComment = (comment: string) => send('DELETE', `/comments/${id(comment)}`);
 

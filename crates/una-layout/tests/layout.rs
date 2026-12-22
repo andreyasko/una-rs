@@ -3848,12 +3848,23 @@ async fn the_address_changes_a_tabs_list_but_never_its_path(pool: PgPool) {
     );
     let period = resolve(&app, &Auth::None, "/discussions/popular%3Fperiod%3Dyear").await;
     assert!(list(&period).contains("period=year"), "{}", list(&period));
-    // What the kind doesn't let the address set stays the tab's: Featured
-    // posts stay featured.
-    let featured = resolve(&app, &Auth::None, "/posts/featured%3Ffeatured%3D").await;
-    assert_eq!(featured.status, StatusCode::OK, "{}", featured.body);
-    let featured = endpoint(&featured.body, "posts.list");
-    assert!(featured.contains("featured=true"), "{featured}");
+    // A flag is a word in the address: Featured posts with Show: All are
+    // every post, and every tab can show the featured ones.
+    for (asked, kept) in [
+        ("/posts/featured", true),
+        ("/posts/featured%3Ffeatured%3D", false),
+        ("/posts/featured%3Ffeatured%3Dfalse", false),
+        ("/posts/featured%3Ffeatured%3Dsideways", true),
+        ("/posts%3Ffeatured%3Dtrue", true),
+        ("/photos/popular%3Ffeatured%3Dtrue", true),
+        ("/albums%3Ffeatured%3Dtrue", true),
+    ] {
+        let page = resolve(&app, &Auth::None, asked).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let kind = format!("{}.list", asked[1..].split(['/', '%']).next().unwrap());
+        let url = endpoint(&page.body, &kind);
+        assert_eq!(url.contains("featured=true"), kept, "{asked}: {url}");
+    }
     let odd = resolve(&app, &Auth::None, "/discussions/popular%3Fsort%3Dsideways").await;
     assert!(list(&odd).contains("sort=top"), "{}", list(&odd));
 
@@ -4071,9 +4082,9 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
             .unwrap_or_default()
     };
 
-    // Posts: the order and the category come from the address, beside its
-    // categories; Popular is the month's top and Featured a filter, which
-    // the address can't take away.
+    // Posts: the order, the category, the time and Featured come from the
+    // address, beside its categories; Popular is the month's top and
+    // Featured a filter, and an address changes either.
     let posts = page(resolve(&app, &Auth::None, "/posts").await);
     assert!(
         blocks(&posts).contains(&"side/posts.categories".to_owned()),
@@ -4082,7 +4093,7 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     );
     assert_eq!(
         block(&posts, "posts.list")["address"],
-        json!(["sort", "category"])
+        json!(["sort", "category", "featured", "period"])
     );
     let popular = page(
         resolve(
@@ -4094,24 +4105,27 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     );
     let popular = endpoint(&popular, "posts.list");
     assert!(
-        popular.contains("sort=recent") && popular.contains("period=month"),
+        popular.contains("sort=recent") && popular.contains("period=year"),
         "{popular}"
     );
     let featured = page(
         resolve(
             &app,
             &Auth::None,
-            "/posts/featured%3Fsort%3Dtop%26featured%3Dfalse",
+            "/posts/featured%3Fsort%3Dtop%26period%3Dweek",
         )
         .await,
     );
     let featured = endpoint(&featured, "posts.list");
     assert!(
-        featured.contains("sort=top") && featured.contains("featured=true"),
+        featured.contains("sort=top")
+            && featured.contains("featured=true")
+            && featured.contains("period=week"),
         "{featured}"
     );
 
-    // Media and albums: the order alone, and no tab that is an order only.
+    // Media and albums: the same but a category, and no tab that is an
+    // order only. Their headers search their own kind.
     for (section, kind) in [
         ("photos", "photos.list"),
         ("videos", "videos.list"),
@@ -4119,7 +4133,12 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
         ("albums", "albums.list"),
     ] {
         let home = page(resolve(&app, &Auth::None, &format!("/{section}")).await);
-        assert_eq!(block(&home, kind)["address"], json!(["sort"]), "{section}");
+        assert_eq!(
+            block(&home, kind)["address"],
+            json!(["sort", "featured", "period"]),
+            "{section}"
+        );
+        assert_eq!(home["header"]["search_scope"], section, "{section}");
         assert!(
             !tabs(&home).contains(&format!("/{section}/updated")),
             "{section}: {:?}",
@@ -4273,6 +4292,28 @@ async fn a_tabs_change_skips_a_list_that_is_off(pool: PgPool) {
     );
 }
 
+/// A tab for everyone takes a flag as the address writes it, a word, and
+/// its page's list keeps it as the flag it is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_tab_keeps_a_flag_the_address_set(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let made = app
+        .post(
+            "/api/v1/admin/layout/tabs",
+            &boss.auth,
+            json!({ "path": "/photos", "name": "Best", "slug": "best", "params": { "featured": "true", "sort": "top" } }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    app.sync().await;
+    let best = resolve(&app, &Auth::None, "/photos/best").await.body;
+    assert_eq!(
+        block(&best, "photos.list")["preset"],
+        json!({ "featured": true, "sort": "top" })
+    );
+}
+
 /// A member saves a view of a section's list (docs/list-navigation.md,
 /// "Views"): only what that page's address sets, at most fifty, theirs
 /// alone to list, rename and delete, and kept in the change stream named by
@@ -4298,6 +4339,28 @@ async fn members_save_their_own_views_of_a_list(pool: PgPool) {
     // Shown among the tabs its page shows, as the page is laid out now.
     assert_eq!(saved.body["submenu"], "discussions");
     let id = saved.body["id"].as_str().unwrap().to_owned();
+
+    // A flag is kept as the address writes it, on another kind's list too.
+    let best = app
+        .post(
+            "/api/v1/me/saved-views",
+            &bob.auth,
+            json!({ "path": "/posts", "name": "Best", "params": { "featured": "true", "period": "week" } }),
+        )
+        .await;
+    assert_eq!(best.status, StatusCode::CREATED, "{}", best.body);
+    assert_eq!(
+        best.body["params"],
+        json!({ "featured": "true", "period": "week" })
+    );
+    let best = format!(
+        "/api/v1/me/saved-views/{}",
+        best.body["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        app.delete(&best, &bob.auth).await.status,
+        StatusCode::NO_CONTENT
+    );
 
     // What the page's address doesn't set, a page with no such list, and odd values are refused.
     for (body, field) in [

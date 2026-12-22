@@ -1,23 +1,32 @@
 /**
- * A content list's rows' menu, for the lists of posts, photos, videos, files, albums, an album's items and events
- * (rows/content-menu.tsx): its code comes once the page is idle, as the discussions list's controls do, so a guest's
- * first view carries none of it. Until then a row is itself; then it is an area a right-click, a long press or
- * Shift+F10 opens the menu on. A write's row is put over the list's (`useMore`'s `patch`), so it survives Back.
+ * A content list's rows' menu, for the lists of discussions, posts, photos, videos, files, albums, an album's items
+ * and events (rows/content-menu.tsx). Its code is a chunk of its own: a member's page asks for it before the list is
+ * drawn (`loadRowMenu`, member/page.tsx), and elsewhere it comes once the page is idle, so a guest's first view
+ * carries none of it. Until then a row is itself; then it is an area a right-click, a long press or Shift+F10 opens
+ * the menu on. A list in a side column has no menu and asks for nothing.
  */
-import { createMemo, createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ContentRow, ContentRowsMenuProps } from '../rows/content-menu';
+import { changeRow } from './kept';
 
 type Mod = typeof import('../rows/content-menu');
 
 let cached: Mod | null = null;
 let loading: Promise<Mod> | null = null;
 
-const load = (): Promise<Mod> => {
+/** The menu's code, for a page that would rather wait for it than draw its rows twice. */
+export function loadRowMenu(): Promise<Mod> {
     if (cached) return Promise.resolve(cached);
-    loading ??= import('../rows/content-menu').then((m) => (cached = m));
+    loading ??= import('../rows/content-menu').then(
+        (m) => (cached = m),
+        (e) => {
+            loading = null;
+            throw e;
+        },
+    );
     return loading;
-};
+}
 
 /** Where a list's rows are and what of each the menu needs. */
 export type RowMenuOptions<T extends ContentRow> = {
@@ -28,17 +37,23 @@ export type RowMenuOptions<T extends ContentRow> = {
     linkSelector: string;
     /** The item's kind (a media list mixes them). */
     kind: (row: T) => string;
-    /** The row as the list has it now. */
-    row: (id: string) => T | undefined;
-    /** A write's row (null: deleted) over the list's. */
-    patch: (id: string, row: T | null) => void;
+    /** The list's rows as it has them now. */
+    items: () => T[];
+    /** Whether the rows have a menu at all: read once, as the list is made. */
+    wanted: boolean;
 };
 
 export function useRowMenu<T extends ContentRow>(o: RowMenuOptions<T>) {
-    const [mod, setMod] = createSignal<Mod | null>(cached);
-    if (typeof document !== 'undefined' && !cached) queueMicrotask(() => void load().then((m) => setMod(() => m)));
+    const [mod, setMod] = createSignal<Mod | null>(o.wanted ? cached : null);
+    onSettled(() => {
+        if (!o.wanted || cached) return;
+        const load = () => void loadRowMenu().then((m) => setMod(() => m), () => {});
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(load, { timeout: 3000 });
+        else setTimeout(load, 500);
+    });
     // The rows' one context menu, once its code has come.
     const menu = createMemo(() => mod()?.createRowMenu() ?? null);
+    const row = (id: string) => o.items().find((x) => x.id === id);
 
     /** A row: drawn by `render`, with what opens the menu on it once the menu has come. */
     const Row = (p: { id: string; href: string; render: (area: JSX.HTMLAttributes<HTMLElement>) => JSX.Element }): JSX.Element => (
@@ -62,12 +77,11 @@ export function useRowMenu<T extends ContentRow>(o: RowMenuOptions<T>) {
                         rowSelector={o.rowSelector}
                         linkSelector={o.linkSelector}
                         kind={(id) => {
-                            const x = o.row(id);
+                            const x = row(id);
                             return x ? o.kind(x) : '';
                         }}
-                        row={o.row}
-                        onChanged={(row) => o.patch(row.id, row)}
-                        onRemoved={(id) => o.patch(id, null)}
+                        row={row}
+                        onChanged={changeRow}
                     />
                 );
             }}

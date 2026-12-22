@@ -322,17 +322,26 @@ fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
     Some(view)
 }
 
+/// Whether a block has something to show, as the app decides it
+/// (web/src/blocks/shows.ts): who replied in a discussion is nobody until
+/// someone does, and a side column of that alone isn't drawn.
+fn shows_something(block: &BlockView<'_>) -> bool {
+    block.kind != "discussions.participants" || block.data.as_array().is_none_or(|p| !p.is_empty())
+}
+
 fn frame_layout(
     resolved: &Value,
     shown: &[(&str, &'static str, BlockView<'_>)],
     nav: [&'static str; 3],
     phone_bar: bool,
 ) -> FrameLayout {
-    let has_side = shown
-        .iter()
-        .any(|(cell, _, _)| matches!(*cell, "side" | "left" | "right"));
-    let has_three =
-        shown.iter().any(|(c, _, _)| *c == "left") || shown.iter().any(|(c, _, _)| *c == "right");
+    let filled = |cells: &[&str]| {
+        shown
+            .iter()
+            .any(|(cell, _, block)| cells.contains(cell) && shows_something(block))
+    };
+    let has_side = filled(&["side", "left", "right"]);
+    let has_three = filled(&["left", "right"]);
     let raw = resolved["layout"].as_str().unwrap_or("single");
     let layout = match raw {
         "sidebar_left" if has_side => "sidebar_left",
@@ -347,11 +356,9 @@ fn frame_layout(
         "standard" => "standard",
         "wide" => "wide",
         "full" => "full",
-        _ => match layout {
-            "single" => "narrow",
-            "three_columns" => "wide",
-            _ => "standard",
-        },
+        // As the app has it (web/src/pages/resolved.tsx): columns take the wide page.
+        _ if layout == "single" => "narrow",
+        _ => "wide",
     };
     let sticky = if design["sticky_columns"] == false {
         "false"
@@ -439,7 +446,14 @@ fn render_columns(
 }
 
 /// Kinds of list that show as views (web/src/lists/views.tsx, `FACETS`).
-const VIEW_KINDS: &[&str] = &["discussions.list"];
+const VIEW_KINDS: &[&str] = &[
+    "discussions.list",
+    "posts.list",
+    "photos.list",
+    "videos.list",
+    "files.list",
+    "albums.list",
+];
 
 /// The list whose views the page's header shows: the main column's first
 /// list of a kind with views whose address the page may change, on a page
@@ -1048,6 +1062,36 @@ mod tests {
             html.contains(r#"<a class="page-head-crumb" href="/">Club</a>"#),
             "{html}"
         );
+    }
+
+    /// Who replied in a discussion is nobody until someone does: its page
+    /// has no side column then, and isn't laid out as if it had one.
+    #[test]
+    fn a_side_column_with_nothing_in_it_is_not_laid_out() {
+        let resolved = json!({ "layout": "sidebar_right", "design": {} });
+        let layout = |people: Value| {
+            let block = |kind, data| BlockView {
+                kind,
+                title: String::new(),
+                data,
+                heading: false,
+                design: &Value::Null,
+                target: None,
+                endpoint: None,
+                address: &Value::Null,
+                compact: false,
+                hosted: false,
+            };
+            let item = json!({ "id": "1" });
+            let shown = [
+                ("main", "discussion", block("discussions.view", &item)),
+                ("side", "people", block("discussions.participants", &people)),
+            ];
+            let frame = frame_layout(&resolved, &shown, ["vertical", "", ""], false);
+            (frame.layout, frame.width)
+        };
+        assert_eq!(layout(json!([])), ("single", "narrow"));
+        assert_eq!(layout(json!([{ "replies": 1 }])), ("sidebar_right", "wide"));
     }
 
     /// A tab or an action is worded by its key in the page's language, as in the app; one an admin named, by its name.

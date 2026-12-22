@@ -53,7 +53,8 @@ For a `GET` or `HEAD` outside the API, after the build's files
   member's own lists, kinds no template renders yet) are left out of the HTML
   and stay in the page's data, which the app shows.
 - A page whose path names something (`/posts/{id}`) is about the first block
-  of a "subject" renderer (post, discussion, profile, group, activity, media).
+  of a "subject" renderer (post, discussion, profile, group, activity, media,
+  album, event).
   When that block failed for the guest (`404`, `403`), or is a profile that
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
@@ -89,6 +90,8 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media |
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
 | `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
+| `album` | `albums.view` | Title, author, day, how many items, the description; its photos are the `albums.items` block under it |
+| `event` | `events.view` | Title, author, day, when (in UTC, which it says) and where, how many are going, cover, body |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |

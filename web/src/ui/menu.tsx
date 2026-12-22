@@ -15,7 +15,7 @@
  * caller keeps it the page's (`native={false}`: the account menu, whose
  * counts and profile choice read better drawn by the page).
  */
-import { For, merge, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { createSignal, For, merge, onCleanup, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
     createMenuController,
@@ -403,7 +403,14 @@ export function ContextArea<P, E extends HTMLElement = HTMLElement>(props: {
         e.preventDefault();
         e.currentTarget?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0 }));
     };
-    const render = (p: JSX.HTMLAttributes<HTMLElement>) => props.render(merge(p, { onKeyDown }) as unknown as JSX.HTMLAttributes<E>);
+    // Drawn once. UI SDK asks for the element again when the menu it opens has come up, a moment after the areas: drawn
+    // again then, a list's rows would all be replaced, and what had focus in one (Back's link) would lose it.
+    const [part, setPart] = createSignal<JSX.HTMLAttributes<HTMLElement>>({}, { ownedWrite: true });
+    const element = untrack(() => props.render(merge(part, { onKeyDown }) as unknown as JSX.HTMLAttributes<E>));
+    const render = (p: JSX.HTMLAttributes<HTMLElement>) => {
+        setPart(() => p);
+        return element;
+    };
     return <MenuContextTrigger controller={props.menu} payload={props.payload} disabled={props.disabled} render={render} />;
 }
 

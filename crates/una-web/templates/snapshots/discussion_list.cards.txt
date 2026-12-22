@@ -6,7 +6,7 @@
       "See all"
   <ul class="card-grid" data-view="row">
     <li>
-      <article class="content-card discussion discussion-card item u-card" data-id="209">
+      <article class="content-card discussion discussion-card item u-card" data-id="209" data-kind="discussion">
         <div class="discussion-card-top">
           <span class="u-pill">
             "Architecture"

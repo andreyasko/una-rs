@@ -4,14 +4,15 @@
  * emoji. The button decides when it opens (a pointer resting on it, a long
  * press, an arrow key) and this draws it: UI SDK's popover, held to the
  * button without being its trigger, since a press on the button gives a
- * reaction. Opened by a pointer it takes no focus; by the keyboard, focus
- * goes to the reaction given or the first, the arrows, Home and End move
- * between them, and closing gives it back to the button. Escape, a press
- * outside and focus leaving close it.
+ * reaction. Opened by a pointer it takes no focus; by the keyboard, or once
+ * an arrow key asks for it while it is open, focus goes to the reaction given
+ * or the first, and the arrows, Home and End move between them. Closing gives
+ * focus back to the button if it was in the bar, and leaves it alone if not.
+ * Escape, a press outside and focus leaving close it.
  *
  * `data-ui`: `react-kinds`, each reaction by its `data-kind`.
  */
-import { createSignal, For, onSettled } from 'solid-js';
+import { createEffect, createSignal, For, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Popover as Root, PopoverContent } from '@ui-sdk/solid/popover';
 import './ui.css';
@@ -36,8 +37,19 @@ export function ReactionPicker(props: {
     // A popover that is open when it is first drawn is taken as the page's own and gets no focus: it opens once drawn.
     const [drawn, setDrawn] = createSignal(false);
     onSettled(() => void setDrawn(true));
+    // Focus was in the bar since it opened: only then is it the button's to have when the bar closes. Without this, UI
+    // SDK takes a page with nothing focused for a bar that had focus, and Space, meant to scroll, would react.
+    const [entered, setEntered] = createSignal(false);
     const buttons = () => [...(bar?.querySelectorAll('button') ?? [])];
     const stop = () => (props.reactions.some((r) => r.kind === props.given) ? props.given : props.reactions[0]?.kind);
+    const chosen = () => buttons().find((b) => b.tabIndex === 0);
+    // UI SDK moves focus in as it opens; a bar a pointer opened is entered here.
+    createEffect(
+        () => ({ open: props.open, keyed: props.keyed }),
+        (now, was) => {
+            if (was?.open && !was.keyed && now.open && now.keyed) chosen()?.focus({ preventScroll: true });
+        },
+    );
     const onKey = (e: KeyboardEvent) => {
         const all = buttons();
         const at = all.indexOf(document.activeElement as HTMLButtonElement);
@@ -49,7 +61,11 @@ export function ReactionPicker(props: {
         all.at(to % all.length)?.focus();
     };
     return (
-        <Root open={drawn() && props.open} onOpenChange={(open, details) => void (!open && props.onClose() === false && details.cancel())}>
+        <Root
+            open={drawn() && props.open}
+            onOpenChange={(open, details) => void (!open && props.onClose() === false && details.cancel())}
+            onOpenChangeComplete={(open) => void (open || setEntered(false))}
+        >
             <PopoverContent
                 class="ui-popup reaction-picker"
                 data-ui="react-kinds"
@@ -58,12 +74,12 @@ export function ReactionPicker(props: {
                 side="top"
                 align="start"
                 sideOffset={6}
-                initialFocus={props.keyed ? () => buttons().find((b) => b.tabIndex === 0) : 'none'}
-                finalFocus={() => props.anchor}
+                initialFocus={props.keyed ? chosen : 'none'}
+                finalFocus={entered() ? () => props.anchor : 'none'}
                 onPointerEnter={(e: PointerEvent) => props.onPointerEnter?.(e)}
                 onPointerLeave={(e: PointerEvent) => props.onPointerLeave?.(e)}
             >
-                <div class="reaction-picker-bar" role="toolbar" aria-label={props.label} ref={(el: HTMLDivElement) => (bar = el)} onKeyDown={onKey}>
+                <div class="reaction-picker-bar" role="toolbar" aria-label={props.label} ref={(el: HTMLDivElement) => (bar = el)} onKeyDown={onKey} onFocusIn={() => setEntered(true)}>
                     <For each={props.reactions}>
                         {(r) => (
                             <button

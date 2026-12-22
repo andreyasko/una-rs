@@ -52,9 +52,10 @@ it comes with their chunk.
 | | What it does |
 |---|---|
 | `swap(update, motion, plan?, dir?)` | Runs `update` as a transition where one may run (`animates()`), else at once. The update runs once, with Solid's updates flushed (`flush()`) inside the transition's callback, so the new picture is the new view. Settles once it has run, rejecting with its error. |
-| `go(update, from, to, page, link?)` | A router navigation between history entries: `forward` for a link or Forward, `back` for Back, `section` between an entity's sections. The router's links and `popstate` come through it. A `replace`, a move within the page (only the hash) and a `navigate` from the app's own code swap at once (below). |
+| `go(address, from, link?, scroll?, leaving?)` | A router navigation between history entries: `forward` for a link or Forward, `back` for Back, `section` between an entity's sections. `address` changes the address and `scroll` puts a new entry at its top or its `#fragment`: together where the view changes with the address, and apart where the page is drawn later (`landed`). The router's links and `popstate` come through it. A `replace`, a move within the page (only the hash) and a `navigate` from the app's own code swap at once (below). |
 | `arrive(ready, draw)` | A draw that waits for something first (the member page's `draw`, which waits for what a page needs, `prepare`). See "Ready to draw". |
 | `drawsLater(check)` | Set by the member page while it shows: which addresses it draws through `arrive` rather than at once, so a navigation to one starts its transition when that draw comes. |
+| `landed()` | Called by the member page once it has drawn what a navigation led to, or a placeholder for it: puts that navigation's scroll, once, so the page being left never jumps. |
 | `tag(el, name)` | Names a part that morphs. See "Names". |
 | `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
@@ -91,15 +92,18 @@ have to be skipped.
    through `arrive`) doesn't change the view when its address does: it is
    drawn once what it needs is in, a page this tab holds from its copy
    (and, since stage 5.4, a profile's connections from what is kept), one
-   the store keeps from its copy (read from the worker within 100 ms, its
-   placeholder never shown), a page neither has after its placeholder and
-   `/layout/resolve`. The
+   the store keeps from its copy, and any other from `/layout/resolve`,
+   asked a moment after the store (15 ms), the first to answer drawn. The
    member page says which addresses those are (`drawsLater`). For them
    `go` changes the address at once, outside a transition, and keeps the
-   navigation's motion and plan; the draw, when it comes within
-   `READY_MS` (150 ms) of the navigation, starts the one transition, its
+   navigation's motion, plan and scroll; the draw, when it comes within
+   `READY_MS` (300 ms) of the navigation, starts the one transition, its
    first picture the leaving view as it still is (live meanwhile, not
-   frozen). Later than that it is drawn at once, a plain swap. Through
+   frozen: its tabs and filters keep to its own address, and it is marked
+   busy). Later than that its room is shown (`Pending`), with an item's way
+   back in its header and its columns, and the page comes in plainly.
+   Another list of the same section keeps the one it leaves for as long as
+   it takes, as their header and columns are the same. Through
    history the leaving view is kept where its reader left it until then.
 2. **Every other change** (a section, an item a feed held, which `Pending`
    draws at once, the messenger, a dialog) runs its update inside the
@@ -117,8 +121,9 @@ have to be skipped.
 Measured on the browser check's server (load/results.md): a card's item is
 drawn inside the first picture; Back to a held profile's feed 20 to 40 ms
 after Back (its header's connections are asked for again), which starts
-its one transition; a page asked for from the server comes after its
-placeholder and fades in with its own. Until 27 November a Back to a held
+its one transition; a page asked for from the server has its own when it
+comes within 300 ms (until 22 December it came after a blank page, and
+within 150). Until 27 November a Back to a held
 page started a transition at once, found the page not drawn after its
 update, skipped it, and started a second when the draw came: invisible,
 but one more frame, and under load the second missed `READY_MS` and Back
@@ -132,7 +137,7 @@ first gives the page asked for from the server its crossfade too.
 | Motion (`data-vt` on `<html>`, and the types) | What moves | Where |
 |---|---|---|
 | `forward` / `back` | No blanket root shift: the page crossfades calmly in place (`--dur`, 200 ms) while dedicated shared-element morphs (`vt-face`/`vt-name` for person row → profile, `vt-media`/`vt-title`/`vt-who` for feed card → item, `vt-media` for image → viewer) carry the spatial continuity. | Drill-in links (card → item, row → profile), Back, Forward. |
-| `section forward` / `section back` (and `vertical`) | The persistent navigator and its surrounding header/side card stay pinned (`data-vt-active`) with its active indicator gliding in sync, while the swapped content crossfades calmly in place with no lateral or vertical shift. The sidebar (`.rail`), the phone drawer, a section's categories menu (`blocks/categories.tsx`, which has no pill following the pointer either) and every tab bar of capsules (a section's header, `.sections`, a profile's and a group's sections, group and search filter tabs, a list's order chips, and in-page `<Tabs>`, `ui/tabs.tsx`) have no gliding mark: their chosen fill crossfades in place over 200 ms (`data-vt-indicator="none"`, `/ui/tabs`'s "Crossfade, no slide"; the owner's choices of 17 and 21 December, as a mark gliding the length of a long menu drew the eye away from the page). Tab bars are capsules across the board (`TabVariant`'s default, and the starter sections' since `20261221000121_layout_capsule_tabs_everywhere.sql`); only User Settings', Studio Settings' vertical menus and the phone `.tabbar` keep a gliding mark. | Horizontal and vertical route navigators (`data-vt-nav`: profile/group tabs, `.rail`, `.sections`, `.tabbar`, User Settings, Studio, `/ui`, group/search filter chips), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
+| `section forward` / `section back` (and `vertical`) | The persistent navigator and its surrounding header/side card stay pinned (`data-vt-active`) with its active indicator gliding in sync, while the swapped content crossfades calmly in place with no lateral or vertical shift. The sidebar (`.rail`), the phone drawer, a section's categories menu (`blocks/categories.tsx`, which has no pill following the pointer either) and every tab bar of capsules (a section's header, `.sections`, a profile's and a group's sections, group and search filter tabs, and in-page `<Tabs>`, `ui/tabs.tsx`) have no gliding mark: their chosen fill crossfades in place over 200 ms (`data-vt-indicator="none"`, `/ui/tabs`'s "Crossfade, no slide"; the owner's choices of 17 and 21 December, as a mark gliding the length of a long menu drew the eye away from the page). Tab bars are capsules across the board (`TabVariant`'s default, and the starter sections' since `20261221000121_layout_capsule_tabs_everywhere.sql`); only User Settings', Studio Settings' vertical menus and the phone `.tabbar` keep a gliding mark. | Horizontal and vertical route navigators (`data-vt-nav`: profile/group tabs, `.rail`, `.sections`, `.tabbar`, User Settings, Studio, `/ui`, group/search filter chips), plus in-page `<Tabs>` (`ui/tabs.tsx`). |
 | `same` | A calm crossfade in place. | `.brand` or a peer nav link when no item in that nav was active (e.g. leaving `/settings` via `.rail`), the picture viewer, marking every notification read. |
 | `same list` | The page as it is at once; the named row fades in, rising 8 px. | The viewer's own new post. |
 
@@ -172,8 +177,11 @@ the update.
 **Reduced motion.** No transition runs: `animates()` is false, and the
 change is the plain swap. The duration tokens are 0 there as well.
 
-**Focus** is untouched: the heading takes it after a navigation as before
-(`frame/title.ts`), the picture after the viewer closes.
+**Focus** goes where the reader is: after a link, to the new page's
+heading (`frame/title.ts`), or to the comments when the address names
+them; after Back, to the link the page was left by, when it is still there
+(`member/morph.ts`, `refocus`), so the next Tab goes on from it; the picture
+after the viewer closes.
 
 ## The patterns
 
@@ -196,6 +204,21 @@ A feed's list view does the same from a row: its picture (`vt-media`)
 and its title (`vt-title`) into the item's. Switching a feed between
 Cards and List is a `same` swap: the feed crossfades in place.
 
+### From a list to an item
+
+A discussion's row, and a post's, a photo's, an album's or an event's card,
+followed by its title (which covers the row, so a press anywhere on it
+does) morphs that title (`vt-title`) and a card's picture (`vt-media`) into
+the item view's. Back morphs them into the same row, found by its
+`data-id`. The replies pill leads to the comments further down and has the
+route's crossfade alone.
+
+The item's page is asked for as its link is pointed at
+(`member/ahead.ts`: a mouse resting on it for 65 ms, or any pointer going
+down on it), one at a time, dropped when the pointer leaves, never with
+Save-Data, so it is usually here by the time the press is. A tab pressed while
+another's page is still coming, or Back before it came, drops that one.
+
 ### Person to profile
 
 A link to a person or a group from a row that shows them morphs the row's
@@ -206,11 +229,9 @@ authors, who reacted. Back morphs the header into the same row.
 The morph needs the profile drawn in the transition's picture: on Back and
 Forward, and to a profile this tab holds (checked: People → a profile →
 Back → the same row again morphs both ways). A profile visited for the first
-time waits for the server, draws its placeholder first (the member page's
-`Pending`), and then fades in unmorphed. Making that morph too means the
-member page keeping the page it leaves until the next one is drawn, as it
-does for a page it holds: a change to `member/page.tsx` left for after
-stage 5.2, which changes how that page loads.
+time morphs too when it comes within `READY_MS`, the page it is opened
+from staying until then; later, it follows its placeholder (the member
+page's `Pending`) and comes in unmorphed.
 
 ### Sections
 
@@ -285,7 +306,7 @@ never does.
   others in place and the scroll doesn't move: a transition would freeze
   the list the reader is scrolling.
 - **A list's filters in the address: none** (`data-vt-skip`). A list's
-  categories and its order chips (`?category=`, `?sort=`, every module's
+  categories, Filter and Display (`?category=`, `?sort=`, every module's
   list, docs/list-navigation.md)
   change what the list beside them shows, not where the reader is: the
   page and its menus stay the same elements, the chosen chip or row is
@@ -401,7 +422,7 @@ and the member's and the messenger's (the rest), isn't counted.
 
 ## The checks
 
-`npm test` runs `scripts/test-transition.mjs` (12 tests: when a change
+`npm test` runs `scripts/test-transition.mjs` (16 tests: when a change
 animates, the update and the plan's order, a placeholder skipping and the
 draw that comes in time starting its own, one too late drawn at once, a
 draw a moment behind taken into the picture, a draw during an animation
@@ -429,11 +450,14 @@ notice leaving as one `same` transition named on the leaving side only once
 the new member of `scripts/e2e-sign-up.mjs` confirms the address elsewhere
 (`standingLeaves`), no transition with reduced motion, focus where it lands
 without transitions, and no failed transition or console message about
-one. `E2E_ONLY=layout` still sums 0 on every page.
+one. `scripts/e2e-flow.mjs`, in the same group, goes from the discussions list to
+an item and back: the title both ways, the list's scroll and focus, a slow
+page (the list kept, then the item's room), two tabs pressed in a row, the
+replies' link, the page asked for on hover, and Back to the feed as `back`. `E2E_ONLY=layout` still sums 0 on every page.
 
 ## Not done
 
 - Safari and Firefox weren't tried; Chrome 158 headless only.
 - Cross-document transitions (a page una-rs rendered for guests, Studio's
   first load) aren't used: every one here is in the app.
-- The first visit to a profile doesn't morph (above).
+- A first visit to a profile that takes longer than `READY_MS` doesn't morph (above).

@@ -414,6 +414,8 @@ export function keepPage(path: string, page: ResolvedPage): void {
     }
 }
 
+/** What else holds answers of this viewer's, dropped with the rest (member/page.tsx names them). */
+export const dropped = new Set<() => void>();
 let owner: string | null = null;
 /**
  * Whose all of this is: the profile the session acts as. Another one (a switch, or another person signing in in
@@ -431,6 +433,7 @@ export function claim(profile: string | null): boolean {
 /** Forgets everything: who is signed in changed, and none of it is theirs. */
 function forget(): void {
     forgetViews();
+    dropped.forEach((drop) => drop());
     activities.clear();
     byItem.clear();
     feeds.clear();

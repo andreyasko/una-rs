@@ -7,7 +7,8 @@
  *   it shows them. A press changes it at once (`react`, `vote`, `favorite`,
  *   `repost`); the server's answer then replaces the counts (`settled`, from
  *   `GET /content/{id}/social`), and a refusal puts back what was there
- *   (`attempt`).
+ *   (`attempt`). One write at a time; a press meanwhile waits for its turn
+ *   (`inTurn`).
  * - `Thread`: one level of a comment thread (an item's comments, or one
  *   comment's replies) as it is loaded page by page. A comment being sent is
  *   in it at once, marked `pending`; the server's answer replaces it
@@ -78,20 +79,79 @@ export function settled(s: Social, summary: Summary): Social {
     };
 }
 
+/** What the page's own copy of an item says of the bar's counts and marks; undefined where it doesn't say. */
+export type Copy = { [K in Exclude<keyof Social, 'counts'>]?: Social[K] };
+
+/**
+ * The page's copy went from `was` to `now`: only what changed in it is taken. The rest may be older than what the bar
+ * shows, as a reaction given here isn't in a copy that then hears of the viewer's vote alone.
+ */
+export function caughtUp(s: Social, was: Copy, now: Copy): Social {
+    const next = { ...s };
+    const take = <K extends keyof Copy>(k: K) => {
+        const value = now[k];
+        if (value !== undefined && value !== was[k]) next[k] = value as Social[K];
+    };
+    (['comments', 'reactions', 'reposts', 'score', 'reaction', 'vote', 'favorited', 'reposted'] as const).forEach(take);
+    // By kind is only what the server said for the old total.
+    if (next.reactions !== s.reactions) next.counts = null;
+    return next;
+}
+
 /**
  * Shows `next` at once, then makes the write. Its answer may say how things are now (a function of what is shown);
- * a refusal puts back what was shown before, and is thrown on for the caller to say.
+ * a refusal puts back what was shown before, and is thrown on for the caller to say. Answers what is shown in the end.
  */
-export async function attempt<T>(state: { get: () => T; set: (value: T) => void }, next: (now: T) => T, write: () => Promise<((now: T) => T) | void>): Promise<void> {
+export async function attempt<T>(state: { get: () => T; set: (value: T) => void }, next: (now: T) => T, write: () => Promise<((now: T) => T) | void>): Promise<T> {
     const before = state.get();
     state.set(next(before));
     try {
         const after = await write();
         if (after) state.set(after(state.get()));
+        return state.get();
     } catch (e) {
         state.set(before);
         throw e;
     }
+}
+
+/** A press to be written: what it is about (a reaction, a vote), what it shows and its write, as `attempt` takes them. */
+export type Press<T> = {
+    what: string;
+    next: (now: T) => T;
+    write: () => Promise<((now: T) => T) | void>;
+    /** Hears what is shown once the write was accepted. */
+    done?: (now: T) => void;
+};
+
+/**
+ * One write at a time. A press while another is on its way waits for its turn, the last one about the same thing only:
+ * whoever pressed Like and then Love wants Love. `heard.waiting` is told which wait, to be shown over what is there, so
+ * the running write's answer or its refusal doesn't hide them. A refusal doesn't stop the ones behind it.
+ */
+export function inTurn<T>(
+    state: { get: () => T; set: (value: T) => void },
+    heard: { waiting: (presses: Press<T>[]) => void; busy: (on: boolean) => void; refused: (e: unknown) => void },
+): (press: Press<T>) => Promise<void> {
+    let waiting: Press<T>[] = [];
+    let running = false;
+    const wait = (presses: Press<T>[]) => heard.waiting((waiting = presses));
+    return async (press) => {
+        if (running) return wait([...waiting.filter((p) => p.what !== press.what), press]);
+        running = true;
+        heard.busy(true);
+        for (let now: Press<T> | undefined = press; now; now = waiting[0]) {
+            if (now === waiting[0]) wait(waiting.slice(1));
+            try {
+                const shown = await attempt(state, now.next, now.write);
+                now.done?.(shown);
+            } catch (e) {
+                heard.refused(e);
+            }
+        }
+        running = false;
+        heard.busy(false);
+    };
 }
 
 /** A comment as a thread holds it: `id` is the server's, or a made-up key while it is being sent. */

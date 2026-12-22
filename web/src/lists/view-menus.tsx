@@ -4,7 +4,7 @@
  * several can be changed in a row. While the list shows more than its view's own, the menu's foot resets it and keeps
  * it: as the member's own view it is, as the section's tab for everyone (an admin), or as a new view.
  */
-import { createSignal, For, merge, Show } from 'solid-js';
+import { createEffect, createSignal, For, merge, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
@@ -166,6 +166,16 @@ function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; f
     /** A tab for everyone: chosen, or all that's left when the viewer keeps no views of their own. */
     const everyone = () => chose() || !props.views.mayKeep();
     const [slug, setSlug] = createSignal<string | null>(null);
+    // The dialog stays here while it is closed: each opening names a new view, for the member unless they say otherwise.
+    createEffect(
+        () => props.open,
+        (open) => {
+            if (!open) return;
+            setName('');
+            setSlug(null);
+            setEveryone(false);
+        },
+    );
     const root = () => `/${props.views.here().path.split('/').find(Boolean) ?? ''}/`;
     /** The tab's path as its name makes it, until the admin types one. */
     const slugNow = () => slug() ?? slugOf(name());
@@ -185,7 +195,6 @@ function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; f
             const saved = await send<SavedView>('POST', '/me/saved-views', { path, name: n, params });
             changeSaved((items) => [...items, saved]);
             props.onClose();
-            setName('');
             navigate(props.views.hrefOf(saved), { replace: true, scroll: false });
             notify({ kind: 'success', title: t('web.lists.view.saved') });
         } catch (e) {
@@ -257,6 +266,8 @@ const slugOf = (name: string) =>
         .replace(/-+$/, '');
 
 function NameForm(props: { name: string; setName: (v: string) => void; busy: boolean; confirm: string; onConfirm: () => void; onCancel: () => void; children?: JSX.Element; ready?: boolean; forEveryone?: boolean }): JSX.Element {
+    /** Enter in the name's field is the button: what holds one holds the other. */
+    const blocked = () => props.busy || !props.name.trim() || props.ready === false;
     return (
         <div class="list-views-dialog" data-ui="list-views-dialog">
             <label class="list-views-facet">
@@ -268,7 +279,7 @@ function NameForm(props: { name: string; setName: (v: string) => void; busy: boo
                     data-ui="list-views-name"
                     onInput={(e) => props.setName(e.currentTarget.value)}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter') props.onConfirm();
+                        if (e.key === 'Enter' && !blocked()) props.onConfirm();
                     }}
                 />
             </label>
@@ -277,7 +288,7 @@ function NameForm(props: { name: string; setName: (v: string) => void; busy: boo
                 <button type="button" class="button" data-ui="list-views-dialog-cancel" onClick={() => props.onCancel()}>
                     {t('web.cancel')}
                 </button>
-                <button type="button" class="button primary" data-ui="list-views-dialog-confirm" data-agent-confirm={props.forEveryone ? '' : undefined} disabled={props.busy || !props.name.trim() || props.ready === false} onClick={() => props.onConfirm()}>
+                <button type="button" class="button primary" data-ui="list-views-dialog-confirm" data-agent-confirm={props.forEveryone ? '' : undefined} disabled={blocked()} onClick={() => props.onConfirm()}>
                     {props.confirm}
                 </button>
             </div>
@@ -321,7 +332,8 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
         { kind: 'action', value: 'rename', label: t('web.lists.view.rename'), icon: EditIcon },
         { kind: 'separator' },
         { kind: 'action', value: 'copy', label: t('web.lists.view.copy_link'), icon: LinkIcon },
-        { kind: 'action', value: 'duplicate', label: t('web.lists.view.duplicate'), icon: CopyIcon },
+        // A copy is a new view, which takes the permission to keep them; those kept already stay the member's to change.
+        ...(props.views.mayKeep() ? [{ kind: 'action', value: 'duplicate', label: t('web.lists.view.duplicate'), icon: CopyIcon } as const] : []),
         { kind: 'separator' },
         { kind: 'action', value: 'delete', label: t('web.lists.view.delete'), icon: TrashIcon, destructive: true },
     ];

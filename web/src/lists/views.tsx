@@ -30,13 +30,15 @@ export type Facet = {
     where: 'filter' | 'display';
     /** What no value means, for a filter ("Any category"); a display param always has a value. */
     any?: string;
+    /** A flag the list takes as true or false: on is `true`, and off is no value, however either is written. */
+    flag?: boolean;
     choices: () => Choice[] | undefined;
 };
 
 const words = (prefix: string, values: readonly string[], members = false): Choice[] => values.map((value) => ({ value, label: t(`${prefix}.${value}`), members }));
 
 type Category = { id: string; name: string; parent_id?: string | null };
-/** A module's categories, read once a page asks: what Filter offers and what a category's chip says. */
+/** A module's categories, read once a page asks: what Filter offers. */
 const categories = new Map<string, () => Choice[] | undefined>();
 function categoriesOf(module: string): () => Choice[] | undefined {
     let read = categories.get(module);
@@ -48,7 +50,7 @@ function categoriesOf(module: string): () => Choice[] | undefined {
                 asked = true;
                 get<Category[]>(`/${module}/categories`)
                     .then((all) => setList(all.map((c) => ({ value: c.id, label: c.name }))))
-                    // Asked again next time: a chip says its facet alone until then.
+                    // Asked again when the menu is next drawn: until then it offers any category alone.
                     .catch(() => (asked = false));
             }
             return list();
@@ -58,10 +60,22 @@ function categoriesOf(module: string): () => Choice[] | undefined {
     return read;
 }
 
+const category = (module: string): Facet => ({ name: 'category', where: 'filter', label: t('web.lists.filter.category'), any: t('web.lists.filter.category.any'), choices: categoriesOf(module) });
+const featured = (): Facet => ({
+    name: 'featured',
+    where: 'filter',
+    label: t('web.lists.filter.show'),
+    any: t('web.lists.filter.show.any'),
+    flag: true,
+    choices: () => [{ value: 'true', label: t('web.lists.filter.value.featured') }],
+});
+const posted = (): Facet => ({ name: 'period', where: 'filter', label: t('web.lists.filter.posted'), any: t('web.lists.filter.posted.any'), choices: () => words('web.lists.period', ['day', 'week', 'month', 'year']) });
+const order = (kind: string): Facet => ({ name: 'sort', where: 'display', label: t('web.lists.order'), choices: () => words('web.lists.sort', ORDERS[kind] ?? []) });
+
 /** What each kind of list may be filtered and shown by, in the order the menus offer them. */
 const FACETS: Record<string, () => Facet[]> = {
     'discussions.list': () => [
-        { name: 'category', where: 'filter', label: t('web.lists.filter.category'), any: t('web.lists.filter.category.any'), choices: categoriesOf('discussions') },
+        category('discussions'),
         {
             name: 'filter',
             where: 'filter',
@@ -69,9 +83,14 @@ const FACETS: Record<string, () => Facet[]> = {
             any: t('web.lists.filter.show.any'),
             choices: () => [...words('web.lists.filter.value', ['unreplied', 'unresolved', 'resolved']), ...words('web.lists.filter.value', ['subscribed', 'partaken', 'unread'], true)],
         },
-        { name: 'period', where: 'filter', label: t('web.lists.filter.posted'), any: t('web.lists.filter.posted.any'), choices: () => words('web.lists.period', ['day', 'week', 'month', 'year']) },
-        { name: 'sort', where: 'display', label: t('web.lists.order'), choices: () => words('web.lists.sort', ORDERS['discussions.list'] ?? []) },
+        posted(),
+        order('discussions.list'),
     ],
+    'posts.list': () => [category('posts'), featured(), posted(), order('posts.list')],
+    'photos.list': () => [featured(), posted(), order('photos.list')],
+    'videos.list': () => [featured(), posted(), order('videos.list')],
+    'files.list': () => [featured(), posted(), order('files.list')],
+    'albums.list': () => [featured(), posted(), order('albums.list')],
 };
 
 /** Whether a block's list shows as views: its kind has facets and the page's address may change it. */
@@ -127,11 +146,12 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     const refresh = (then?: () => void) => (page.refresh ? page.refresh(then) : then?.());
     const facets = createMemo(() => (FACETS[block().kind]?.() ?? []).filter((f) => block().address?.includes(f.name)));
     const signedIn = () => !!me();
-    /** A value as the list reads it: a display param without one is the list's own first (`activity`). */
+    /** A value as the list reads it: a display param without one is the list's own first (`activity`), a flag is `true` or nothing. */
     const read = (params: Record<string, unknown>) => {
         const out: Record<string, string> = {};
         for (const f of facets()) {
-            const value = params[f.name];
+            const given = params[f.name];
+            const value = f.flag ? (given === true || given === 'true' || given === 1 || given === '1' ? 'true' : '') : given;
             out[f.name] = value === undefined || value === null || value === '' ? (f.where === 'display' ? (f.choices()?.[0]?.value ?? '') : '') : String(value);
         }
         return out;
@@ -174,6 +194,8 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     };
     /** The member's own views among the page's tabs (those saved on one of this page's tabs when they name none), in the order they were saved. */
     const personal = createMemo<View[]>(() => {
+        // A page with no list to filter has none, and asks for none: an item's page has a header too.
+        if (!facets().length) return [];
         const paths = new Set([...views().map((v) => v.path), trim(basePath())]);
         return savedViews()
             .filter((s) => (s.submenu && submenu() ? s.submenu === submenu() : paths.has(trim(s.path))))
@@ -208,7 +230,6 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     const isTab = (path: string) => views().some((v) => v.path === trim(path));
     /** Whether the viewer may change the section's tabs for everyone (Studio's Structure), on a page that shows them. */
     const admin = () => !!submenu() && holds(me(), ['studio.structure']);
-    const label = (f: Facet, value: string) => (value === '' ? (f.any ?? '') : (f.choices()?.find((c) => c.value === value)?.label ?? ''));
     const offered = (f: Facet) => (f.choices() ?? []).filter((c) => !c.members || signedIn());
     const filters = () => facets().filter((f) => f.where === 'filter');
     const displays = () => facets().filter((f) => f.where === 'display');
@@ -216,7 +237,7 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     const mayKeep = () => signedIn() && holds(me(), ['layout.save_views']);
     /** Whether the viewer may save a view at all: one of their own, or a tab for everyone. */
     const maySave = () => mayKeep() || admin();
-    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, label, offered, filters, displays, signedIn, mayKeep, maySave };
+    return { facets, now, here, personal, changed, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, filters, displays, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
 

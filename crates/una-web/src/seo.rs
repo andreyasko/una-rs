@@ -39,7 +39,16 @@ use crate::WebSettings;
 use crate::public::render::{RENDERERS, SPLASH, item_href};
 
 /// Item kinds whose pages guests get as HTML.
-const KINDS: &[&str] = &["post", "discussion", "feed_post", "photo", "video", "file"];
+const KINDS: &[&str] = &[
+    "post",
+    "discussion",
+    "feed_post",
+    "photo",
+    "video",
+    "file",
+    "album",
+    "event",
+];
 /// Crawlers come back often; a CDN keeps these an hour.
 const CACHE: HeaderValue = HeaderValue::from_static("public, max-age=3600, s-maxage=3600");
 /// How long a node keeps the index and the sitemaps.

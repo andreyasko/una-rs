@@ -166,7 +166,7 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
             "/posts",
             true,
         )
-        .address_params(&["sort", "category"]),
+        .address_params(&["sort", "category", "featured", "period"]),
     );
     r.block(
         BlockSpec::new::<ItemParams>(

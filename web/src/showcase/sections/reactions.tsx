@@ -16,7 +16,7 @@ function Bar(props: { size: 'small' | 'mini' }): JSX.Element {
     return (
         <div class="social-bar" data-ui="reactions-bar" data-size={props.size}>
             <ReactButton size={props.size} kinds={KINDS} given={given()} count={3 + (given() ? 1 : 0)} onReact={setGiven} onList={() => {}} />
-            <ScoreView bordered size={props.size === 'mini' ? 'compact' : 'regular'} score={12 + (vote() ?? 0)} vote={vote()} onVote={(v) => setVote(vote() === v ? null : v)} />
+            <ScoreView size={props.size === 'mini' ? 'compact' : 'regular'} score={12 + (vote() ?? 0)} vote={vote()} onVote={(v) => setVote(vote() === v ? null : v)} />
         </div>
     );
 }

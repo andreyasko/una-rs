@@ -3,7 +3,7 @@
     "Albums"
   <ul class="card-grid">
     <li>
-      <article class="album content-card item u-card" data-id="801">
+      <article class="album content-card item u-card" data-id="801" data-kind="album">
         <a aria-hidden="true" class="content-card-media u-media-well" href="/albums/801" tabindex="-1">
           <img alt="" loading="lazy" src="/api/v1/files/m311-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
           <span class="u-duration-badge">
@@ -27,13 +27,15 @@
               "Ana Lima"
             <time datetime="2026-11-18T08:00:00Z">
               "2026-11-18"
-          <span class="content-card-stat">
+          <a class="bordered button mini pill" data-ui="card-comments" href="/albums/801#comments">
             <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
               <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="visually-hidden">
+              "web.thread.title"
             <span class="num">
               "2"
     <li>
-      <article class="album content-card item u-card" data-id="802">
+      <article class="album content-card item u-card" data-id="802" data-kind="album">
         <a aria-hidden="true" class="content-card-media u-media-well" href="/albums/802" tabindex="-1">
           <span aria-hidden="true" class="content-card-thumb-empty">
             <svg aria-hidden="true" class="card-glyph" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24">
@@ -53,3 +55,10 @@
               "Bo Chen"
             <time datetime="2026-11-19T08:00:00Z">
               "2026-11-19"
+          <a class="bordered button mini pill" data-ui="card-comments" href="/albums/802#comments">
+            <svg aria-hidden="true" class="card-glyph" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16">
+              <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+            <span class="visually-hidden">
+              "web.thread.title"
+            <span class="num">
+              "0"

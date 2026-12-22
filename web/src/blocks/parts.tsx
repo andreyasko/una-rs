@@ -26,7 +26,7 @@ export type Block = {
     endpoint?: string | null;
     /** Where a facet's links go: the page it's on when that shows its list, else the list's own page. */
     target?: string | null;
-    /** The params the page's address sets on it (`sort`, `category`): what the list offers as chips. */
+    /** The params the page's address sets on it (`sort`, `category`): what the list's Filter and Display offer. */
     address?: string[];
     /** What the page's own view sets of `address`, and the section's views of the list (lists/views.tsx). */
     preset?: Record<string, unknown>;
@@ -98,10 +98,14 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
 /** The renderers that draw a list, which say so when it has nothing (as templates/macros.html's frame does). */
 const LISTS = new Set(['post_list', 'album_list', 'event_list', 'media_list', 'discussion_list', 'profiles']);
 
-/** `empty`, what a list shows in place of "Nothing here yet" when it has nothing (lists/empty.tsx). */
-export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; empty?: JSX.Element; children: JSX.Element }): JSX.Element {
+/**
+ * `empty`, what a list shows in place of "Nothing here yet" when it has nothing (lists/empty.tsx); `count`, how many
+ * rows it shows now, where that can differ from what the server answered (the last one deleted).
+ */
+export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; empty?: JSX.Element; count?: number; children: JSX.Element }): JSX.Element {
     const d = () => props.block.design;
-    const empty = () => LISTS.has(props.renderer) && (props.block.data as { items?: unknown[] } | null)?.items?.length === 0;
+    const answered = () => (props.block.data as { items?: unknown[] } | null)?.items?.length;
+    const empty = () => LISTS.has(props.renderer) && answered() !== undefined && (props.count ?? answered()) === 0;
     const isCanvas = () => {
         if (props.block.compact) return false;
         const design = d();
@@ -183,7 +187,7 @@ export function CardAvatar(props: { p: { avatar?: string | null; display_name?: 
     );
 }
 
-/** The votes before the list's controls come (and a guest's): the live capsule's shape and size, so nothing shifts when it is swapped in. */
+/** A guest's votes, and a member's until the list's controls come: the live capsule's shape and size, so nothing shifts when it is swapped in. */
 export function ScoreStatic(props: { score: number }): JSX.Element {
     return (
         <span class="button-group pill bordered score-capsule compact static" data-ui="score-capsule">

@@ -10,6 +10,7 @@
  *   isn't ready a moment after its update (a placeholder is on it, or a
  *   draw is still on its way) is swapped without a transition, and the draw
  *   that comes within READY_MS of the navigation starts one of its own.
+ *   Until then the page being left stays as it is, its scroll too (`landed`).
  * - The motion (`forward`, `back`, `section`, `same`, with `forward` or
  *   `back` for a section's direction) is on <html> as `data-vt` while it
  *   runs, and given as the transition's types where the browser has them.
@@ -37,8 +38,11 @@ export type NavMove = { dir: 'forward' | 'back'; axis: NavAxis; nav: Element };
 /** Names what morphs: `old` on the view leaving, before its picture is taken; `new` on the view coming, once drawn. */
 export type Plan = { old?: () => void; new?: () => void };
 
-/** How long after a navigation a page drawn late still has its transition. */
-export const READY_MS = 150;
+/**
+ * How long after a navigation a page drawn late still has its transition: as long as the member page keeps the one
+ * being left on screen for it (member/page.tsx). Past it a placeholder is shown, and the page comes in plainly.
+ */
+export const READY_MS = 300;
 
 type Transition = { ready: Promise<void>; finished: Promise<void>; updateCallbackDone: Promise<void>; skipTransition(): void };
 /** A navigation's motion and plan, from when it began; `drawn` once its view is. */
@@ -53,6 +57,8 @@ let open = false;
 let coming = 0;
 /** A navigation whose page is still to be drawn: a draw within READY_MS of it has its transition. */
 let intent: Intent | null = null;
+/** The scroll of a navigation whose page is still to be drawn: its top or its `#fragment`, or where the browser put it back. */
+let landing: (() => void) | null = null;
 
 /**
  * What the member app morphs on a navigation (member/morph.ts), by the history entries it goes between: `link` is
@@ -112,6 +118,14 @@ function finish() {
     r.clear();
     r.vt.skipTransition();
     r.run();
+}
+
+/** Called by the member page once it has drawn what a navigation led to, or a placeholder for it: puts its scroll, once, and says whether it did. */
+export function landed(): boolean {
+    const scroll = landing;
+    landing = null;
+    scroll?.();
+    return !!scroll;
 }
 
 function start(update: () => void, it: Intent): Promise<void> {
@@ -222,10 +236,20 @@ export function arrive(ready: Promise<unknown>, draw: () => void): void {
  * A navigation of the router's (app/router.tsx, which runs them through this once it has come) from the history
  * entry `from` to the one now in `history.state` (the router keeps its index there): by history's direction, or between sections by their order. `link` is the link
  * followed, undefined through Back and Forward. (A move the app's own code makes isn't one: it swaps at once.)
+ * `update` changes the address, `scroll` puts a new entry at its top or its fragment, and `leaving` is the path left.
  */
-export function go(update: () => void, from: number, link?: Element): void {
+export function go(address: () => void, from: number, link?: Element, scroll?: () => void, leaving?: string): void {
     const to: number = (history.state as { i?: number } | null)?.i ?? 0;
-    const nav = navMove(location.pathname + location.search, link);
+    const nav = navMove(location.pathname + location.search, link, leaving);
+    const comes = !!later?.(location.pathname + location.search);
+    landing = comes ? (scroll ?? null) : null;
+    const update = () => {
+        address();
+        if (comes) return;
+        // The new view is what is scrolled, not the one its update replaces.
+        if (scroll) flush();
+        scroll?.();
+    };
     // In-place filter navigators (e.g. Discussions categories, section header tabs) update sibling content
     // reactively without a full-document view transition so the menu/header stays live and motionless.
     if (
@@ -250,13 +274,20 @@ export function go(update: () => void, from: number, link?: Element): void {
     const plan = morphs.plan?.(motion, from, to, link);
     // A page the member page holds is drawn once what it needs is in (`arrive`; a profile's connections are asked for
     // again), its leaving view shown as it is until then. So the address changes now, outside a transition, and that
-    // draw starts the one transition, its first picture the leaving view, live until then: never one started and
-    // skipped because its view wasn't drawn yet. Through history the leaving view stays where its reader left it.
-    if (!running && animates() && later?.(location.pathname + location.search)) {
+    // draw starts the one transition (where one may run), its first picture the leaving view, live until then: never one
+    // started and skipped because its view wasn't drawn yet. Through history the leaving view stays where its reader
+    // left it.
+    if (comes) {
+        finish();
         const it: Intent = (intent = { motion, dir, axis, activeNav, plan, at: performance.now() });
         if (link === undefined) {
             const left = scrollY;
-            requestAnimationFrame(() => it.drawn || scrollTo(scrollX, left));
+            requestAnimationFrame(() => {
+                if (it.drawn) return;
+                const put = scrollY;
+                scrollTo(scrollX, left);
+                landing = () => scrollTo(scrollX, put);
+            });
         }
         update();
         flush();
@@ -319,7 +350,7 @@ function axisOf(nav: Element, links: Element[], from: Element, to: Element): Nav
     return dy > dx ? 'y' : 'x';
 }
 
-function checkNav(nav: Element, to: string, link?: Element): NavMove | null {
+function checkNav(nav: Element, to: string, link?: Element, leaving?: string): NavMove | null {
     if (!visible(nav)) return null;
     const links = [...nav.querySelectorAll('a')].filter((a) => typeof a.closest !== 'function' || a.closest(NAV_SELECTOR) === nav || a.closest(NAV_SELECTOR) === null);
     let i = links.findIndex((a) => a.pathname + a.search === to);
@@ -327,15 +358,18 @@ function checkNav(nav: Element, to: string, link?: Element): NavMove | null {
     if (i < 0) return null;
     const j = links.findIndex((a) => a.hasAttribute('aria-current') || a.hasAttribute('data-current'));
     if (j < 0 || i === j) return null;
+    // Back from an item to a feed isn't a move between two of the rail's sections: the current one is only the item's.
+    if (!link && leaving !== undefined && links[j]!.pathname !== leaving) return null;
     return { dir: i > j ? 'forward' : 'back', axis: axisOf(nav, links, links[j]!, links[i]!), nav };
 }
 
 /**
  * Finds whether moving to `to` switches between two items of a persistent `[data-vt-nav]` navigator, along with its
  * direction by item index and its rendered axis (`x` or `y`). On a link click, only the navigator enclosing that link
- * is consulted; on Back/Forward, visible navigators are checked innermost-first.
+ * is consulted; on Back/Forward, visible navigators are checked innermost-first, and only one whose current item is
+ * the page being left (`leaving`).
  */
-export function navMove(to: string, link?: Element): NavMove | null {
+export function navMove(to: string, link?: Element, leaving?: string): NavMove | null {
     if (link) {
         if (typeof link.closest !== 'function') return null;
         const nav = link.closest(NAV_SELECTOR);
@@ -343,7 +377,7 @@ export function navMove(to: string, link?: Element): NavMove | null {
     }
     const navs = [...document.querySelectorAll(NAV_SELECTOR)].reverse();
     for (const nav of navs) {
-        const move = checkNav(nav, to);
+        const move = checkNav(nav, to, undefined, leaving);
         if (move) return move;
     }
     return null;

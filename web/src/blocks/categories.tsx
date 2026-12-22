@@ -2,10 +2,8 @@
  * The `categories` blocks (`discussions.categories`, `posts.categories`), the twin of
  * crates/una-web/templates/blocks/categories.html.
  *
- * Desktop renders vertical canonical MenuRows with a 150ms sliding highlight
- * glider and Structural Count Pills; mobile/guest compact columns transform
- * the same semantic list into horizontal soft-accent filter chips with
- * focus-ring clearance.
+ * A column shows them as rows of a menu, each with how many it holds; where
+ * the page is one column they are a row of chips instead (blocks.css).
  */
 import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -97,5 +95,3 @@ export function Categories(props: BlockProps): JSX.Element {
         </Show>
     );
 }
-
-export const CategoriesBlock = Categories;

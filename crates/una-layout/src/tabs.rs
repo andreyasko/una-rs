@@ -22,7 +22,7 @@ use utoipa_axum::routes;
 
 use crate::admin::{BlockInput, LinkInput, PageDefinition, PageInput};
 use crate::model::{MenuItemEmphasis, Target};
-use crate::resolve::ListAt;
+use crate::resolve::{ListAt, typed};
 use crate::saved::{name_errors, params_errors, path_errors, tidy};
 use crate::{Kind, kind};
 
@@ -171,8 +171,12 @@ fn with_view(
     for name in address {
         own.remove(name);
     }
+    let schema = match kind(state, &list.kind) {
+        Some(Kind::Data(spec)) => spec.schema(),
+        _ => Value::Null,
+    };
     for (name, value) in params.iter().filter(|(_, v)| !v.is_empty()) {
-        own.insert(name.clone(), Value::String(value.clone()));
+        own.insert(name.clone(), typed(&schema, name, value));
     }
     list.params = Value::Object(own);
     Ok(PageInput {

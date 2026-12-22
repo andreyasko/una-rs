@@ -106,26 +106,32 @@ export function navigate(to: string, options: NavigateOptions = {}, link?: Eleme
     // `e`, the entry where this page (path and query) was entered, stays across `#fragment` moves (app/back.ts).
     history[options.replace ? 'replaceState' : 'pushState']({ i: at, e: away(url) ? at : (history.state?.e ?? index()) }, '', url.pathname + url.search + url.hash);
     moved = true;
-    // The new view and its scroll, as one draw: in a view transition the old view's picture is taken first (app/transition.ts).
-    const go = () => {
-        setWhere(read());
-        if (options.scroll ?? true) {
-            const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
-            if (target) target.scrollIntoView();
-            else window.scrollTo(0, 0);
-        }
+    // The new view and its scroll belong to one draw: in a view transition the old view's picture is taken first, and a
+    // page drawn later scrolls when it is drawn, not the page being left (app/transition.ts).
+    const go = () => void setWhere(read());
+    const scroll = () => {
+        if (!(options.scroll ?? true)) return;
+        const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
+        if (target) target.scrollIntoView();
+        else window.scrollTo(0, 0);
     };
-    if (still) go();
-    else moves(go, from, link);
+    if (still) {
+        go();
+        scroll();
+    } else moves(go, from, link, scroll, where().pathname);
 }
 
 /** Whether `to` is another page than the one shown: not only its `#hash`. */
 const away = (to: Where | URL) => to.pathname + to.search !== where().pathname + where().search;
 /**
  * How a move to another page changes the view, from the history entry `from` (to the one now in `history.state`):
- * at once, until app/transition.ts has come (once the page is up) and runs it as a view transition.
+ * at once, until app/transition.ts has come (once the page is up) and runs it as a view transition. `scroll` puts a
+ * new entry at its top or its `#fragment`; `leaving` is the path the page is left at.
  */
-let moves = (update: () => void, _from: number, _link?: Element) => update();
+let moves = (update: () => void, _from: number, _link: Element | undefined, scroll: (() => void) | undefined, _leaving: string) => {
+    update();
+    scroll?.();
+};
 
 export const useNavigate = (): typeof navigate => navigate;
 
@@ -187,7 +193,7 @@ export function Router(props: { routes: Route[]; root: (props: { children: JSX.E
         moved = true;
         arrival.back = true;
         const next = read();
-        if (delta && away(next)) moves(() => setWhere(read()), from);
+        if (delta && away(next)) moves(() => setWhere(read()), from, undefined, undefined, where().pathname);
         else setWhere(next);
     };
     document.addEventListener('click', click);

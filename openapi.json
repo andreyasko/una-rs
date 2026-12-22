@@ -53999,7 +53999,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54127,7 +54127,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54255,7 +54255,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54383,7 +54383,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54510,7 +54510,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54638,7 +54638,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54765,7 +54765,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -54893,7 +54893,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55021,7 +55021,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55149,7 +55149,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55277,7 +55277,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55405,7 +55405,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55533,7 +55533,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55661,7 +55661,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55789,7 +55789,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -55917,7 +55917,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56044,7 +56044,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56172,7 +56172,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56300,7 +56300,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56427,7 +56427,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56555,7 +56555,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56683,7 +56683,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56811,7 +56811,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -56938,7 +56938,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57066,7 +57066,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57194,7 +57194,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57321,7 +57321,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57449,7 +57449,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57577,7 +57577,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57704,7 +57704,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57832,7 +57832,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -57960,7 +57960,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58088,7 +58088,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58215,7 +58215,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58343,7 +58343,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58471,7 +58471,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58599,7 +58599,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58727,7 +58727,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58855,7 +58855,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -58983,7 +58983,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -59111,7 +59111,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -59239,7 +59239,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -59367,7 +59367,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",
@@ -59495,7 +59495,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer as order chips or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
           },
           "preset": {
             "type": "object",

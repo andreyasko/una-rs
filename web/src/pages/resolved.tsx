@@ -18,13 +18,16 @@ import { takePage } from '../app/embedded';
 import { has, t } from '../app/i18n';
 import { me } from '../app/session';
 import { Activity } from '../blocks/activity';
+import { Album } from '../blocks/album';
 import { Discussion } from '../blocks/discussion';
+import { Event } from '../blocks/event';
 import { Group } from '../blocks/group';
 import { Intro } from '../blocks/intro';
 import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
+import { showsSomething } from '../blocks/shows';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
 import { hasViews, type ViewsBlock } from '../lists/views';
@@ -148,7 +151,7 @@ function heading(page: ResolvedPage): string {
         for (const b of cell.blocks) {
             const d = (b.data ?? {}) as Subject;
             const Component = BLOCKS[b.kind];
-            if (Component === Post || Component === Discussion || Component === Media) return d.title ?? '';
+            if (Component === Post || Component === Discussion || Component === Media || Component === Album || Component === Event) return d.title ?? '';
             if (Component === Profile || Component === Group) return d.display_name ?? '';
             if (Component === Activity) return d.object?.card?.title || clip(d.object?.card?.text ?? '', 80);
         }
@@ -157,7 +160,7 @@ function heading(page: ResolvedPage): string {
 }
 
 /** Components that draw the page's own <h1>, as the server's OWN_HEADING (render.rs). */
-const OWN_HEADING = new Set<unknown>([Intro, Post, Discussion, Profile, Group, Media]);
+const OWN_HEADING = new Set<unknown>([Intro, Post, Discussion, Profile, Group, Media, Album, Event]);
 
 /** The block whose title is the page's <h1>, as the server's `public_blocks`: where no shown block draws its own, the first with a title, else the first (titled with the page's name). */
 const headingBlock = (page: ResolvedPage) => {
@@ -191,7 +194,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
         props.page.cells
             .filter((c) => match(c.name))
             .flatMap((c) => c.blocks)
-            .filter((b) => !b.error && b.data != null);
+            .filter(showsSomething);
 
     const leftBlocks = createMemo(() => cellBlocks((n) => n === 'left'));
     const rightBlocks = createMemo(() => cellBlocks((n) => n === 'right'));

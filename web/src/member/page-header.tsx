@@ -11,7 +11,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
-import { navigate, useLocation } from '../app/router';
+import { navigate, useLocation, type Where } from '../app/router';
 import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
@@ -139,10 +139,12 @@ function toHeaderActions(header: Header): HeaderAction[] {
 
 /**
  * `list`, the page's list that shows as views: its Filter and Display end the tabs' row. `up`, an item's way back,
- * stands in the title's place: the item's own title is its page's heading.
+ * stands in the title's place: the item's own title is its page's heading. `at`, the address the page is shown at,
+ * where that isn't yet the browser's (member/page.tsx).
  */
-export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void }): JSX.Element {
-    const location = useLocation();
+export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void; at?: () => Where }): JSX.Element {
+    const address = useLocation();
+    const location = { get pathname() { return (props.at?.() ?? address).pathname; }, get search() { return (props.at?.() ?? address).search; } };
     const head = () => props.header ?? BARE;
     const up = () => (props.up?.length ? props.up : null);
     const listed = () => hasViews(props.list);

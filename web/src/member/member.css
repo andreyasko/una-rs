@@ -169,3 +169,6 @@
 .dashboard-tile { display: grid; gap: var(--space-1); padding: var(--space-4); color: inherit; text-decoration: none; }
 .dashboard-tile:hover { background: var(--surface-2); }
 .dashboard-count { font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+/* Gone to by its address (#comments), the thread starts under the page's header, which stays at the top. */
+#comments { scroll-margin-block-start: var(--sticky-top); }
+#comments:focus { outline: none; }

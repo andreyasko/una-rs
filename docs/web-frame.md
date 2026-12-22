@@ -1060,7 +1060,7 @@ in `hydrate`, so a discussion's page and the change stream carry the same
 discussion, whose `PATCH` answers `discussion_locked`; it is false now
 unless they hold `discussions.moderate`.
 
-**Client.** The row's context menu (`DiscussionRowsMenu`) is Copy link,
+**Client.** The row's context menu (`ContentRowsMenu`) is Copy link,
 then the row's `actions` in the menu's order, Delete last and apart.
 Writes are `rows/logic.ts` steps (favorite and subscribe are `PUT`s);
 Edit opens the edit page, and Delete and Report ask first in the bar's
@@ -1108,8 +1108,8 @@ and has places, taking it back always). Every kind's answer carries
 feed's are in `Item.actions`, never in the cached document.
 
 **Client.** The discussions' menu is now every content list's
-(`rows/content-menu.tsx`, `ContentRowsMenu`; `DiscussionRowsMenu` is it on
-the discussions list), loaded once the page is idle
+(`rows/content-menu.tsx`, `ContentRowsMenu`), loaded before a member's page
+that lists items is drawn, else once the page is idle
 (`lists/row-menu.tsx`): the lists of posts, photos, videos, files, albums,
 an album's items and events. Its entries are `rows/entries.tsx`'s, which
 the item's bar (`social/actions.tsx`) shares: a card's menu, and an item's

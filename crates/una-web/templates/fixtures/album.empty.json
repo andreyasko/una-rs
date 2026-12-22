@@ -1,0 +1,46 @@
+{
+  "words": {},
+  "block": {
+    "kind": "albums.view",
+    "title": "",
+    "data": {
+      "id": "802",
+      "title": "Empty album",
+      "excerpt": "",
+      "text_html": "",
+      "preview": [],
+      "author": {
+        "id": "102",
+        "kind": "person",
+        "handle": null,
+        "display_name": "Bo Chen",
+        "about": "",
+        "status": "active",
+        "avatar": null,
+        "cover": null,
+        "created_at": "2025-12-03T14:19:47.433Z",
+        "featured": false,
+        "visible_to": "public",
+        "restricted": false
+      },
+      "audience": "public",
+      "selected": null,
+      "context_id": null,
+      "state": "published",
+      "moderation": "approved",
+      "links": [],
+      "comments_enabled": true,
+      "featured": false,
+      "stats": {
+        "items": 0,
+        "comments": 0,
+        "reactions": 0,
+        "views": 0
+      },
+      "viewer": null,
+      "published_at": null,
+      "created_at": "2026-11-19T08:00:00Z",
+      "updated_at": "2026-11-19T08:00:00Z"
+    }
+  }
+}

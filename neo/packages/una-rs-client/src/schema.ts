@@ -13184,7 +13184,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13246,7 +13246,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13308,7 +13308,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13370,7 +13370,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13432,7 +13432,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13494,7 +13494,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13556,7 +13556,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13618,7 +13618,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13680,7 +13680,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13742,7 +13742,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13804,7 +13804,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13866,7 +13866,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13928,7 +13928,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -13990,7 +13990,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14052,7 +14052,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14114,7 +14114,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14176,7 +14176,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14238,7 +14238,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14300,7 +14300,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14362,7 +14362,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14424,7 +14424,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14486,7 +14486,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14548,7 +14548,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14610,7 +14610,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14672,7 +14672,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14734,7 +14734,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14796,7 +14796,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14858,7 +14858,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14920,7 +14920,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -14982,7 +14982,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15044,7 +15044,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15106,7 +15106,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15168,7 +15168,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15230,7 +15230,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15292,7 +15292,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15354,7 +15354,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15416,7 +15416,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15478,7 +15478,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15540,7 +15540,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15602,7 +15602,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15664,7 +15664,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15726,7 +15726,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15788,7 +15788,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */
@@ -15850,7 +15850,7 @@ export interface components {
             target: string | null;
             /**
              * @description The params the page's address sets on this block (`sort`,
-             *     `category`): what a client may offer as order chips or a facet.
+             *     `category`): what a client may offer to filter and order it by, or a facet.
              *     Empty when the block keeps its own (`url_overrides` off), and never
              *     one the page's path already gives it.
              */

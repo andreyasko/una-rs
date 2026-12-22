@@ -34,6 +34,26 @@ fn without_gate(body: &str) -> String {
     }
 }
 
+/// `body` without when its media links expire and their signatures: a page
+/// drawn a second later signs the same pictures anew.
+fn without_signatures(body: &str) -> String {
+    let mut out = body.to_owned();
+    for name in ["expires=", "signature="] {
+        out = out
+            .split(name)
+            .enumerate()
+            .map(|(i, part)| match i {
+                0 => part,
+                _ => part.trim_start_matches(|c: char| {
+                    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+                }),
+            })
+            .collect::<Vec<_>>()
+            .join(name);
+    }
+    out
+}
+
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixture/dist")
 }
@@ -732,7 +752,10 @@ async fn an_album_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     assert!(tags.starts_with(&format!("content:{public},")), "{tags}");
     let cookie = browser(&app, "bob").await;
     let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
-    assert_eq!(theirs.body, page.body);
+    assert_eq!(
+        without_signatures(&theirs.body),
+        without_signatures(&page.body)
+    );
 
     for id in hidden {
         let page = guest(&app, &format!("/albums/{id}")).await;

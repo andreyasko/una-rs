@@ -107,7 +107,7 @@ Rules:
   white (zinc-800 in dark) with shadow Stacks (`--shadow-2`, `--shadow-modal`),
   20 px (16 compact) corners for menus and popovers, 24 px (20 compact) for
   dialogs; menu rows are 44 px (40 compact) with 12 px (10 compact) corners
-  and a synchronized 150 ms sliding highlight glider; dialog scrims use
+  and one highlight that slides after the pointer (below); dialog scrims use
   black/45% (light) / black/72% (dark) with a subtle 2 px backdrop blur;
   open popover triggers hold soft accent wash + accent ink.
 - **The reference.** `/ui/reference` and the first table of each `/ui`
@@ -224,7 +224,21 @@ Ask what the choice changes (UI SDK's
   a filled capsule goes from the resting fill (`--chip-rest`) to the hover
   fill (`--chip-hover`), and a tab of words alone goes from nothing to the
   resting fill, never straight to the hover fill. A press adds nothing more.
-- **Hover waits for the pointer to rest.** On tabs, buttons and chips the
+- **One highlight follows the pointer.** In every menu and tab bar (the
+  sidebar, categories, a section's tabs, More, settings, Studio's menus) the
+  hover fill is one for the whole list, as UNA's and NEO's: it fades in on
+  the first row reached and slides to the next in 150 ms
+  (`app/glider.ts`; the list's `::before`, `--glider-fill`). Rows that each
+  faded a fill of their own were part lit three or four at once under a
+  quick pointer, which read as flashing. It stays through the gap between
+  two rows, leaves with the pointer, and never covers the chosen row. The
+  slide is hover's alone: the choice still crossfades in place. It is one
+  set of listeners for the whole app, so a list drawn again under the
+  pointer (the app taking over the server's page, a list read anew) is lit
+  at once, with no second fade. A new menu needs only a class it knows
+  (`HOSTS`, `ROWS`); don't give its rows a hover fill of their own, except
+  under `:root:not([data-glide])`, for the moment before the script runs.
+- **Hover waits for the pointer to rest.** On buttons and chips the
   hover fill comes 50 ms after the pointer arrives and takes 100 ms; it
   leaves at once, in 100 ms, so a pointer crossing a control on its way
   elsewhere doesn't flash it. A press answers at once. The hit area past a

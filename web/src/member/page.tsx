@@ -34,7 +34,7 @@ import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/a
 import { pause } from '../app/boot';
 import { resolveAt, sameButWords } from '../app/page-at';
 import { patient } from '../app/chunks';
-import { gate, takePage } from '../app/embedded';
+import { firstView, gate, takePage } from '../app/embedded';
 import { answers } from '../app/gate';
 import { offline, whenBack } from '../app/kept';
 import { viaWorker } from '../app/realtime';
@@ -228,6 +228,13 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
     return Promise.race([Promise.allSettled(wait), pause(PREPARE_MS)]);
 }
 
+/**
+ * The page the first view is of, prepared before the server's markup goes (main.tsx), so nothing is blank between the
+ * two; `draw` takes it from here, and asks for nothing twice.
+ */
+let ahead: { page: ResolvedPage; done: Promise<unknown> } | undefined;
+firstView.ready = (page, at) => (ahead = { page, done: prepare(page, at) }).done;
+
 type ResolvedBlock = Schemas['ResolvedBlock'];
 type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; searchable?: boolean; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
@@ -396,7 +403,9 @@ function Answered(props: { me: Me }): JSX.Element {
     const draw = (next: State, mine: number, then?: () => void) => {
         if (!next.page) return setState(next);
         // Drawn in a navigation's view transition when it comes in time (morph.ts, docs/web-transitions.md).
-        arrive(prepare(next.page, location.pathname), () => {
+        const prepared = ahead?.page === next.page ? ahead.done : prepare(next.page, location.pathname);
+        ahead = undefined;
+        arrive(prepared, () => {
             if (mine !== turn) return;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;

@@ -451,22 +451,36 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-chip-strip { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
 .u-chip-strip::-webkit-scrollbar { display: none; }
 
-/* Canonical MenuRow + synchronized 150ms sliding glider + Structural Count Pill (Wave 5). */
-:where(.u-menu) { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
+/*
+ * The highlight that follows the pointer in every menu and tab bar (app/glider.ts): one fill for the whole list, behind
+ * its rows, which fades in on the first row reached and slides to the next. Rows light themselves only until it runs
+ * (`:root:not([data-glide])`). A tab's is its resting fill: over nothing for words alone, and over that same fill for a
+ * filled capsule, which together make the hover one.
+ */
+:where(.u-tabs, .u-menu, .ui-menu, .more-list, .settings-list, .switcher-body, .settings-nav) { position: relative; isolation: isolate; }
+[data-glider]::before {
+    content: ''; position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none;
+    width: var(--glider-w, 0); height: var(--glider-h, 0); border-radius: var(--glider-r, 0);
+    background: var(--glider-fill, var(--row-hover)); opacity: 0; translate: var(--glider-x, 0) var(--glider-y, 0);
+    transition: opacity 120ms ease, background 120ms ease, scale var(--dur-fast) ease-out,
+        translate 150ms cubic-bezier(0.22, 1, 0.36, 1), width 150ms cubic-bezier(0.22, 1, 0.36, 1), height 150ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-glider]:is([data-glider='on'], [data-glider='danger'])::before { opacity: 1; }
+[data-glider='on']:active::before { background: var(--glider-press, var(--row-press)); }
+[data-glider='danger']::before { background: var(--danger-soft); }
+/* On the first row it is placed, not slid. */
+[data-glider][data-snap]::before { transition: opacity 120ms ease; }
+/* A list drawn under the pointer is lit as the one it replaces was: nothing in it fades again. */
+[data-snap='all']::before, [data-snap='all'] * { transition: none !important; }
+.u-tabs { --glider-fill: var(--chip-rest); --glider-press: var(--chip-rest); }
+.u-tabs[data-variant='underline'] { --glider-fill: transparent; --glider-press: transparent; }
+
+/* Canonical MenuRow + Structural Count Pill (Wave 5). */
+:where(.u-menu) { display: grid; gap: var(--menu-gap); }
 /* Vertical menu inside a Block pulls outward by -8px (-6px compact) so 12px (10px) rows sit 8px (6px) from the 20px (16px) block edge. */
 .block > .u-menu { margin: var(--menu-pull); }
 .block > :is(.block-title, .block-head) + .u-menu { margin-block-start: 0; }
-.u-menu > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
-.u-menu-glider {
-    position: absolute; inset-inline-start: 0; inset-block-start: 0; z-index: 0; pointer-events: none;
-    inline-size: var(--glider-w, 0px); max-inline-size: calc(100% - var(--glider-x, 0px)); block-size: var(--glider-h, 0px); border-radius: var(--radius-row);
-    background: var(--row-hover); opacity: var(--glider-o, 0);
-    transform: translate3d(var(--glider-x, 0px), var(--glider-y, 0px), 0);
-    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), width 150ms cubic-bezier(0.22, 1, 0.36, 1), height 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease, background 120ms ease;
-}
-.u-menu-glider[data-snap] { transition: none; }
-.u-menu-glider[data-tone='danger'] { background: var(--danger-soft); }
-.u-menu:has(> .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active) > .u-menu-glider { background: var(--row-press); }
+.u-menu > :not(.nav-indicator) { position: relative; z-index: 1; }
 .u-menu-row {
     display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--row-menu-height); inline-size: 100%;
     padding: var(--menu-row-py) var(--menu-row-pe); border: 0; border-radius: var(--radius-row); background: transparent;
@@ -479,14 +493,16 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .u-menu-row[aria-current='page']:hover, .u-menu-row[data-current]:hover { background: var(--accent-soft); color: var(--accent-strong); }
 @media (hover: hover) {
     .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover { color: var(--fg); }
-    .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover :is(.u-menu-row-chip, .u-count) { background: var(--chip-hover); color: var(--fg); }
+    .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover :is(.u-menu-row-chip, .u-count) { color: var(--fg); }
+    :where(:root:not([data-glide])) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover :is(.u-menu-row-chip, .u-count) { background: var(--chip-hover); }
     .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover .u-menu-row-icon { color: var(--fg); }
-    .u-menu:not([data-glider]) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover { background: var(--row-hover); }
-    .u-menu:not([data-glider]) .u-menu-row[data-destructive]:hover { background: var(--danger-soft); color: var(--danger-text); }
+    :where(:root:not([data-glide])) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):hover { background: var(--row-hover); }
+    :where(:root:not([data-glide])) .u-menu-row[data-destructive]:hover { background: var(--danger-soft); }
 }
 .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active { color: var(--fg); }
-.u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active :is(.u-menu-row-chip, .u-count) { background: var(--chip-press); color: var(--fg); }
-.u-menu:not([data-glider]) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active { background: var(--row-press); }
+/* A finger's press, or any before the highlight runs, is the row's own. */
+.u-menu:not([data-glider='on']) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active { background: var(--row-press); }
+.u-menu:not([data-glider='on']) .u-menu-row:not([aria-current='page'], [data-current], [data-destructive]):active :is(.u-menu-row-chip, .u-count) { background: var(--chip-press); color: var(--fg); }
 .u-menu-row[data-destructive] { color: var(--danger-text); }
 .u-menu-row-icon {
     --row-icon: var(--icon-md);
@@ -655,16 +671,17 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
  * resting fill steps up to the hover one. */
 .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab { background: transparent; }
 @media (hover: hover) {
-    /* The pointer rests 50 ms before the hover fill comes (100 ms in, 100 ms out at once), so a pointer that crosses a
-     * tab's edge on its way elsewhere doesn't flash it. */
-    .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); color: var(--control-text-hover); transition-delay: 50ms, 50ms, 0s, 0s; }
-    .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:hover:not([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
+    .u-tabs[data-variant='capsule'] .u-tab:hover { color: var(--control-text-hover); }
+    :where(:root:not([data-glide])) .u-tabs[data-variant='capsule'] .u-tab:hover { background: var(--chip-hover); }
+    :where(:root:not([data-glide])) .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:hover:not([aria-current='page'], [aria-selected='true'], [data-selected]) { background: var(--chip-rest); }
 }
 /* The taller hit area is for fingers: under a mouse, the pointer above or below a capsule doesn't hover it. */
 @media not (any-pointer: coarse) {
     .u-tabs[data-variant] .u-tab::after, .u-tabs[data-variant][data-size] .u-tab::after { content: none; }
 }
-/* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does. */
+/* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does, the
+   highlight under it too. */
+:root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'][data-glider='on']:active::before { scale: 0.96; }
 :root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }
 .u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]),
 .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
@@ -795,9 +812,15 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 .page-head-tabs[data-variant='underline'] .u-tabs[data-size='sm'] .u-tab::before { inset-block: 4px; }
 @media (hover: hover) {
-    :is(.page-head-tabs[data-variant='underline'] .u-tabs[data-has-indicator] .u-tab, .page-head-tabs[data-variant='underline'] .u-tab:not([aria-current='page'])):hover::before {
-        background: var(--chip-rest); transition-delay: 50ms;
+    :where(:root:not([data-glide])) :is(.page-head-tabs[data-variant='underline'] .u-tabs[data-has-indicator] .u-tab, .page-head-tabs[data-variant='underline'] .u-tab:not([aria-current='page'])):hover::before {
+        background: var(--chip-rest);
     }
+}
+/* The highlight sits inside the tab, off its line, with a small control's corners. */
+.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { --glider-fill: var(--chip-rest); --glider-press: var(--chip-rest); --glider-inset: 6px; }
+.page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'][data-size='sm'] { --glider-inset: 4px; }
+.page-head-tabs[data-variant='underline'] > .u-tabs[data-glider]::before {
+    top: var(--glider-inset); height: calc(var(--glider-h) - 2 * var(--glider-inset)); border-radius: var(--radius-control-xs);
 }
 /* With no sliding mark (`data-vt-indicator="none"`, a section's header) the chosen underline tab's line is its own inset
    shadow, which crossfades from tab to tab; its ::before stays the hover fill every tab has, so a line never turns
@@ -903,6 +926,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .u-menu-glider, .u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before { transition: none; }
+    [data-glider]::before, .u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before { transition: none; }
 }
-:root[data-motion='reduce'] :is(.u-menu-glider, .u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before) { transition: none; }
+:root[data-motion='reduce'] :is(.u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before) { transition: none; }
+:root[data-motion='reduce'] [data-glider]::before { transition: none; }

@@ -358,8 +358,7 @@ main:focus, main h1:focus { outline: none; }
  * sticky/fixed navigators keep their own positioning.
  */
 :where([data-has-indicator]) { position: relative; isolation: isolate; }
-:where([data-has-indicator]) > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
-:where([data-has-indicator]) > .u-menu-glider { z-index: 0; }
+:where([data-has-indicator]) > :not(.nav-indicator) { position: relative; z-index: 1; }
 .nav-indicator {
     position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; opacity: 0;
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);

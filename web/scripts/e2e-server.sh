@@ -72,7 +72,7 @@ export UNA_MEDIA__LOCAL_PATH="$MEDIA"
 # dashboard, which the landing scenario (e2e.mjs) checks and sets back.
 HOME_SQL="INSERT INTO settings (key, value) VALUES ('navigation', '{\"member_home\": \"/feed\"}') ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value"
 # Two discussion categories, for the categories menu's check (scripts/e2e-transitions.mjs).
-HOME_SQL="$HOME_SQL; INSERT INTO discussion_categories (id, slug, name, position) VALUES (9101, 'general', 'General', 1), (9102, 'help', 'Help', 2) ON CONFLICT DO NOTHING"
+HOME_SQL="$HOME_SQL; INSERT INTO discussion_categories (id, slug, name, icon, position) VALUES (9101, 'general', 'General', 'megaphone', 1), (9102, 'help', 'Help', 'sparkles', 2) ON CONFLICT DO NOTHING"
 if [[ "$PSQL" == docker* ]]; then
     $PSQL -U una -d "$E2E_DB" -v ON_ERROR_STOP=1 -c "$HOME_SQL" >/dev/null
 else

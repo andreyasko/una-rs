@@ -2,9 +2,8 @@
  * Popovers opened from the Studio Top Bar on intent: the categorized App
  * Switcher (UNA PHP's launcher browser) and Studio operational notices.
  */
-import { For, onCleanup, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { attachGlider } from '../app/glider';
 import { t } from '../app/i18n';
 import { me } from '../app/session';
 import { Popover } from '../ui/popover';
@@ -21,8 +20,6 @@ export function AppSwitcherPopover(props: {
     opened?: boolean;
 }): JSX.Element {
     let api: { close: () => void } | undefined;
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     const grouped = () => {
         const apps = props.shell.visibleApps();
         return props.shell
@@ -43,10 +40,6 @@ export function AppSwitcherPopover(props: {
         >
             <div
                 class="switcher-body"
-                ref={(el: HTMLElement) => {
-                    detach?.();
-                    detach = attachGlider(el, '.switcher-home, .switcher-item');
-                }}
             >
                 <a
                     href="/studio"
@@ -104,8 +97,6 @@ export function StudioNoticesPopover(props: {
     opened?: boolean;
 }): JSX.Element {
     let api: { close: () => void } | undefined;
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     const rows = () => {
         const n = props.shell.notices?.data();
         if (!n) return [];

@@ -275,6 +275,8 @@ pub(crate) struct BlockView<'a> {
     pub(crate) design: &'a Value,
     /// Where a facet's links go (the resolved block's `target`).
     pub(crate) target: Option<&'a str>,
+    /// The page's own path (`/discussions`): a facet whose links go there marks "All" as chosen, as the app does.
+    pub(crate) page: &'a str,
     /// The path its data came from, with the query that chose it.
     pub(crate) endpoint: Option<&'a str>,
     /// The params the page's address sets on it (the resolved block's

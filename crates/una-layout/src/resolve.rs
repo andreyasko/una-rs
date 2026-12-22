@@ -66,9 +66,9 @@ pub struct BlockError {
 pub struct ResolvedBlock {
     pub id: Id,
     pub kind: String,
-    /// The block's own title. A list the address narrows to a category is
-    /// titled by it, and one with no title of its own beside its categories
-    /// by the category it shows, or by "All discussions" (`title_key`).
+    /// The block's own title. The discussions list beside its categories is
+    /// titled by the one the address chooses, and with no title of its own by
+    /// the category it shows, or by "All discussions" (`title_key`).
     pub title: String,
     pub title_key: Option<String>,
     /// A line under the title; `description_key` is the catalog's words
@@ -515,19 +515,22 @@ fn point_facets(state: &AppState, cells: &mut [Cell], path: &str) {
     }
 }
 
-/// Titles each list by what its facet on the page has chosen, as the facet's
-/// own lit row says it: the category's name, or "All discussions". A title
-/// an admin gave the block stands until the address chooses a category.
+/// Titles each list whose facet asks for it (`Facet::all`) by what the facet
+/// has chosen, as its own lit row says it: the category's name, or "All
+/// discussions". A title an admin gave the block stands until the address chooses a category.
 fn title_lists(state: &AppState, cells: &mut [Cell]) {
     let specs = state.blocks();
     for spec in specs.iter() {
-        let Some(facet) = spec.facet else { continue };
+        let Some((facet, all)) = spec.facet.and_then(|f| Some((f, f.all?))) else {
+            continue;
+        };
         let values = cells
             .iter()
             .flat_map(|c| &c.blocks)
             .find(|b| b.kind == spec.kind)
             .and_then(|b| b.data.clone());
-        let Some(Value::Array(values)) = values else {
+        // With none to choose, clients draw no categories to explain the title.
+        let Some(Value::Array(values)) = values.filter(|v| v != &Value::Array(Vec::new())) else {
             continue;
         };
         for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
@@ -554,7 +557,7 @@ fn title_lists(state: &AppState, cells: &mut [Cell]) {
                 block.title_key = None;
             } else if chosen.is_none() {
                 block.title = String::new();
-                block.title_key = facet.all.map(str::to_owned);
+                block.title_key = Some(all.to_owned());
             }
         }
     }

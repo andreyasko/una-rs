@@ -91,7 +91,8 @@ pub struct Facet {
     /// The page that shows that list: `/discussions`.
     pub home: &'static str,
     /// The catalog's words for the list with no value chosen ("All
-    /// discussions"), which title it beside this block.
+    /// discussions"). With them the list beside this block is titled by
+    /// what the block has chosen; without, it keeps its own title.
     pub all: Option<&'static str>,
 }
 
@@ -133,7 +134,8 @@ impl BlockSpec {
         self
     }
 
-    /// Words the facet's list with no value chosen; after [`Self::facet_of`].
+    /// Titles the facet's list by what is chosen, and by `key` when nothing
+    /// is; after [`Self::facet_of`].
     pub fn facet_all(mut self, key: &'static str) -> Self {
         if let Some(facet) = &mut self.facet {
             facet.all = Some(key);

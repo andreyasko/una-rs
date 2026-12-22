@@ -4008,6 +4008,9 @@ async fn categories_filter_the_list_on_their_page_or_lead_to_it(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_list_is_titled_by_the_category_it_shows(pool: PgPool) {
     let app = app(&pool).await;
+    // With no categories yet there is nothing beside it to say "all" of.
+    let bare = resolve(&app, &Auth::None, "/discussions").await;
+    assert!(block(&bare.body, "discussions.list")["title_key"].is_null());
     sqlx::query(
         "INSERT INTO discussion_categories (id, slug, name, visible_to)
          VALUES (42, 'news', 'News & notes', NULL), (43, 'staff', 'Staff only', '{admin}')",
@@ -4048,6 +4051,14 @@ async fn a_list_is_titled_by_the_category_it_shows(pool: PgPool) {
     set(json!({ "category": "42" }), "").await;
     assert_eq!(title("/discussions").await, news);
     assert_eq!(title("/discussions%3Fcategory%3D").await, all);
+
+    // Posts' categories don't title their list.
+    let posts = resolve(&app, &Auth::None, "/posts").await;
+    let list = block(&posts.body, "posts.list");
+    assert_eq!(
+        (&list["title"], &list["title_key"]),
+        (&json!(""), &Value::Null)
+    );
 
     // The admin's own title, until the address chooses.
     set(json!({}), "Talk").await;

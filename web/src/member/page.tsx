@@ -750,7 +750,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         return groupOf(g.id) ?? g;
     };
     // A section names the tab itself (groups/screen.tsx).
-    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : withCategory(blocksOf(currentPage(), false), named()));
+    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : withCategory(currentPage().cells.flatMap((c) => c.blocks as Block[]), named()));
     // The home is named by who is signed in (member-home.tsx), as before.
     if (!home) useTitle(title);
     const headed = () =>

@@ -98,12 +98,16 @@ export const hasViews = (block: ViewsBlock | null | undefined): boolean => !!blo
 
 /**
  * What a page is called while the address narrows its list to a category: by both ("General · Discussions"), so a
- * browser's tab, a bookmark and history say which. The server titles the list by the category it shows.
+ * browser's tab, a bookmark and history say which. The name is the one the page's categories have.
  */
-export function withCategory(blocks: { title: string; endpoint?: string | null; address?: string[]; preset?: Record<string, unknown> }[], page: string): string {
+export function withCategory(blocks: { endpoint?: string | null; address?: string[]; preset?: Record<string, unknown>; target?: string | null; data?: unknown }[], page: string): string {
     for (const b of blocks) {
         const category = b.address?.includes('category') && new URLSearchParams(b.endpoint?.split('?')[1] ?? '').get('category');
-        if (category && category !== b.preset?.category && b.title) return page ? `${b.title} · ${page}` : b.title;
+        if (!category || category === b.preset?.category) continue;
+        for (const facet of blocks) {
+            const name = facet.target && Array.isArray(facet.data) && (facet.data as { id?: string; name?: string }[]).find((c) => c.id === category)?.name;
+            if (name) return page ? `${name} · ${page}` : name;
+        }
     }
     return page;
 }

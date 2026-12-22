@@ -13151,9 +13151,9 @@ export interface components {
              */
             kind: "agents.chat";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13218,9 +13218,9 @@ export interface components {
              */
             kind: "albums.items";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13285,9 +13285,9 @@ export interface components {
              */
             kind: "albums.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13352,9 +13352,9 @@ export interface components {
              */
             kind: "albums.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13419,9 +13419,9 @@ export interface components {
              */
             kind: "discussions.categories";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13486,9 +13486,9 @@ export interface components {
              */
             kind: "discussions.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13553,9 +13553,9 @@ export interface components {
              */
             kind: "discussions.participants";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13620,9 +13620,9 @@ export interface components {
              */
             kind: "discussions.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13687,9 +13687,9 @@ export interface components {
              */
             kind: "events.attendees";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13754,9 +13754,9 @@ export interface components {
              */
             kind: "events.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13821,9 +13821,9 @@ export interface components {
              */
             kind: "events.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13888,9 +13888,9 @@ export interface components {
              */
             kind: "fields.profile_info";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -13955,9 +13955,9 @@ export interface components {
              */
             kind: "files.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14022,9 +14022,9 @@ export interface components {
              */
             kind: "files.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14089,9 +14089,9 @@ export interface components {
              */
             kind: "groups.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14156,9 +14156,9 @@ export interface components {
              */
             kind: "groups.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14223,9 +14223,9 @@ export interface components {
              */
             kind: "identity.dashboard";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14290,9 +14290,9 @@ export interface components {
              */
             kind: "identity.people";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14357,9 +14357,9 @@ export interface components {
              */
             kind: "identity.profile";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14424,9 +14424,9 @@ export interface components {
              */
             kind: "identity.sessions";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14491,9 +14491,9 @@ export interface components {
              */
             kind: "invites.mine";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14558,9 +14558,9 @@ export interface components {
              */
             kind: "layout.form";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14625,9 +14625,9 @@ export interface components {
              */
             kind: "layout.intro";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14692,9 +14692,9 @@ export interface components {
              */
             kind: "layout.menu";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14759,9 +14759,9 @@ export interface components {
              */
             kind: "layout.text";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14826,9 +14826,9 @@ export interface components {
              */
             kind: "notify.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14893,9 +14893,9 @@ export interface components {
              */
             kind: "notify.settings";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -14960,9 +14960,9 @@ export interface components {
              */
             kind: "photos.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15027,9 +15027,9 @@ export interface components {
              */
             kind: "photos.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15094,9 +15094,9 @@ export interface components {
              */
             kind: "posts.categories";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15161,9 +15161,9 @@ export interface components {
              */
             kind: "posts.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15228,9 +15228,9 @@ export interface components {
              */
             kind: "posts.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15295,9 +15295,9 @@ export interface components {
              */
             kind: "search.content";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15362,9 +15362,9 @@ export interface components {
              */
             kind: "search.profiles";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15429,9 +15429,9 @@ export interface components {
              */
             kind: "social.comments";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15496,9 +15496,9 @@ export interface components {
              */
             kind: "timeline.feed_post";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15563,9 +15563,9 @@ export interface components {
              */
             kind: "timeline.for_you";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15630,9 +15630,9 @@ export interface components {
              */
             kind: "timeline.home";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15697,9 +15697,9 @@ export interface components {
              */
             kind: "timeline.hot";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15764,9 +15764,9 @@ export interface components {
              */
             kind: "timeline.post";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15831,9 +15831,9 @@ export interface components {
              */
             kind: "timeline.profile";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15898,9 +15898,9 @@ export interface components {
              */
             kind: "timeline.public";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -15965,9 +15965,9 @@ export interface components {
              */
             kind: "videos.list";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;
@@ -16032,9 +16032,9 @@ export interface components {
              */
             kind: "videos.view";
             /**
-             * @description The block's own title. A list the address narrows to a category is
-             *     titled by it, and one with no title of its own beside its categories
-             *     by the category it shows, or by "All discussions" (`title_key`).
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
              */
             title: string;
             title_key: string | null;

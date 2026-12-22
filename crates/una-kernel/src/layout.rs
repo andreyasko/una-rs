@@ -90,6 +90,9 @@ pub struct Facet {
     pub list: &'static str,
     /// The page that shows that list: `/discussions`.
     pub home: &'static str,
+    /// The catalog's words for the list with no value chosen ("All
+    /// discussions"), which title it beside this block.
+    pub all: Option<&'static str>,
 }
 
 impl BlockSpec {
@@ -122,7 +125,19 @@ impl BlockSpec {
 
     /// Declares the block a facet of `list`, whose own page is `home`.
     pub fn facet_of(mut self, list: &'static str, home: &'static str) -> Self {
-        self.facet = Some(Facet { list, home });
+        self.facet = Some(Facet {
+            list,
+            home,
+            all: None,
+        });
+        self
+    }
+
+    /// Words the facet's list with no value chosen; after [`Self::facet_of`].
+    pub fn facet_all(mut self, key: &'static str) -> Self {
+        if let Some(facet) = &mut self.facet {
+            facet.all = Some(key);
+        }
         self
     }
 

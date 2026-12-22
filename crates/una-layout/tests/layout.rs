@@ -4002,6 +4002,68 @@ async fn categories_filter_the_list_on_their_page_or_lead_to_it(pool: PgPool) {
     );
 }
 
+/// A list beside its categories is titled by the one it shows, as the
+/// categories' lit row says it; a title an admin gave it stands until the
+/// address chooses a category.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_list_is_titled_by_the_category_it_shows(pool: PgPool) {
+    let app = app(&pool).await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, visible_to)
+         VALUES (42, 'news', 'News & notes', NULL), (43, 'staff', 'Staff only', '{admin}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let title = async |path: &str| {
+        let page = resolve(&app, &Auth::None, path).await;
+        let list = block(&page.body, "discussions.list").clone();
+        (list["title"].clone(), list["title_key"].clone())
+    };
+    let all = (json!(""), json!("web.discussions.all_categories"));
+    let news = (json!("News & notes"), Value::Null);
+    assert_eq!(title("/discussions").await, all);
+    assert_eq!(title("/discussions/popular").await, all);
+    assert_eq!(title("/discussions%3Fcategory%3D42").await, news);
+    assert_eq!(
+        title("/discussions/popular%3Fcategory%3D42%26sort%3Drecent").await,
+        news
+    );
+    // One the viewer may not see isn't named, nor one that isn't there.
+    let none = (json!(""), Value::Null);
+    assert_eq!(title("/discussions%3Fcategory%3D43").await, none);
+    assert_eq!(title("/discussions%3Fcategory%3D99").await, none);
+
+    // A list kept to a category is titled by it.
+    let set = async |params: Value, title: &str| {
+        sqlx::query("UPDATE page_blocks SET params = $1, title = $2 WHERE page_id = 5 AND kind = 'discussions.list'")
+            .bind(params)
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    set(json!({ "category": "42" }), "").await;
+    assert_eq!(title("/discussions").await, news);
+    assert_eq!(title("/discussions%3Fcategory%3D").await, all);
+
+    // The admin's own title, until the address chooses.
+    set(json!({}), "Talk").await;
+    assert_eq!(title("/discussions").await, (json!("Talk"), Value::Null));
+    assert_eq!(title("/discussions%3Fsort%3Dtop").await.0, "Talk");
+    assert_eq!(title("/discussions%3Fcategory%3D42").await, news);
+
+    // Without the categories beside it, the list keeps what it has.
+    sqlx::query("UPDATE page_blocks SET enabled = false WHERE page_id = 5 AND kind = 'discussions.categories'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    assert_eq!(title("/discussions%3Fcategory%3D42").await.0, "Talk");
+}
+
 /// A list the address may change names the view its page is (`preset`) and
 /// the section's other views of it (`section_views`), so a client can tell a changed
 /// list from its view, reset it, and show a change that lands on another

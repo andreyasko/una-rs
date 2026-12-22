@@ -13150,6 +13150,11 @@ export interface components {
              * @enum {string}
              */
             kind: "agents.chat";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13212,6 +13217,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.items";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13274,6 +13284,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13336,6 +13351,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13398,6 +13418,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.categories";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13460,6 +13485,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13522,6 +13552,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.participants";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13584,6 +13619,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13646,6 +13686,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.attendees";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13708,6 +13753,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13770,6 +13820,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13832,6 +13887,11 @@ export interface components {
              * @enum {string}
              */
             kind: "fields.profile_info";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13894,6 +13954,11 @@ export interface components {
              * @enum {string}
              */
             kind: "files.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13956,6 +14021,11 @@ export interface components {
              * @enum {string}
              */
             kind: "files.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14018,6 +14088,11 @@ export interface components {
              * @enum {string}
              */
             kind: "groups.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14080,6 +14155,11 @@ export interface components {
              * @enum {string}
              */
             kind: "groups.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14142,6 +14222,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.dashboard";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14204,6 +14289,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.people";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14266,6 +14356,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.profile";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14328,6 +14423,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.sessions";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14390,6 +14490,11 @@ export interface components {
              * @enum {string}
              */
             kind: "invites.mine";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14452,6 +14557,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.form";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14514,6 +14624,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.intro";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14576,6 +14691,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.menu";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14638,6 +14758,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.text";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14700,6 +14825,11 @@ export interface components {
              * @enum {string}
              */
             kind: "notify.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14762,6 +14892,11 @@ export interface components {
              * @enum {string}
              */
             kind: "notify.settings";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14824,6 +14959,11 @@ export interface components {
              * @enum {string}
              */
             kind: "photos.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14886,6 +15026,11 @@ export interface components {
              * @enum {string}
              */
             kind: "photos.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14948,6 +15093,11 @@ export interface components {
              * @enum {string}
              */
             kind: "posts.categories";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15010,6 +15160,11 @@ export interface components {
              * @enum {string}
              */
             kind: "posts.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15072,6 +15227,11 @@ export interface components {
              * @enum {string}
              */
             kind: "posts.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15134,6 +15294,11 @@ export interface components {
              * @enum {string}
              */
             kind: "search.content";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15196,6 +15361,11 @@ export interface components {
              * @enum {string}
              */
             kind: "search.profiles";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15258,6 +15428,11 @@ export interface components {
              * @enum {string}
              */
             kind: "social.comments";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15320,6 +15495,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.feed_post";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15382,6 +15562,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.for_you";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15444,6 +15629,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.home";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15506,6 +15696,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.hot";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15568,6 +15763,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.post";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15630,6 +15830,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.profile";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15692,6 +15897,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.public";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15754,6 +15964,11 @@ export interface components {
              * @enum {string}
              */
             kind: "videos.list";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -15816,6 +16031,11 @@ export interface components {
              * @enum {string}
              */
             kind: "videos.view";
+            /**
+             * @description The block's own title. A list the address narrows to a category is
+             *     titled by it, and one with no title of its own beside its categories
+             *     by the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**

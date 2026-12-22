@@ -53919,7 +53919,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54047,7 +54048,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54175,7 +54177,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54303,7 +54306,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54431,7 +54435,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54558,7 +54563,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54686,7 +54692,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54813,7 +54820,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54941,7 +54949,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55069,7 +55078,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55197,7 +55207,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55325,7 +55336,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55453,7 +55465,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55581,7 +55594,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55709,7 +55723,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55837,7 +55852,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55965,7 +55981,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56092,7 +56109,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56220,7 +56238,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56348,7 +56367,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56475,7 +56495,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56603,7 +56624,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56731,7 +56753,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56859,7 +56882,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56986,7 +57010,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57114,7 +57139,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57242,7 +57268,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57369,7 +57396,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57497,7 +57525,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57625,7 +57654,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57752,7 +57782,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57880,7 +57911,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58008,7 +58040,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58136,7 +58169,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58263,7 +58297,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58391,7 +58426,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58519,7 +58555,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58647,7 +58684,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58775,7 +58813,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -58903,7 +58942,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -59031,7 +59071,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -59159,7 +59200,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -59287,7 +59329,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -59415,7 +59458,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. A list the address narrows to a category is\ntitled by it, and one with no title of its own beside its categories\nby the category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [

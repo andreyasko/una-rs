@@ -203,7 +203,8 @@ fn blocks(r: &mut Registrar<'_>) {
             "/discussions/categories",
             false,
         )
-        .facet_of("discussions.list", "/discussions"),
+        .facet_of("discussions.list", "/discussions")
+        .facet_all("web.discussions.all_categories"),
     );
     r.block(BlockSpec::new::<ItemParams>(
         "discussions.participants",

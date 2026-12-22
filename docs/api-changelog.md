@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a resolved page's list beside its categories (`discussions.list`,
+  `posts.list`) is titled by the category it shows (`ResolvedBlock.title`),
+  or by `title_key` `web.discussions.all_categories` or
+  `web.posts.all_categories` with none chosen. A title an admin gave the
+  block stands until the address chooses a category.
 - Changed: `updateGroup` takes `"handle": null` and takes the group's handle
   away; before, `null` left it as it was, the same as leaving `handle` out.
 - New: `Navigation.add`, the menu of what the viewer can make (the

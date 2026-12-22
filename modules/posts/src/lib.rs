@@ -184,7 +184,8 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
             "/posts/categories",
             false,
         )
-        .facet_of("posts.list", "/posts"),
+        .facet_of("posts.list", "/posts")
+        .facet_all("web.posts.all_categories"),
     );
     r.form(FormSpec::new::<api::NewPost>(
         "posts.new",

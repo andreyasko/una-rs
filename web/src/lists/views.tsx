@@ -96,6 +96,18 @@ const FACETS: Record<string, () => Facet[]> = {
 /** Whether a block's list shows as views: its kind has facets and the page's address may change it. */
 export const hasViews = (block: ViewsBlock | null | undefined): boolean => !!block && !!FACETS[block.kind] && (block.address?.length ?? 0) > 0;
 
+/**
+ * What a page is called while the address narrows its list to a category: by both ("General · Discussions"), so a
+ * browser's tab, a bookmark and history say which. The server titles the list by the category it shows.
+ */
+export function withCategory(blocks: { title: string; endpoint?: string | null; address?: string[]; preset?: Record<string, unknown> }[], page: string): string {
+    for (const b of blocks) {
+        const category = b.address?.includes('category') && new URLSearchParams(b.endpoint?.split('?')[1] ?? '').get('category');
+        if (category && category !== b.preset?.category && b.title) return page ? `${b.title} · ${page}` : b.title;
+    }
+    return page;
+}
+
 const trim = (path: string) => path.replace(/\/+$/, '') || '/';
 const queryOf = (params: Record<string, string>) => new URLSearchParams(Object.entries(params)).toString();
 

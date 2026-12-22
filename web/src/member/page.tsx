@@ -70,7 +70,7 @@ import { restore } from './scroll';
 import { hasNew, watchSeen } from './seen';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { PageHeader } from './page-header';
-import { hasViews, type ViewsBlock } from '../lists/views';
+import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
 
 /** A block as its views read it (lists/views.tsx). */
 const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views });
@@ -750,7 +750,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         return groupOf(g.id) ?? g;
     };
     // A section names the tab itself (groups/screen.tsx).
-    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : named());
+    const title = () => (groupSection() ? null : missing() ? null : shown() ? itemTitle(shown() as Shown) : withCategory(blocksOf(currentPage(), false), named()));
     // The home is named by who is signed in (member-home.tsx), as before.
     if (!home) useTitle(title);
     const headed = () =>
@@ -993,5 +993,5 @@ function BlockView(props: {
     }
     if (b.kind === 'identity.dashboard') return <Dashboard block={{ kind: b.kind, title, data: props.newest().data, design: b.design, full, compact }} />;
     const Component = BLOCKS[b.kind];
-    return Component ? <Component block={{ kind: b.kind, title, data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
+    return Component ? <Component block={{ kind: b.kind, title: words(props.newest()), data: props.newest().data, design: b.design, endpoint: props.newest().endpoint ?? b.endpoint, target: props.newest().target ?? b.target, address: props.newest().address ?? b.address, preset: props.newest().preset ?? b.preset, views: props.newest().section_views ?? b.section_views, hosted: props.hosted, full, compact, endless: props.endless }} search={location.search} basePath={location.pathname} /> : null;
 }

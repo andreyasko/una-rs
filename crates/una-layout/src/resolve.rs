@@ -66,6 +66,9 @@ pub struct BlockError {
 pub struct ResolvedBlock {
     pub id: Id,
     pub kind: String,
+    /// The block's own title. A list the address narrows to a category is
+    /// titled by it, and one with no title of its own beside its categories
+    /// by the category it shows, or by "All discussions" (`title_key`).
     pub title: String,
     pub title_key: Option<String>,
     /// A line under the title; `description_key` is the catalog's words
@@ -385,6 +388,7 @@ async fn fill_cells(
         .collect();
     place(&mut cells, rows, filled, side_fallback)?;
     point_facets(state, &mut cells, filling.path);
+    title_lists(state, &mut cells);
     Ok(cells)
 }
 
@@ -486,6 +490,9 @@ fn list_home(
         .map(|p| (*p).clone())
 }
 
+/// The param a facet's links set.
+const FACET_PARAM: &str = "category";
+
 /// Where each facet's links go: this page when it shows the facet's list,
 /// wherever on it, the list's own page when not. So the categories work
 /// beside the list in any cell, and still lead somewhere without it.
@@ -505,6 +512,51 @@ fn point_facets(state: &AppState, cells: &mut [Cell], path: &str) {
         };
         let here = kinds.iter().any(|kind| kind == facet.list);
         block.target = Some(if here { path } else { facet.home }.to_owned());
+    }
+}
+
+/// Titles each list by what its facet on the page has chosen, as the facet's
+/// own lit row says it: the category's name, or "All discussions". A title
+/// an admin gave the block stands until the address chooses a category.
+fn title_lists(state: &AppState, cells: &mut [Cell]) {
+    let specs = state.blocks();
+    for spec in specs.iter() {
+        let Some(facet) = spec.facet else { continue };
+        let values = cells
+            .iter()
+            .flat_map(|c| &c.blocks)
+            .find(|b| b.kind == spec.kind)
+            .and_then(|b| b.data.clone());
+        let Some(Value::Array(values)) = values else {
+            continue;
+        };
+        for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+            if block.kind != facet.list || !block.address.iter().any(|n| n == FACET_PARAM) {
+                continue;
+            }
+            let chosen = block.endpoint.as_deref().and_then(|endpoint| {
+                let (_, mut query) = split_query(endpoint);
+                query.remove(FACET_PARAM)
+            });
+            let own = !block.title.is_empty() || block.title_key.is_some();
+            let preset = block.preset.get(FACET_PARAM).and_then(Value::as_str);
+            if own && chosen.as_deref() == preset {
+                continue;
+            }
+            let name = chosen.as_deref().and_then(|id| {
+                values
+                    .iter()
+                    .find(|v| v["id"].as_str() == Some(id))
+                    .and_then(|v| v["name"].as_str())
+            });
+            if let Some(name) = name {
+                block.title = name.to_owned();
+                block.title_key = None;
+            } else if chosen.is_none() {
+                block.title = String::new();
+                block.title_key = facet.all.map(str::to_owned);
+            }
+        }
     }
 }
 

@@ -899,11 +899,27 @@ export async function transitionChecks(ctx) {
         await sleep(400);
         const headTall = () => js(`Math.round(document.querySelector('[data-ui="page-header"]').getBoundingClientRect().height)`);
         const tallBefore = await headTall();
+        // The list is titled by the category it shows, in the same place whichever that is, and the page is named by both.
+        const listTitled = () => js(`(() => {
+            const block = document.querySelector('.block-discussion_list');
+            const lit = document.querySelector('.categories-nav [aria-current="page"] .u-menu-row-label');
+            return { title: block.querySelector('.block-title')?.textContent, lit: lit?.textContent, rows: Math.round(block.querySelector('.discussion-rows').getBoundingClientRect().top), page: document.title.replace(/^\\(\\d+\\+?\\) /, '') };
+        })()`);
+        const titledAll = await listTitled();
         const picked = await js(`(() => { const a = document.querySelectorAll('.categories-nav a.categories-item')[1]; a.click(); return new URL(a.href).searchParams.get('category'); })()`);
         const filteredBy = await until(`new URLSearchParams(location.search).get('category') === '${picked}'`, 8000);
         await sleep(500);
         const quiet = await js(`({ row: !!document.querySelector('[data-ui="list-views-changes"]'), count: document.querySelector('[data-ui="list-display-count"]')?.textContent ?? null })`);
         const tallAfter = await headTall();
+        const titledOne = await listTitled();
+        check(
+            S,
+            "the list is titled by the category chosen, or All discussions, in the same place, and the browser's tab names it",
+            titledAll.title === 'All discussions' && titledAll.lit === titledAll.title && !!titledAll.page &&
+                !!titledOne.lit && titledOne.lit !== titledAll.lit && titledOne.title === titledOne.lit && titledOne.page === `${titledOne.lit} · ${titledAll.page}` &&
+                titledOne.rows === titledAll.rows,
+            { titledAll, titledOne },
+        );
         await clickOn('[data-ui="list-display-trigger"]');
         const inFilter = await until(`document.querySelector('${choice('category', picked)}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]') && document.querySelector('[data-ui="list-display"] [data-ui="list-views-save"]')`, 8000);
         await key('Escape');

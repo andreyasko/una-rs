@@ -30,7 +30,7 @@ import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
-import { hasViews, type ViewsBlock } from '../lists/views';
+import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
@@ -183,7 +183,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const location = useLocation();
     const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
     const name = () => props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
-    useTitle(() => (front() ? welcome() : heading(props.page) || name()));
+    useTitle(() => (front() ? welcome() : heading(props.page) || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
     const Splash = BLOCKS[SPLASH];
     const top = createMemo(() => (props.page.header?.title_visible ? undefined : headingBlock(props.page)));
     const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;

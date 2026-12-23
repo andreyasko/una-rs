@@ -8,6 +8,7 @@ use anyhow::Context;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use una_kernel::outbound;
 
 use super::jwt::{Cached, Key};
 use super::{Device, Outcome, PushConfig, PushMessage, PushProvider};
@@ -99,14 +100,11 @@ impl Fcm {
                 "exp": now + 3_600,
             }),
         )?;
-        let response = self
-            .client
-            .post(&self.token_url)
-            .form(&[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
-                ("assertion", assertion.as_str()),
-            ])
-            .send()
+        let request = self.client.post(&self.token_url).form(&[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
+            ("assertion", assertion.as_str()),
+        ]);
+        let response = outbound::send(request)
             .await
             .map_err(reqwest::Error::without_url)
             .context("Google's token endpoint couldn't be reached")?;
@@ -187,12 +185,12 @@ impl PushProvider for Fcm {
     /// credentials, a project the token isn't of, a path, Google failing):
     /// an error, which the job tries again.
     async fn send(&self, device: &Device, msg: &PushMessage) -> anyhow::Result<Outcome> {
-        let response = self
+        let request = self
             .client
             .post(&self.send_url)
             .bearer_auth(self.bearer().await?)
-            .json(&Self::message(device, msg))
-            .send()
+            .json(&Self::message(device, msg));
+        let response = outbound::send(request)
             .await
             .map_err(reqwest::Error::without_url)
             .context("FCM couldn't be reached")?;

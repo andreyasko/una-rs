@@ -204,10 +204,12 @@ pub async fn pinned(url: &Url, allow_private: bool) -> Result<reqwest::Client, C
         .map_err(CallError::from_reqwest)
 }
 
-/// Sends a request made with a [`pinned`] client, in a span of its own:
-/// what every caller sends with, instead of `RequestBuilder::send`. The span
-/// ends when the answer's headers are in; it says nothing of the URL, and
-/// the other server isn't told of the trace.
+/// Sends a request in a span of its own: what every request to another
+/// server is sent with, instead of `RequestBuilder::send`, whether its
+/// client is a [`pinned`] one or the caller's own for a service the site is
+/// set up with. The span ends when the answer's headers are in; it says
+/// nothing of the URL, and the other server isn't told of the trace. The
+/// error is reqwest's, which does quote the URL (`without_url`).
 pub async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
     let (client, request) = request.build_split();
     let request = request?;

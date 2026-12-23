@@ -1171,6 +1171,21 @@ pub fn permission_defaults_are_not_read(
     );
 }
 
+/// Every HTTP request to another server is sent with
+/// `una_kernel::outbound::send`, which gives it its span. This reads the
+/// Rust source under `dirs` for the sends of [`direct_sends`] and fails as
+/// [`role_names_are_not_checked`] does, with `allowed` listing each file
+/// that may send one itself, how many times and why.
+pub fn calls_out_have_spans(root: &Path, dirs: &[&str], allowed: &[(&str, usize, &str)]) {
+    let faults = source_faults(read_sources(root, dirs), allowed, direct_sends);
+    assert!(
+        faults.is_empty(),
+        "send with `una_kernel::outbound::send(request)`, so the call has a span, \
+         or list the file with its number of sends and the reason:\n{}",
+        faults.join("\n")
+    );
+}
+
 /// The Rust source under `dirs`, as `(path relative to root, text)`.
 fn read_sources<'a>(
     root: &'a Path,
@@ -1335,6 +1350,28 @@ fn durations_in_smaller_units(text: &str) -> Vec<(usize, String)> {
             }
         }
     }
+    found
+}
+
+/// Each way to send a reqwest request without `outbound::send`: `.send()`,
+/// which takes no argument where a channel's or a job's does, the same by
+/// its path, `reqwest::get`, and `execute` on something named a client
+/// (sqlx's is on a query).
+fn direct_sends(text: &str) -> Vec<(usize, String)> {
+    let code = shaped(text);
+    let mut found: Vec<_> = [
+        ".send()",
+        "RequestBuilder::send",
+        "Client::execute",
+        "client.execute(",
+        "client().execute(",
+        "reqwest::get(",
+    ]
+    .into_iter()
+    .flat_map(|call| code.match_indices(call))
+    .map(|(at, call)| (line_at(&code, at), format!("`{call}`")))
+    .collect();
+    found.sort();
     found
 }
 
@@ -2392,6 +2429,21 @@ mod tests {
         allowed: &[(&str, usize, &str)],
     ) -> Vec<String> {
         source_faults(sources, allowed, role_name_uses)
+    }
+
+    #[test]
+    fn a_request_sent_without_a_span_is_seen() {
+        let text = "async fn f() {\n    \
+             client.get(url)\n        .send()\n        .await?;\n    \
+             // client.get(url).send()\n    \
+             self.client.execute(request).await?;\n    \
+             reqwest::get(url).await?;\n    \
+             tx.send(1);\n    say(\".send()\");\n    \
+             outbound::send(client.get(url)).await?;\n    \
+             sqlx::query(sql).execute(db).await?;\n}\n\
+             #[cfg(test)]\nmod tests {\n    fn t() { client.get(url).send(); }\n}\n";
+        let lines: Vec<_> = direct_sends(text).into_iter().map(|(at, _)| at).collect();
+        assert_eq!(lines, [3, 6, 7]);
     }
 
     #[test]

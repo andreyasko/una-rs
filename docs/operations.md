@@ -216,10 +216,10 @@ trace_sample_ratio = 0.1
 | `GET /api/v1/posts/{id}` | server | A request, by method and route template, until its answer starts. One no route takes (the web app's pages, a `404`) is its method alone. `/healthz` and `/readyz` have none. |
 | `job posts.publish_scheduled` | consumer | One run of a job. A retry is another span beside it. Under the request or job that queued it or published its event; cron's jobs start traces of their own. |
 | `step agents.plan_run fetch` | internal | A workflow's step when it runs. One answered from its checkpoint has none. |
-| `outbound POST` | client | A call to an address someone supplied (`una_kernel::outbound`), until its headers arrive. |
+| `outbound POST` | client | An HTTP request to another server, until its answer's headers arrive: an address someone supplied, a push service, Stripe, a spam check. File storage, SMTP and Valkey have none. |
 | `SELECT content` | client | A statement inside any of these, by verb and first table. |
 
-**Nothing in a span says who or what it was about.** Only names from the code, counts, statuses and times are exported: no path, query string, id, header, bound value, SQL text or error message. An outbound call's host is left out too, since members and admins supply those. What the log says stays in the log. `bin/una/tests/traces.rs` holds this.
+**Nothing in a span says who or what it was about.** Only names from the code, counts, statuses and times are exported: no path, query string, id, header, bound value, SQL text or error message. An outbound call's host is left out too, since members and admins supply some of them. What the log says stays in the log. `bin/una/tests/traces.rs` holds this.
 
 **Traces stop at the server's edge.** A `traceparent` a client sends is ignored, or anyone could have every request of theirs traced, and none is sent to the servers una calls.
 

@@ -1,7 +1,7 @@
 // A list of rows in every frame its block may have (docs/web-studio.md, "A list of rows in its frame"): title, card and
 // padding, each on or off, on a desktop and a phone, drawn by una-rs and by the app. Run by scripts/e2e.mjs in the
 // owner's session; `E2E_ONLY=frames` runs it alone, and `E2E_ONLY=smoke` with the rest of what every pull request runs.
-// It makes four pages and a discussion, and deletes them.
+// It makes four pages and two discussions, and deletes them.
 
 const ON = [true, false];
 const FRAMES = ON.flatMap((title) => ON.flatMap((bg) => ON.map((padding) => ({ title, bg, padding }))));
@@ -20,6 +20,8 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         return uri;
     };
     const talk = await api('POST', '/discussions', { title: 'A discussion in every frame a list has, with a title long enough for two lines on a phone', body_html: '<p>Its body.</p>' }, admin.token);
+    // Another, so every list has two rows, and a space between them.
+    const next = await api('POST', '/discussions', { title: 'The next row', body_html: '<p>Its body.</p>' }, admin.token);
     // What a block and its first row look like, from the block's own edges, so a page of them can be compared.
     const measure = (kind = 'discussions.list') => js(`(() => {
         const px = (n) => Math.round(n);
@@ -43,6 +45,8 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
                     round: parseFloat(s.borderTopLeftRadius),
                     line: second ? getComputedStyle(second).borderTopColor !== 'rgba(0, 0, 0, 0)' && getComputedStyle(second).borderTopWidth !== '0px' : null,
                     top: px(r.top - b.top),
+                    over: [px(parseFloat(s.paddingTop)), px(parseFloat(s.paddingBottom))],
+                    apart: second ? px(second.querySelector('.discussion-row, .discussion-card, .sidebar-row, .feed-card').getBoundingClientRect().top - r.bottom) : null,
                 };
             }),
         };
@@ -81,6 +85,24 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         await ready(8);
         const desktop = await measure();
         check(S, 'a list of rows holds together in every frame its block may have: its title over the rows’ pictures, rows edge to edge with lines on a card, rounded and inset with padding or no card', desktop.blocks.length === 8 && !wrong(desktop).length && desktop.sideways <= 0, { wrong: wrong(desktop), sideways: desktop.sideways });
+
+        // Rounded, rows are spaced as the categories beside them are, from the menu's own tokens; lined, as they were.
+        const spaced = (seen, [py, gap, lined]) =>
+            seen.blocks.every((b, i) => {
+                const flush = FRAMES[i].bg && !FRAMES[i].padding;
+                return b.over.every((v) => v === (flush ? lined : py)) && b.apart === (flush ? 1 : gap);
+            });
+        await js(`document.documentElement.dataset.density = 'compact'`);
+        await sleep(400);
+        const tight = await measure();
+        await js(`delete document.documentElement.dataset.density`);
+        await sleep(400);
+        check(
+            S,
+            'rows with a rounded fill are spaced as a menu’s: 6 px over and under what is in them and 4 px apart, 4 and 2 compact; rows with lines between them keep 12, 6 compact',
+            spaced(desktop, [6, 4, 12]) && spaced(tight, [4, 2, 6]) && !wrong(tight).length,
+            { standard: desktop.blocks.map((b) => [b.over, b.apart]), compact: tight.blocks.map((b) => [b.over, b.apart]), wrong: wrong(tight) },
+        );
 
         // Rounded, the row's hover is a menu row's: its fill follows its corners.
         const at = await js(`(() => { const row = document.querySelectorAll('.block[data-kind="discussions.list"]')[7].querySelector('.discussion-row'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 4]; })()`);
@@ -154,6 +176,6 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         await viewport(1280, 800);
         await confirmed(admin);
         for (const id of made) await api('DELETE', `/admin/layout/pages/${id}`, undefined, admin.token);
-        await api('DELETE', `/discussions/${talk.id}`, undefined, admin.token);
+        for (const { id } of [talk, next]) await api('DELETE', `/discussions/${id}`, undefined, admin.token);
     }
 }

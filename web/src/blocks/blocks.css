@@ -233,30 +233,35 @@ ul.card-grid:empty { display: none; }
 /*
  * A list of rows in each frame its block may have (docs/web-studio.md, "A list of rows in its frame"). In every one the
  * title starts where the rows' pictures do. On a card, the rows run edge to edge with lines between them; with Padding
- * on, or with no card, a row is a rounded fill of its own, as a menu's, and has no lines. Padding insets a list with no
+ * on, or with no card, a row is a rounded fill of its own, as a menu's (the categories beside it), with a menu row's
+ * space over and under what is in it and a menu's gap to the next, and has no lines. Padding insets a list with no
  * card as a card would, and without it the content meets the column's edges, the fill reaching a little past them.
  *
  * --rows-edge: from the block's edge to its title, bar and "Show more"; --rows-out: how far a row's fill reaches past
- * the list; --rows-pad: from the fill's edge to what is in the row. --page-bleed is how far a fill may reach past a
+ * the list; --rows-pad and --rows-py: from the fill's edge to what is in the row, beside it and over it. --page-bleed is how far a fill may reach past a
  * column: nothing on a page whose own padding is off, where it would run off the screen.
  */
 .block:is(.block-discussion_list:has(> .discussion-rows), .block-feed):not([data-compact='true']) {
     --rows-edge: var(--card-pad); --rows-out: 0px; --rows-pad: var(--card-pad); --rows-round: 0px; --rows-line: var(--line);
 }
 .block:is(.block-discussion_list:has(> .discussion-rows), .block-feed):not([data-compact='true']):is([data-surface='canvas'], [data-padding='on']) {
-    --rows-round: var(--radius-row); --rows-line: transparent;
+    --rows-in: var(--menu-row-ps); --rows-round: var(--radius-row); --rows-py: var(--menu-row-py); --rows-gap: var(--menu-gap);
+    --rows-line: transparent; --rows-rule: 0px;
 }
 .block:is(.block-discussion_list:has(> .discussion-rows), .block-feed):not([data-compact='true'], [data-surface='canvas'])[data-padding='on'] {
-    --rows-edge: 0px; --rows-out: 8px; --rows-pad: 8px;
+    --rows-edge: 0px; --rows-out: var(--rows-in); --rows-pad: var(--rows-in);
 }
 .block:is(.block-discussion_list:has(> .discussion-rows), .block-feed):not([data-compact='true'])[data-surface='canvas'][data-padding='off'] {
-    --rows-edge: calc(8px - var(--page-bleed, 8px)); --rows-out: var(--page-bleed, 8px); --rows-pad: 8px;
+    --rows-out: min(var(--page-bleed, var(--rows-in)), var(--rows-in)); --rows-edge: calc(var(--rows-in) - var(--rows-out)); --rows-pad: var(--rows-in);
 }
 .block-discussion_list:has(> .discussion-rows):not([data-surface='canvas'], [data-compact='true'], [data-padding='on']) { padding: 0; overflow: hidden; }
 .block-discussion_list:has(> .discussion-rows):not([data-compact='true']) > :is(.block-title, .block-head) { padding-inline: var(--rows-edge); }
 .block-discussion_list:has(> .discussion-rows):not([data-surface='canvas'], [data-compact='true'], [data-padding='on']) > :is(.block-title, .block-head) { padding-block-start: var(--card-pad); }
-.block :is(ul, ol).discussion-rows, :is(ul, ol).discussion-rows { list-style: none; margin: 0 calc(-1 * var(--rows-out, 0px)); padding: 0; display: grid; gap: 0; container-type: inline-size; container-name: discussion-list; }
-.block :is(ul, ol).discussion-rows > li + li, :is(ul, ol).discussion-rows > li + li { border-block-start: 1px solid var(--rows-line, var(--line)); }
+.block :is(ul, ol).discussion-rows, :is(ul, ol).discussion-rows { list-style: none; margin: 0 calc(-1 * var(--rows-out, 0px)); padding: 0; display: grid; gap: var(--rows-gap, 0); container-type: inline-size; container-name: discussion-list; }
+.block :is(ul, ol).discussion-rows > li + li, :is(ul, ol).discussion-rows > li + li { border-block-start: var(--rows-rule, 1px) solid var(--rows-line, var(--line)); }
+/* On a padded card the first and last fills are as far from its edge as they are from its sides, as a menu's are. */
+.block:not([data-surface='canvas'], [data-compact='true'])[data-padding='on'] > :is(ul, ol).discussion-rows:first-child { margin-block-start: calc(-1 * var(--rows-out)); }
+.block:not([data-surface='canvas'], [data-compact='true'])[data-padding='on'] > :is(ul, ol).discussion-rows:not(:has(~ .list-more)) { margin-block-end: calc(-1 * var(--rows-out)); }
 /*
  * A row is its author's avatar (--avatar-md: 44, compact 40) and two lines exactly as tall: the title's and the meta's
  * (24 and 20, compact 22 and 18), so the row's height is the avatar's and its padding.
@@ -265,10 +270,10 @@ ul.card-grid:empty { display: none; }
     --row-meta-line: calc((var(--avatar-md) - 4px) / 2);
     --row-title-line: calc(var(--avatar-md) - var(--row-meta-line));
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
-    padding: var(--space-3) var(--rows-pad, var(--card-pad)); border-radius: var(--rows-round, 0); transition: background var(--dur-fast);
+    padding: var(--rows-py, var(--space-3)) var(--rows-pad, var(--card-pad)); border-radius: var(--rows-round, 0); transition: background var(--dur-fast);
 }
 @media (pointer: fine) {
-    :root[data-density='compact'] .discussion-row { padding-block: var(--space-2); }
+    :root[data-density='compact'] .discussion-row { padding-block: var(--rows-py, var(--space-2)); }
 }
 /* As a menu's row (ui/controls.css, .u-menu-row): hovered only where the pointer can hover, and pressed where the press
  * opens the row, not on its votes or its author. */
@@ -302,7 +307,7 @@ ul.card-grid:empty { display: none; }
 /* A row's long press opens its menu, not the system's preview of the link that covers it. */
 :is(.content-card, .discussion-row)[data-slot='menu-context-trigger'] a { -webkit-touch-callout: none; }
 @container discussion-list (max-width: 420px) {
-    .discussion-row { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; padding: 10px var(--rows-pad, var(--card-pad)); min-block-size: 0; }
+    .discussion-row { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; padding: var(--rows-py, 10px) var(--rows-pad, var(--card-pad)); min-block-size: 0; }
     .discussion-row-main { flex: 1 1 100%; align-items: flex-start; gap: 10px; }
     .discussion-row-avatar { margin-block-start: 2px; }
     .discussion-row-avatar :is(img.avatar, .avatar-monogram) { inline-size: var(--avatar-xs); block-size: var(--avatar-xs); font-size: var(--text-xs); }

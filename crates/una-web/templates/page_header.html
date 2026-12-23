@@ -3,8 +3,10 @@
     in it moves when the app takes the page over. -#}
 <header class="page-head" data-ui="{{ (header.subject.kind ~ "-header") if header.subject else "page-header" }}"{% if header.subject %} data-subject="{{ header.subject.kind }}" data-id="{{ header.subject.data.id }}"{% endif %}{% if header.section %} data-section="{{ header.section }}"{% endif %}>
 {%- set about = header.subject.data if header.subject else none -%}
-{%- if about and about.cover -%}
-<div class="page-cover" data-ui="page-cover" aria-hidden="true"><img src="{% if header.subject.kind == "event" %}{{ media_src(about.cover, "large") }}{% else %}{{ about.cover }}?size=large{% endif %}" alt=""></div>
+{#- An event's cover may have no picture yet (a video with no still made): no band then. -#}
+{%- set cover = "" if not about or not about.cover else (media_src(about.cover, "large") if header.subject.kind == "event" else about.cover ~ "?size=large") -%}
+{%- if cover -%}
+<div class="page-cover" data-ui="page-cover" aria-hidden="true"><img src="{{ cover }}" alt=""></div>
 {%- elif header.cover_visible and not header.subject -%}
 <div class="page-cover" data-ui="page-cover"{% if header.cover_hidden %} data-hidden-on="{{ header.cover_hidden }}"{% endif %} aria-hidden="true">
 {%- if header.cover_image %}<img src="{{ header.cover_image }}" alt="">{% endif -%}

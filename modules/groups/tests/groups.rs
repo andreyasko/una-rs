@@ -1742,3 +1742,62 @@ async fn a_groups_admins_set_its_pictures(pool: PgPool) {
     );
     app.kernel.run_pending().await.unwrap();
 }
+
+/// The pictures a deleted group had expire with it, and the uploads' prune
+/// deletes them; one its owner also has as their own stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_groups_pictures_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let of = |id: &str, which: &str| format!("/api/v1/profiles/{id}/{which}");
+    let set = async |id: &str, which: &str, media: &str| {
+        app.put(&of(id, which), &ana.auth, json!({ "media_id": media }))
+            .await
+            .assert_ok();
+    };
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let band = group(&app, &ana, json!({ "display_name": "Band" })).await;
+    let (face, banner) = (upload(&app, &ana).await, upload(&app, &ana).await);
+    let shared = upload(&app, &ana).await;
+    set(&club, "avatar", &face).await;
+    set(&club, "cover", &banner).await;
+    set(&band, "avatar", &shared).await;
+    set(&ana.profile_id.to_string(), "cover", &shared).await;
+    // Whether each upload is there, and whether it expires.
+    let uploads = async || -> Vec<(i64, bool)> {
+        sqlx::query_as("SELECT id, expires_at IS NOT NULL FROM media ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let [face, banner, shared] = [&face, &banner, &shared].map(|id| id.parse::<i64>().unwrap());
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        uploads().await,
+        [(face, false), (banner, false), (shared, false)]
+    );
+
+    for id in [&club, &band] {
+        app.delete(&format!("/api/v1/groups/{id}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        uploads().await,
+        [(face, true), (banner, true), (shared, false)]
+    );
+
+    sqlx::query(
+        "UPDATE media SET expires_at = now() - interval '1 minute' WHERE expires_at IS NOT NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(uploads().await, [(shared, false)]);
+}

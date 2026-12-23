@@ -79,20 +79,17 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
 }
 
 /**
- * An event as its page's header has it (blocks/subject.tsx): its day where another has a picture, when, where and how
- * many are going under its name, and its parts as tabs. Its organizer, and those who answered going or maybe, have its
- * chat there: its conversation, made the first time someone asks (`PUT /events/{id}/conversation`), then the messenger
- * at it. A talk past the site's size says so.
+ * The way to an event's chat, for its organizer and those who answered going or maybe: its conversation, made the first
+ * time someone asks (`PUT /events/{id}/conversation`), then the messenger at it. A talk past the site's size says so.
  */
-export function eventSubject(id: string, shown: () => Shown | null, tabs: () => HeadTab[]): Subject {
+function EventChat(props: { shown: Shown | null; size: 'mini' | 'small' }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
-    const event = () => shown()?.event ?? null;
     const open = async () => {
-        if (busy()) return;
+        if (busy() || !props.shown) return;
         setBusy(true);
         try {
             const { send } = await import('../app/send');
-            const c = await send<{ id: string }>('PUT', `/events/${encodeURIComponent(id)}/conversation`);
+            const c = await send<{ id: string }>('PUT', `/events/${encodeURIComponent(props.shown.id)}/conversation`);
             navigate(`/messages/${c.id}`);
         } catch (e) {
             const words = problemText(e);
@@ -101,6 +98,21 @@ export function eventSubject(id: string, shown: () => Shown | null, tabs: () => 
             setBusy(false);
         }
     };
+    return (
+        <Show when={props.shown?.event?.chat && props.shown.whole}>
+            <button type="button" class={`button ${props.size}`} data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
+                {t('web.event.chat')}
+            </button>
+        </Show>
+    );
+}
+
+/**
+ * An event as its page's header has it (blocks/subject.tsx): its day where another has a picture, when, where and how
+ * many are going under its name, its chat, and its parts as tabs.
+ */
+export function eventSubject(id: string, shown: () => Shown | null, tabs: () => HeadTab[]): Subject {
+    const event = () => shown()?.event ?? null;
     const written = (at: string, how: Intl.DateTimeFormatOptions) => {
         try {
             return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { timeZone: event()?.timezone, ...how }).format(new Date(at));
@@ -133,13 +145,7 @@ export function eventSubject(id: string, shown: () => Shown | null, tabs: () => 
                 </Show>
             </Lead>
         ),
-        actions: (size) => (
-            <Show when={event()?.chat && shown()?.whole}>
-                <button type="button" class={`button ${size()}`} data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
-                    {t('web.event.chat')}
-                </button>
-            </Show>
-        ),
+        actions: (size) => <EventChat shown={shown()} size={size()} />,
         tabs,
         label: () => t('web.event.sections'),
     };
@@ -194,6 +200,10 @@ export function ItemView(props: { shown: Shown; activity?: Activity; headed?: bo
             </Show>
             <Who shown={props.shown} />
             <Show when={props.shown.event}>{(event) => <EventFacts event={event()} />}</Show>
+            {/* Beside a list there is no page header to have it (desktop/pane.tsx). */}
+            <Show when={!props.headed}>
+                <EventChat shown={props.shown} size="small" />
+            </Show>
             <Show when={edit.on()} fallback={<Body shown={props.shown} />}>
                 <ItemEdit shown={props.shown} done={edit.stop} />
             </Show>

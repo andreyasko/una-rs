@@ -518,3 +518,72 @@ async fn imported_files_are_recorded_a_batch_at_a_time(pool: PgPool) {
         .unwrap();
     assert_eq!(again, versions);
 }
+
+/// A picture is let go of only once nothing keeps it: whatever else may hold
+/// an upload that isn't an item's keeps it from expiring.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_picture_something_still_holds_does_not_expire(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query("INSERT INTO conversations (id, kind) VALUES (1, 'group')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO messages (id, conversation_id) VALUES (2, 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (holds, lets_go) in [
+        (
+            "UPDATE profiles SET avatar_media_id = $1",
+            "UPDATE profiles SET avatar_media_id = NULL",
+        ),
+        (
+            "UPDATE profiles SET cover_media_id = $1",
+            "UPDATE profiles SET cover_media_id = NULL",
+        ),
+        (
+            "INSERT INTO site_images (slot, media_id) VALUES ('cover', $1)",
+            "DELETE FROM site_images",
+        ),
+        (
+            "UPDATE pages SET cover_media_id = $1 WHERE uri = '/groups'",
+            "UPDATE pages SET cover_media_id = NULL",
+        ),
+        (
+            "UPDATE page_sections SET cover_media_id = $1",
+            "UPDATE page_sections SET cover_media_id = NULL",
+        ),
+        (
+            "INSERT INTO message_media (message_id, media_id, position) VALUES (2, $1, 0)",
+            // Its own trigger lets the upload go: the helper has nothing to do.
+            "DELETE FROM message_media",
+        ),
+    ] {
+        let upload = app.upload(&ana.auth, "a.jpg", &jpeg(10, 10)).await;
+        let id: Id = serde_json::from_value(upload.body["id"].clone()).unwrap();
+        sqlx::query("UPDATE media SET expires_at = NULL WHERE id = $1")
+            .bind(id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let expires = async || -> bool {
+            let mut conn = pool.acquire().await.unwrap();
+            una_media::release_pictures(&mut conn, &[id]).await.unwrap();
+            sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+                .bind(id.get())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+        let held = sqlx::query(holds)
+            .bind(id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(held.rows_affected() > 0, "{holds}");
+        assert!(!expires().await, "{holds}");
+        sqlx::query(lets_go).execute(&pool).await.unwrap();
+        assert!(expires().await, "{lets_go}");
+    }
+}

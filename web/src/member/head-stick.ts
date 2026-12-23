@@ -32,12 +32,12 @@ import { header, keeps, returning, type Place } from './scroll';
 let kept: boolean | undefined;
 
 /**
- * The size a new header starts at: compact on a page come back to that was left so, else the last one's, or full on a
- * page just loaded (the first check corrects it).
+ * The size a new header starts at: as it was left on a page come back to partway down (full, partly past its cover),
+ * else the last one's, or full on a page just loaded (the first check corrects it).
  */
 export const headCompact = (): boolean => {
     const back = returning();
-    return (!!back && back.y > 0 && back.room !== null) || (kept ?? false);
+    return back && back.y > 0 ? back.room !== null : (kept ?? false);
 };
 
 /** How far past the top the header must be pushed before it turns compact. */
@@ -50,16 +50,20 @@ const SCROLL_KEYS = new Set([...UP_KEYS, 'ArrowDown', 'PageDown', 'End', ' ']);
 export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => void): () => void {
     let compact = headCompact();
     let decided = compact || kept !== undefined;
-    if (compact) kept = true;
+    if (compact || returning()) kept = compact;
     /** The size it had when it turned compact while scrolled, whose room it keeps; 0 when it keeps none. */
     let full = 0;
-    /** How much of it is cover, over its first line, when it is full: scrolled away before the header stays. */
-    let cover = 0;
     /**
      * The room of a page come back to, or of the header this one takes over from partway down the page, kept as it was
      * until the header grows: it was never full here.
      */
     let given = compact ? (returning()?.room ?? (window.scrollY > 0 ? header.room : 0) ?? 0) : 0;
+    /**
+     * How much of it is cover, over its first line, when it is full: scrolled away before the header stays. Compact it
+     * shows none, so it is known then from the page it keeps the room of; null until it is measured.
+     */
+    let cover: number | null = compact ? (given && (returning()?.cover ?? header.cover)) : null;
+    header.cover = cover ?? 0;
     let frame = 0;
     let lastY = window.scrollY;
     let ownAt = 0;
@@ -79,8 +83,8 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         const pad = at ? parseFloat(getComputedStyle(at).paddingBlockStart) || 0 : 0;
         const rest = (box ? box.top + pad : 0) + window.scrollY;
         // Full, its place at the top is the cover's height over the window's (ui/controls.css).
-        const top = (parseFloat(getComputedStyle(head).insetBlockStart) || 0) + (compact ? 0 : cover);
-        return window.scrollY + top - rest - cover;
+        const top = (parseFloat(getComputedStyle(head).insetBlockStart) || 0) + (compact ? 0 : (cover ?? 0));
+        return window.scrollY + top - rest - (cover ?? 0);
     };
 
     const hold = (px: number) => {
@@ -88,19 +92,25 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         else head.style.removeProperty('--head-hold');
         keeps(compact ? px : null);
     };
-    /** Back on a page left compact: as it was left, at once. Growing or shrinking into it would move what was read. */
-    const keep = ({ y, room }: Place) => {
+    /** Back on a page: its header as it was left, at once. Growing or shrinking into it would move what was read. */
+    const keep = ({ y, room, cover: over }: Place) => {
         // Left at its top there is nothing to put back: the header stays as the reader has it.
-        if (room === null || (!compact && y <= 0)) return;
+        if (y <= 0 && (room === null || !compact)) return;
+        const small = room !== null;
+        if (!small && !compact) return;
         full = 0;
-        given = room;
+        given = room ?? 0;
+        header.cover = cover = over;
+        if (over) head.style.setProperty('--head-cover', `${over}px`);
         head.dataset.still = '';
         requestAnimationFrame(() => requestAnimationFrame(() => delete head.dataset.still));
-        if (!compact) {
-            decided = compact = kept = true;
-            setCompact(true);
+        if (small !== compact) {
+            decided = true;
+            compact = kept = small;
+            setCompact(small);
+            if (!small) pageOf()?.style.removeProperty('--sticky-top');
         }
-        hold(room);
+        hold(given);
         requestAnimationFrame(measure);
     };
     /** Whether the reader is back at the top. With no room to give back, growing moves the page: only at its very top. */
@@ -110,7 +120,7 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         const height = head.offsetHeight;
         if (!compact) {
             const row = head.querySelector<HTMLElement>('.page-head-row');
-            cover = row && head.querySelector('.page-cover') ? Math.max(0, row.offsetTop - (parseFloat(getComputedStyle(head).paddingBlockStart) || 0)) : 0;
+            header.cover = cover = row && head.querySelector('.page-cover') ? Math.max(0, row.offsetTop - (parseFloat(getComputedStyle(head).paddingBlockStart) || 0)) : 0;
             if (cover) head.style.setProperty('--head-cover', `${cover}px`);
             else head.style.removeProperty('--head-cover');
         }
@@ -172,13 +182,17 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
     const check = () => {
         frame = 0;
         if (!head.isConnected) return;
-        if (!decided) measure();
+        // Back: the browser puts the scroll back before the page is drawn, under the header of the page being left. Not
+        // the reader's scrolling, so nothing is decided from it until the page is there (scroll.ts, `restore`).
+        if (returning()) return soon();
+        // Before the header's own observer has: without its cover, one scrolled partly past it would look past its top.
+        if (cover === null) measure();
         const at = past();
         if (!decided) become(at > SLACK);
         else if (at > SLACK) become(true);
         else if (rose && risen()) become(false);
         // The page moved to its top, not the reader: it starts right under the header (before this frame is drawn).
-        else if (compact && (full || given) && window.scrollY <= 0 && !returning()) {
+        else if (compact && (full || given) && window.scrollY <= 0) {
             full = given = 0;
             hold(0);
         }

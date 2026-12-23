@@ -653,6 +653,31 @@ pub async fn release(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
     Ok(())
 }
 
+/// Lets go of pictures something kept by id and no longer does (a profile's
+/// avatar and cover, replaced or deleted with it): each expires like any
+/// unattached upload, unless something else still holds it. One upload may
+/// be several things' picture, and expiring removes it from all of them.
+pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
+    if media_ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    sqlx::query!(
+        "UPDATE media m SET expires_at = now() + interval '1 hour'
+         WHERE m.id = ANY($1) AND m.content_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM message_media WHERE media_id = m.id)",
+        &ids,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Uploads by id, unsigned, read from the primary. The caller has already
 /// checked that the viewer may see them.
 pub async fn stored_by_ids(state: &AppState, media_ids: &[Id]) -> Result<HashMap<Id, StoredMedia>> {

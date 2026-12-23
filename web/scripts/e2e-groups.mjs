@@ -185,6 +185,16 @@ export async function groupChecks(t) {
     await until(ui('group-invitation'), 8000);
     const invitation = await js(`({ words: ${ui('group-invitation')}.querySelector('p').textContent, buttons: [...${ui('group-invitation')}.querySelectorAll('button')].map((b) => b.textContent) })`);
     check(s, 'an invitation is a line of its own, with Accept and Decline', invitation.words === words['web.groups.invited'] && invitation.buttons.join() === [words['web.groups.accept'], words['web.groups.decline']].join(), invitation);
+    // Scrolled, it doesn't stay over the page: Accept is in the compact line and Decline in the menu.
+    await js(`${q('.layout-main')}.style.minHeight = '3000px'; scrollTo(0, 600)`);
+    await until(`${q(`${header}[data-compact]`)}`, 3000);
+    await sleep(300);
+    const slim = await js(`({ height: ${q(header)}.offsetHeight, invitation: !!${ui('group-invitation')}?.offsetParent, accept: ${q(`${header} .page-head-actions [data-ui="group-join"]`)}?.textContent.trim() })`);
+    const slimMenu = await entries(header);
+    check(s, 'compact, the header is one line and the tabs, with Accept in it and Decline in its menu', !slim.invitation && slim.height < 100 && slim.accept === words['web.groups.accept'] && slimMenu.includes('decline'), { ...slim, slimMenu });
+    await js(`scrollTo(0, 0)`);
+    await go(`/groups/${inviting.id}`);
+    await until(ui('group-invitation'), 8000);
     await clickOn('[data-ui="group-invitation"] [data-ui="group-join"]');
     await until(`${q(`${header}[data-standing="member"]`)}`, 8000);
     check(s, 'Accept makes them a member of a group no one joins by themselves', (await asJoiner(inviting.id)).viewer?.status === 'active' && (await js(`!${ui('group-invitation')}`)), (await asJoiner(inviting.id)).viewer);

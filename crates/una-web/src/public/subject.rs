@@ -22,6 +22,10 @@ const EVENT_PARTS: &[(&str, &str)] = &[
     ("comments", "social.comments"),
 ];
 
+/// The part an event's page is at its own address: what isn't in
+/// [`EVENT_PARTS`].
+pub(crate) const DETAILS: &str = "details";
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct SubjectView<'a> {
     pub(crate) kind: &'static str,
@@ -87,13 +91,14 @@ pub(crate) fn tab(resolved: &Value) -> Option<&Value> {
         .find(|tab| tab["id"] == shown)
 }
 
-/// The part of an event's page `path` names, when the page has it.
-fn event_part(resolved: &Value, path: &str) -> &'static str {
+/// The part of an event's page `path` names, when the page has it; else its
+/// [`DETAILS`].
+pub(crate) fn event_part(resolved: &Value, path: &str) -> &'static str {
     let named = path.trim_end_matches('/').rsplit('/').next();
     EVENT_PARTS
         .iter()
         .find(|(part, _)| named == Some(part) && has_part(resolved, part))
-        .map_or("details", |(part, _)| part)
+        .map_or(DETAILS, |(part, _)| part)
 }
 
 fn has_part(resolved: &Value, part: &str) -> bool {
@@ -112,7 +117,7 @@ pub(crate) fn shows(resolved: &Value, path: &str, kind: &str) -> bool {
     let of = EVENT_PARTS
         .iter()
         .find(|(_, k)| *k == kind)
-        .map_or("details", |(part, _)| part);
+        .map_or(DETAILS, |(part, _)| part);
     of == event_part(resolved, path)
 }
 
@@ -126,12 +131,12 @@ fn event_tabs(words: &Renderer, resolved: &Value, id: &str, path: &str) -> Vec<S
         return Vec::new();
     }
     let current = event_part(resolved, path);
-    std::iter::once("details")
+    std::iter::once(DETAILS)
         .chain(parts)
         .map(|part| SubjectTab {
             id: part.to_owned(),
             href: match part {
-                "details" => format!("/events/{id}"),
+                DETAILS => format!("/events/{id}"),
                 _ => format!("/events/{id}/{part}"),
             },
             label: words.t(&format!("web.event.section.{part}")),

@@ -304,6 +304,18 @@ title. A new kind of context (spaces) takes it as it is.
 - **Compact**, once scrolled: the picture is 28 px (`--avatar-xs`) beside the
   name, the facts go, buttons and tabs are a size down, and Back stands
   alone. What is under it doesn't move (`member/head-stick.ts`).
+  The line keeps the first action and the More menu; what it gives up for
+  room (a phone gives up the second button too) is offered in the menu, so
+  nothing is out of reach while scrolled. An invitation to a group is a box
+  under the full header; compact, its Accept is in the line and its Decline
+  in the menu. At full size the actions take a second line where one doesn't
+  hold them.
+- **The editor is the header's** (a profile's own): it closes when one of the
+  page's tabs is followed.
+- **How far a cover goes is kept with the page** (`Place.cover`,
+  `web/src/member/scroll.ts`): Back to a page left partway past its cover
+  finds the header as it was. Its place at the top is never animated when
+  there is a cover: the header would measure itself on the way.
 - **The code.** `Subject` (`web/src/blocks/subject.tsx`) is what a page gives
   `PageHeader`; `profiles/header.tsx`, `groups/header.tsx` and
   `member/item.tsx`'s `eventSubject` build it for members, and `plainSubject`

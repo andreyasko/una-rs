@@ -892,11 +892,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /* A member has the whole of it under About. */
 .member-page > .page-head > .page-head-about { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .page-head-note { color: var(--muted); }
+/* What can be done with somebody may be more than a phone's width, more so in longer words. */
+.page-head[data-subject]:not([data-compact]) > .page-head-row > .page-head-actions { flex: 0 1 auto; flex-wrap: wrap; }
 .page-head[data-subject] > .page-head-row > .up-bar { flex: 1 0 100%; }
 .page-head[data-subject][data-compact] > .page-head-row { flex-wrap: nowrap; gap: var(--space-2); }
 .page-head[data-subject][data-compact] > .page-head-row > .up-bar { flex: none; margin-inline-end: calc(-1 * var(--space-1)); }
 .page-head[data-subject][data-compact] > .page-head-row > .page-head-lead { min-inline-size: 0; }
-.page-head[data-subject][data-compact] :is(.up-bar .page-head-crumbs, .page-head-facts, .page-head-month, .page-head-about, .page-head-note) { display: none; }
+.page-head[data-subject][data-compact] :is(.up-bar .page-head-crumbs, .page-head-facts, .page-head-month, .page-head-about, .page-head-note, .group-invitation) { display: none; }
 .page-head[data-compact] .page-head-face { --face: var(--avatar-xs); font-size: var(--text-s); }
 .page-head[data-compact] .page-head-face:is([data-kind='group'], [data-kind='event']) { border-radius: var(--radius-control-xs); }
 .page-head[data-compact] .page-head-face[data-online]::after { inset-block-end: 0; inset-inline-end: 0; inline-size: 8px; block-size: 8px; }
@@ -944,7 +946,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
         transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
     }
     /* Its place at the top is another with a cover and without: it is there at once, not slid to. */
-    :root:not([data-motion='reduce']) .page-head:has(> .page-cover) { transition-property: none, gap, padding, margin-block-start; }
+    :root:not([data-motion='reduce']) .page-head:has(> .page-cover) {
+        transition: gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
+    }
     :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
     :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb > a, .page-head-crumb > a > .icon, .u-tabs) {
         transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);

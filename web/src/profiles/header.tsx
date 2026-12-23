@@ -32,6 +32,7 @@ import type { Me, ResolvedPage } from '../app/api';
 import { viaWorker } from '../app/realtime';
 import { holdView, keepView } from '../app/views';
 import { patient } from '../app/chunks';
+import { screen } from '../app/screen';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
@@ -158,7 +159,13 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             await load();
             if (QUIET.has(action)) {
                 // The friend control is drawn anew for where the two stand now: focus goes to it again.
-                if (action !== 'follow' && action !== 'unfollow') queueMicrotask(() => root()?.querySelector<HTMLElement>('[data-ui="profile-friend"]')?.focus());
+                // Friends now, a phone's compact line has no room for it (ui/controls.css): the menu beside it takes focus.
+                if (action !== 'follow' && action !== 'unfollow')
+                    queueMicrotask(() => {
+                        const control = root()?.querySelector<HTMLElement>('[data-ui="profile-friend"]');
+                        if (control?.offsetParent) control.focus();
+                        else focusMenu();
+                    });
             } else notify({ title: t(`web.profile.done.${action}`, { name: profile().display_name }), kind: 'success' });
         } catch (e) {
             if (!gone) setLinks(was);
@@ -204,9 +211,18 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         }
     };
 
-    const entries = (): MenuEntry[] => {
-        const list: MenuEntry[] = [{ kind: 'action', value: 'share', label: t('web.profile.share') }];
+    const entries = (compact: boolean): MenuEntry[] => {
+        const list: MenuEntry[] = [];
         const r = relation();
+        // What a phone's compact line has no room for (`data-secondary`) is here meanwhile.
+        if (compact && screen() === 'phone') {
+            if (mayEdit() && !mine()) list.push({ kind: 'action', value: 'edit', label: t('web.profile.edit') });
+            if (r && !mine() && !r.blocking) {
+                for (const action of friendActions(friendship(r))) if (action !== 'accept') list.push({ kind: 'action', value: action, label: t(`web.profile.friend.${action}`) });
+                if (links()?.can_contact) list.push({ kind: 'link', href: messageHref(id()), label: t('web.profile.message') });
+            }
+        }
+        list.push({ kind: 'action', value: 'share', label: t('web.profile.share') });
         if (r && !mine()) {
             if (!r.blocking) list.push({ kind: 'action', value: r.muting ? 'unmute' : 'mute', label: t(r.muting ? 'web.profile.unmute' : 'web.profile.mute') });
             if (r.friends) list.push({ kind: 'action', value: 'unfriend', label: t('web.profile.unfriend'), destructive: true });
@@ -220,6 +236,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         if (value === 'share') void share();
         else if (value === 'feature') void feature();
         else if (value === 'report') setReporting(true);
+        else if (value === 'edit') props.onEdit();
         else void press(value as Action);
     };
 
@@ -229,7 +246,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         return c && (s === 'followers' || s === 'following' || s === 'friends') ? c[s] : null;
     };
     const own: (Section | null)[] = [null, 'about', 'content', 'followers', 'following', 'friends'];
-    const page = pageOf(location.pathname);
+    const page = tabAt(location.pathname)?.page ?? pageOf(location.pathname);
 
     /** What the page shows: its own section, unless the address is an added tab's. */
     const added = () => addedTabs(props.page(), location.pathname);
@@ -308,7 +325,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                         </Show>
                     )}
                 </Show>
-                <HeadMenu label={t('web.profile.more')} size={size()} entries={entries()} onAction={onMenu} />
+                <HeadMenu label={t('web.profile.more')} size={size()} entries={entries(size() === 'mini')} onAction={onMenu} />
             </div>
         ),
         under: () => (
@@ -387,6 +404,7 @@ function FriendControl(props: { relation: Relation; busy: boolean; size: 'mini' 
                         class={`button ${action === 'accept' ? 'primary ' : ''}${props.size}`}
                         data-ui={i() === 0 ? 'profile-friend' : 'profile-friend-decline'}
                         data-standing={standing()}
+                        data-secondary={action === 'accept' ? undefined : ''}
                         aria-disabled={waiting()}
                         onClick={() => props.press(action)}
                     >

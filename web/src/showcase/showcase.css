@@ -355,9 +355,7 @@
 .vm-page { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-card); background: var(--bg); }
 .vm-page .page-head { padding: 0; }
 /* A sample, not the page's own header: it neither sticks nor spans the column. */
-.vm-context.page-head { position: static; }
-.vm-context.page-head::before { inset-inline: 0; }
-.vm-context { position: relative; isolation: isolate; }
+.vm-context.page-head { position: relative; inset-block-start: auto; z-index: auto; isolation: isolate; }
 .vm-bar { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
 .vm-views { flex: 1 1 auto; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
 .vm-views .u-tab { display: inline-flex; align-items: center; gap: 6px; }

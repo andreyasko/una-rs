@@ -208,6 +208,9 @@ transaction of the change, on every path that makes one:
 - `content:<target>` for a comment written, edited, pinned, moved, deleted, or
   hidden, held or made private (its row or its document): the page a comment
   is on is its target's, and no page carries a comment's own tag;
+- `content:<event>` for an answer to an event given, changed or taken back
+  (`20261225000130_events_attendees_web.sql`): its page names who is going and
+  who may, and only the first are counted on its card;
 - `profile:<id>` when a profile's name, handle, words, pictures, status,
   privacy or kind changes, a group's privacy, or a profile field's value or
   who may see it (`profile_field_values`, which `fields.profile_info` shows);
@@ -263,7 +266,11 @@ and the splash's slogan is its description,
 characters, cut at a word), `canonical` the public URL and the page's own
 address: the layout's pattern (`/posts/{id}`) with the subject's id for `{id}`
 and the other segments as matched, so `/posts/012`, `/posts/+12` and
-`/posts/12/`, which the layout matches too, all name `/posts/12`; and Open
+`/posts/12/`, which the layout matches too, all name `/posts/12`; a tab added to
+a profile's page (`/people/12/tabs/7`) and an event's attendees and comments
+(`/events/9/attendees`) are pages of their own and name themselves, while a
+type's section (`/people/12/followers`), and a part the page doesn't have, names
+the page it is under; and Open
 Graph (`og:site_name`, `og:type` `article`, `profile` or `website`, `og:title`,
 `og:url`, `og:locale`, `og:description`, `og:image`) and Twitter
 (`twitter:card` `summary_large_image` with a picture or the cover, else `summary`,

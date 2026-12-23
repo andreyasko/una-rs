@@ -26,6 +26,7 @@ import { createSignal, lazy, Loading, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { ResolvedPage } from '../app/api';
 import { patient } from '../app/chunks';
+import { screen } from '../app/screen';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -190,7 +191,10 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const waiting = () => (busy() ? 'true' : undefined);
     const s = () => standing(g());
     const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
-    const entries = (): MenuEntry[] => [
+    /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
+    const entries = (compact: boolean): MenuEntry[] => [
+        ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
+        ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
         ...(may().leave === 'leave' ? [{ kind: 'action', value: 'leave', label: t('web.groups.leave'), destructive: true } as const] : []),
         ...(g().viewer?.status === 'active' && g().viewer?.role === 'owner' ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
@@ -198,6 +202,8 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const onMenu = (value: string) => {
         opener = trigger();
         if (value === 'report') setReporting(true);
+        else if (value === 'decline') void leave(t('web.groups.declined'));
+        else if (value === 'chat') void openChat();
         else setAsking(value as Asking);
     };
 
@@ -228,9 +234,10 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
         ),
         actions: (size) => (
             <div class="page-head-group" role="group" aria-label={t('web.groups.actions')} data-ui="group-actions">
-                <Show when={s().kind !== 'invited' && may().join}>
+                {/* An invitation is answered under the title; compact, which has no room for it, here and in the menu. */}
+                <Show when={may().join && (s().kind !== 'invited' || size() === 'mini')}>
                     <button type="button" class={`button primary ${size()}`} data-ui="group-join" data-join={may().join ?? undefined} aria-disabled={waiting()} onClick={() => void join()}>
-                        {may().join === 'ask' ? t('web.groups.ask') : t('web.groups.join')}
+                        {t(s().kind === 'invited' ? 'web.groups.accept' : may().join === 'ask' ? 'web.groups.ask' : 'web.groups.join')}
                     </button>
                 </Show>
                 <Show when={may().leave === 'cancel'}>
@@ -248,7 +255,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                         {t('web.groups.invite')}
                     </button>
                 </Show>
-                <HeadMenu label={t('web.groups.actions')} size={size()} entries={entries()} onAction={onMenu} />
+                <HeadMenu label={t('web.groups.actions')} size={size()} entries={entries(size() === 'mini')} onAction={onMenu} />
             </div>
         ),
         under: () => (

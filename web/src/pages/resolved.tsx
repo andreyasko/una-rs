@@ -11,7 +11,7 @@
  * hydrated, by the same tree made here.
  */
 import { createEffect, createMemo, createSignal, For, lazy, Loading, Show } from 'solid-js';
-import { fromServer, useLocation } from '../app/router';
+import { arrival, fromServer, useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
@@ -28,7 +28,7 @@ import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
-import { mainBlocks as ofSubject, plainSubject, subjectBlock } from '../blocks/subject';
+import { eventAt, mainBlocks as ofSubject, plainSubject, subjectBlock, tabAt } from '../blocks/subject';
 import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
 import { pageWidth } from '../app/page-width';
@@ -69,6 +69,11 @@ export function Resolved(): JSX.Element {
     );
 }
 
+/** The address of the page itself that a tab of a person, a group or an event is on: any other address its own. */
+const pageAt = (path: string) => eventAt(path)?.page ?? tabAt(path)?.page ?? path;
+/** The address `page` was resolved for: its own, with what stood in its pattern's places. */
+const addressOf = (page: ResolvedPage) => page.uri.replace(/\{(\w+)\}/g, (_, name: string) => (page.params as Record<string, string>)[name] ?? '').replace(/\/+$/, '');
+
 function Layout(): JSX.Element {
     const location = useLocation();
     const at = () => resolveAt(location.pathname, location.search);
@@ -103,7 +108,7 @@ function Layout(): JSX.Element {
                 ((cur.header?.tabs ?? []).some(
                     (tab) => tab.target.type === 'route' && tab.target.path.replace(/\/+$/, '') === targetPath,
                 ) ||
-                    cur.uri.replace(/\/+$/, '') === targetPath);
+                    addressOf(cur) === pageAt(targetPath));
             if (!sameSection) setShown(null);
             setErr(null);
             get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
@@ -117,6 +122,15 @@ function Layout(): JSX.Element {
                     setErr(e);
                 },
             );
+        },
+    );
+
+    // A link to an event's comment names it after `#`, which the server never sees: the page it rendered had the
+    // event's details, so the browser found nothing to scroll to. Its comments are drawn now.
+    createEffect(
+        () => (shown() && eventAt(location.pathname) && /^#comments?\b/.test(location.hash) ? location.hash.slice(1) : null),
+        (named) => {
+            if (named && !arrival.back) requestAnimationFrame(() => (document.getElementById(named) ?? document.querySelector('.block-comments'))?.scrollIntoView());
         },
     );
 

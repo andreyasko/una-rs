@@ -21,6 +21,11 @@ import type { PageTabs, ProfileTab } from './added-tabs';
 
 const failedWrite = (e: unknown) => notify({ kind: 'error', title: problemText(e) });
 const tabLink = (id: string) => document.querySelector<HTMLElement>(`.page-head-tabs [data-section="${CSS.escape(id)}"]`);
+/** The page read again after a write. One that can't be read now still has the write: only what shows is older. */
+const drawnAgain = (tabs: PageTabs): Promise<boolean> => tabs.changed().then(
+    () => true,
+    () => false,
+);
 /** After a write the tabs are drawn again: focus goes to the tab it was about, once the dialog has let go of it. */
 const focusTab = (id: string) => setTimeout(() => tabLink(id)?.focus(), 0);
 
@@ -65,10 +70,10 @@ function TabDialog(props: { tabs: PageTabs; tab?: ProfileTab; opener: () => HTML
         const body = { name: name().trim() || kindName(), kind: `${kind()}.list`, params: Object.fromEntries(Object.entries(params()).filter(([, v]) => v)) };
         try {
             const saved = await (was ? api.changeTab(props.tabs.id, was.id, body) : api.addTab(props.tabs.id, body));
-            await props.tabs.changed();
+            const drawn = await drawnAgain(props.tabs);
             props.onClosed();
             if (was) notify({ kind: 'success', title: t('web.lists.tab.updated') });
-            else navigate(saved.path);
+            else if (drawn) navigate(saved.path);
             focusTab(saved.id);
         } catch (e) {
             failedWrite(e);
@@ -122,13 +127,14 @@ function TabDialog(props: { tabs: PageTabs; tab?: ProfileTab; opener: () => HTML
     );
 }
 
-/** An added tab's own menu, for one who may change it. */
-const Arrow = (props: { d: string }) => (
+/** Which way along the tabs' line: they run from the right in a right-to-left language. */
+const Arrow = (props: { to: 'start' | 'end' }) => (
     <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d={props.d} />
+        <path d={(props.to === 'start') === (document.documentElement.dir === 'rtl') ? 'M5 12h14m-7-7 7 7-7 7' : 'M19 12H5m7 7-7-7 7-7'} />
     </svg>
 );
 
+/** An added tab's own menu, for one who may change it. */
 export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.HTMLAttributes<HTMLAnchorElement>) => JSX.Element }): JSX.Element {
     const menu = createContextMenu<string>();
     const [dialog, setDialog] = createSignal<{ kind: 'edit' | 'remove'; tab: ProfileTab; opener: HTMLElement | null } | null>(null);
@@ -136,8 +142,8 @@ export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.
     const at = () => props.tabs.items().findIndex((i) => i.id === props.id);
     const entries = (): MenuEntry[] => {
         const move: MenuEntry[] = [];
-        if (at() > 0) move.push({ kind: 'action', value: 'earlier', label: t('web.profile.tab.earlier'), icon: () => <Arrow d="M19 12H5m7 7-7-7 7-7" /> });
-        if (at() < props.tabs.items().length - 1) move.push({ kind: 'action', value: 'later', label: t('web.profile.tab.later'), icon: () => <Arrow d="M5 12h14m-7-7 7 7-7 7" /> });
+        if (at() > 0) move.push({ kind: 'action', value: 'earlier', label: t('web.profile.tab.earlier'), icon: () => <Arrow to="start" /> });
+        if (at() < props.tabs.items().length - 1) move.push({ kind: 'action', value: 'later', label: t('web.profile.tab.later'), icon: () => <Arrow to="end" /> });
         return [
             { kind: 'action', value: 'edit', label: t('web.profile.tab.edit'), icon: () => <Icon name="pencil" /> },
             ...move,
@@ -164,7 +170,7 @@ export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.
             ids.splice(from + (value === 'earlier' ? -1 : 1), 0, ...ids.splice(from, 1));
             try {
                 await api.orderTabs(props.tabs.id, ids);
-                await props.tabs.changed();
+                await drawnAgain(props.tabs);
                 focusTab(tab.id);
             } catch (e) {
                 failedWrite(e);
@@ -183,9 +189,8 @@ export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.
             if (location.pathname === tab.path) navigate(props.tabs.page, { replace: true });
             close();
             notify({ kind: 'success', title: t('web.lists.tab.removed') });
-            const first = document.querySelector<HTMLElement>('.page-head-tabs .u-tab');
-            await props.tabs.changed();
-            setTimeout(() => first?.focus(), 0);
+            await drawnAgain(props.tabs);
+            setTimeout(() => document.querySelector<HTMLElement>('.page-head-tabs .u-tab')?.focus(), 0);
         } catch (e) {
             failedWrite(e);
         } finally {

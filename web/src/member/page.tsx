@@ -401,14 +401,20 @@ function Answered(props: { me: Me }): JSX.Element {
     };
     /** The newest copy of the page shown, of the same shape, as the stream or a revalidation brought it. */
     const [latest, setLatest] = createSignal<ResolvedPage | undefined>(undefined);
-    /** Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. */
-    const draw = (next: State, mine: number, then?: () => void) => {
-        if (!next.page) return setState(next);
+    /**
+     * Shows `next` once the chunks its page needs are in, unless another turn has begun meanwhile. `done` is called
+     * once it is drawn, or once it is known not to be.
+     */
+    const draw = (next: State, mine: number, then?: () => void, done?: () => void) => {
+        if (!next.page) {
+            setState(next);
+            return done?.();
+        }
         // Drawn in a navigation's view transition when it comes in time (morph.ts, docs/web-transitions.md).
         const prepared = ahead?.page === next.page ? ahead.done : prepare(next.page, location.pathname);
         ahead = undefined;
         arrive(prepared, () => {
-            if (mine !== turn) return;
+            if (mine !== turn) return done?.();
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
             const cur = state();
@@ -429,6 +435,7 @@ function Answered(props: { me: Me }): JSX.Element {
             flush();
             drawing.held = false;
             then?.();
+            done?.();
         });
     };
     /**
@@ -448,23 +455,24 @@ function Answered(props: { me: Me }): JSX.Element {
             () => {},
         );
     };
-    /** A newer copy of the page `held` shows: drawn anew when its blocks changed, else put in place. */
-    const anew = (held: State, page: ResolvedPage, mine: number) => {
-        if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine);
+    /** A newer copy of the page `held` shows: drawn anew when its blocks changed, else put in place. `done` as `draw`'s. */
+    const anew = (held: State, page: ResolvedPage, mine: number, done?: () => void) => {
+        if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine, undefined, done);
         setLatest(page);
         for (const cell of page.cells) {
             for (const b of cell.blocks as Block[]) {
                 if (isFeed(b)) refreshed(b.endpoint ?? b.kind, b.data as Schemas['Page_Activity']);
             }
         }
+        done?.();
     };
-    /** The page shown, read again after a change made on it, and put in its place. */
+    /** The page shown, read again after a change made on it, and put in its place: settles once it is drawn. */
     const reread = async () => {
         const shown = state();
         const page = await askPage(shown.path);
         if (state().path !== shown.path) return;
         keepPage(shown.path, page);
-        anew(shown, page, turn);
+        await new Promise<void>((done) => anew(shown, page, turn, done));
         flush();
     };
     /**
@@ -799,6 +807,24 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         if (saved) props.refresh(back);
         else back();
     };
+    // Another of its tabs, or Back to one, shows what it leads to: the editor is left as by Cancel (a picture it changed
+    // is there already, `onProfile`).
+    createEffect(
+        () => location.pathname + location.search,
+        (now, was) => {
+            if (was !== undefined && was !== now) setEditing(false);
+        },
+    );
+    // An event's comments shown in place, by a link on its page: the page starts with them, as their tab's does. The
+    // link pressed is gone with the part it was in, so focus goes to them.
+    createEffect(part, (now, was) => {
+        if (was === undefined || was === now || now !== 'comments' || location.hash !== '#comments') return;
+        const comments = document.getElementById('comments');
+        if (!comments) return;
+        scrollTo(0, 0);
+        comments.tabIndex = -1;
+        focusOn(comments);
+    });
     // Its connections as `prepare` asked for them, taken once.
     const connections = person && primed.get(person.id);
     if (person) primed.delete(person.id);

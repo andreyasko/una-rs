@@ -4417,7 +4417,7 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
         .post(
             "/api/v1/profiles",
             &boss.auth,
-            json!({ "display_name": "Bakery" }),
+            json!({ "kind": "organization", "display_name": "Bakery" }),
         )
         .await;
     assert_eq!(bakery.status, StatusCode::CREATED, "{}", bakery.body);

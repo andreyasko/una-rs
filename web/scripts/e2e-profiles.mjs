@@ -45,7 +45,7 @@ function png(w, h, rgb) {
 }
 
 export async function profileChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot } = t;
     const s = 'profiles';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -334,8 +334,59 @@ export async function profileChecks(t) {
     await sleep(400);
     const away = await placed();
     check(s, 'a cover scrolls away with the page first, then the header stays, compact, and what is under it never moves', !covered.compact && !partly.compact && partly.row === covered.row - 100 && away.compact && away.row >= 0 && away.row < 20 && [partly, away].every((p) => Math.abs(p.under - covered.under) <= 1), { covered, partly, away });
+    // Back to it left partway past its cover, or well under it: the header is as it was, and knows its cover's height.
+    const leaveAt = async (y, there = 0) => {
+        await go(`/people/${readerId}`);
+        await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+        await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
+        await sleep(300);
+        await js(`scrollTo(0, ${y})`);
+        await sleep(400);
+        await js(`${q('.sidebar a[href="/people"], nav a[href="/people"]')}.click()`);
+        await until(ui('people-list'), 8000);
+        await js(`(() => { const s = new CSSStyleSheet(); s.replaceSync('.layout-main { min-height: 3000px }'); document.adoptedStyleSheets = [s]; })(); scrollTo(0, ${there})`);
+        if (there) await until(`${q('.page-head[data-compact]')}`, 3000);
+        await sleep(300);
+        await js(`history.back()`);
+        await until(ui('profile-edit'), 8000);
+        await sleep(700);
+        return js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, compact: h.hasAttribute('data-compact'), cover: !!h.querySelector('.page-cover')?.offsetHeight }; })()`);
+    };
+    const partway = await leaveAt(100);
+    const fromCompact = await leaveAt(100, 600);
+    const under = await leaveAt(600);
+    // Up to just over where the cover ends, by the reader's own wheel.
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 500, deltaX: 0, deltaY: -450 });
+    await until(`!${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    const grown = await js(`({ y: scrollY, compact: ${ui('profile-header')}.hasAttribute('data-compact') })`);
+    check(s, 'Back to a page left partway past its cover leaves the header full, whatever the other page’s was; left further down, it grows as the cover comes back, not only at the very top', [partway, fromCompact].every((p) => !p.compact && p.cover && Math.abs(p.y - 100) <= 1) && under.compact && !grown.compact && grown.y > 0, { partway, fromCompact, under, grown });
     await api('DELETE', `/profiles/${readerId}/cover`, undefined, reader.token);
     await js(`scrollTo(0, 0)`);
+
+    // The editor gives way to another of the page's tabs.
+    await go(`/people/${readerId}`);
+    await until(ui('profile-edit'), 8000);
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-editor'), 8000);
+    await clickOn('[data-ui="profile-sections"] a[data-section="followers"]');
+    const gaveWay = await until(`!${ui('profile-editor')} && ${q('.page-section')}?.offsetParent && location.pathname.endsWith('/followers')`, 6000);
+    check(s, 'a tab pressed while the profile is edited shows what it leads to', gaveWay, await js('location.pathname'));
+
+    // An added tab's own address, opened as a link: the page's other tabs lead from the profile, and removing it lands there.
+    const ownTab = await api('POST', `/profiles/${readerId}/tabs`, { name: 'Notes', kind: 'posts.list' }, reader.token);
+    await go(`/people/${readerId}/tabs/${ownTab.id}`);
+    await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"][aria-current]`)}`, 8000);
+    const hrefs = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('href')]))`);
+    check(s, 'an added tab opened by its address: the other tabs lead to the profile and its sections', hrefs.timeline === `/people/${readerId}` && hrefs.about === `/people/${readerId}/about` && hrefs[ownTab.id] === `/people/${readerId}/tabs/${ownTab.id}`, hrefs);
+    const tabAtRest = await js(`(() => { const b = ${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}?.hasAttribute('data-menu')`, 8000);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...tabAtRest, button: 'right', clickCount: 1 });
+    await until(q('[data-ui="context-menu"] [data-value="remove"]'), 6000);
+    await clickOn('[data-ui="context-menu"] [data-value="remove"]');
+    await until(ui('profile-tab-remove'), 6000);
+    await clickOn('[data-ui="profile-tab-remove"]');
+    const landedOn = await until(`location.pathname === '/people/${readerId}' && !${ui('profile-tab-gone')}?.offsetParent`, 6000);
+    check(s, 'and removing it there lands on the profile', landedOn, await js('location.pathname'));
 
     // ---------- People ----------
     mark = sent.length;
@@ -402,6 +453,29 @@ export async function profileChecks(t) {
         sideways[path.replace(/\d{6,}/, '…')] = await js(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
     }
     check(s, 'at 390 px a profile and its sections don’t scroll sideways', Object.values(sideways).every((w) => w <= 0), sideways);
+    // All there is to do with somebody (a friend request to answer), also at 320 px, where it takes two lines.
+    await api('POST', `/profiles/${readerId}/friend`, {}, author.token);
+    const wide = {};
+    for (const width of [390, 320]) {
+        await viewport(width, 800);
+        await go(`/people/${authorId}`);
+        await until(`${ui('profile-friend')}?.dataset.standing === 'received'`, 8000);
+        await sleep(300);
+        wide[width] = await js(`(() => { const edge = document.documentElement.clientWidth; return { over: document.documentElement.scrollWidth - edge, out: [...document.querySelectorAll('[data-ui="profile-actions"] .button')].filter((b) => b.getBoundingClientRect().right > edge + 0.5).length }; })()`);
+    }
+    check(s, 'with a friend request to answer every action is on the screen, at 390 px and at 320 px', Object.values(wide).every((w) => w.over <= 0 && w.out === 0), wide);
+    // Compact on a phone: what the line has no room for is in the menu, and answering the request keeps focus.
+    await js(`${q('.layout-main')}.style.minHeight = '3000px'; scrollTo(0, 600)`);
+    await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(300);
+    const inMenu = await entries();
+    await clickOn('[data-ui="profile-friend"]');
+    await until(`${ui('profile-friend')}?.dataset.standing === 'friends'`, 6000);
+    await idle();
+    await sleep(100);
+    check(s, 'compact on a phone, the menu offers Decline and Message too; Accept there leaves focus on the menu', inMenu.includes('decline') && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger' && (await relation()).friends, { inMenu, focus: await focused() });
+    await api('DELETE', `/profiles/${readerId}/friend`, undefined, author.token);
+    await viewport(390, 800);
     await shot('profile-own-390');
     await viewport(1280, 800);
 
@@ -414,6 +488,26 @@ export async function profileChecks(t) {
     await go(`/profiles/${authorId}?section=followers`);
     await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.page-head[data-subject="profile"] h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
+
+    // An event for a guest: a link to one of its comments shows it, and its tabs are pressed without the page going blank.
+    const meetup = await api('POST', '/events', { title: 'A meetup for guests', body_html: '<p>Come along.</p>'.repeat(30), starts_at: '2027-03-01T18:00:00Z', timezone: 'UTC' }, author.token);
+    let last;
+    for (let i = 0; i < 15; i++) last = await api('POST', `/content/${meetup.id}/comments`, { body: `Comment ${i} of the check` }, author.token);
+    await go(`/events/${meetup.id}#comment-${last.id}`);
+    const reached = await until(`(() => { const b = ${q(`#comment-${last.id}`)}?.getBoundingClientRect(); return b && b.top >= 0 && b.bottom <= innerHeight; })()`, 6000);
+    check(s, 'a guest’s link to an event’s comment opens Comments at it', reached && (await js(`${q('.page-head-tabs [aria-current]')}?.dataset.section`)) === 'comments', await js(`({ y: scrollY, tab: ${q('.page-head-tabs [aria-current]')}?.dataset.section })`));
+    await go(`/events/${meetup.id}`);
+    await until(q('.page-head-tabs [data-section="comments"]'), 6000);
+    await sleep(500);
+    await js(`window.e2eBlank = 0; (function look() { if (!${q('.page-head[data-subject="event"] h1')}) window.e2eBlank++; window.e2eLook = requestAnimationFrame(look); })()`);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: -1, uploadThroughput: -1 });
+    await clickOn('.page-head-tabs [data-section="comments"]');
+    const came = await until(`location.pathname === '/events/${meetup.id}/comments' && ${q(`#comment-${last.id}`)}`, 6000);
+    await sleep(900);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    const blank = await js(`cancelAnimationFrame(window.e2eLook), window.e2eBlank`);
+    check(s, 'an event’s tab pressed by a guest keeps its header while the page is asked for', !!came && blank === 0, { came: !!came, blank });
+    await api('DELETE', `/events/${meetup.id}`, undefined, author.token);
 
     // What the reader changed of their own is put back for the scenarios after these.
     await api('PATCH', `/profiles/${readerId}`, { about: readerMe.profiles[0].about ?? '' }, reader.token);

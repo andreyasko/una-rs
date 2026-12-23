@@ -347,9 +347,16 @@ export async function memberApp(ctx) {
             // An event's comments are a tab of its page, which its bar's button opens, as links to a comment do.
             if (kind === 'event') {
                 const away = await js(`!document.querySelector('#comments')?.offsetParent`);
+                await viewport(1280, 420); // short, so the button is under the first screen
+                await js(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]').scrollIntoView({ block: 'center' })`);
+                await sleep(300);
                 await clickOn('[data-ui="item-view"] [data-ui="comments-link"]');
                 await until(`!!document.querySelector('#comments')?.offsetParent`, 6000);
+                await sleep(200);
                 const byButton = await js(`document.querySelector('[data-ui="event-sections"] [aria-current]')?.dataset.section`);
+                const put = await js(`({ y: scrollY, top: Math.round(document.querySelector('#comments').getBoundingClientRect().top), focus: document.activeElement?.id })`);
+                check(I, 'the button shows them from their start, with focus', put.top > 0 && put.top < 400 && put.focus === 'comments', put);
+                await viewport(1280, 800);
                 await go(`${path}/attendees`); // another address: the same one but for its fragment isn't loaded again
                 await go(`${path}#comment-1`);
                 await until(`!!document.querySelector('#comments')?.offsetParent`, 8000);

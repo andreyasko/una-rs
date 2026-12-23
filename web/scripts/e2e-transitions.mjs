@@ -512,6 +512,15 @@ export async function transitionChecks(ctx) {
             const narrowed = await until(`location.pathname === '${itemPath}' && !location.search && document.querySelector('main [data-ui="item-view"][data-id="${article.id}"]') && !${ui('detail-pane')}`, 8000);
             check(S, 'the pane’s address opens it again, and in a narrow window it is the item’s own page instead', !!reopened && !!narrowed, { reopened: !!reopened, narrowed: !!narrowed, at: await js('location.pathname + location.search') });
 
+            // An event there has no page header over it: its chat's button is with it.
+            const gathering = await api('POST', '/events', { title: 'An event of the pane', body_html: '<p>Come along.</p>', starts_at: '2027-02-02T18:00:00Z', timezone: 'UTC' }, me.token);
+            await viewport(1440, 900);
+            await go(`/people/${profile}?pane=${encodeURIComponent(`/events/${gathering.id}`)}`);
+            await until(inPane(gathering.id), 10000);
+            const chat = await until(`${ui('detail-pane')}?.querySelector('[data-ui="event-chat"]')`, 5000);
+            check(S, 'an event in the pane has its chat for its organizer', !!chat, !!chat);
+            await api('DELETE', `/events/${gathering.id}`, undefined, me.token);
+
             // Reduced motion: the pane opens and closes with no transition.
             await viewport(1440, 900);
             await media({ reduce: true });

@@ -177,12 +177,17 @@ impl Job for DeleteGroup {
         if left {
             Enqueue::new(&self)?.send(&mut tx, state.ids()).await?;
         } else {
-            sqlx::query!(
-                "DELETE FROM profiles WHERE id = $1 AND kind = 'group' AND status = 'deleted'",
+            let gone = sqlx::query!(
+                r#"DELETE FROM profiles WHERE id = $1 AND kind = 'group' AND status = 'deleted'
+                   RETURNING avatar_media_id AS "avatar: Id", cover_media_id AS "cover: Id""#,
                 group,
             )
-            .execute(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await?;
+            if let Some(gone) = gone {
+                let pictures: Vec<Id> = [gone.avatar, gone.cover].into_iter().flatten().collect();
+                una_media::release_pictures(&mut tx, &pictures).await?;
+            }
         }
         tx.commit().await?;
         Ok(())

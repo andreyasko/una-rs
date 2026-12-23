@@ -1023,9 +1023,14 @@ pub(crate) fn cache_tags(resolved: &Value) -> Vec<String> {
             tags.push(tag);
         }
     };
-    // An added tab's list is a block of the page too.
-    let list = &resolved["profile_tabs"]["list"];
-    for block in meta::blocks(resolved).chain((!list.is_null()).then_some(list)) {
+    // An added tab's list is what the page shows under its header, in the
+    // place of the blocks after it: named before them, so they can't use up
+    // the tags its items need.
+    let list = Some(&resolved["profile_tabs"]["list"]).filter(|list| !list.is_null());
+    let head = subject::block(resolved)
+        .filter(|_| list.is_some())
+        .map(|(_, block)| block);
+    for block in head.into_iter().chain(list).chain(meta::blocks(resolved)) {
         if block["error"].is_null() {
             walk(&block["data"], &mut add);
         }
@@ -1289,6 +1294,68 @@ mod tests {
         );
     }
 
+    /// The band over the header is drawn with a picture in it or not at
+    /// all; a section's own is drawn without one too.
+    #[test]
+    fn a_subjects_cover_is_drawn_once_it_has_a_picture() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| Some(key.to_owned())),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let header = |kind: &str, cover: Value| {
+            let resolved = json!({
+                "params": { "id": "9" }, "header": { "cover_visible": true },
+                "cells": [{ "name": "main", "blocks": [{ "kind": kind, "error": null, "data": {
+                    "id": "9", "title": "Fair", "display_name": "Ana", "starts_at": "2032-05-04T18:00:00Z", "cover": cover,
+                } }] }],
+            });
+            let view = header_view(&words, &resolved, &Value::Null, "/x/9").unwrap();
+            words.page_header(&view).unwrap()
+        };
+        let still = json!({ "poster": { "url": "/poster" } });
+        for (kind, cover, src) in [
+            (
+                "events.view",
+                json!({ "kind": "video", "url": "/v", "variants": {} }),
+                None,
+            ),
+            (
+                "events.view",
+                json!({ "kind": "video", "url": "/v", "variants": still }),
+                Some("/poster"),
+            ),
+            (
+                "events.view",
+                json!({ "kind": "image", "url": "/i", "variants": {} }),
+                Some("/i"),
+            ),
+            ("events.view", Value::Null, None),
+            (
+                "identity.profile",
+                json!("/api/v1/images/3"),
+                Some("/api/v1/images/3?size=large"),
+            ),
+            ("identity.profile", Value::Null, None),
+        ] {
+            let html = header(kind, cover);
+            match src {
+                Some(src) => assert!(
+                    html.contains(&format!(r#"aria-hidden="true"><img src="{src}" alt="">"#)),
+                    "{html}"
+                ),
+                None => assert!(!html.contains("page-cover"), "{html}"),
+            }
+        }
+        let section = json!({ "cells": [], "header": { "title": "Events", "title_visible": true, "cover_visible": true } });
+        let view = header_view(&words, &section, &Value::Null, "/events").unwrap();
+        let html = words.page_header(&view).unwrap();
+        assert!(
+            html.contains("page-cover") && !html.contains("<img"),
+            "{html}"
+        );
+    }
+
     #[test]
     fn signatures_leave_the_tag_alone() {
         let (a, signed) = unsigned(
@@ -1342,5 +1409,35 @@ mod tests {
             cache_tags(&page),
             ["content:1", "profile:2", "profile:4", "site"]
         );
+    }
+
+    /// A tab's page has room for the tags of what it shows: whose it is and
+    /// its list come before the blocks the list takes the place of.
+    #[test]
+    fn an_added_tabs_list_is_tagged_before_what_it_hides() {
+        let items = |ids: std::ops::Range<u32>| -> Vec<Value> {
+            ids.map(|id| json!({ "id": id.to_string(), "author": null }))
+                .collect()
+        };
+        let mut page = json!({
+            "params": { "id": "1" },
+            "cells": [{ "name": "main", "blocks": [
+                { "kind": "timeline.feed", "error": null, "data": { "items": items(100..200) } },
+                { "kind": "identity.profile", "error": null, "data": { "id": "1", "display_name": "A" } },
+            ] }],
+            "profile_tabs": {
+                "shown": "7", "items": [{ "id": "7" }],
+                "list": { "kind": "posts.list", "error": null, "data": { "items": items(300..320) } },
+            },
+        });
+        let expected: Vec<String> = std::iter::once("profile:1".to_owned())
+            .chain((300..320).chain(100..).map(|id| format!("content:{id}")))
+            .take(MAX_TAGS - 1)
+            .chain([crate::cdn::SITE.to_owned()])
+            .collect();
+        assert_eq!(cache_tags(&page), expected);
+        // With no tab shown, the blocks are the page's, in their order.
+        page["profile_tabs"]["list"] = Value::Null;
+        assert_eq!(cache_tags(&page)[0], "content:100");
     }
 }

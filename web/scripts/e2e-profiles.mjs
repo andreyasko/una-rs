@@ -101,20 +101,24 @@ export async function profileChecks(t) {
     const menuOf = await entries();
     check(s, 'its menu: Share, Mute, Block and Report; no Unfriend for one who isn’t a friend, no Feature for a member', menuOf.join() === 'share,mute,block,report', menuOf);
 
+    /** The header takes one press at a time (header.tsx's `busy`): until una-rs has answered the last, another does nothing. */
+    const idle = () => until(`!document.querySelector('[data-ui="profile-actions"] [aria-disabled="true"]')`, 8000);
+
     // ---------- Follow ----------
     await clickOn('[data-ui="profile-follow"]');
     await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'false'`, 4000);
-    await sleep(400);
+    await idle();
     check(s, 'Unfollow: the toggle and the count change at once, focus stays on it, and una-rs agrees', (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'false' && (await textOf('[data-ui="profile-sections"] a[data-section="followers"] [data-ui="profile-count"]')) === String(followers - 1) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-follow' && !(await relation()).following, { focus: await focused(), api: await relation() });
+    await idle();
     await key('Enter');
     await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'true'`, 4000);
-    await sleep(400);
+    await idle();
     check(s, 'and Follow again, by keyboard', (await relation()).following && (await textOf('[data-ui="profile-sections"] a[data-section="followers"] [data-ui="profile-count"]')) === String(followers), await relation());
 
     // ---------- Friends ----------
     await clickOn('[data-ui="profile-friend"]');
     await until(`${ui('profile-friend')}?.dataset.standing === 'sent'`, 4000);
-    await sleep(300);
+    await idle();
     const requested = (await api('GET', '/me/friend-requests', undefined, author.token)).items.some((r) => r.profile.id === readerId);
     check(s, 'Add friend: the request is sent, the control says so and offers Cancel request, with focus on it', requested && (await textOf('[data-ui="profile-friend"]')) === words['web.profile.friend.cancel'] && (await textOf('[data-ui="profile-request"]')) === words['web.profile.request_sent'] && (await js(`document.activeElement?.dataset.ui`)) === 'profile-friend', { requested, focus: await focused() });
     await api('POST', `/profiles/${readerId}/friend`, {}, author.token);
@@ -133,9 +137,10 @@ export async function profileChecks(t) {
     await until(ui('profile-ask-confirm'), 6000);
     await clickOn('[data-ui="profile-ask-confirm"]');
     await until(`${ui('profile-friend')}?.dataset.standing === 'none'`, 6000);
-    await sleep(300);
+    await idle();
     const after = await relation();
-    check(s, 'confirmed: no longer friends, the follow stays, and a toast says so', !after.friends && after.following && (await js(`document.body.textContent.includes(${JSON.stringify(fill('web.profile.done.unfriend', { name: author.name }))})`)), after);
+    const toasted = await until(`document.body.textContent.includes(${JSON.stringify(fill('web.profile.done.unfriend', { name: author.name }))})`, 4000);
+    check(s, 'confirmed: no longer friends, the follow stays, and a toast says so', !after.friends && after.following && toasted, { ...after, toasted });
 
     // ---------- Mute ----------
     await menu('mute');
@@ -190,7 +195,7 @@ export async function profileChecks(t) {
     check(s, 'Unblock: the page is whole again; the follow the block ended stays ended, as una-rs has it', !unblocked.blocking && !unblocked.following && (await js(`${ui('profile-follow')}.getAttribute('aria-pressed')`)) === 'false', unblocked);
     await clickOn('[data-ui="profile-follow"]');
     await until(`${ui('profile-follow')}.getAttribute('aria-pressed') === 'true'`, 4000);
-    await sleep(300);
+    await idle();
 
     // ---------- Sections ----------
     await js(`window.__kept = true`);

@@ -61,6 +61,14 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::SessionDevices>();
+        r.requires::<una_mail::Branding>();
+        r.requires::<una_mail::Composers>();
+        r.requires::<una_realtime::SyncSources>();
+        r.requires::<una_social::kind::Paths>();
         extensions(r);
         r.job::<email::SendEmails>();
         r.job::<push::send::FanOut>();

@@ -3,7 +3,8 @@
 //! on requests in flight, timeout, the default body limit, which upload
 //! routes raise for themselves, and `ETag`s on GETs. Around each matched route: metrics. Outside all of it:
 //! the headers of a deprecated route, so the answers these layers make
-//! themselves carry them too.
+//! themselves carry them too. And around the stack: the request's
+//! OpenTelemetry span, when the server exports traces.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -38,6 +39,7 @@ use tracing::Level;
 use una_kernel::AppState;
 use una_kernel::config::HttpConfig;
 use una_kernel::http::{ApiError, ClientIp, Deprecation};
+use una_kernel::trace::Span;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
@@ -115,6 +117,26 @@ pub(crate) fn apply(
             async move { admit(&in_flight, request, next).await }
         }))
         .layer(stack)
+        // Around everything, so a panic, a timeout and a refusal are in
+        // the trace as what they were answered with.
+        .layer(middleware::from_fn(traced))
+}
+
+/// Answers a request in a span named by its route's template. The probes
+/// have none: they come every few seconds and say nothing in a trace.
+async fn traced(request: Request, next: Next) -> Response {
+    if is_probe(&request) {
+        return next.run(request).await;
+    }
+    let route = request.extensions().get::<MatchedPath>();
+    let span = Span::request(request.method(), route.map(MatchedPath::as_str));
+    let response = span.run(next.run(request)).await;
+    span.answered(response.status());
+    response
+}
+
+fn is_probe(request: &Request) -> bool {
+    matches!(request.uri().path(), "/healthz" | "/readyz")
 }
 
 /// The requests being answered now, and the most there may be: in all,
@@ -262,7 +284,7 @@ const TIMEOUT_RETRY_SECS: u64 = 5;
 /// until its body ends, so an open WebSocket or a long download doesn't
 /// hold one.
 async fn admit(in_flight: &Arc<InFlight>, request: Request, next: Next) -> Response {
-    if matches!(request.uri().path(), "/healthz" | "/readyz") {
+    if is_probe(&request) {
         return next.run(request).await;
     }
     let client = ClientIp::of(request.headers(), request.extensions(), in_flight.hops).0;

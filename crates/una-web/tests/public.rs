@@ -433,6 +433,8 @@ async fn a_guests_categories_say_how_much_they_hold(pool: PgPool) {
     let page = guest(&app, "/posts").await;
     assert_eq!(page.status, StatusCode::OK);
     for row in [
+        // Every category at once is what the page shows, marked as the app marks it, so nothing lights up at the takeover.
+        r#"<a class="u-menu-row categories-item" href="/posts" aria-current="page">"#,
         r#"<span class="u-menu-row-label">None</span></a>"#,
         r#"<span class="u-menu-row-label">Few</span><span class="u-count">2</span></a>"#,
         r#"<span class="u-menu-row-label">Many</span><span class="u-count">99+</span></a>"#,

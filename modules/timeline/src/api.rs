@@ -7,7 +7,7 @@ use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, Vie
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -208,20 +208,21 @@ pub struct Composer {
 )]
 async fn composer(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(contexts): Ext<Contexts>,
     viewer: Viewer,
     Query(query): Query<ComposerQuery>,
 ) -> ApiResult<Json<Composer>> {
     let author = viewer.require_profile()?;
     if viewer.roles.limited().is_none() {
-        state.ext::<Acl>().check(&viewer.roles, permissions::POST)?;
+        acl.check(&viewer.roles, permissions::POST)?;
     }
     let context_id = match query.id {
         None => None,
         Some(id) if id == author => None,
         // The check a post into the group makes (`createFeedPost`).
         Some(id) => {
-            state
-                .ext::<Contexts>()
+            contexts
                 .posting_audience(&state, author, id, Audience::Public)
                 .await?;
             Some(id)
@@ -241,6 +242,7 @@ async fn composer(
 )]
 async fn create_feed_post(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedFeedPost { input, body }): Valid<NewFeedPost>,
@@ -258,15 +260,13 @@ async fn create_feed_post(
         },
     )
     .await?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::POST,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::POST,
+    )
+    .await?;
     let (_, ctx) = ctx_of(&state, &viewer).await?;
 
     let id = state.new_id()?;
@@ -568,6 +568,7 @@ async fn delete_activity(
 )]
 async fn repost(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<(StatusCode, Json<Activity>)> {
@@ -595,15 +596,13 @@ async fn repost(
     if let Some(existing) = existing {
         return Ok((StatusCode::OK, Json(one(&state, &ctx, existing).await?)));
     }
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::REPOST,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::REPOST,
+    )
+    .await?;
     let activity = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(

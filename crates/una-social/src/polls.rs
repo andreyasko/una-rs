@@ -15,7 +15,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -452,14 +452,13 @@ pub struct PollVote {
 )]
 async fn vote(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
     Json(request): Json<PollVote>,
 ) -> ApiResult<Json<Poll>> {
     let actor = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::REACT)?;
+    acl.check(&viewer.roles, permissions::REACT)?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = poll_to_vote_on(&state, &ctx, id).await?;
 
@@ -551,14 +550,13 @@ async fn add_poll(
 )]
 async fn delete_poll(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let item = poll_item(&state, &ctx, id).await?;
-    let moderates = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MODERATE);
+    let moderates = acl.allows(&viewer.roles, permissions::MODERATE);
     if !moderates && !ctx.owns(item.author_id) {
         return Err(Error::forbidden("not_author").into());
     }

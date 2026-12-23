@@ -95,7 +95,7 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
                 title={props.title}
                 label={props.label}
                 tip={props.title}
-                triggerClass={`button ${props.size} bordered icon list-views-menu`}
+                triggerClass={`button ${props.size} icon list-views-menu`}
                 ui="list-display"
                 wide
                 openOnMount

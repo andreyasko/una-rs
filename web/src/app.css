@@ -126,14 +126,14 @@ main:focus, main h1:focus { outline: none; }
 .layout-page[data-width='standard'] { max-inline-size: 1080px; }
 .layout-page[data-width='wide'] { max-inline-size: 1280px; }
 .layout-page[data-width='full'] { max-inline-size: none; }
-.layout-page[data-pad-hidden~='desktop'] { padding-inline: 0; }
+.layout-page[data-pad-hidden~='desktop'] { padding-inline: 0; --page-bleed: 0px; }
 .layout-page[data-gap-hidden~='desktop'] { gap: 0; }
 @media (max-width: 1023px) {
-    .layout-page[data-pad-hidden~='tablet'] { padding-inline: 0; }
+    .layout-page[data-pad-hidden~='tablet'] { padding-inline: 0; --page-bleed: 0px; }
     .layout-page[data-gap-hidden~='tablet'] { gap: 0; }
 }
 @media (max-width: 640px) {
-    .layout-page[data-pad-hidden~='phone'], .layout-page[data-pad-hidden~='mobile'] { padding-inline: 0; }
+    .layout-page[data-pad-hidden~='phone'], .layout-page[data-pad-hidden~='mobile'] { padding-inline: 0; --page-bleed: 0px; }
     .layout-page[data-gap-hidden~='phone'], .layout-page[data-gap-hidden~='mobile'] { gap: 0; }
 }
 .layout-main, .layout-side, .layout-left, .layout-right { display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
@@ -358,8 +358,7 @@ main:focus, main h1:focus { outline: none; }
  * sticky/fixed navigators keep their own positioning.
  */
 :where([data-has-indicator]) { position: relative; isolation: isolate; }
-:where([data-has-indicator]) > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
-:where([data-has-indicator]) > .u-menu-glider { z-index: 0; }
+:where([data-has-indicator]) > :not(.nav-indicator) { position: relative; z-index: 1; }
 .nav-indicator {
     position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; opacity: 0;
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);

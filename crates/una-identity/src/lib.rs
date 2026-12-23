@@ -101,6 +101,8 @@ impl Module for IdentityModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_mail::Mailer>();
         // People's and organizations' pages; groups' are the groups module's.
         r.profile_type(
             una_kernel::ProfileType::new(ProfileKind::Person.as_str(), "people")

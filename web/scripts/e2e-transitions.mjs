@@ -666,7 +666,9 @@ export async function transitionChecks(ctx) {
                 name: b.getAttribute('aria-label'),
                 count: b.querySelector('[data-ui="list-display-count"]')?.textContent ?? null,
                 fill: look.backgroundColor,
+                ink: look.color,
                 edge: look.borderTopColor,
+                tabs: ['.u-tab:not([aria-current])', '.u-tab[aria-current="page"]'].map((s) => getComputedStyle(document.querySelector('[data-ui="page-header-tabs"] ' + s))).map((t) => [t.backgroundColor, t.color]),
                 box: [r.x, r.y, r.width, r.height].map(Math.round),
                 facets: [...document.querySelectorAll('[data-ui="list-display"] .list-views-facet')].map((f) => f.dataset.name),
             };
@@ -674,6 +676,8 @@ export async function transitionChecks(ctx) {
         const atRest = await displayButton();
         await clickOn('[data-ui="list-display-trigger"]');
         await until(`document.querySelector('${choice('sort', 'recent')}')`, 8000);
+        await sleep(300);
+        const opened = await displayButton();
         await clickOn(choice('sort', 'recent'));
         const reordered = await until(`location.search === '?sort=recent' && document.querySelector('${choice('sort', 'recent')}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]') && !document.querySelector('[data-ui="list-views-changes"]')`, 8000);
         await sleep(450);
@@ -683,10 +687,11 @@ export async function transitionChecks(ctx) {
         check(S, 'Display puts the order in the address, marks it and offers Reset at the menu\'s foot, nothing under the tabs, the list redrawn in place: no transition, the tabs the same element', reordered && sorted.length === 0 && kept, { reordered, kept, vts: sorted.map((v) => v.vt) });
         check(
             S,
-            'the one menu holds the order and the filters; its button is bordered at rest, and with an option changed is on, counts it on its corner and in its name, and stays where it was, as large',
-            atRest.count === null && atRest.name === 'Display' && atRest.edge !== clearEdge && atRest.fill === clearEdge && on.count === '1' && on.name === 'Display, 1 option changed' && on.fill !== atRest.fill && on.edge !== atRest.edge &&
+            'the one menu holds the order and the filters; its button is filled as a resting tab with no edge, open or with an option changed it has the chosen tab\'s look, and it counts the change on its corner and in its name, and stays where it was, as large',
+            atRest.count === null && atRest.name === 'Display' && [atRest, opened, on].every((b) => b.edge === clearEdge) && atRest.fill !== clearEdge && [atRest.fill, atRest.ink].join() === atRest.tabs[0].join() && opened.count === null && on.count === '1' && on.name === 'Display, 1 option changed' &&
+                [opened, on].every((b) => b.fill !== atRest.fill && [b.fill, b.ink].join() === b.tabs[1].join()) &&
                 on.box.join() === atRest.box.join() && on.facets.join() === 'sort,category,filter,period',
-            { atRest, on },
+            { atRest, opened, on },
         );
         // Where the menu is taller than its room (a phone, many categories) it scrolls, and its foot stays in sight.
         const foot = await js(`(() => {
@@ -858,39 +863,6 @@ export async function transitionChecks(ctx) {
             ghosts,
         );
 
-        // The discussions' categories menu: choosing one crossfades the rows' fills in place, as the sidebar does, with no
-        // pill sliding to it and none following the pointer (blocks/categories.tsx).
-        await until(`document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
-        const cats = await js(`(async () => {
-            const sleep = (t) => new Promise((r) => setTimeout(r, t));
-            const nav = document.querySelector('.categories-nav');
-            const rows = () => [...nav.querySelectorAll('.categories-item')];
-            const fills = () => rows().map((r) => getComputedStyle(r).backgroundColor);
-            const was = rows().findIndex((r) => r.getAttribute('aria-current') === 'page');
-            const to = was === 1 ? 2 : 1;
-            const target = rows()[to];
-            target.click();
-            await sleep(70);
-            const mid = fills();
-            await sleep(700);
-            const end = fills();
-            return {
-                was, to, mid, end,
-                current: rows().findIndex((r) => r.getAttribute('aria-current') === 'page'),
-                same: document.querySelector('.categories-nav') === nav && rows()[to] === target,
-                slides: !!nav.querySelector('.nav-indicator, .u-menu-glider') || nav.hasAttribute('data-glider'),
-                moves: getComputedStyle(target).transition,
-            };
-        })()`);
-        const clear = 'rgba(0, 0, 0, 0)';
-        check(
-            S,
-            "choosing a discussions category crossfades the rows' fills in place, with no sliding pill",
-            cats && !cats.slides && cats.same && cats.current === cats.to && /background 0\.2s/.test(cats.moves) &&
-                cats.end[cats.to] !== clear && cats.mid[cats.to] !== clear && cats.mid[cats.to] !== cats.end[cats.to] &&
-                (cats.was < 0 || (cats.mid[cats.was] !== clear && cats.end[cats.was] === clear)),
-            cats,
-        );
         // A category chosen from the menu is a filter of the list, shown in Display alone: nothing under the tabs, the
         // header as tall as before, one more on the button's count; in the menu it is chosen, with Reset and Save view at its foot.
         // The "+" after the tabs saves a view too, and gives focus back when its dialog closes.
@@ -1194,6 +1166,45 @@ export async function transitionChecks(ctx) {
         // categories check) has no discussions.
         await clickOn('[data-ui="page-tab"][href="/discussions"]');
         await until(`location.pathname === '/discussions' && location.search === '' && document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
+        // The categories' rows and the list's are one design: under the pointer and held down they take the same fill, the
+        // tokens', over the same block's, with nothing else drawn between; a press on a row's votes isn't the row's.
+        const fills = async (row, at = '') => {
+            const place = await js(`(() => { const r = document.querySelector('${row} ${at}').getBoundingClientRect(); return [r.x + 6, r.y + r.height / 2]; })()`);
+            const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+            const read = async () => {
+                await sleep(400);
+                return js(`(() => {
+                    const out = [];
+                    for (let e = document.querySelector('${row}'); e && !e.matches('.block'); e = e.parentElement) out.push(getComputedStyle(e).backgroundColor);
+                    // A menu's is its one highlight, under the row (app/glider.ts).
+                    const host = document.querySelector('${row}').closest('[data-glider="on"]');
+                    if (host && out[0] === 'rgba(0, 0, 0, 0)') out[0] = getComputedStyle(host, '::before').backgroundColor;
+                    return { row: out[0], between: out.slice(1).every((c) => c === 'rgba(0, 0, 0, 0)'), block: getComputedStyle(document.querySelector('${row}').closest('.block')).backgroundColor };
+                })()`);
+            };
+            await mouse('mouseMoved', 700, 2);
+            const rest = await read();
+            await mouse('mouseMoved', ...place);
+            const hover = await read();
+            await mouse('mousePressed', ...place, { button: 'left', buttons: 1, clickCount: 1 });
+            const pressed = await read();
+            // Let go elsewhere, so nothing opens.
+            await mouse('mouseMoved', 700, 2, { button: 'left', buttons: 1 });
+            await mouse('mouseReleased', 700, 2, { button: 'left', clickCount: 1 });
+            return { rest, hover, pressed };
+        };
+        const token = (name) => js(`(() => { const p = document.createElement('p'); p.style.background = 'var(${name})'; document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; })()`);
+        const rowFill = { hover: await token('--row-hover'), press: await token('--row-press') };
+        const categoryFills = await fills('.categories-nav a:not([aria-current])');
+        const listFills = await fills('.discussion-rows .discussion-row');
+        const voteFills = await fills('.discussion-rows .discussion-row', '.discussion-row-aside .button');
+        check(
+            S,
+            "a category's row and a discussion's have the same fills at rest, hovered and held down, over the same block with nothing between; holding a row's button doesn't press the row",
+            JSON.stringify(categoryFills) === JSON.stringify(listFills) && listFills.rest.between && listFills.rest.row === 'rgba(0, 0, 0, 0)' && listFills.hover.row === rowFill.hover && listFills.pressed.row === rowFill.press &&
+                rowFill.hover !== rowFill.press && voteFills.pressed.row === rowFill.hover,
+            { rowFill, categoryFills, listFills, voteFills },
+        );
         await clickOn('.categories-nav a[href$="category=9102"]');
         const emptied = await until(`new URLSearchParams(location.search).get('category') === '9102' && Number(document.querySelector('[data-ui="list-empty-hidden"]')?.dataset.count) > 0 && document.querySelector('[data-ui="list-empty"][data-filtered]')`, 8000);
         const empty = await js(`(() => {

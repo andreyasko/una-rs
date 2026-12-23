@@ -23,10 +23,11 @@ async fn app(pool: &PgPool) -> (TestApp, Member) {
         pool,
         vec![
             Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
             Arc::new(una_fields::FieldsModule),
+            Arc::new(una_social::SocialModule),
             Arc::new(una_admin::AdminModule),
             Arc::new(una_layout::LayoutModule),
-            Arc::new(una_content::ContentModule),
             Arc::new(una_search::SearchModule),
         ],
     )

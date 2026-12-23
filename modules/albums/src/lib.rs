@@ -69,6 +69,11 @@ impl Module for AlbumsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<AlbumsSettings>();
         install_kind(r);
         declare_permissions(r);

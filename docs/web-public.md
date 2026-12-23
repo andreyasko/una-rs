@@ -123,7 +123,9 @@ first-load requests when the page has `una-page`, then clears `#app` and
 renders as always; `Resolved` takes the embedded page for its path (once) from
 `src/app/embedded.ts` instead of asking, and shows each block with the
 component of its renderer (`src/blocks/registry.ts`), which renders the same
-tree as the template. The branding comes from the page too. The tab's title
+tree as the template. What that page's first view loads beside it (a member's:
+the list's controls) is waited for before the markup goes (`heldReady`), so
+nothing is blank between the two. The branding comes from the page too. The tab's title
 after the takeover is the server's: a page about something is named by its
 subject block (a post's, discussion's or media's title, an activity's title
 or text cut at 80 characters, a profile's or group's name) as `meta.rs` names

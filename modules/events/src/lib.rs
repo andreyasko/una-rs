@@ -72,6 +72,12 @@ impl Module for EventsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<EventsSettings>();
         install_kind(r);
         rows::install(r);

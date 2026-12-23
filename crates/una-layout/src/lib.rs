@@ -71,6 +71,10 @@ impl Module for LayoutModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_admin::SettingsChecks>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_social::kind::Paths>();
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));

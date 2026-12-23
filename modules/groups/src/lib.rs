@@ -284,6 +284,12 @@ impl Module for GroupsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::deletion::ProfileDeletionChecks>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::RowActions>();
         r.settings::<GroupsSettings>();
         r.job::<DeleteGroup>();
         r.job::<ForgetMember>();

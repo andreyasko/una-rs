@@ -12,7 +12,7 @@ use una_content::{ViewerCtx, ViewerValues, push_visible_as};
 use una_core::{Cursor, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -487,6 +487,7 @@ struct Mixed {
 #[utoipa::path(get, path = "/feeds/for-you", tag = "timeline", operation_id = "forYouFeed", security((), ("session" = []), ("bearer" = [])), params(FeedQuery), responses((status = 200, body = Page<Activity>)))]
 async fn for_you(
     State(state): State<AppState>,
+    Ext(for_you): Ext<ForYou>,
     viewer: MaybeViewer,
     Query(query): Query<FeedQuery>,
 ) -> ApiResult<Json<Page<Activity>>> {
@@ -524,7 +525,7 @@ async fn for_you(
     // One render, so the page's live state is one query.
     let mut main_items = view::render(&state, &ctx, rows).await?;
     let hot_items = main_items.split_off(main_len.min(main_items.len()));
-    let ranked = state.ext::<ForYou>().ranker().rank(main_items, hot_items);
+    let ranked = for_you.ranker().rank(main_items, hot_items);
     let mut seen = HashSet::new();
     let items = ranked
         .into_iter()

@@ -17,7 +17,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -513,6 +513,7 @@ async fn fetch_pack(
 )]
 async fn install_pack(
     State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -587,7 +588,7 @@ async fn install_pack(
         .await?
         .ok_or(Error::not_found("app pack"))?;
     tx.commit().await?;
-    state.ext::<TypeRegistry>().reload(&state).await?;
+    type_registry.reload(&state).await?;
     Ok(Json(installed))
 }
 

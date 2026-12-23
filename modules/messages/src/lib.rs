@@ -120,6 +120,10 @@ impl Module for MessagesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_notify::outgoing::Describers>();
+        r.requires::<una_realtime::SyncSources>();
         jobs(r);
         install(r);
         notifications(r);

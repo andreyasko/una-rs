@@ -25,6 +25,7 @@ use una_core::Id;
 
 use crate::jobs::{Enqueue, Job};
 use crate::state::AppState;
+use crate::trace::Span;
 
 pub use crate::workflow_ops::{
     ApprovalDecision, ApprovalError, CancelOutcome, WorkflowDetail, WorkflowListFilter,
@@ -216,6 +217,7 @@ impl WorkflowEntry {
 /// Execution handle passed into [`Workflow::run`].
 pub struct WorkflowContext {
     id: Id,
+    kind: String,
     state: AppState,
     completed: HashMap<String, Value>,
     timed_out_step: Option<String>,
@@ -232,6 +234,9 @@ impl WorkflowContext {
 
     /// Runs `f` once and checkpoints its serialized result under `step_key`.
     /// Subsequent replays return the stored value without calling `f`.
+    ///
+    /// Anything put in the key at run time goes after a `:`, as in
+    /// `notify:123`: traces name the step by what comes before it.
     pub async fn step<T, F, Fut>(&mut self, step_key: &str, f: F) -> WorkflowResult<T>
     where
         T: Serialize + DeserializeOwned,
@@ -241,7 +246,8 @@ impl WorkflowContext {
         if let Some(cached) = self.completed.get(step_key) {
             return serde_json::from_value(cached.clone()).map_err(WorkflowError::from);
         }
-        match f(self.state.clone()).await {
+        let span = Span::step(&self.kind, step_key);
+        match span.run(f(self.state.clone())).await {
             Ok(value) => {
                 let json_value = serde_json::to_value(&value)?;
                 self.record_completed(step_key, json_value.clone()).await?;
@@ -249,6 +255,7 @@ impl WorkflowContext {
                 Ok(value)
             }
             Err(err) => {
+                span.failed("step_failed");
                 let message = truncate_error(&format!("{err:#}"));
                 sqlx::query!(
                     "INSERT INTO workflow_steps (workflow_id, step_key, status, error, attempts)
@@ -474,6 +481,7 @@ impl Job for WorkflowRunJob {
         };
         let mut ctx = WorkflowContext {
             id: self.workflow_id,
+            kind: turn.kind,
             state: state.clone(),
             completed: turn.completed,
             timed_out_step: turn.timed_out_step,

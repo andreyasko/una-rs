@@ -2,6 +2,7 @@
  * Curated Lucide 1.66.0 inline SVG paths shared across card renderers (lazy with cards/blocks,
  * never part of the entry bundle). Attributes and paths match `macros.html` 1:1 for SSR snapshots.
  */
+import { createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 
 export type CardGlyphName =
@@ -88,8 +89,10 @@ export function kindGlyph(kind: string): CardGlyphName {
 
 export function CardGlyph(props: { name: CardGlyphName; size?: number; class?: string }): JSX.Element {
     const size = props.size ?? 16;
+    // Drawn again for another icon, not whenever what holds its name is read again.
+    const name = createMemo(() => props.name);
     const render = (): JSX.Element => {
-        switch (props.name) {
+        switch (name()) {
             case 'pin':
                 return (
                     <>

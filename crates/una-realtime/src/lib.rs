@@ -42,7 +42,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use una_core::{Id, Result};
 use una_identity::Viewer;
-use una_kernel::http::{ApiError, ApiResult};
+use una_kernel::http::{ApiError, ApiResult, Ext};
 use una_kernel::{AppState, Manifest, Module, Registrar};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -153,6 +153,7 @@ impl Module for RealtimeModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         r.config::<RealtimeConfig>("realtime");
         // Half the pool for rounds at most; requests keep the rest.
         r.extension(|state: AppState| async move {

@@ -7,7 +7,9 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
-// Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
+// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), a list's rows in each block frame
+// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), Studio 2FA sign-in and chunk load, and zero
+// CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), E2E_ONLY=forms the member pages' forms (scripts/e2e-forms.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
@@ -85,6 +87,8 @@ import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
+import { frameChecks } from './e2e-frames.mjs';
+import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -397,6 +401,9 @@ const chrome = spawn(
     chromeBinary(),
     [
         '--headless=new',
+        // A desktop's mouse, which the checks drive: on a CI machine with none, headless Chrome says nothing can hover
+        // (`hover: none`), and hover styles and the highlight that follows the pointer never show.
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${profileDir}`,
         '--no-first-run',
@@ -828,6 +835,22 @@ if (process.env.E2E_ONLY === 'transitions') {
     await transitionScenarios(member);
     await finish();
 }
+/** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
+const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
+if (process.env.E2E_ONLY === 'hover') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await hoverScenarios();
+    await finish();
+}
+/** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
+const frameScenarios = () => frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base: BASE });
+if (process.env.E2E_ONLY === 'frames') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await frameScenarios();
+    await finish();
+}
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
@@ -1042,7 +1065,10 @@ if (process.env.E2E_ONLY === 'smoke') {
         const s = 'studio-smoke';
         await clearSession();
         await signInAs(admin, { code: true });
-        const link = await js(`!!${ui('nav-studio')}`);
+        await hoverScenarios();
+        await frameScenarios();
+        await go('/');
+        const link = await until(ui('nav-studio'), 8000);
         check(s, 'Studio shows in the bar for an admin', link, link);
         await clickOn('[data-ui="nav-studio"]');
         await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
@@ -1091,8 +1117,33 @@ if (process.env.E2E_ONLY === 'smoke') {
         check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
         await clickOn('[data-ui="studio-switcher-trigger"]');
         await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
+        // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
+        // hover fill of its own.
+        const highlit = async (rows) => {
+            const out = [];
+            for (const n of [1, 2]) {
+                const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+                await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+                await sleep(350);
+                out.push(
+                    await js(`(() => {
+                        const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
+                        const host = row?.closest('[data-glider="on"]');
+                        if (!host) return null;
+                        const s = getComputedStyle(host, '::before');
+                        const [h, r] = [host.getBoundingClientRect(), row.getBoundingClientRect()];
+                        const [dx, dy = 0] = s.translate.split(' ').map(parseFloat);
+                        return { lit: s.opacity, own: getComputedStyle(row).backgroundColor, off: Math.round(Math.abs(h.x + host.clientLeft - host.scrollLeft + dx - r.x) + Math.abs(h.y + host.clientTop - host.scrollTop + dy - r.y) + Math.abs(parseFloat(s.width) - r.width)) };
+                    })()`),
+                );
+            }
+            return out;
+        };
+        const menus = { switcher: await highlit('.switcher-item') };
         await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
         await until(`${ui('settings-form')}`, 8000);
+        menus.settings = await highlit('.settings-groups a');
+        check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
         await clickOn('[role="tab"][data-value="revisions"]');
         const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
         check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
@@ -4149,6 +4200,11 @@ await layoutScenarios(admin);
 
 // ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
 await transitionScenarios(admin);
+
+// ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), and a list's rows in each frame
+// (scripts/e2e-frames.mjs), in the owner's session ----------
+await hoverScenarios();
+await frameScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

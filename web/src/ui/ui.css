@@ -38,12 +38,10 @@
 .ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); color: var(--danger-text); }
 .ui-menu-item[aria-current='page'], .ui-menu-item[data-current],
 .ui-menu-item[aria-current='page'][data-highlighted], .ui-menu-item[data-current][data-highlighted] { background: var(--accent-soft); color: var(--accent-strong); }
-/* When attachGlider owns hover/keyboard highlight (`[data-glider]` attribute, never wiped by reactive className), items stay transparent so fills never double. */
-[data-glider] .ui-menu-item:not([aria-current='page'], [data-current])[data-highlighted] { background: transparent; }
-[data-glider] .ui-menu-item[data-destructive][data-highlighted] { background: transparent; color: var(--danger-text); }
-.ui-menu[data-glider]:has(> .ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active) > .u-menu-glider { background: var(--row-press); }
-.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive])[data-highlighted] :is(.u-menu-row-chip, .u-count) { background: var(--chip-hover); color: var(--fg); }
-.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active :is(.u-menu-row-chip, .u-count) { background: var(--chip-press); color: var(--fg); }
+/* The highlight that slides behind the items (app/glider.ts) is their fill; a press by finger, which it doesn't follow, is their own. */
+:root[data-glide] .ui-menu-item:not([aria-current='page'], [data-current])[data-highlighted] { background: transparent; }
+:root[data-glide] .ui-menu-item[data-destructive][data-highlighted] { background: transparent; color: var(--danger-text); }
+.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):is([data-highlighted], :active) :is(.u-menu-row-chip, .u-count) { color: var(--fg); }
 .ui-menu-item[data-pending] { opacity: 0.6; }
 .ui-menu-text { display: grid; flex: 1 1 auto; min-inline-size: 0; }
 .ui-menu-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -55,7 +53,7 @@
 
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
 .ui-menu { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
-.ui-menu > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
+.ui-menu > :not(.nav-indicator) { position: relative; z-index: 1; }
 .ui-menu-account { inline-size: var(--menu-width); max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
 /* The sidebar's Create menu (frame/create-menu.tsx): every kind a site has, unscrolled where there's room. */
 .ui-menu-create { max-block-size: min(640px, var(--available-height, 640px)); }

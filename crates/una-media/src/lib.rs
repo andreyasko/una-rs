@@ -62,6 +62,9 @@ impl Module for MediaModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_mail::Branding>();
         r.settings::<MediaSettings>();
         // The words of the media and branding settings in Studio.
         r.translations("en", include_str!("../i18n/en.json"));

@@ -30,7 +30,7 @@ import { patient } from './app/chunks';
 import { render } from '@solidjs/web';
 import { get, Problem, type ResolvedPage } from './app/api';
 import { ATTEMPT_MS, patiently } from './app/boot';
-import { gate, holdPage, renderedAt, takeBranding, takeNavigation } from './app/embedded';
+import { gate, heldReady, holdPage, renderedAt, takeBranding, takeNavigation } from './app/embedded';
 import { answers } from './app/gate';
 import { applyLocale, guestLocale, loadLanguages, loadRenderer, prefetchRemembered } from './app/i18n';
 import { adoptNavigation, loadNavigation } from './app/navigation';
@@ -122,7 +122,7 @@ function boot(app: HTMLElement) {
     );
     void kept.then((drawn) => drawn && show());
     const failed = at === null ? () => void kept.then((drawn) => drawn || show()) : undefined;
-    const page = at === null ? null : Promise.all([patient(() => import('./pages/resolved'))(), loadRenderer()]);
+    const page = at === null ? null : Promise.all([Resolved.preload(), loadRenderer()]);
     void loadBranding(takeBranding());
     // A member's pages are the member app's: its chunk is asked for beside the rest, and a page una-rs rendered
     // for guests waits for it, so their own page takes its place at once.
@@ -165,7 +165,10 @@ function boot(app: HTMLElement) {
     // The rail comes with the page when its code is quick, but the page never waits on it longer than a moment:
     // the chunk is asked for until it comes, and during a deploy that can be minutes (the frame draws the rail then).
     const navChunk = Promise.race([preloadNav(), new Promise((done) => setTimeout(done, NAV_WAIT_MS))]);
-    void Promise.all([words, nav, navChunk, page, own, member]).then(show);
+    // The highlight that follows the pointer (app/glider.ts), before the takeover, so a row lit in the server's page
+    // stays lit in the app's.
+    const glider = import('./app/glider').then((m) => m.glide(), () => {});
+    void Promise.all([words, nav, navChunk, page, glider, Promise.all([own, member]).then(heldReady)]).then(show);
 }
 
 const app = document.getElementById('app');

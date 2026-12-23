@@ -62,7 +62,7 @@ RUN find web/dist -exec touch {} +
 # isn't in the context.
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV UNA_BUILD_COMMIT=$RAILWAY_GIT_COMMIT_SHA
-RUN cargo build --release --locked -p una --features embed-web
+RUN cargo build --release --locked -p una --features embed-web,otel
 
 FROM debian:bookworm-slim
 ARG RAILWAY_GIT_COMMIT_SHA=""

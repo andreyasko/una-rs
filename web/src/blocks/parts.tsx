@@ -5,7 +5,7 @@
  * snapshot guardrail (scripts/test-blocks.mjs, docs/web-public.md) holds
  * each component and its template to one tree; change both together.
  */
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
@@ -108,26 +108,34 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
     const d = () => props.block.design;
     const answered = () => (props.block.data as { items?: unknown[] } | null)?.items?.length;
     const empty = () => LISTS.has(props.renderer) && answered() !== undefined && (props.count ?? answered()) === 0;
+    // Chosen in its frame, or hidden on desktop; else a kind has its own.
+    const padding = () => {
+        const design = d();
+        if (design?.frame?.padding === false || design?.padding_hidden_on?.includes('desktop')) return 'off';
+        return design?.frame ? 'on' : undefined;
+    };
     const isCanvas = () => {
-        if (props.block.compact) return false;
         const design = d();
         if (design?.frame?.bg === true) return false;
+        // A side column's block is a card whatever its kind, unless its frame has none.
         return (
-            props.surface === 'canvas' ||
+            (props.surface === 'canvas' && !props.block.compact) ||
             design?.frame?.bg === false ||
             design?.bg_hidden_on?.includes('desktop') === true
         );
     };
     const hideTitle = () =>
         d()?.frame?.title === false || d()?.title_hidden_on?.includes('desktop') === true;
+    const heading = createMemo(() => !!props.block.heading);
     const titleEl = () =>
-        props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
+        heading() ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
 
     return (
         <section
             class={`block block-${props.renderer}`}
             data-kind={props.block.kind}
             data-surface={isCanvas() ? 'canvas' : undefined}
+            data-padding={padding()}
             data-full={props.block.full ? 'true' : undefined}
             data-compact={props.block.compact ? 'true' : undefined}
         >

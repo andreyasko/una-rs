@@ -93,7 +93,11 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
         }, 300);
     };
 
-    const surface = () => (!props.compact && props.design?.frame?.bg !== true ? 'canvas' : undefined);
+    // As blocks/parts.tsx's Frame: with no card in the main column unless its frame has one, and in a side column a card unless it has none.
+    const surface = () => {
+        const [bg, off] = [props.design?.frame?.bg, props.design?.bg_hidden_on?.includes('desktop') === true];
+        return bg !== true && (!props.compact || bg === false || off) ? 'canvas' : undefined;
+    };
     const hideTitle = () => props.design?.frame?.title === false || props.design?.title_hidden_on?.includes('desktop') === true;
 
     return (

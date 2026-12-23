@@ -25,7 +25,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_core::{Error, Id};
-use una_kernel::http::{ApiError, ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiError, ApiResult, ClientIp, Ext, Json, Path, Problem};
 use una_kernel::outbound::Url;
 use una_kernel::{AppState, jose, rate};
 use utoipa::ToSchema;
@@ -934,6 +934,7 @@ pub struct ExternalSignupRequest {
 )]
 pub(crate) async fn complete(
     State(state): State<AppState>,
+    Ext(signup_checks): Ext<SignupChecks>,
     ip: ClientIp,
     headers: HeaderMap,
     Json(request): Json<ExternalSignupRequest>,
@@ -985,10 +986,7 @@ pub(crate) async fn complete(
         fields: request.fields,
     };
     let signup = Signup::check(&state, &settings, input, ip)?;
-    state
-        .ext::<SignupChecks>()
-        .check(&state, &signup.attempt)
-        .await?;
+    signup_checks.check(&state, &signup.attempt).await?;
     let outcome = sign_up(
         &mut tx,
         &state,

@@ -308,8 +308,8 @@ export const XIcon = () => (
 );
 
 /**
- * Display, at the end of the views' row: the one menu of what the list shows (its order and its filters). A bordered
- * icon button; while the list shows more than its view's own it is on, with how many of the options differ on its corner.
+ * Display, at the end of the views' row: the one menu of what the list shows (its order and its filters). An icon
+ * button filled as a resting tab; open, or while the list shows more than its view's own, as the chosen one, with how many of the options differ on its corner.
  */
 export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX.Element {
     const size = () => props.size ?? 'small';
@@ -332,7 +332,7 @@ export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX
             <OnIntent
                 load={() => import('./view-menus')}
                 button={(on) => (
-                    <button type="button" class={`button ${size()} bordered icon list-views-menu`} aria-label={label()} title={name()} data-ui="list-display-trigger" aria-haspopup="dialog" {...on}>
+                    <button type="button" class={`button ${size()} icon list-views-menu`} aria-label={label()} title={name()} data-ui="list-display-trigger" aria-haspopup="dialog" {...on}>
                         {face()}
                     </button>
                 )}

@@ -9,7 +9,7 @@ use serde_json::json;
 use una_acl::Acl;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, rate};
 use una_mail::SendEmail;
 use utoipa::{IntoParams, ToSchema};
@@ -110,19 +110,18 @@ fn status(
 )]
 async fn create_invite(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Valid(email): Valid<NewInvite>,
 ) -> ApiResult<(StatusCode, Json<CreatedInvite>)> {
     let inviter = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::INVITE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::INVITE,
+    )
+    .await?;
     let settings = state.settings().get::<InvitesSettings>();
     let token = new_token()?;
     let id = state.new_id()?;
@@ -229,12 +228,11 @@ async fn my_invites(
 )]
 async fn revoke_invite(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let any = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MANAGE);
+    let any = acl.allows(&viewer.roles, permissions::MANAGE);
     let revoked = sqlx::query!(
         "UPDATE invites SET revoked_at = now()
          WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)",

@@ -14,7 +14,7 @@ use una_identity::{
     Profile, ProfileImage, Viewer, load_profile, profile_to_edit, set_profile_image,
 };
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -209,6 +209,7 @@ pub struct ImageQuery {
 )]
 async fn image(
     State(state): State<AppState>,
+    Ext(storage): Ext<Storage>,
     Path(id): Path<Id>,
     Query(query): Query<ImageQuery>,
 ) -> ApiResult<Response> {
@@ -249,8 +250,7 @@ async fn image(
     if !mime.starts_with("image/") || mime == "image/svg+xml" {
         return Err(Error::not_found("image").into());
     }
-    let object = state
-        .ext::<Storage>()
+    let object = storage
         .store
         .get(&StorePath::from(key.as_str()))
         .await

@@ -635,6 +635,23 @@ the copyright line, the UNA logo), who sees it, platforms, screens it is
 hidden on, and whether it shows. Unsaved changes are guarded when
 leaving, and *Undo changes* puts back what is saved.
 
+**A list of rows in its frame.** Discussions, and a feed in its list view,
+hold together in every frame a block may have (`blocks/blocks.css`,
+`--rows-*`). The title always starts where the rows' pictures do.
+
+| Card | Padding | The rows |
+| --- | --- | --- |
+| on | off, or no frame chosen | edge to edge, a line between them |
+| on | on | inset, a rounded fill for the one hovered, no lines |
+| off | on | inset as a card would, a rounded fill, no lines |
+| off | off | flush with the column, the fill reaching 8 px past it, no lines |
+
+On a page whose own padding is hidden, a fill stops at the screen's edge.
+Cards (a list's view) on a card are always inset from its edges. A side
+column's block is a card unless its frame has none. Other blocks draw
+Card and Title, and not yet Padding. `scripts/e2e-frames.mjs` holds it,
+on every pull request (`E2E_ONLY=smoke`; `E2E_ONLY=frames` alone).
+
 The navigation slice adds a `navigation` settings group; it shows up in
 Configuration by itself, so nothing here is built for it.
 

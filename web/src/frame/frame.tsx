@@ -131,7 +131,8 @@ const [drawer, setDrawer] = createSignal<boolean | null>(null);
 
 /**
  * Search, the notifications and the account: in the top bar as icon buttons, or at the sidebar's foot as its rows
- * (`place="rail"`), with their words, opening upward. One place at a time, so each control is in the page once.
+ * (`place="rail"`), with their words, opening upward; there Create's room is under Search, where there's something to
+ * make (the button comes with the sidebar's edge, rail-edge.tsx). One place at a time, so each control is in the page once.
  * The display settings (language, theme, accessibility) are the footer's and the account menu's, as UNA's and
  * NEO's (frame/display-tools.tsx).
  */
@@ -178,6 +179,9 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                     </kbd>
                 </Show>
             </button>
+            <Show when={rail}>
+                <div class="rail-create-slot" data-ui="create-slot" hidden={!navigation()?.add?.items.length} />
+            </Show>
             <Show
                 when={me()}
                 fallback={

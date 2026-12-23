@@ -145,13 +145,13 @@ export async function layoutChecks(ctx) {
     const folded = () => js(`'folded' in document.querySelector('.shell').dataset`);
     await go('/discussions');
     await until(`document.querySelector('.shell')?.dataset.layout === 'rail'`, 10000);
-    if (await folded()) await clickOn('.rail .rail-toggle');
+    if (await folded()) await clickOn('.rail .rail-edge');
     await viewport(768, 1024);
     await sleep(400);
     const narrow = await centred();
     await viewport(1280, 800);
     await sleep(300);
-    await clickOn('.rail .rail-toggle');
+    await clickOn('.rail .rail-edge');
     await sleep(500);
     const byChoice = await centred();
     await viewport(768, 1024);
@@ -159,7 +159,40 @@ export async function layoutChecks(ctx) {
     const both = await centred();
     await viewport(1280, 800);
     await sleep(300);
-    if (await folded()) await clickOn('.rail .rail-toggle');
+    if (await folded()) await clickOn('.rail .rail-edge');
+    // Its foot: Create under Search, and the account's face at its token's size, in both densities, centred where the
+    // rows' icons are, so folding moves neither it nor its words' start.
+    await until(`document.querySelector('.rail .rail-create')`, 8000);
+    const footIn = (density) =>
+        js(`(async () => {
+            const root = document.documentElement;
+            const was = root.dataset.density;
+            if (${JSON.stringify(density)} === 'compact') root.dataset.density = 'compact';
+            else delete root.dataset.density;
+            await new Promise((r) => setTimeout(r, 400));
+            const box = (q) => document.querySelector('.rail ' + q).getBoundingClientRect();
+            const [search, create, face] = [box('[data-ui="palette-open"]'), box('.rail-create'), box('.rail-foot .avatar')];
+            const [icon, account] = [box('[data-ui="palette-open"] .nav-icon'), box('.rail-foot [data-ui="menu-trigger"]')];
+            const words = (q) => box(q + ' .nav-label').left;
+            const out = {
+                order: [...document.querySelectorAll('.rail .rail-foot > *')].map((e) => e.dataset.ui),
+                under: Math.round(create.top - search.bottom),
+                face: [face.width, face.height, parseFloat(getComputedStyle(root).getPropertyValue('--avatar-rail'))],
+                off: [face.left + face.width / 2 - icon.left - icon.width / 2, face.top + face.height / 2 - account.top - account.height / 2].map(Math.round),
+                row: Math.round(account.height - search.height),
+                words: ['.rail-create', '[data-ui="bell-trigger"]', '[data-ui="menu-trigger"]'].map((q) => Math.round(words(q) - words('[data-ui="palette-open"]'))),
+            };
+            if (was === undefined) delete root.dataset.density;
+            else root.dataset.density = was;
+            return out;
+        })()`);
+    const feet = [await footIn('standard'), await footIn('compact')];
+    check(
+        S,
+        "the sidebar's foot is Search, Create, the notifications and the account, whose face is 32 px, 28 compact, centred where the rows' icons are, every row's words in line",
+        feet.every((f, i) => f.order.join() === 'palette-open,create-slot,bell-trigger,menu-trigger' && f.under >= 0 && f.under <= 8 && f.face.every((v) => v === [32, 28][i]) && f.off.every((v) => v === 0) && f.row === 0 && f.words.every((v) => v === 0)),
+        feet,
+    );
     check(S, 'the sidebar as icons alone centres every icon and the mark: under 1024 px, folded, and folded under 1024 px', isCentred(narrow) && isCentred(byChoice) && isCentred(both), { narrow, byChoice, both });
 
     // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and

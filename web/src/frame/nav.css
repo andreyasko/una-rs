@@ -31,24 +31,22 @@
 .rail-head { display: flex; align-items: center; min-block-size: var(--control-md); padding-inline: var(--space-2); flex: none; overflow: hidden; }
 .rail-head .brand { margin: 0; min-inline-size: 0; }
 :root[data-brand-logo] .shell:is([data-folded], [data-studio]) .rail .brand-mark { inline-size: 40px; }
-/* The tools at its foot (search, display, notifications, the account): rows like the menu's, the account's face as its icon. */
-.rail-foot .avatar { inline-size: var(--avatar-2xs); block-size: var(--avatar-2xs); font-size: 10px; }
-.rail-foot .live-dot { position: absolute; inset-block-end: -2px; inset-inline-end: -2px; }
+/* The tools at its foot (search, Create, notifications, the account): rows like the menu's, the account's face as its
+   icon, larger than one: it reaches out of the icon's box evenly, so the rows' icons and words stay in line. */
+.rail-foot .nav-icon { --out: calc((var(--tab-icon, var(--icon-md)) - var(--avatar-rail)) / 2); }
+.rail-foot .avatar { inline-size: var(--avatar-rail); block-size: var(--avatar-rail); margin: var(--out); font-size: var(--text-s); }
+.rail-foot .live-dot { position: absolute; inset-block-end: var(--out); inset-inline-end: var(--out); }
 .rail-foot .account-name { max-inline-size: none; }
-/* The rail's rows are vertical capsule tabs (controls.css, `.u-tabs`); the fold's row stays at the rail's foot. */
+/* The rail's rows are vertical capsule tabs (controls.css, `.u-tabs`). */
 /* The menu scrolls between the head and the foot, which stay in view however long it is. */
 .rail { overflow-y: hidden; }
 .rail .rail-items { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .rail .rail-items::-webkit-scrollbar { display: none; }
-/* The foot under a line: what is the viewer's own (search, display, notifications, the account), apart from the site's sections. */
+/* The foot under a line: what is the viewer's own (search, Create, notifications, the account), apart from the site's sections. */
 .rail-foot { flex: none; }
 .rail .rail-head ~ .rail-foot { border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); }
 /* After the capsules' own margins, which would otherwise win. */
 .rail .rail-foot.u-tabs { margin-block-start: auto; }
-.rail .rail-foot .u-tab.rail-toggle { color: var(--muted); }
-@media (hover: hover) {
-    .rail .rail-foot .u-tab.rail-toggle:hover { color: var(--control-text-hover); }
-}
 /*
  * Icons alone: folded by choice, and in Studio, whose own rail of areas sits beside it. The rows keep their padding,
  * which puts each icon where it is when the sidebar is wide, so folding and unfolding move nothing but the edge: the
@@ -69,7 +67,6 @@
     :root:not([data-motion='reduce']) .shell[data-layout='rail']:not([data-resizing]) > .rail { transition: inline-size 280ms cubic-bezier(0.32, 0.72, 0, 1); }
 }
 :root[data-motion='reduce'] .rail :is(.nav-label, .brand-name) { transition: none; }
-.shell[data-studio] .rail-toggle { display: none; }
 /* Here the rail is icons alone whether or not it was folded: square rows, centred. Each rule names the folded state too,
    so the folded rows' start padding above (which keeps a wide rail's icons in place) can't add to the centring. */
 @media (max-width: 1023px) {
@@ -79,8 +76,6 @@
     :root[data-brand-logo] .rail .brand-mark { inline-size: 40px; }
     :is(.shell, .shell:is([data-folded], [data-studio])) .rail .u-tabs[data-size] .nav-item.u-tab { justify-content: center; padding-inline: 0; }
     .rail .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-    /* The rail is icons alone here, nothing to fold. */
-    .rail .u-tab.rail-toggle { display: none; }
 }
 /* The sidebar's menu and the drawer's: no sliding mark, the chosen row's fill crossfades in place (/ui/tabs's lab,
    "Crossfade, no slide"). */
@@ -97,9 +92,6 @@
 @media (max-width: 1023px) {
     .rail-edge { display: none; }
 }
-
-/* The fold's arrow points at the rail, which right-to-left puts on the right. */
-[dir='rtl'] .rail-toggle .icon { scale: -1 1; }
 
 /* The phone bar: 56 px over the home indicator's inset, its words under its icons. */
 .tabbar { display: none; }
@@ -128,16 +120,13 @@
 
 /* More's list. */
 .more-list { display: grid; gap: 2px; margin-block-start: var(--space-2); }
-/* The sidebar's Create button (nav.tsx): the column's width under the site, its words at the start; square, its icon
-   alone, where the rows are icons alone. */
-/* The Create button's room under the head until the edge's chunk puts its node there (rail-edge.tsx, create.tsx);
-   the node then stands between them, with nothing in it where there's nothing to make. */
-.rail .rail-head + .rail-items { margin-block-start: calc(var(--control-md) + var(--space-2)); }
+/* The sidebar's Create button (create.tsx) in its room under Search (frame.tsx, `Tools`): the column's width, its words
+   at the start; square, its icon alone, where the rows are icons alone. */
 .rail .rail-create-slot { flex: none; display: flex; min-block-size: var(--control-md); }
 .rail .rail-create-slot[hidden] { display: none; }
 /* Its icon where the rows' icons are: the space a row leaves around its icon, less the 2 px a button's icon side
-   gives back, plus its 1 px border (ui/controls.css). */
-.rail .rail-create { flex: 1 1 auto; inline-size: 100%; justify-content: flex-start; --pad: calc((var(--control-md) - var(--icon-md)) / 2 + 1px); }
+   gives back, plus its 1 px border (ui/controls.css); its words where theirs start. */
+.rail .rail-create { flex: 1 1 auto; gap: var(--space-3); inline-size: 100%; justify-content: flex-start; --pad: calc((var(--control-md) - var(--icon-md)) / 2 + 1px); }
 .shell:is([data-folded], [data-studio]) .rail .rail-create { flex: none; inline-size: var(--control-md); --pad: 0; justify-content: center; }
 .shell:is([data-folded], [data-studio]) .rail .rail-create .nav-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 1023px) {

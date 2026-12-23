@@ -1,6 +1,6 @@
 /**
  * The sidebar's edge, which nav.tsx draws once the browser is idle: a press folds the sidebar to its icons or
- * unfolds it, as its foot's toggle does; a drag sets its width between
+ * unfolds it, the one way to; a drag sets its width between
  * MIN and MAX, which this browser keeps (`una.rail.width`, read by
  * index.html before the first paint, so a reload doesn't move the page).
  * Dragged well under MIN it folds; dragged out of the folded rail it
@@ -10,7 +10,7 @@
  * The width goes to `--rail-width` on the root through the CSSOM, which
  * the CSP allows where a `style=` attribute isn't.
  */
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import { Portal, type JSX } from '@solidjs/web';
 import type { t as T } from '../app/i18n';
 import type { remember as Remember } from '../app/storage';
@@ -27,26 +27,24 @@ type Deps = { t: typeof T; folded: () => boolean; fold: (next: boolean) => void;
 
 /**
  * The edge: a window splitter (`role="separator"`) over the sidebar's edge line, its width as its value. It also
- * brings the sidebar's Create button (create.tsx), in a chunk of its own, into a node it puts under the site at the
- * sidebar's head, whose room nav.css keeps until then: the navigation's own chunk, in every first view's budget,
- * carries none of it. A sidebar without a head (Studio's) has none.
+ * brings the sidebar's Create button (create.tsx), in a chunk of its own, into the room the frame keeps for it at the
+ * sidebar's foot (`Tools`, frame.tsx): the navigation's own chunk, in every first view's budget, carries none of it.
+ * A sidebar without the tools (Studio's) has none.
  */
 export function Edge(d: Deps): JSX.Element {
     const { t, folded } = d;
     // What index.html set before the first paint, or the token's default.
     const [width, setWidth] = createSignal(Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rail-width'))) || 256);
-    const [create, setCreate] = createSignal<typeof import('./create')>();
-    const host = document.createElement('div');
-    host.className = 'rail-create-host';
-    onCleanup(() => host.remove());
+    const [create, setCreate] = createSignal<{ Create: typeof import('./create').Create; slot: HTMLElement }>();
     const place = (edge: HTMLElement) =>
         queueMicrotask(() => {
-            const head = edge.parentElement?.querySelector(':scope > .rail-head');
-            if (head) void import('./create').then((m) => (head.after(host), setCreate(() => m)), () => head.after(host));
+            const slot = edge.parentElement?.querySelector<HTMLElement>('.rail-create-slot');
+            // Its code didn't come: no button, and no room left for one.
+            if (slot) void import('./create').then((m) => setCreate({ Create: m.Create, slot }), () => slot.remove());
         });
     return (
         <>
-            <Show when={create()}>{(m) => <Portal mount={host}>{m().Create({ t, folded })}</Portal>}</Show>
+            <Show when={create()}>{(c) => <Portal mount={c().slot}>{c().Create({ t, folded })}</Portal>}</Show>
             <div
             ref={place}
             class="splitter rail-edge"

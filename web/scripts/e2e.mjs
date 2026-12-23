@@ -3045,13 +3045,17 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     check(s, '⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code and no UI SDK', !afterKeys.includes(PALETTE_CHUNK) && !afterKeys.some((c) => UI_CHUNKS.includes(c)), afterKeys.filter((c) => c.endsWith('.js') && !first.includes(c)).join(', ') || 'nothing new');
     // Folding: icons alone, kept by this browser, the page's column wider.
     const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
-    await clickOn('[data-ui="rail-toggle"]');
+    await until(`${ui('rail-edge')}`, 5000);
+    const footRows = await js(`[...document.querySelectorAll('[data-ui="rail"] .rail-foot > *')].map((e) => e.dataset.ui)`);
+    check(s, "the sidebar's foot has no row that folds it: its edge does", !footRows.includes('rail-toggle') && footRows[0] === 'palette-open', footRows);
+    await clickOn('[data-ui="rail-edge"]');
     await sleep(400);
-    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-toggle')}.getAttribute('aria-expanded'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
-    check(s, 'the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === 'false' && folded[2] === 'icons', { before: wide, after: folded });
+    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-edge')}.getAttribute('aria-valuetext'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
+    check(s, 'the rail folds to icons: the page gets the room, the edge says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === words['web.nav.collapse'] && folded[2] === 'icons', { before: wide, after: folded });
     await go('/');
     const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
-    await clickOn('[data-ui="rail-toggle"]');
+    await until(`${ui('rail-edge')}`, 5000);
+    await clickOn('[data-ui="rail-edge"]');
     check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
     // The edge (frame/rail-edge.tsx): a press folds and unfolds, a drag sets the width from 200 to 360 px, which this
     // browser keeps before the rail's chunk comes, and a drag well under 200 folds it.
@@ -3094,8 +3098,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     await viewport(768, 800);
     await go('/');
     await until(`${ui('rail')}?.querySelector('a')`, 5000);
-    const tablet = await js(`[getComputedStyle(${ui('rail-toggle')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
-    check(s, '768: the rail is icons alone, and its fold button is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
+    await until(`${ui('rail-edge')}`, 5000);
+    const tablet = await js(`[getComputedStyle(${ui('rail-edge')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
+    check(s, '768: the rail is icons alone, and its edge, which folds it, is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
     await viewport(1280, 800);
 
     // Phones: the bar, four items and More; a member-only item isn't there for a guest.

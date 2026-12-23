@@ -196,7 +196,7 @@ export async function hoverChecks({ js, until, go, check, send, sleep, key, clic
     check(S, 'a list that changes size under the pointer keeps its highlight on the row, at once', resized.before <= 1 && resized.after <= 1 && resized.narrower > 20 && resized.lit === 'on', resized);
 
     // In the account's menu it lights the rows, and leaves the profile at the top, which has a fill of its own.
-    await clickOn('.rail-foot [aria-haspopup="menu"]');
+    await clickOn('.rail-foot [data-ui="menu-trigger"]');
     await until(`document.querySelector('.ui-menu [data-ui="account-profile"]') && document.querySelector('.ui-menu .ui-menu-item:not([data-no-glider])')`, 8000);
     await sleep(400);
     const lit = async (q) => {

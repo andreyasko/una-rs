@@ -20,5 +20,16 @@ Never copy visibility, attachment, or listing boilerplate from another module. D
 - Audience & access: `resolve_audience`, `visible`, `require_edit`, `require_delete`.
 - Moderation & spam: `check_new`, `check_edit`, and register `una_social::Announced` (or custom `ModerationHooks`) in `Registrar::install`.
 - Announcements: call `una_content::announce` (`ItemPublished`) and `una_content::set_shared`.
-- Listings & hydration: `list_ids` + `kind::load` (loads authors, attachments, polls, link previews, and viewer marks in fixed queries per page — never N+1).
-- Feed cards (`content_docs`): implement `CardSource`, return the table name from `table()`, and add both `AFTER UPDATE` and `AFTER DELETE` statement triggers calling `una_rows_changed('content.cards', 'id')` and `content_docs_rows_changed('id')`.
+- Listings & hydration: `list_ids` + `kind::load` (loads authors, attachments, polls, link previews and viewer marks once per page, and answers `can_edit` and `can_delete` by the rules the writes check).
+- Covers and attachments: `una_media::with_cover`, `check_count`, `change_attachments` and `split_cover`.
+- The dashboard tile: `install_authored_tile`. A moderator's edit of someone else's item: `audit_staff_change_in`.
+- Declare each registry the kind installs into or reads with `r.requires::<T>()`, such as `una_content::Cards` and `una_social::ModerationRegistry` (the `una-module` skill, section 4).
+- There are no per-module "published" events: every kind announces with `ItemPublished`, which carries the kind.
+
+## 3. Feed Cards
+
+Feeds read prebuilt documents: what every viewer sees the same way about an item lives in `content_docs`, built from the kind's `CardSource` and versioned by triggers (`una docs sync-design`, section 1).
+
+- Implement `CardSource`, name the kind's table in `table()`, and add two triggers on that table, after UPDATE and after DELETE each: `una_rows_changed('content.cards', 'id')` and `content_docs_rows_changed('id')`. The guardrails check both for every cacheable source.
+- Every other row the card reads needs triggers too, as polls, media and albums' items have; una-rs's `migrations/*_albums_card_changes.sql` shows a card that shows other items.
+- Only a kind that can't tell when its card changes says `cacheable() == false`. Every feed page then builds it, and the budgets show what that costs.

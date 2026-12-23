@@ -9,6 +9,7 @@
 //! - [`http`]: problem-details errors and extractors for module handlers.
 //! - [`layout`]: block and form types for server-driven pages.
 //! - [`profile_type`]: types of profile and where their pages are.
+//! - [`telemetry`] and [`trace`]: logs, metrics and OpenTelemetry spans.
 
 mod builtin;
 pub mod cache;
@@ -38,6 +39,7 @@ pub mod rate;
 pub mod settings;
 mod state;
 pub mod telemetry;
+pub mod trace;
 pub mod workflow;
 mod workflow_ops;
 

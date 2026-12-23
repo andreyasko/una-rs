@@ -38,6 +38,8 @@ messages = ["dep:una-messages"]
 payments = ["dep:una-payments"]
 # Builds the web app (web/dist) into the binary: docs/operations.md, "The web app".
 embed-web = ["una-web/embed"]
+# Exports OpenTelemetry traces when an endpoint is set: docs/operations.md, "Traces".
+otel = ["una-kernel/otel"]
 
 [dependencies]
 una-acl = { workspace = true }

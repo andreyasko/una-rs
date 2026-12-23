@@ -6,7 +6,7 @@ use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -73,15 +73,15 @@ async fn list_items(
 )]
 async fn create_item(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(limits): Ext<Limits>,
     viewer: Viewer,
     Json(input): Json<New__PASCAL__Item>,
 ) -> ApiResult<(StatusCode, Json<__PASCAL__Item>)> {
     let profile = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::CREATE)?;
+    acl.check(&viewer.roles, permissions::CREATE)?;
     let title = input.title.trim();
-    let max_len = state.ext::<Limits>().0.max_title_len;
+    let max_len = limits.0.max_title_len;
     if title.is_empty() {
         return Err(Error::invalid("title", "required", "Enter a title.").into());
     }

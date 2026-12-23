@@ -17,7 +17,6 @@ use una_testkit::{Auth, Member, TestApp};
 async fn app(pool: &PgPool) -> TestApp {
     let modules: Vec<Arc<dyn una_kernel::Module>> = vec![
         Arc::new(una_admin::AdminModule),
-        Arc::new(una_layout::LayoutModule),
         Arc::new(una_graph::GraphModule),
         Arc::new(una_content::ContentModule),
         Arc::new(una_fields::FieldsModule),
@@ -26,6 +25,7 @@ async fn app(pool: &PgPool) -> TestApp {
         Arc::new(una_realtime::RealtimeModule),
         Arc::new(una_notify::NotifyModule),
         Arc::new(una_search::SearchModule),
+        Arc::new(una_layout::LayoutModule),
         Arc::new(una_groups::GroupsModule),
         Arc::new(una_posts::PostsModule),
         Arc::new(una_discussions::DiscussionsModule),

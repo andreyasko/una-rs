@@ -565,6 +565,7 @@ pub(crate) async fn run_loaded(
     // Last: what was still draining needed ids until now.
     let node = kernel.node_status();
     kernel.release_node().await;
+    una_kernel::trace::shutdown().await;
     served?;
     if no_node.is_cancelled() {
         anyhow::bail!(
@@ -1285,6 +1286,7 @@ mod tests {
         let platform = names(super::platform_modules());
         let standard = names(super::standard_modules());
         assert_eq!(platform.len(), 17);
+        #[cfg(feature = "full")]
         assert_eq!(standard.len(), 30);
         assert_eq!(standard[..17], platform[..]);
         assert!(una_kernel::Registry::build(&super::platform_modules()).is_ok());

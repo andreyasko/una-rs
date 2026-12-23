@@ -16,7 +16,7 @@ use axum::response::IntoResponse;
 use serde::Deserialize;
 use una_core::Error;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Problem, Query};
 use una_mail::{EmailClass, Mailer};
 use utoipa::{IntoParams, ToSchema};
 
@@ -135,6 +135,7 @@ fn token_in(headers: &HeaderMap, body: &[u8]) -> Option<String> {
 )]
 pub(crate) async fn unsubscribe(
     State(state): State<AppState>,
+    Ext(mailer): Ext<Mailer>,
     Query(query): Query<UnsubscribeQuery>,
     headers: HeaderMap,
     body: Bytes,
@@ -149,7 +150,7 @@ pub(crate) async fn unsubscribe(
     if token.len() > MAX_TOKEN_LEN {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let Some((account, class)) = state.ext::<Mailer>().check_unsubscribe(&token) else {
+    let Some((account, class)) = mailer.check_unsubscribe(&token) else {
         return Ok(StatusCode::NO_CONTENT);
     };
     match class {

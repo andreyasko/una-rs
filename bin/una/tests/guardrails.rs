@@ -2539,6 +2539,22 @@ fn permission_defaults_are_not_read() {
     );
 }
 
+/// A request to another server that isn't sent with `outbound::send` is
+/// missing from its trace.
+#[test]
+fn calls_out_have_spans() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::calls_out_have_spans(
+        &root,
+        &["crates", "modules", "bin"],
+        &[(
+            "crates/una-kernel/src/outbound.rs",
+            1,
+            "`outbound::send` itself",
+        )],
+    );
+}
+
 /// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
 /// agents must have supporting indexes and never fall back to an unexpected
 /// `Seq Scan` on seeded data after `ANALYZE`.

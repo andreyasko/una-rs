@@ -15,7 +15,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 use una_core::{Error, Id, Result};
 use una_identity::MaybeViewer;
-use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ApiRouter, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, BlockSpec};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -654,13 +654,13 @@ fn is_sign_in_form(block: &BlockRow) -> bool {
 )]
 async fn resolve(
     State(state): State<AppState>,
+    Ext(cache): Ext<LayoutCache>,
     Extension(api): Extension<ApiRouter>,
     viewer: MaybeViewer,
     Query(query): Query<ResolveQuery>,
 ) -> ApiResult<axum::response::Response> {
     let (path, asked) = split_query(&query.path);
     let parts = segments(path).ok_or(Error::not_found("page"))?;
-    let cache = state.ext::<LayoutCache>();
     // Guests all get the same page: answer them from memory for a while.
     // Not for query strings, which would let anyone fill the memory.
     let ttl = Duration::from_secs(u64::from(
@@ -1490,6 +1490,7 @@ pub struct PagePreviewRequest {
 )]
 async fn preview(
     State(state): State<AppState>,
+    Ext(cache): Ext<LayoutCache>,
     Extension(api): Extension<ApiRouter>,
     admin: una_identity::Viewer,
     Json(request): Json<PagePreviewRequest>,
@@ -1529,7 +1530,6 @@ async fn preview(
         asked: &asked,
         platform: request.platform,
     };
-    let cache = state.ext::<LayoutCache>();
     let stored_design = page.design.clone().unwrap_or_default().normalized();
     let (layout, design) = effective_layout(
         &cache,

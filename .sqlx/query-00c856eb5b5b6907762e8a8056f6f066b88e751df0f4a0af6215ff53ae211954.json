@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)\n               VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)\n               ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'\n               DO NOTHING\n               RETURNING id AS \"id: Id\"",
+  "query": "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key, trace)\n               VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6, $7)\n               ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'\n               DO NOTHING\n               RETURNING id AS \"id: Id\"",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,7 @@
         "Jsonb",
         "Timestamptz",
         "Int4",
+        "Text",
         "Text"
       ]
     },
@@ -29,5 +30,5 @@
       false
     ]
   },
-  "hash": "ec7aedc655046c398c8a8eb839c87c07d42b33e07bcb03f9f55e98e8264c4083"
+  "hash": "00c856eb5b5b6907762e8a8056f6f066b88e751df0f4a0af6215ff53ae211954"
 }

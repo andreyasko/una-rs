@@ -53,6 +53,7 @@ impl Module for HelloModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         r.config::<HelloConfig>("hello");
         r.problem_code(LIMIT_REACHED);
         r.permission(PermissionSpec {

@@ -8,6 +8,7 @@ use anyhow::Context;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use una_kernel::outbound;
 
 use super::jwt::{Cached, Key};
 use super::{Device, Outcome, PushConfig, PushMessage, PushProvider};
@@ -105,7 +106,7 @@ impl PushProvider for Apns {
         // The token is part of the URL, which reqwest's errors quote:
         // they lose it (`without_url`) before they go anywhere.
         let url = format!("{}/3/device/{}", self.base, device.token);
-        let response = self
+        let request = self
             .client
             .post(url)
             .bearer_auth(self.bearer()?)
@@ -113,8 +114,8 @@ impl PushProvider for Apns {
             .header("apns-push-type", "alert")
             .header("apns-priority", "10")
             .header("apns-collapse-id", &msg.collapse_id)
-            .json(&Self::payload(msg))
-            .send()
+            .json(&Self::payload(msg));
+        let response = outbound::send(request)
             .await
             .map_err(reqwest::Error::without_url)
             .context("APNs couldn't be reached")?;

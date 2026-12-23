@@ -436,7 +436,7 @@ impl PushProvider for WebPush {
             &base64url(&sub.keys.auth).context("auth")?,
             &payload,
         )?;
-        let response = self
+        let request = self
             .client
             .post(url)
             .header("TTL", TTL_SECONDS.to_string())
@@ -448,8 +448,8 @@ impl PushProvider for WebPush {
                 reqwest::header::AUTHORIZATION,
                 format!("vapid t={}, k={}", self.vapid(&origin)?, self.public),
             )
-            .body(body)
-            .send()
+            .body(body);
+        let response = outbound::send(request)
             .await
             .map_err(reqwest::Error::without_url)
             .context("the push service couldn't be reached")?;

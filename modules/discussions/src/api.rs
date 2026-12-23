@@ -8,7 +8,7 @@ use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, Ope
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind::{self, StaffChange};
 use utoipa::ToSchema;
@@ -189,6 +189,7 @@ pub(crate) async fn load(
 )]
 async fn create_discussion(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedDiscussion { input, text }): Valid<NewDiscussion>,
@@ -207,15 +208,13 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
 
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
@@ -330,6 +329,7 @@ pub struct DiscussionChanges {
 )]
 async fn update_discussion(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -337,9 +337,7 @@ async fn update_discussion(
 ) -> ApiResult<Json<Discussion>> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
     let Opened { item, take_part } = kind::opened(&state, &ctx, &SPEC, id).await?;
-    let staff = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MODERATE);
+    let staff = acl.allows(&viewer.roles, permissions::MODERATE);
     let current = view::rows(&state, &[id])
         .await?
         .pop()

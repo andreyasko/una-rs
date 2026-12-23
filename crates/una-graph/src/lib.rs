@@ -99,6 +99,10 @@ impl Module for GraphModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::RowActions>();
         r.job::<forget::ForgetProfile>();
         r.sync_type(una_kernel::PayloadSpec::of::<api::Connections>(
             api::CONNECTIONS,

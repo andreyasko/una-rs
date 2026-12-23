@@ -29,7 +29,7 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
-use una_kernel::{AppState, Enqueue, Job, SettingsGroup};
+use una_kernel::{AppState, Enqueue, Job, SettingsGroup, outbound};
 use utoipa::ToSchema;
 
 use crate::links::extract_urls;
@@ -494,7 +494,7 @@ async fn listed_site(host: &str, zones: &[String]) -> Option<String> {
 /// The first of `zones` listing a public IPv4 address.
 async fn listed_ip(ip: IpAddr, zones: &[String]) -> Option<String> {
     let IpAddr::V4(v4) = ip else { return None };
-    if !una_kernel::outbound::is_public(ip) {
+    if !outbound::is_public(ip) {
         return None;
     }
     let [a, b, c, d] = v4.octets();
@@ -534,18 +534,17 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()?;
-        let response = client
+        let request = client
             .post(format!("https://{key}.rest.akismet.com/1.1/comment-check"))
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
-            .body(body)
-            .send()
-            .await?;
-        anyhow::Ok(response.text().await?)
+            .body(body);
+        outbound::send(request).await?.text().await
     };
-    match answer.await {
+    // The URL has the key in it, and the error goes to the log.
+    match answer.await.map_err(reqwest::Error::without_url) {
         Ok(text) => text.trim() == "true",
         Err(e) => {
             tracing::warn!(error = %e, "Akismet didn't answer");
@@ -589,9 +588,7 @@ impl Job for RefreshDisposableDomains {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()?;
-        let response = client
-            .get(DISPOSABLE_LIST)
-            .send()
+        let response = outbound::send(client.get(DISPOSABLE_LIST))
             .await?
             .error_for_status()?;
         let body = response.bytes().await?;
@@ -859,10 +856,14 @@ async fn listed_spammer(attempt: &SignupAttempt, min_reports: u16) -> bool {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
             .build()?;
-        let body = client.get(url).send().await?.bytes().await?;
-        anyhow::Ok(serde_json::from_slice::<SfsAnswer>(&body)?)
+        outbound::send(client.get(url)).await?.bytes().await
     };
-    match answer.await {
+    // The URL has the email and the IP in it, and the error goes to the log.
+    let answer = answer
+        .await
+        .map_err(|e| anyhow::Error::new(e.without_url()))
+        .and_then(|body| Ok(serde_json::from_slice::<SfsAnswer>(&body)?));
+    match answer {
         Ok(a) => a.email.frequency.max(a.ip.frequency) >= u32::from(min_reports),
         Err(e) => {
             tracing::warn!(error = %e, "StopForumSpam didn't answer");

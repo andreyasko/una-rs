@@ -13,7 +13,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -732,9 +732,12 @@ pub struct Notices {
 
 /// Counts for the launcher's tiles, each capped so a long queue costs nothing.
 #[utoipa::path(get, path = "/admin/studio/notices", tag = "admin", operation_id = "getStudioNotices", extensions(("x-una-permission" = json!(["studio", "social.moderate", "admin.assign_roles"]))), responses((status = 200, body = Notices)))]
-async fn notices(State(state): State<AppState>, viewer: Viewer) -> ApiResult<Json<Notices>> {
+async fn notices(
+    State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    viewer: Viewer,
+) -> ApiResult<Json<Notices>> {
     let allowed = studio_user(&state, &viewer)?;
-    let acl = state.ext::<Acl>();
     let moderator = allowed.holds(MODERATE);
     let studio = viewer.studio_permissions(&state);
     let configuration = studio.contains(permissions::CONFIGURATION);

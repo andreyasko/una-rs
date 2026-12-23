@@ -38,6 +38,8 @@ impl Module for SearchModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::ProfileFields>();
         r.block(BlockSpec::new::<ContentBlock>(
             "search.content",
             "Content matching the words, newest first.",

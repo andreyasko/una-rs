@@ -41,6 +41,7 @@ impl Module for __PASCAL__Module {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         r.config::<__PASCAL__Config>("__NAME__");
         r.permission(PermissionSpec {
             key: permissions::CREATE,

@@ -12,7 +12,7 @@ use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, pus
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -552,6 +552,8 @@ async fn edit_comment(
 )]
 async fn delete_comment(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(comment_registry): Ext<CommentRegistry>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -566,9 +568,7 @@ async fn delete_comment(
     let target = una_content::load(&mut tx, target_id)
         .await?
         .ok_or(Error::not_found("content"))?;
-    let moderator = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MODERATE);
+    let moderator = acl.allows(&viewer.roles, permissions::MODERATE);
     if !(ctx.owns(comment.author_id) || ctx.owns(target.author_id) || moderator) {
         return Err(Error::forbidden("permission_denied").into());
     }
@@ -607,7 +607,7 @@ async fn delete_comment(
     )
     .execute(&mut *tx)
     .await?;
-    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target.kind) {
+    if let Some(hooks) = comment_registry.hooks(&target.kind) {
         let change = CommentChange {
             comment_id: id,
             target_id,

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -265,13 +265,12 @@ async fn list_saved_views(
 )]
 async fn create_saved_view(
     State(state): State<AppState>,
+    Ext(acl): Ext<una_acl::Acl>,
     viewer: Viewer,
     Valid(input): Valid<NewSavedView>,
 ) -> ApiResult<(StatusCode, Json<SavedView>)> {
     let profile = viewer.require_profile()?;
-    state
-        .ext::<una_acl::Acl>()
-        .check(&viewer.roles, crate::permissions::SAVE_VIEWS)?;
+    acl.check(&viewer.roles, crate::permissions::SAVE_VIEWS)?;
     let path = tidy(&input.path);
     check_names(&state, &path, &input.params)?;
     let params = serde_json::to_value(&input.params).map_err(|e| Error::Internal(e.into()))?;

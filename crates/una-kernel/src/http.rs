@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
@@ -263,6 +264,29 @@ impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Que
 #[derive(Debug, Clone, FromRequestParts)]
 #[from_request(via(axum::extract::Path), rejection(ApiError))]
 pub struct Path<T>(pub T);
+
+/// A module's extension as a handler's argument: `Ext(acl): Ext<Acl>` in
+/// place of `state.ext::<Acl>()`. The module declares it with
+/// [`Registrar::requires`], so a site without the module that registers
+/// `T` doesn't start.
+///
+/// [`Registrar::requires`]: crate::Registrar::requires
+#[derive(Debug)]
+pub struct Ext<T>(pub Arc<T>);
+
+impl<T: Send + Sync + 'static> FromRequestParts<AppState> for Ext<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let missing = || {
+            Error::Internal(anyhow::anyhow!(
+                "extension {} is not registered; its reader lacks `Registrar::requires`",
+                std::any::type_name::<T>()
+            ))
+        };
+        Ok(Self(state.try_ext::<T>().ok_or_else(missing)?))
+    }
+}
 
 /// The client's address: the peer, or the entry in `X-Forwarded-For` added
 /// by the outermost trusted proxy when `http.trusted_proxy_hops` is set.

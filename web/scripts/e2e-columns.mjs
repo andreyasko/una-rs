@@ -89,6 +89,24 @@ export async function columnChecks({ api, admin, confirmed, js, until, go, check
         await drawn();
         check(S, 'the width holds across a reload, before the edge has loaded', early.widths[0] === 200 && (await columns()).widths[0] === 200, early.widths);
 
+        // Used the moment it comes, before the page has come to rest and been measured.
+        await go(left);
+        await forget();
+        await js(`new Promise((done) => {
+            const press = () => {
+                const e = document.querySelector('${EDGE}');
+                if (!e) return requestAnimationFrame(press);
+                e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+                e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+                done(true);
+            };
+            press();
+        })`);
+        check(S, 'a key pressed as the edge appears moves it from where the column is', (await columns()).widths[0] === 332, (await columns()).widths);
+        await js(`localStorage.setItem('una.column.start', '200')`);
+        await go(left);
+        await drawn();
+
         // Its keys, as a window splitter's; Enter and a double click give the column its own width back.
         await js(`document.querySelector('${EDGE}').focus()`);
         const steps = [];
@@ -130,7 +148,8 @@ export async function columnChecks({ api, admin, confirmed, js, until, go, check
         await go(three);
         await drawn(2);
         const both = await drag('start', 40);
-        check(S, 'three columns have an edge each side, 16 px between them, and the end’s width is every page’s', both.widths[0] === 300 && both.widths[2] === 250 && both.gaps.join() === `${GAP},${GAP}` && !both.out.length, both);
+        const names = await js(`[...document.querySelectorAll('${EDGE}')].map((e) => e.getAttribute('aria-label'))`);
+        check(S, 'three columns have an edge each side, named apart, 16 px between them, and the end’s width is every page’s', new Set(names).size === 2 && both.widths[0] === 300 && both.widths[2] === 250 && both.gaps.join() === `${GAP},${GAP}` && !both.out.length, { both, names });
 
         // One under another there is nothing to resize, and the width isn't used.
         await viewport(900, 800);

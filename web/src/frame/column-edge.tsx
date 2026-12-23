@@ -50,14 +50,18 @@ function widest(page: HTMLElement, at: Side): number {
 
 function Edge(props: Deps & { at: Side }): JSX.Element {
     const { t, remember, at } = props;
-    const [width, setWidth] = createSignal(0);
-    const [most, setMost] = createSignal(MAX);
+    // What it says of itself. A drag and a key go by `width` and `most`: a signal's write is read back only later, and
+    // one that starts as the edge comes, before the observer's measure, would take the column to be 0 px wide.
+    const [now, setNow] = createSignal(0);
+    const [max, setMax] = createSignal(MAX);
+    let width = 0;
+    let most = MAX;
     let edge!: HTMLElement;
     const page = () => edge.parentElement!;
     const measure = () => {
         if (!edge.isConnected || !edge.offsetParent) return;
-        setMost(widest(page(), at));
-        setWidth(drawn(page(), at));
+        setMax((most = widest(page(), at)));
+        setNow((width = drawn(page(), at)));
     };
     // The page is as wide as the window and the sidebar leave it: measured where that comes to rest, not on the way.
     let rest = 0;
@@ -67,21 +71,21 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
     });
     onCleanup(() => (clearTimeout(rest), sized.disconnect()));
     const apply = (px: number, keep: boolean) => {
-        const w = Math.round(Math.min(most(), Math.max(MIN, px)));
-        set(at, w);
-        setWidth(w);
-        if (keep) remember(`una.column.${at}`, String(w));
+        width = Math.round(Math.min(most, Math.max(MIN, px)));
+        set(at, width);
+        setNow(width);
+        if (keep) remember(`una.column.${at}`, String(width));
     };
     const reset = () => {
         set(at, null);
         remember(`una.column.${at}`, null);
-        setWidth(drawn(page(), at));
+        setNow((width = drawn(page(), at)));
     };
     /** 1 when moving right widens the column. */
     const right = () => ((at === 'start') === (getComputedStyle(edge).direction !== 'rtl') ? 1 : -1);
     const grip = (down: PointerEvent) => {
         measure();
-        const from = width();
+        const from = width;
         const way = right();
         let last = from;
         follow(edge, down, {
@@ -92,11 +96,12 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
     };
     const key = (e: KeyboardEvent) => {
         if (e.altKey || e.ctrlKey || e.metaKey) return;
+        measure();
         const to =
-            e.key === 'ArrowRight' ? width() + right() * STEP
-            : e.key === 'ArrowLeft' ? width() - right() * STEP
+            e.key === 'ArrowRight' ? width + right() * STEP
+            : e.key === 'ArrowLeft' ? width - right() * STEP
             : e.key === 'Home' ? MIN
-            : e.key === 'End' ? most()
+            : e.key === 'End' ? most
             : null;
         if (to === null && e.key !== 'Enter') return;
         e.preventDefault();
@@ -115,10 +120,10 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
             data-ui="column-edge"
             data-at={at}
             aria-orientation="vertical"
-            aria-label={t('web.column.width')}
+            aria-label={t(at === 'start' ? 'web.column.width_start' : 'web.column.width_end')}
             aria-valuemin={MIN}
-            aria-valuemax={most()}
-            aria-valuenow={width()}
+            aria-valuemax={max()}
+            aria-valuenow={now()}
             title={t('web.column.width_hint')}
             onPointerMove={(e) => glow(edge, e)}
             onPointerDown={grip}

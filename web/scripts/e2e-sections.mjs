@@ -1,0 +1,76 @@
+// The sections' lists have one header and one width (docs/list-navigation.md, "One header"): title, tabs and Search in
+// the same places at the same sizes, the page 1280 px, nothing moving from tab to tab, every tab showing its own list,
+// in the guests' HTML as in the app. Run by scripts/e2e.mjs in the owner's session with the columns' (`E2E_ONLY=columns`).
+
+const SECTIONS = ['/discussions', '/posts', '/photos', '/videos', '/files', '/albums', '/events', '/groups', '/people'];
+
+/** Runs the checks in a session that stays signed in. */
+export async function sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words }) {
+    const S = 'sections';
+    await viewport(1600, 900);
+    const settled = (path) => until(`document.documentElement.dataset.ready !== undefined && !document.querySelector('[data-pending]') && location.pathname === '${path}' && document.querySelector('[data-ui="page-tab"][aria-current]')?.getAttribute('href') === '${path}'`, 10000);
+    const drawn = () => js(`(() => {
+        const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round).join(); };
+        const page = document.querySelector('.layout-page'), style = getComputedStyle(page), search = document.querySelector('[data-ui="page-header-search"]');
+        return {
+            max: style.maxInlineSize, width: Math.round(page.getBoundingClientRect().width),
+            header: box('.page-head'), row: box('.page-head-row'), icon: box('.page-head-icon'), tabs: box('.page-head-tabs')?.split(',').filter((_, i) => i !== 2).join(),
+            title: document.querySelector('.page-head h1.page-head-title')?.textContent, titles: document.querySelectorAll('h1').length,
+            search: search?.tagName, body: Math.round(document.querySelector('.layout-main').getBoundingClientRect().top),
+        };
+    })()`);
+    const seen = {};
+    for (const path of SECTIONS) {
+        await go(path);
+        await settled(path);
+        await sleep(250);
+        seen[path] = await drawn();
+    }
+    const first = seen[SECTIONS[0]];
+    const same = (k) => SECTIONS.every((p) => seen[p][k] === first[k]);
+    check(S, 'every section’s page is 1280 px wide', first.max === '1280px' && first.width === 1280 && same('width') && same('max'), Object.fromEntries(SECTIONS.map((p) => [p, [seen[p].max, seen[p].width]])));
+    check(S, 'every section’s header has its parts in the same places at the same sizes, over a list that starts at the same line', ['header', 'row', 'icon', 'tabs', 'body'].every((k) => first[k] && same(k)), first);
+    check(S, 'with the section’s name as the page’s one title, and a Search that opens in its place', SECTIONS.every((p) => seen[p].title && seen[p].titles === 1 && seen[p].search === 'BUTTON'), Object.fromEntries(SECTIONS.map((p) => [p, [seen[p].title, seen[p].titles, seen[p].search]])));
+
+    // From tab to tab nothing of the header moves, and each tab shows its own list, not the one before it.
+    for (const path of ['/groups', '/people', '/events', '/photos']) {
+        await go(path);
+        await settled(path);
+        await sleep(250);
+        const before = await drawn();
+        const tabs = await js(`[...document.querySelectorAll('[data-ui="page-tab"]')].map((a) => a.getAttribute('href')).filter((h) => h.startsWith('${path}') && !h.includes('?'))`);
+        const moved = [], stale = [];
+        for (const tab of tabs) {
+            await js(`document.querySelector('[data-ui="page-tab"][href="${tab}"]').click()`);
+            await settled(tab);
+            await sleep(500);
+            const now = await drawn();
+            if (['width', 'header', 'row', 'icon', 'tabs', 'body'].some((k) => now[k] !== before[k])) moved.push({ tab, before, now });
+            const page = await api('GET', `/layout/resolve?path=${encodeURIComponent(tab)}`, undefined, admin.token);
+            const own = ((page.page ?? page).cells.find((c) => c.name === 'main').blocks.find((b) => Array.isArray(b.data?.items))?.data.items ?? []).map((i) => i.id);
+            const shown = await js(`[...document.querySelectorAll('.layout-main :is([data-ui="group-card"], [data-ui="person"])')].map((e) => e.dataset.id)`);
+            // The kinds whose cards name their item; a longer list may have its next page by now.
+            if (['/groups', '/people'].includes(path) && shown.slice(0, own.length || undefined).join() !== own.join()) stale.push({ tab, own, shown });
+        }
+        check(S, `${path}: nothing of the header moves from tab to tab, and each tab shows its own list`, tabs.length > 1 && !moved.length && !stale.length, { tabs, moved, stale });
+    }
+
+    // Search narrows the list in place where it was a box of the list's own, or a link.
+    for (const path of ['/groups', '/people', '/events']) {
+        await go(path);
+        await settled(path);
+        await js(`document.querySelector('[data-ui="page-header-search"]').click()`);
+        await until(`document.activeElement?.dataset.ui === 'list-search-field'`, 4000);
+        await send('Input.insertText', { text: 'zzqx' });
+        const none = await until(`location.search === '?q=zzqx' && document.querySelector('[data-ui="list-empty"][data-searched]')`, 6000);
+        const boxes = await js(`document.querySelectorAll('.layout-page input').length`);
+        check(S, `${path}: Search narrows the list where it is, and it is the page’s one search field`, !!none && boxes === 1, { none: !!none, boxes });
+    }
+
+    // The app's own page, Notifications, has the same header.
+    await go('/notifications');
+    await until(`document.querySelector('[data-ui="notifications"] .page-head')`, 8000);
+    await sleep(250);
+    const own = await js(`(() => { const h = document.querySelector('[data-ui="notifications"] .page-head'), tall = (e) => Math.round(e.getBoundingClientRect().height); return { title: h.querySelector('h1')?.textContent, row: tall(h.querySelector('.page-head-row')), read: tall(h.querySelector('[data-ui="notifications-read-all"]')) }; })()`);
+    check(S, 'Notifications has the same header, its buttons as tall', own.title === words['page.notifications'] && own.row === Number(first.row.split(',')[3]) && own.read === own.row, { own, row: first.row });
+}

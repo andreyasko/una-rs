@@ -11,7 +11,8 @@
 //! data, which is what the app shows once it takes the page over; the
 //! snapshot guardrail holds the two to each other (docs/web-public.md).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use minijinja::Environment;
 use minijinja::value::Value as JValue;
@@ -99,6 +100,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/page_header.html"),
     ),
     ("up_bar.html", include_str!("../../templates/up_bar.html")),
+    ("crumbs.html", include_str!("../../templates/crumbs.html")),
     (
         "activity",
         include_str!("../../templates/blocks/activity.html"),
@@ -216,6 +218,33 @@ pub(crate) struct FooterLinkView {
     pub(crate) hidden_on: String,
 }
 
+/// The icons a menu item, a page or a category carries by name, as the app
+/// draws them (web/src/frame/icon.tsx): both files are written by
+/// `web/scripts/icons.mjs`.
+#[derive(serde::Deserialize)]
+struct Icons {
+    icons: HashMap<String, String>,
+    aliases: HashMap<String, String>,
+}
+
+static ICONS: LazyLock<Icons> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("icons.json")).expect("icons.json is written by icons.mjs")
+});
+
+/// The icon `name`, else `or`'s, else a dot.
+fn icon(name: &str, or: Option<&str>) -> String {
+    let named = |name: &str| {
+        let name = ICONS.aliases.get(name).map_or(name, String::as_str);
+        ICONS.icons.get(name).map(String::as_str)
+    };
+    let inner = named(name)
+        .or_else(|| named(or?))
+        .unwrap_or(r#"<circle cx="12" cy="12" r="3"/>"#);
+    format!(
+        r#"<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{inner}</svg>"#
+    )
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct HeaderCrumbView {
     pub(crate) label: String,
@@ -226,6 +255,7 @@ pub(crate) struct HeaderCrumbView {
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct HeaderTabView {
     pub(crate) label: String,
+    pub(crate) icon: Option<String>,
     pub(crate) href: String,
     pub(crate) current: bool,
     pub(crate) external: bool,
@@ -234,9 +264,11 @@ pub(crate) struct HeaderTabView {
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct HeaderActionView {
     pub(crate) label: String,
+    pub(crate) icon: Option<String>,
     pub(crate) href: String,
     pub(crate) class: &'static str,
-    pub(crate) icon_only: bool,
+    /// `primary`, `icon` or `default`, as Studio set it.
+    pub(crate) emphasis: String,
     pub(crate) external: bool,
 }
 
@@ -339,6 +371,9 @@ impl Renderer {
         let words = translate.clone();
         env.add_function("notice", move |n: JValue| {
             minijinja::Value::from_safe_string(notice(&n, &*words))
+        });
+        env.add_function("icon", |name: JValue, or: Option<String>| {
+            minijinja::Value::from_safe_string(icon(&text(&name), or.as_deref()))
         });
         env.add_function("media_src", |m: JValue, size: &str| media_src(&m, size));
         let words = translate.clone();

@@ -90,6 +90,7 @@ import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
 import { frameChecks } from './e2e-frames.mjs';
 import { columnChecks } from './e2e-columns.mjs';
+import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
@@ -853,8 +854,14 @@ if (process.env.E2E_ONLY === 'frames') {
     await frameScenarios();
     await finish();
 }
-/** A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), in the owner's session; they stay in it. */
-const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
+/**
+ * A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), and the sections' one
+ * header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it.
+ */
+const columnScenarios = async () => {
+    await columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
+    await sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
+};
 if (process.env.E2E_ONLY === 'columns') {
     await clearSession();
     await signInAs(admin, { code: true });
@@ -2578,11 +2585,11 @@ await signUpScenarios();
         check(s, 'row menus: moved up by keyboard and saved, Dismiss comes before Follow', reordered.join() === 'identity.dismiss,graph.follow', reordered);
 
         await go('/people');
-        await until(`document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]')`, 8000);
-        const row = await js(`(() => { const r = document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]').closest('[data-ui="person"]'); return { id: r.dataset.id, actions: [...r.querySelectorAll('[data-ui="row-action"]')].map((b) => b.dataset.action) }; })()`);
+        await until(`document.querySelector('.member-main [data-ui="row-action"][data-action="identity.dismiss"]')`, 8000);
+        const row = await js(`(() => { const r = document.querySelector('.member-main [data-ui="row-action"][data-action="identity.dismiss"]').closest('[data-ui="person"]'); return { id: r.dataset.id, actions: [...r.querySelectorAll('[data-ui="row-action"]')].map((b) => b.dataset.action) }; })()`);
         check(s, 'row menus: People’s rows offer what the menu holds, in its order', row.actions.join() === 'identity.dismiss,graph.follow', row);
         await clickOn(`[data-ui="person"][data-id="${row.id}"] [data-ui="row-action"][data-action="identity.dismiss"]`);
-        await until(`!document.querySelector('[data-ui="people"] [data-ui="person"][data-id="${row.id}"]')`, 6000);
+        await until(`!document.querySelector('.member-main [data-ui="person"][data-id="${row.id}"]')`, 6000);
         await sleep(300);
         const hidden = !(await api('GET', '/people?limit=100', undefined, admin.token)).items.some((p) => p.id === row.id);
         const toast = await until(`${ui('toast')}?.textContent.length > 0`, 4000);

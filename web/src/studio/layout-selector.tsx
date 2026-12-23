@@ -12,6 +12,7 @@ import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
+import { pageWidth } from '../app/page-width';
 import { ChoiceControl } from '../ui/form-controls';
 import { ChipToggleGroup, RadioCards } from '../ui/radio';
 import { Segmented } from '../ui/segmented';
@@ -50,19 +51,7 @@ type EffectiveCfg = {
     gap_hidden_on: Screen[];
 };
 
-function effectiveWidthPx(layout: Layout, width: PageWidth): string {
-    if (width === 'narrow') return '768 px';
-    if (width === 'standard') return '1080 px';
-    if (width === 'wide') return '1280 px';
-    if (width === 'full') return '100%';
-    if (layout === 'single') return '768 px';
-    return '1280 px';
-}
-
-function widthData(layout: Layout, width: PageWidth): 'narrow' | 'standard' | 'wide' | 'full' {
-    if (width !== 'auto') return width;
-    return layout === 'single' ? 'narrow' : 'wide';
-}
+const WIDTH_PX: Record<ReturnType<typeof pageWidth>, string> = { narrow: '768 px', standard: '1080 px', wide: '1280 px', full: '100%' };
 
 function LayoutPicture(props: { layout: Layout }): JSX.Element {
     return (
@@ -78,7 +67,7 @@ function LayoutPicture(props: { layout: Layout }): JSX.Element {
 function WireframeStage(props: { cfg: EffectiveCfg; viewport: 'desktop' | 'phone' }): JSX.Element {
     const isPhone = () => props.viewport === 'phone';
     const showSingle = () => isPhone() || props.cfg.layout === 'single';
-    const w = () => (isPhone() ? 'phone' : widthData(props.cfg.layout, props.cfg.width));
+    const w = () => (isPhone() ? 'phone' : pageWidth(props.cfg, props.cfg.layout));
     const padOff = () =>
         (isPhone() && props.cfg.padding_hidden_on.includes('phone')) ||
         (!isPhone() && props.cfg.padding_hidden_on.includes('desktop'));
@@ -375,7 +364,7 @@ export function LayoutSelector(props: {
                 <div class="layout-field-head">
                     <span class="ui-label">{t('web.studio.pages.width')}</span>
                     <span class="muted small" data-ui="effective-width">
-                        {t('web.studio.pages.width_effective', { width: effectiveWidthPx(current().layout, current().width) })}
+                        {t('web.studio.pages.width_effective', { width: WIDTH_PX[pageWidth(current(), current().layout)] })}
                     </span>
                 </div>
                 <RadioCards<PageWidth>
@@ -464,7 +453,7 @@ export function LayoutSelector(props: {
                         <div class="layout-wire-meta">
                             <span>{t('web.studio.pages.layout_audience.default')}</span>
                             <span class="muted small">
-                                {t(`web.studio.pages.layout.${defaultCfg().layout}`)} · {effectiveWidthPx(defaultCfg().layout, defaultCfg().width)}
+                                {t(`web.studio.pages.layout.${defaultCfg().layout}`)} · {WIDTH_PX[pageWidth(defaultCfg(), defaultCfg().layout)]}
                             </span>
                         </div>
                         <WireframeStage cfg={defaultCfg()} viewport={viewport()} />
@@ -478,7 +467,7 @@ export function LayoutSelector(props: {
                                 </span>
                             </span>
                             <span class="muted small">
-                                {t(`web.studio.pages.layout.${guestCfg().layout}`)} · {effectiveWidthPx(guestCfg().layout, guestCfg().width)}
+                                {t(`web.studio.pages.layout.${guestCfg().layout}`)} · {WIDTH_PX[pageWidth(guestCfg(), guestCfg().layout)]}
                             </span>
                         </div>
                         <WireframeStage cfg={guestCfg()} viewport={viewport()} />

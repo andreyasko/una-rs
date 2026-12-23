@@ -19846,6 +19846,15 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "description": "Only events with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -30184,7 +30193,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Active people (person profiles): everyone, newest first, or only the\nfeatured ones, most recently featured first, either of them only those\nwhose fields meet `where`. People the viewer blocked, or who blocked\nthem, are left out.",
+        "summary": "Active people (person profiles): everyone, newest first, or only the\nfeatured ones, most recently featured first, either of them only those\nwhose fields meet `where` and whose name or handle has `q`. People the viewer blocked, or who blocked\nthem, are left out.",
         "description": "A guest is shown only profiles that are `public` (`visible_to`); anyone\nsigned in, all but the `private` ones, by name and picture\n(`restricted`), and their own; staff who may edit any profile, all of\nthem. With `where`, only profiles open to the public, or to members\nonce signed in, are matched, whatever their values' own audiences.\n\nA filtered page reads a bounded number of profiles, so when matches are\nscattered it may hold fewer items than `limit`, or none, while\n`next_cursor` is still set: keep paging until it is `null`.",
         "operationId": "listPeople",
         "parameters": [
@@ -30211,6 +30220,15 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only people whose name holds these words or whose handle starts with\nthem: 2 to 200 characters (`invalid_length` otherwise).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "cursor",
@@ -54119,7 +54137,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54253,7 +54271,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54387,7 +54405,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54521,7 +54539,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54654,7 +54672,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54788,7 +54806,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -54921,7 +54939,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55055,7 +55073,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55189,7 +55207,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55323,7 +55341,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55457,7 +55475,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55591,7 +55609,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55725,7 +55743,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55859,7 +55877,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -55993,7 +56011,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56127,7 +56145,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56260,7 +56278,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56394,7 +56412,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56528,7 +56546,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56661,7 +56679,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56795,7 +56813,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -56929,7 +56947,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57063,7 +57081,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57196,7 +57214,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57330,7 +57348,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57464,7 +57482,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57597,7 +57615,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57731,7 +57749,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57865,7 +57883,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -57998,7 +58016,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58132,7 +58150,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58266,7 +58284,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58400,7 +58418,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58533,7 +58551,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58667,7 +58685,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58801,7 +58819,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -58935,7 +58953,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59069,7 +59087,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59203,7 +59221,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59337,7 +59355,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59471,7 +59489,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59605,7 +59623,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59739,7 +59757,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",
@@ -59873,7 +59891,7 @@
             "items": {
               "$ref": "#/components/schemas/SectionView"
             },
-            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path, and one\nsearched keeps its words from one to another. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
           },
           "searchable": {
             "type": "boolean",

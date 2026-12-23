@@ -9,10 +9,8 @@ import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
-import { backToApp } from '../app/back';
 import { has, t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
-import { Icon } from '../frame/icon';
 
 export type BlockDesign = Schemas['BlockDesign'];
 
@@ -289,49 +287,5 @@ export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element
                 </div>
             </Show>
         </article>
-    );
-}
-
-/**
- * An item's way back, in its page's header (member/page-header.tsx; docs/list-navigation.md, "An item's way back"),
- * the twin of crates/una-web/templates/up_bar.html: Back, and the places the item is in (`ResolvedPage.up`, nearest
- * last). Back goes back in history when the reader came from inside the app, so the list is as they left it; opened
- * from outside, it goes to the nearest place instead, as its link says. Each place has its page's or its category's
- * icon before its name. A phone shows the nearest place alone. A place not named yet (the page is still asked for) is Back's alone.
- */
-type Crumb = Schemas['HeaderBreadcrumb'];
-
-const labelOf = (c: Crumb) => c.label || (c.label_key && has(c.label_key) ? t(c.label_key) : (c.label_key ?? ''));
-
-export function UpBar(props: { up: Crumb[]; size?: 'mini' | 'small' }): JSX.Element {
-    const named = () => props.up.filter((c) => labelOf(c));
-    const nearest = () => props.up[props.up.length - 1]?.path ?? '/';
-    const back = (e: MouseEvent) => {
-        const delta = backToApp();
-        if (delta === null || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        history.go(delta);
-    };
-    return (
-        <nav class="up-bar" data-ui="item-up" aria-label={t('web.page.breadcrumbs')}>
-            <a class={`button ghost ${props.size ?? 'small'} icon up-back`} href={nearest()} data-ui="item-back" aria-label={t('web.item.back')} onClick={back}>
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6" />
-                </svg>
-            </a>
-            <ol class="up-crumbs">
-                <For each={named()}>
-                    {(c) => (
-                        <li class="up-crumb">
-                            <a class="page-head-crumb" href={c.path ?? '/'}>
-                                {/* An icon this build doesn't have is a folder, as in the categories' list. */}
-                                <Show when={c.icon}>{(icon) => <Icon name={icon()} or="folder" />}</Show>
-                                <span>{labelOf(c)}</span>
-                            </a>
-                        </li>
-                    )}
-                </For>
-            </ol>
-        </nav>
     );
 }

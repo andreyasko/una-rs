@@ -136,12 +136,15 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "events.list",
-        "Upcoming or past events, by author or group.",
-        "/events",
-        true,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "events.list",
+            "Upcoming or past events, by author or group.",
+            "/events",
+            true,
+        )
+        .searchable(),
+    );
     r.block(
         BlockSpec::new::<ItemParams>(
             "events.view",

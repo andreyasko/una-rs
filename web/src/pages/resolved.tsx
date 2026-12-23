@@ -30,6 +30,7 @@ import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
 import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
+import { pageWidth } from '../app/page-width';
 import { PageHeader } from '../member/page-header';
 import { restore } from '../member/scroll';
 import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
@@ -176,14 +177,6 @@ const headingBlock = (page: ResolvedPage) => {
     return shown.some((b) => OWN_HEADING.has(BLOCKS[b.kind])) ? undefined : (shown.find((b) => words(b.title, b.title_key)) ?? shown[0]);
 };
 
-/** Resolve explicit or automatic container width (`auto` picks by effective column layout). */
-function resolveWidth(design: Schemas['PageDesign'] | undefined, layout: string): 'narrow' | 'standard' | 'wide' | 'full' {
-    const w = (design as { width?: string } | undefined)?.width;
-    if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
-    // Columns beside the content take the wide page: a list keeps its room next to them.
-    return layout === 'single' ? 'narrow' : 'wide';
-}
-
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
@@ -216,12 +209,11 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
         if (props.page.layout === 'three_columns' && sideBlocks().length) return 'sidebar_right';
         return 'single';
     };
-    const width = () => resolveWidth(props.page.design, effectiveLayout());
     const fullMain = () => effectiveLayout() === 'single';
 
-    // The page's list that shows as views (lists/views.tsx): the header draws its Display menu.
+    // The page's list the header is about: its Display menu (lists/views.tsx) and its Search are there.
     // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
-    const hostedOf = () => mainBlocks().find((b) => 'address' in b && hasViews({ kind: b.kind, address: b.address }));
+    const hostedOf = () => mainBlocks().find((b) => 'address' in b && (b.searchable || hasViews({ kind: b.kind, address: b.address })));
     const viewsList = (): ViewsBlock | undefined => {
         const b = hostedOf();
         return b && 'address' in b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data } : undefined;
@@ -235,7 +227,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
         <div
             class="page layout-page public-page"
             data-layout={effectiveLayout()}
-            data-width={width()}
+            data-width={pageWidth(props.page.design, effectiveLayout())}
             data-sticky={sticky()}
             data-pad-hidden={padHidden()}
             data-gap-hidden={gapHidden()}

@@ -1598,6 +1598,80 @@ async fn people_are_listed_by_who_asks(pool: PgPool) {
     assert!(second["next_cursor"].is_null(), "{second}");
 }
 
+/// `q` narrows the list to a name's or a handle's words, to whoever the
+/// whole list shows the person: a private profile isn't found by its name.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn people_are_searched_as_they_are_listed(pool: PgPool) {
+    let app = app(&pool).await;
+    let mut auths = std::collections::HashMap::new();
+    for (handle, name, audience) in [
+        ("kay1", "Ann Reed", "public"),
+        ("ann2", "Kayla 100%", "public"),
+        ("bob3", "Mackay", "members"),
+        ("kay4", "Hidden", "private"),
+        ("okay", "Zed", "public"),
+        ("dan5", "Dan", "public"),
+    ] {
+        let auth = app.register(&format!("{handle}@example.com"), handle).await;
+        app.verify_latest_email().await;
+        let id = profile_id(&app, handle).await;
+        let (status, body) = app
+            .call(
+                Method::PATCH,
+                &format!("/api/v1/profiles/{id}"),
+                &auth,
+                Some(json!({ "display_name": name, "visible_to": audience })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        auths.insert(handle, auth);
+    }
+    let found = async |query: &str, auth: &Auth| -> Vec<String> {
+        let (status, body) = app.get(&format!("/api/v1/people?{query}"), auth).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let items = body["items"].as_array().unwrap();
+        items
+            .iter()
+            .map(|p| p["handle"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (dan, kay4) = (&auths["dan5"], &auths["kay4"]);
+    // In a name anywhere, in a handle from its start; newest first, as the list.
+    assert_eq!(found("q=KAY", &Auth::None).await, ["ann2", "kay1"]);
+    assert_eq!(found("q=kay", dan).await, ["bob3", "ann2", "kay1"]);
+    assert_eq!(found("q=kay", kay4).await, ["kay4", "bob3", "ann2", "kay1"]);
+    // What a pattern would read as a wildcard is a character.
+    assert_eq!(found("q=0%25", &Auth::None).await, ["ann2"]);
+    assert!(found("q=%25%25", &Auth::None).await.is_empty());
+    assert!(found("q=k_y", &Auth::None).await.is_empty());
+    // Nothing to find is the whole list.
+    assert_eq!(found("q=%20", &Auth::None).await.len(), 4);
+    // The featured ones alone, and one the viewer blocked in neither.
+    sqlx::query("UPDATE profiles SET featured_at = now() WHERE handle IN ('kay1', 'dan5')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(found("featured=true&q=kay", dan).await, ["kay1"]);
+    sqlx::query(
+        "INSERT INTO blocks (blocker_id, blocked_id)
+         SELECT a.id, b.id FROM profiles a, profiles b WHERE a.handle = 'kay1' AND b.handle = 'dan5'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(found("q=kay", dan).await, ["bob3", "ann2"]);
+    assert!(found("featured=true&q=kay", dan).await.is_empty());
+
+    // By pages, each found once.
+    let (_, first) = app.get("/api/v1/people?q=kay&limit=1", &Auth::None).await;
+    assert_eq!(first["items"][0]["handle"], "ann2", "{first}");
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let rest = found(&format!("q=kay&limit=1&cursor={cursor}"), &Auth::None).await;
+    assert_eq!(rest, ["kay1"]);
+    let (status, body) = app.get("/api/v1/people?q=k", &Auth::None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+}
+
 const OAUTH_REDIRECT: &str = "http://127.0.0.1:53682/callback";
 const OAUTH_VERIFIER: &str = "a-verifier-long-enough-to-be-a-real-pkce-verifier-0123";
 

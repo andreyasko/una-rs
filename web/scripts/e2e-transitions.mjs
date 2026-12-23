@@ -1125,30 +1125,7 @@ export async function transitionChecks(ctx) {
             await sleep(1300);
             const alone1 = await js(`({ same: window.__field === ${field}, focused: document.activeElement === ${field}, found: !!document.querySelector('[data-ui="list-empty"][data-searched]'), away: document.querySelector('[href^="https://help.example.com"]')?.getAttribute('href') })`);
             check(S, "a section with no tabs of its own stays while its list is searched, and a tab to another site isn't given the words", alone1.same && alone1.focused && alone1.found && alone1.away === 'https://help.example.com/guide', alone1);
-            // The groups' own box, on a page Studio put elsewhere: its words ask for no page, and the page stays.
-            await ready('/files', '.rail a[href="/albums"]');
-            await js(`(async () => {
-                const was = window.fetch;
-                window.__asked = 0;
-                window.fetch = async (...a) => {
-                    const url = String(a[0]?.url ?? a[0]);
-                    if (!url.includes('/layout/resolve') || !decodeURIComponent(url).includes('/albums')) return was(...a);
-                    window.__asked++;
-                    const page = await (await was(url.replace(encodeURIComponent('/albums'), encodeURIComponent('/groups')))).json();
-                    return new Response(JSON.stringify({ ...page, uri: '/albums', header: null }), { headers: { 'content-type': 'application/json' } });
-                };
-            })()`);
-            await js(`document.querySelector('.rail a[href="/albums"]').click()`);
-            const boxed = await until(`location.pathname === '/albums' && document.querySelector('[data-ui="group-search"]')`, 8000);
-            const askedBefore = await js(`(window.__box = document.querySelector('[data-ui="group-search"]'), window.__box?.focus(), window.__asked)`);
-            await send('Input.insertText', { text: 'zz' });
-            await until(`location.search.includes('q=zz')`, 4000);
-            await sleep(700);
-            const box = await js(`({ asked: window.__asked, same: window.__box === document.querySelector('[data-ui="group-search"]'), focused: document.activeElement === window.__box, at: location.pathname + location.search })`);
-            check(S, "the groups' own search box on another page asks for no page again and stays as it is typed in", !!boxed && box.asked === askedBefore && box.same && box.focused && box.at === '/albums?q=zz', { boxed, askedBefore, box });
-            await ready('/groups', '[data-ui="page-header-search"]');
-            const linked = await js(`${ui('page-header-search')}.getAttribute('href')`);
-            check(S, "a shared address opens the list searched, its words in the field, and a list that can't be searched keeps the link to the search page", shared.value === word && !shared.focused && shared.titles.length === whole.titles.length && linked?.startsWith('/search?kind='), { shared, linked });
+            check(S, 'a shared address opens the list searched, its words in the field', shared.value === word && !shared.focused && shared.titles.length === whole.titles.length, shared);
             for (const { id } of found) await api('DELETE', `/discussions/${id}`, undefined, me.token);
             await ready(`/discussions?category=${picked}`, '.categories-nav .categories-item');
         }
@@ -1457,7 +1434,7 @@ export async function transitionChecks(ctx) {
         // the categories' list does. The guests' HTML has them too.
         const inside = (svg) => `${svg}?.innerHTML.replace(/ class="[^"]*"/g, '')`;
         const drawn = `(() => {
-            const at = [...document.querySelectorAll('[data-ui="item-up"] .up-crumb > a')].map((a) => {
+            const at = [...document.querySelectorAll('[data-ui="item-up"] .page-head-crumb > a')].map((a) => {
                 const icon = a.querySelector(':scope > svg'), name = a.querySelector(':scope > span'), i = icon?.getBoundingClientRect(), n = name.getBoundingClientRect();
                 return { name: name.textContent, drawn: ${inside('icon')} ?? null, size: i ? Math.round(i.width) : 0, apart: i ? Math.round(n.left - i.right) : null, level: !!i && Math.abs(i.top + i.height / 2 - (n.top + n.height / 2)) <= 1 };
             });
@@ -1465,7 +1442,7 @@ export async function transitionChecks(ctx) {
         })()`;
         await until(drawn, 4000);
         const places = await js(drawn);
-        const guestPlaces = (await fetch(API.replace(/\/api\/v1$/, '') + `/discussions/${talk.id}`, { headers: { accept: 'text/html' } }).then((r) => r.text())).match(/<a class="page-head-crumb"[^>]*><svg/g)?.length;
+        const guestPlaces = (await fetch(API.replace(/\/api\/v1$/, '') + `/discussions/${talk.id}`, { headers: { accept: 'text/html' } }).then((r) => r.text())).match(/<li class="page-head-crumb"><a [^>]*><svg/g)?.length;
         check(
             S,
             'each place in an item’s way back has its icon before its name, the section’s as the sidebar’s, as large as Back’s, in the guests’ HTML too',

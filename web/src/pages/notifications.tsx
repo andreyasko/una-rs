@@ -20,6 +20,7 @@ import { problemText } from '../app/problems';
 import { me } from '../app/session';
 import { Icon } from '../frame/icon';
 import { useTitle } from '../frame/title';
+import { BARE, PageHeader } from '../member/page-header';
 import { focusRow, Rows } from '../notifications/list';
 import { unreadIds } from '../notifications/logic';
 import { Members } from '../notifications/members';
@@ -69,27 +70,21 @@ function Page(): JSX.Element {
     const unread = () => badges().notifications ?? 0;
     return (
         <div class="page narrow" data-ui="notifications" ref={root}>
-            {/* The sections' header (member/page-header.tsx): icon and title, then the actions. */}
-            <header class="page-head">
-                <div class="page-head-row">
-                    <div class="page-head-lead">
-                        <span class="page-head-icon" aria-hidden="true">
-                            <Icon name="bell" />
-                        </span>
-                        <h1 class="page-head-title">{t('page.notifications')}</h1>
-                    </div>
-                    <div class="page-head-actions">
+            <PageHeader
+                header={{ ...BARE, title_key: 'page.notifications', title_visible: true, icon: 'bell' }}
+                buttons={(size) => (
+                    <>
                         {/* aria-disabled, not disabled: a disabled button drops focus as the last one is read. */}
-                        <button type="button" class="button small" data-ui="notifications-read-all" aria-disabled={unread() > 0 ? undefined : 'true'} onClick={() => unread() > 0 && readAll()}>
+                        <button type="button" class={`button ${size()}`} data-ui="notifications-read-all" aria-disabled={unread() > 0 ? undefined : 'true'} onClick={() => unread() > 0 && readAll()}>
                             <Icon name="circle-check" />
                             <span class="page-head-label">{t('web.notifications.read_all')}</span>
                         </button>
-                        <a class="button small icon" href="/settings/notifications" data-ui="notifications-settings-link" aria-label={t('web.notifications.settings')} title={t('web.notifications.settings')}>
+                        <a class={`button ${size()} icon`} href="/settings/notifications" data-ui="notifications-settings-link" aria-label={t('web.notifications.settings')} title={t('web.notifications.settings')}>
                             <Icon name="settings" />
                         </a>
-                    </div>
-                </div>
-            </header>
+                    </>
+                )}
+            />
             <p class="visually-hidden" role="status" data-ui="notifications-status">
                 {waiting() > 0 ? t('web.notifications.arrived', { count: waiting() }) : ''}
             </p>

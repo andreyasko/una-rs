@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{ViewerCtx, push_visible};
-use una_core::{Id, Page, PageRequest};
+use una_core::{Id, Page, PageRequest, search_words};
 use una_identity::MaybeViewer;
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Query};
@@ -43,6 +43,9 @@ pub struct ListQuery {
     /// Only featured events.
     #[serde(default)]
     pub featured: bool,
+    /// Only events with these words in their text, 2 to 200 characters; the
+    /// last may be the start of a word.
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -79,6 +82,7 @@ async fn list_events(
     viewer: MaybeViewer,
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Page<Event>>> {
+    let words = search_words(query.q.as_deref())?;
     let ctx = ViewerCtx::load(&state, &viewer).await?;
     let request = PageRequest {
         cursor: query.cursor,
@@ -105,6 +109,7 @@ async fn list_events(
     if query.featured {
         sql.push(" AND c.featured_at IS NOT NULL");
     }
+    una_social::kind::push_words(&mut sql, words.as_deref());
     if let Some(cursor) = after {
         sql.push(format!(" AND (e.starts_at, e.id) {compare} ("))
             .push_bind(cursor.t)

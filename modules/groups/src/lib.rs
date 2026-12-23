@@ -421,12 +421,15 @@ fn notify_on_events(r: &mut Registrar<'_>) {
 }
 
 fn blocks_and_forms(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<api::GroupListBlock>(
-        "groups.list",
-        "Groups people can find, largest first, or the featured ones.",
-        "/groups",
-        true,
-    ));
+    r.block(
+        BlockSpec::new::<api::GroupListBlock>(
+            "groups.list",
+            "Groups people can find, largest first, or the featured ones.",
+            "/groups",
+            true,
+        )
+        .searchable(),
+    );
     r.block(
         BlockSpec::new::<ItemParams>("groups.view", "One group's card.", "/groups/{id}", false)
             .item_of("groups.list"),

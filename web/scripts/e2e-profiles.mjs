@@ -378,11 +378,27 @@ export async function profileChecks(t) {
     await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"][aria-current]`)}`, 8000);
     const hrefs = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('href')]))`);
     check(s, 'an added tab opened by its address: the other tabs lead to the profile and its sections', hrefs.timeline === `/people/${readerId}` && hrefs.about === `/people/${readerId}/about` && hrefs[ownTab.id] === `/people/${readerId}/tabs/${ownTab.id}`, hrefs);
-    const tabAtRest = await js(`(() => { const b = ${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-    await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}?.hasAttribute('data-menu')`, 8000);
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...tabAtRest, button: 'right', clickCount: 1 });
-    await until(q('[data-ui="context-menu"] [data-value="remove"]'), 6000);
-    await clickOn('[data-ui="context-menu"] [data-value="remove"]');
+    /** Its menu, by a right-click on it. */
+    const ownTabMenu = async (value) => {
+        await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}?.hasAttribute('data-menu')`, 8000);
+        const at = await js(`(() => { const b = ${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+        await until(q(`[data-ui="context-menu"] [data-value="${value}"]`), 6000);
+        await clickOn(`[data-ui="context-menu"] [data-value="${value}"]`);
+    };
+    // Saved, but the page can't be read again just then: it is saved all the same, and says so.
+    await ownTabMenu('edit');
+    await until(ui('profile-tab-name'), 6000);
+    await sleep(200);
+    await js(`${ui('profile-tab-name')}.select()`);
+    await typeText('Papers');
+    await send('Network.setBlockedURLs', { urls: ['*/api/v1/layout/resolve*'] });
+    await clickOn('[data-ui="profile-tab-save"]');
+    const saidSo = await until(`!${ui('profile-tab-dialog')} && document.body.textContent.includes(${JSON.stringify(words['web.lists.tab.updated'])})`, 6000);
+    await send('Network.setBlockedURLs', { urls: [] });
+    const nowNamed = (await api('GET', `/layout/resolve?platform=web&path=${encodeURIComponent(`/people/${readerId}`)}`, undefined, reader.token)).profile_tabs;
+    check(s, 'a tab saved while the page can’t be read again is saved, and says so, not that it failed', saidSo && JSON.stringify(nowNamed).includes('"Papers"'), { saidSo, nowNamed });
+    await ownTabMenu('remove');
     await until(ui('profile-tab-remove'), 6000);
     await clickOn('[data-ui="profile-tab-remove"]');
     const landedOn = await until(`location.pathname === '/people/${readerId}' && !${ui('profile-tab-gone')}?.offsetParent`, 6000);
@@ -473,7 +489,7 @@ export async function profileChecks(t) {
     await until(`${ui('profile-friend')}?.dataset.standing === 'friends'`, 6000);
     await idle();
     await sleep(100);
-    check(s, 'compact on a phone, the menu offers Decline and Message too; Accept there leaves focus on the menu', inMenu.includes('decline') && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger' && (await relation()).friends, { inMenu, focus: await focused() });
+    check(s, 'compact on a phone, the menu offers Decline and Message too; Accept there leaves focus on the menu', inMenu.includes('decline') && inMenu.some((v) => v?.startsWith('/messages/new?to=')) && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger' && (await relation()).friends, { inMenu, focus: await focused() });
     await api('DELETE', `/profiles/${readerId}/friend`, undefined, author.token);
     await viewport(390, 800);
     await shot('profile-own-390');

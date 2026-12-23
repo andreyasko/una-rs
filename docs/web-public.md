@@ -209,7 +209,7 @@ transaction of the change, on every path that makes one:
   hidden, held or made private (its row or its document): the page a comment
   is on is its target's, and no page carries a comment's own tag;
 - `content:<event>` for an answer to an event given, changed or taken back
-  (`20261225000130_events_attendees_web.sql`): its page names who is going and
+  (`20261224000130_events_attendees_web.sql`): its page names who is going and
   who may, and only the first are counted on its card;
 - `profile:<id>` when a profile's name, handle, words, pictures, status,
   privacy or kind changes, a group's privacy, or a profile field's value or

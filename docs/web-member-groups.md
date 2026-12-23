@@ -121,6 +121,8 @@ Since 24 December 2026 the header is the page's own
 ([web-controls.md](web-controls.md), "A context's header"), as a person's and
 an event's, and its admins may add tabs to it (docs/list-navigation.md, "Tabs
 on a profile's page"); Settings has the group's picture and cover.
+Scrolled, the header is compact: an invited person has Accept in its line
+and Decline in its menu, and on a phone Group chat is in the menu too.
 
 **The header no longer shows the description**, on any section: it is on
 About, whole, and a block can show it where a site wants it (there is no

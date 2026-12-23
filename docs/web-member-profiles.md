@@ -113,7 +113,8 @@ counts beside Followers, Following and Friends.
 Since 24 December 2026 they are the page's header's tabs
 ([web-controls.md](web-controls.md), "A context's header"), and the profile's
 owner may add tabs of their own after them (docs/list-navigation.md, "Tabs on
-a profile's page").
+a profile's page"). Scrolled, the header is compact: on a phone its More menu then
+also has Message, the friend actions and, on one's own, Edit profile.
 
 **Editing: in place** (built). Edit profile opens, under the header, the
 profile's form (`GET /forms/identity.profile?id=…`: one request with the
@@ -123,6 +124,7 @@ back with what changed and focus on Edit profile; una-rs's refusals are at
 their fields (focus on the first), the rest above the buttons. The picture
 and the cover apply at once, as NEO does (an upload is made the profile's
 as soon as it is in, or taken off with Remove), so Cancel then reads Done.
+A tab followed meanwhile closes the form.
 
 | | For | Against |
 |---|---|---|

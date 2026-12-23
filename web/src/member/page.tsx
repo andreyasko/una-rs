@@ -73,7 +73,7 @@ import { restore } from './scroll';
 import { hasNew, watchSeen } from './seen';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { PageHeader } from './page-header';
-import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
+import { hostedList, withCategory, type ViewsBlock } from '../lists/views';
 
 /** A block as its views read it (lists/views.tsx). */
 const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data });
@@ -749,7 +749,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     });
     // The page's list the header is about: its Display menu (lists/views.tsx) and its Search are there.
     // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
-    const hostedBlock = blocksOf(props.page, false).find((b) => b.searchable || hasViews(asViews(b)));
+    const hostedBlock = hostedList(blocksOf(props.page, false), props.page.header?.search_scope);
     const viewsList = () => (hostedBlock ? asViews(newest(hostedBlock)) : undefined);
     // A group's page: its sections are shown in its timeline's place, under the header, which stays.
     const groupBlock = blocksOf(props.page, false).find((b) => b.kind === 'groups.view' && !b.error && b.data != null);
@@ -791,7 +791,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     // The main column's last block that shows: a list there reads on as it is scrolled; one with blocks under it keeps its button.
     const lastMain = () => blocksOf(props.page, false).filter((b) => !b.error && b.data != null).at(-1);
     const blockView = (b: Block, main: boolean) => (
-        <BlockView block={b} newest={() => newest(b)} main={main} endless={main && b === lastMain()} hasSide={hasSide} hosted={!!header() && b === hostedBlock} at={location} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
+        <BlockView block={b} newest={() => newest(b)} main={main} endless={main && b === lastMain()} hosted={!!header() && b === hostedBlock} at={location} browsing={browsing} heading={hasForm ? named() : undefined} item={id} shown={b === about?.block ? shown() : null} about={shown()} live={live} me={props.me} refresh={props.refresh} />
     );
     const render = (b: Block, main: boolean) => {
         if (main && groupBlock) {
@@ -903,7 +903,6 @@ function BlockView(props: {
     main: boolean;
     /** The main column's last block (lists read on as they are scrolled). */
     endless?: boolean;
-    hasSide: boolean;
     /** The block is the list whose views the page's header shows. */
     hosted?: boolean;
     /** Where the page is shown (`View`). */
@@ -922,7 +921,6 @@ function BlockView(props: {
     const b = props.block;
     if (b.error || b.data == null) return null;
     const title = words(b);
-    const full = !props.hasSide;
     const compact = !props.main;
     const Stage3 = BLOCKS[b.kind];
     /** The block as the layout's components take it, by its newest answer. */
@@ -940,7 +938,6 @@ function BlockView(props: {
             preset: now.preset ?? b.preset,
             views: now.section_views ?? b.section_views,
             hosted: props.hosted,
-            full,
             compact,
             endless: props.endless,
         };

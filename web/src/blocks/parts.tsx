@@ -9,7 +9,7 @@ import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
-import { has, t } from '../app/i18n';
+import { t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
 
 export type BlockDesign = Schemas['BlockDesign'];
@@ -35,7 +35,6 @@ export type Block = {
     /** The page's header shows the list's views, so the list draws no bar of its own. */
     hosted?: boolean;
     compact?: boolean;
-    full?: boolean;
     /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
     endless?: boolean;
 };
@@ -135,7 +134,6 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
             data-kind={props.block.kind}
             data-surface={isCanvas() ? 'canvas' : undefined}
             data-padding={padding()}
-            data-full={props.block.full ? 'true' : undefined}
             data-compact={props.block.compact ? 'true' : undefined}
         >
             <Show

@@ -7,7 +7,7 @@
 {%- set is_canvas = ((surface == "canvas" and not block.compact) or (d and ((d.frame and d.frame.bg == false) or (d.bg_hidden_on and "desktop" in d.bg_hidden_on)))) and not (d and d.frame and d.frame.bg == true) -%}
 {%- set padding = "off" if d and ((d.frame and d.frame.padding == false) or (d.padding_hidden_on and "desktop" in d.padding_hidden_on)) else ("on" if d and d.frame else "") -%}
 {%- set hide_title = (d and d.frame and d.frame.title == false) or (d and d.title_hidden_on and "desktop" in d.title_hidden_on) -%}
-<section class="block block-{{ renderer }}" data-kind="{{ block.kind }}"{% if is_canvas %} data-surface="canvas"{% endif %}{% if padding %} data-padding="{{ padding }}"{% endif %}{% if block.full %} data-full="true"{% endif %}{% if block.compact %} data-compact="true"{% endif %}>
+<section class="block block-{{ renderer }}" data-kind="{{ block.kind }}"{% if is_canvas %} data-surface="canvas"{% endif %}{% if padding %} data-padding="{{ padding }}"{% endif %}{% if block.compact %} data-compact="true"{% endif %}>
 {%- if block.title and not hide_title -%}
 {%- if d and d.more_path -%}
 <div class="block-head">{% if block.heading %}<h1 class="block-title">{{ block.title }}</h1>{% else %}<h2 class="block-title">{{ block.title }}</h2>{% endif %}<a class="block-more" href="{{ d.more_path }}">{{ t("web.block.see_all") }}</a></div>

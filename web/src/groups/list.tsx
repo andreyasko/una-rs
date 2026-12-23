@@ -9,7 +9,7 @@
  * `group_row` menu Studio composes: Join, Ask to join, a request to
  * withdraw, an invitation to accept; rows/actions.tsx).
  */
-import { createMemo, createSignal, For, merge, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, merge, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
@@ -29,12 +29,25 @@ import './groups.css';
 
 export function GroupBrowser(props: BlockProps): JSX.Element {
     const query = createMemo(() => new URLSearchParams(props.search ?? ''));
-    const mineShown = () => query().get('show') === 'mine';
+    /** Whether Yours is shown: leaving it for another page of the section, until that page's own list is there. */
+    const shown = createMemo<{ mine: boolean; path?: string; data: unknown }>((was) => {
+        const now = { mine: query().get('show') === 'mine', path: props.basePath, data: props.block.data };
+        return was?.mine && !now.mine && was.path !== now.path && was.data === now.data ? was : now;
+    });
+    const mineShown = () => shown().mine;
     const words = () => (searchable(query().get('q') ?? '') ? clean(query().get('q')!) : '');
     const [mine, setMine] = createSignal<Group[] | null>(null);
     const [failed, setFailed] = createSignal<unknown>(null);
     const standing = createMemo(() => new Map((mine() ?? []).map((g) => [g.id, g])));
-    void api.mine().then(setMine, setFailed);
+    const ask = () => {
+        setFailed(null);
+        void api.mine().then(setMine, setFailed);
+    };
+    ask();
+    // Asked again where it is what is shown, if the first time failed.
+    createEffect(mineShown, (now) => {
+        if (now && untrack(failed)) ask();
+    });
 
     /** The viewer's own groups as a list's block, whole: as many as `/me/groups` answers. */
     const yours = createMemo(() => ({
@@ -75,16 +88,15 @@ export function GroupBrowser(props: BlockProps): JSX.Element {
             <p class="visually-hidden" role="status" aria-live="polite" data-ui="group-list-status">
                 {mineShown() && words() && mine() ? (count() ? t('web.lists.search.found', { count: count() }) : t('web.search.none_here', { query: words() })) : ''}
             </p>
-            <Show when={failed()}>
+            <Show when={mineShown() && failed()}>
                 <p class="form-error" role="alert" data-ui="group-list-error">
                     {problemText(failed())}
                 </p>
             </Show>
             <Show when={count()}>
                 <ul class="profile-grid group-cards" data-ui="group-list" data-show={mineShown() ? 'mine' : 'all'} data-view={props.block.design?.view ?? undefined} aria-busy={busy() ? 'true' : undefined}>
-                    <For each={items()} keyed={(g) => g.id}>
-                        {(g) => <GroupCard group={standing().get(g().id) ?? g()} row={g()} onSettled={(action, after, answer) => settled(g(), action, after, answer)} />}
-                    </For>
+                    {/* By row, not by id: a newer answer's row is a new card, whose actions are its own (rows/actions.tsx). */}
+                    <For each={items()}>{(g) => <GroupCard group={standing().get(g.id) ?? g} row={g} onSettled={(action, after, answer) => settled(g, action, after, answer)} />}</For>
                 </ul>
             </Show>
             <More />

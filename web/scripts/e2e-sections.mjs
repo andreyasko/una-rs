@@ -55,6 +55,23 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
         check(S, `${path}: nothing of the header moves from tab to tab, and each tab shows its own list`, tabs.length > 1 && !moved.length && !stale.length, { tabs, moved, stale });
     }
 
+    // From Yours to Featured, All is never what Featured shows, however long its list takes.
+    await go('/groups?show=mine');
+    await until(`document.querySelector('[data-ui="group-list"][data-show="mine"], [data-ui="list-empty"]')`, 8000);
+    await js(`(() => {
+        const was = window.fetch;
+        window.__seen = new Set();
+        window.fetch = async (...a) => { if (decodeURIComponent(String(a[0]?.url ?? a[0])).includes('/groups/featured')) await new Promise((r) => setTimeout(r, 700)); return was(...a); };
+        const look = () => { window.__seen.add([location.pathname, document.querySelector('[data-ui="group-list"]')?.dataset.show ?? 'none', document.querySelectorAll('[data-ui="group-card"]').length].join()); window.__look = requestAnimationFrame(look); };
+        look();
+        document.querySelector('[data-ui="page-tab"][href="/groups/featured"]').click();
+    })()`);
+    await settled('/groups/featured');
+    await sleep(1200);
+    const steps = await js(`(cancelAnimationFrame(window.__look), [...window.__seen])`);
+    const allCount = (await api('GET', '/groups?limit=100', undefined, admin.token)).items.length;
+    check(S, 'from Yours to Featured, all the groups are never shown in between', !steps.some((x) => x.includes(',all,') && Number(x.split(',')[2]) === Math.min(allCount, 20)), { steps, allCount });
+
     // Search narrows the list in place where it was a box of the list's own, or a link.
     for (const path of ['/groups', '/people', '/events']) {
         await go(path);
@@ -99,6 +116,14 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
         if (moved.length || !html.title.length) guest[path] = Object.fromEntries(moved.map((k) => [k, { html: html[k], app: app[k] }]));
     }
     await send('Network.setBlockedURLs', { urls: [] });
+    const places = {};
+    for (const path of SECTIONS) {
+        await go(path);
+        places[path] = await until(`document.querySelector('[data-ui="page-header-search"]')?.tagName === 'BUTTON'`, 3000);
+    }
+    check(S, 'a guest searches every section in place too', SECTIONS.every((p) => places[p]), places);
+    await go('/people?q=zzqx');
+    check(S, 'a guest’s search that finds no one says so, with a way to clear it', !!(await until(`document.querySelector('[data-ui="list-empty"][data-searched] [data-ui="list-empty-clear"]')`, 6000)));
     await send('Network.clearBrowserCookies');
     await send('Network.setCookies', { cookies: jar });
     check(S, 'a guest’s page is drawn with its header, tabs and cards where the app puts them', !Object.keys(guest).length, guest);

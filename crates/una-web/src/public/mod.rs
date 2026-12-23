@@ -462,17 +462,25 @@ fn has_views(block: &Value) -> bool {
         && block["address"].as_array().is_some_and(|a| !a.is_empty())
 }
 
-/// The list the page's header is about, its Search and its Display menu:
-/// the main column's first that has either, on a page with a header. As the
-/// app picks it (web/src/pages/resolved.tsx).
+/// The list the page's header is about, of its main column's: the one its
+/// Search narrows (the header's own kind), else the first with a Display
+/// menu. As the app picks it (`hostedList` in web/src/lists/views.tsx).
 fn hosted_list(resolved: &Value) -> Option<&Value> {
-    resolved.get("header").filter(|h| h.is_object())?;
-    resolved["cells"]
+    let header = resolved.get("header").filter(|h| h.is_object())?;
+    let sought = header["search_scope"].as_str().map(|scope| match scope {
+        "people" => "identity.people".to_owned(),
+        kind => format!("{kind}.list"),
+    });
+    let lists: Vec<_> = resolved["cells"]
         .as_array()?
         .iter()
         .filter(|cell| !matches!(cell["name"].as_str(), Some("side" | "left" | "right")))
         .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
-        .find(|block| block["searchable"] == true || has_views(block))
+        .collect();
+    let searched =
+        |block: &Value| block["searchable"] == true && block["kind"].as_str() == sought.as_deref();
+    let first = |wanted: &dyn Fn(&Value) -> bool| lists.iter().copied().find(|b| wanted(b));
+    first(&searched).or_else(|| first(&has_views))
 }
 
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
@@ -1139,18 +1147,26 @@ mod tests {
     /// The header for guests is the app's: an icon on a tab and a button that have one, in the app's drawing; the tab
     /// the page is, not one that filters it; the buttons the app keeps out of its More menu; a page of a section named
     /// under it.
-    /// A list that is searched but has no Display takes the header's place
-    /// before one that has, so the header has none in either.
     #[test]
-    fn the_header_is_about_the_first_list_searched_or_with_views() {
-        let page = |blocks: Value| json!({ "header": {}, "cells": [{ "name": "main", "blocks": blocks }] });
-        let events = json!({ "kind": "events.list", "searchable": true, "address": ["q"] });
-        let posts = json!({ "kind": "posts.list", "address": ["sort"] });
-        let both = page(json!([{ "kind": "layout.text" }, events, posts]));
-        let hosted = hosted_list(&both).unwrap();
-        assert_eq!(hosted["kind"], "events.list");
-        assert!(!has_views(hosted));
-        assert!(hosted_list(&page(json!([posts]))).is_some_and(has_views));
+    fn the_header_is_about_the_list_it_searches_else_the_first_with_views() {
+        let people = json!({ "kind": "identity.people", "searchable": true, "address": ["q"] });
+        let posts = json!({ "kind": "posts.list", "searchable": true, "address": ["sort"] });
+        let page = |scope: Option<&str>| {
+            json!({ "header": { "search_scope": scope },
+                "cells": [{ "name": "main", "blocks": [people, { "kind": "layout.text" }, posts] }] })
+        };
+        for (scope, kind) in [
+            (Some("people"), "identity.people"),
+            (Some("posts"), "posts.list"),
+            (Some("events"), "posts.list"),
+            (None, "posts.list"),
+        ] {
+            assert_eq!(
+                hosted_list(&page(scope)).unwrap()["kind"],
+                kind,
+                "{scope:?}"
+            );
+        }
     }
 
     #[test]

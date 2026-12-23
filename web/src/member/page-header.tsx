@@ -22,7 +22,7 @@ import { Crumbs, UpBar, type Crumb } from './crumbs';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import { ListSearch } from '../lists/search';
-import { AddViewTab, hasViews, menusWhen, PersonalTabs, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
+import { AddViewTab, hasViews, menusWhen, PersonalTabs, searchedBy, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
@@ -143,7 +143,7 @@ export function PageHeader(props: {
         { search: () => location.search, submenu: () => props.submenu, refresh: (then?: () => void) => (props.refresh ? props.refresh(then) : then?.()) },
     );
     /** Whether Search narrows the page's own list (lists/search.tsx), which the address may search; elsewhere it is a link to the search page. */
-    const inPlace = () => !!props.list?.searchable;
+    const inPlace = () => searchedBy(props.list, head().search_scope);
     const words = () => (inPlace() ? (new URLSearchParams(location.search).get('q') ?? '') : '');
     /** Whether the reader opened the field; with words in the address it is open anyway. */
     const [opened, setOpened] = createSignal(false);

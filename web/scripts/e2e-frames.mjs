@@ -123,7 +123,6 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         const more = await measure();
         const [cards, side] = [more.blocks.slice(0, 4), more.blocks.slice(4)];
         check(S, 'cards on a card are inset from its edges, with or without padding, and at the column’s edges with no card', cards.length === 4 && cards.every((c) => (c.card ? c.row[0] >= 12 && c.row[1] >= 12 : Math.abs(c.row[0]) <= 2)), cards);
-        // People draws a frame of its own in the app (profiles/people.tsx).
         await until(`document.querySelectorAll('[data-kind="identity.people"]').length === 2`, 8000);
         const people = await js(`[...document.querySelectorAll('[data-kind="identity.people"]')].map((b) => getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)')`);
         check(S, 'a side column’s list is a card, or none as its frame says, and so are its people', side.length === 2 && side[0].card && !side[1].card && people.length === 2 && people[0] && !people[1], { side, people });

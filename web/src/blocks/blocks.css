@@ -153,7 +153,7 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 /* An empty list says so (.block-empty, the frame's) and takes no room of its own. */
 ul.card-grid:empty { display: none; }
 @media (min-width: 1024px) {
-    .block[data-full='true'] ul.card-grid:not([data-view='row']) {
+    .layout-page[data-layout='single'] > .layout-main ul.card-grid:not([data-view='row']) {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }

@@ -11,7 +11,8 @@
     transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* Canonical MenuRow hover & active preservation (never flash gray on active+hover). */
-:is(.tabbar, .more-list:not([data-glider])) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); color: var(--fg); }
+:is(.tabbar, .more-list) .nav-item:hover:not([aria-current='page']) { color: var(--fg); }
+:is(.tabbar, :where(:root:not([data-glide])) .more-list) .nav-item:hover:not([aria-current='page']) { background: var(--row-hover); }
 .more-list .nav-item[aria-current='page'],
 .more-list .nav-item[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); }
 .nav-icon { position: relative; display: inline-grid; place-items: center; flex: none; }

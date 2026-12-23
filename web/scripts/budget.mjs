@@ -91,7 +91,7 @@ function closure(keys) {
 }
 
 /** What the takeover awaits besides the entry: main.tsx and i18n.ts load them before the app renders. */
-const TAKEOVER = ['src/pages/resolved.tsx', 'src/app/message.ts'];
+const TAKEOVER = ['src/pages/resolved.tsx', 'src/app/message.ts', 'src/app/glider.ts'];
 for (const key of [...TAKEOVER, ...AT_BOOT]) {
     if (!manifest[key]) {
         console.error(`The manifest has no ${key}: the takeover can't be measured (scripts/budget.mjs, TAKEOVER).`);

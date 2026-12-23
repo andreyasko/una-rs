@@ -7,7 +7,7 @@
  * has the same band with its way back in it (`up`, blocks/parts.tsx's
  * UpBar): Back and the places it is in, where a list has its title.
  */
-import { createMemo, createSignal, flush, For, onCleanup, Show } from 'solid-js';
+import { createMemo, createSignal, flush, For, merge, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -369,9 +369,12 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                             {(item: () => MenuItem) => {
                                 const href = () => hrefOf(item()) ?? '/';
                                 const ext = () => isExternal(item());
-                                const tab = (p: JSX.HTMLAttributes<HTMLAnchorElement> = {}) => (
+                                // Drawn once: its menu, when it comes, gives the same link what it needs, so a tab under the
+                                // pointer, or with focus, isn't replaced.
+                                const [area, setArea] = createSignal<JSX.HTMLAttributes<HTMLAnchorElement>>({}, { ownedWrite: true });
+                                const tab = (
                                     <a
-                                        {...p}
+                                        {...(merge(area) as JSX.HTMLAttributes<HTMLAnchorElement>)}
                                         href={views.isTab(href()) ? views.keep(href()) : href()}
                                         class="u-tab"
                                         aria-current={current() === href() ? 'page' : undefined}
@@ -385,10 +388,10 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                 );
                                 // An admin's tab of the list has a menu that changes it for everyone, once its code is in.
                                 return (
-                                    <Show when={views.admin() && views.isTab(href()) ? menus() : null} fallback={tab()}>
+                                    <Show when={views.admin() && views.isTab(href()) ? menus() : null} fallback={tab}>
                                         {(m) => {
                                             const Tab = m().SectionTab;
-                                            return <Tab views={views} path={href()} name={labelOf(item())} first={tabs()[0]?.id === item().id} render={tab} />;
+                                            return <Tab views={views} path={href()} name={labelOf(item())} first={tabs()[0]?.id === item().id} render={(p) => (setArea(() => p), tab)} />;
                                         }}
                                     </Show>
                                 );

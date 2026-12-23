@@ -16,7 +16,10 @@ import { Frame, type BlockProps } from './parts';
 type Category = Schemas['ListedPostCategory'] & Partial<Schemas['ListedDiscussionCategory']>;
 
 export function Categories(props: BlockProps): JSX.Element {
-    const categories = createMemo<Category[]>(() => (Array.isArray(props.block.data) ? (props.block.data as Category[]) : []));
+    // The same categories in a page read again (another one chosen) draw nothing anew.
+    const categories = createMemo<Category[]>(() => (Array.isArray(props.block.data) ? (props.block.data as Category[]) : []), {
+        equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
     const hasIcons = () => categories().some((c) => !!c.icon);
     // The page the links filter (the server's `target`): this one when it shows the list, else the list's own.
     // The module whose list they filter (`posts` for `posts.categories`), whose words name "all of them".

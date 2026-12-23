@@ -89,8 +89,9 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 /* Discussions categories block: vertical MenuRow sidebar on desktop (concentric 8px/6px inset + 32px/28px icon chips), horizontal filter chips on mobile and guest single-column pages. */
 .categories-icon { flex: none; }
 .categories-item[data-child='true'] { padding-inline-start: var(--space-6); }
-/* Choosing a category crossfades the rows' fills in place, as the sidebar and a section's tabs do: no pill slides to
-   the chosen row and none follows the pointer (`data-vt-indicator="none"`, /ui/tabs's lab, "Crossfade, no slide"). */
+/* Choosing a category crossfades the rows' fills in place, as the sidebar and a section's tabs do, with no pill sliding
+   to the chosen row (`data-vt-indicator="none"`, /ui/tabs's lab, "Crossfade, no slide"); the pointer's highlight does
+   slide (app/glider.ts). */
 @media (prefers-reduced-motion: no-preference) {
     :root:not([data-motion='reduce']) .categories-nav .categories-item { transition: color 200ms ease, background 200ms ease; }
 }
@@ -108,8 +109,9 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
     }
     .categories-nav .u-menu-row.categories-item .u-menu-row-chip > svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
     .categories-nav .u-menu-row.categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
-    .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); color: var(--fg); }
-    .categories-nav .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); color: var(--fg); }
+    .categories-nav { --glider-fill: var(--chip-rest); --glider-press: var(--chip-hover); }
+    :where(:root:not([data-glide])) .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); }
+    .categories-nav:not([data-glider='on']) .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); }
     .categories-nav .u-menu-row.categories-item[aria-current='page'],
     .categories-nav .u-menu-row.categories-item[aria-current='page']:is(:hover, :active) {
         background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent);
@@ -129,8 +131,9 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 }
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item .u-menu-row-chip > svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[data-child='true'] { padding-inline-start: var(--control-pad-sm); }
-.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); color: var(--fg); }
-.layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); color: var(--fg); }
+.layout-page[data-layout='single'] .categories-nav { --glider-fill: var(--chip-rest); --glider-press: var(--chip-hover); }
+:where(:root:not([data-glide])) .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:not([aria-current='page']):hover { background: var(--chip-hover); }
+.layout-page[data-layout='single'] .categories-nav:not([data-glider='on']) .u-menu-row.categories-item:not([aria-current='page']):active { background: var(--chip-press); }
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[aria-current='page'],
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item[aria-current='page']:is(:hover, :active) {
     background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent);
@@ -238,7 +241,10 @@ ul.card-grid:empty { display: none; }
 @media (pointer: fine) {
     :root[data-density='compact'] .discussion-row { padding-block: var(--space-2); }
 }
-.discussion-row:hover { background: var(--row-hover); }
+/* As a menu's row (ui/controls.css, .u-menu-row): hovered only where the pointer can hover, and pressed where the press
+ * opens the row, not on its votes or its author. */
+@media (hover: hover) { .discussion-row:hover { background: var(--row-hover); } }
+.discussion-row:has(.discussion-row-title a:active) { background: var(--row-press); }
 .discussion-row-main { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 auto; min-inline-size: 0; }
 .discussion-row-avatar { flex: none; display: inline-flex; }
 .discussion-row-avatar :is(img.avatar, .avatar-monogram) { inline-size: var(--avatar-md); block-size: var(--avatar-md); font-size: var(--text-m); }

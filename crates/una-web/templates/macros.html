@@ -112,7 +112,7 @@
 
 {#- Display of a list's views (web/src/lists/views.tsx): an icon button, live once the app takes the page over. -#}
 {% macro view_tools() -%}
-<div class="list-views-tools" data-ui="list-views-tools"><button type="button" class="button small bordered icon list-views-menu" aria-label="{{ t("web.lists.display") }}" title="{{ t("web.lists.display") }}" data-ui="list-display-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button></div>
+<div class="list-views-tools" data-ui="list-views-tools"><button type="button" class="button small icon list-views-menu" aria-label="{{ t("web.lists.display") }}" title="{{ t("web.lists.display") }}" data-ui="list-display-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button></div>
 {%- endmacro %}
 {#- A list's own views bar (web/src/lists/bar.tsx), where the page's header doesn't show it. A block has an `address`
     only on a page whose address changes its list; the kinds with views are web/src/lists/views.tsx's FACETS. -#}

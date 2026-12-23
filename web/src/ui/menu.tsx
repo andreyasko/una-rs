@@ -15,7 +15,7 @@
  * caller keeps it the page's (`native={false}`: the account menu, whose
  * counts and profile choice read better drawn by the page).
  */
-import { createSignal, For, merge, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { createSignal, For, merge, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
     createMenuController,
@@ -34,7 +34,6 @@ import {
     MenuSubTrigger,
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
-import { attachGlider } from '../app/glider';
 import { navigate } from '../app/router';
 import './ui.css';
 
@@ -215,8 +214,6 @@ function NativeMenu(props: MenuProps & { open: NonNullable<typeof nativeMenus.op
 function PageMenu(props: MenuProps): JSX.Element {
     const controller = createMenuController();
     const close = () => void controller.close();
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     onSettled(() => {
         if (props.openOnMount) void controller.open({ focus: props.openOnMount });
     });
@@ -231,10 +228,6 @@ function PageMenu(props: MenuProps): JSX.Element {
                 sideOffset={6}
                 side={props.side ?? 'bottom'}
                 align={props.align ?? 'end'}
-                ref={(el: HTMLElement) => {
-                    detach?.();
-                    detach = attachGlider(el, '.ui-menu-item');
-                }}
             >
                 <Show when={props.header}>{(h) => h()(close)}</Show>
                 <Entries entries={props.entries} close={close} onChoice={props.onChoice} onCheck={props.onCheck} />
@@ -427,8 +420,6 @@ export function ContextMenu<P>(props: {
     pendingLabel: string;
 }): JSX.Element {
     const close = () => void props.menu.close();
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     return (
         <Root
             controller={props.menu}
@@ -441,10 +432,6 @@ export function ContextMenu<P>(props: {
             <MenuContent<P>
                 class="ui-popup ui-menu"
                 data-ui="context-menu"
-                ref={(el: HTMLElement) => {
-                    detach?.();
-                    detach = attachGlider(el, '.ui-menu-item');
-                }}
             >
                 {(state) => <Show when={state.payload}>{(p) => <Entries entries={props.entries(p())} close={close} />}</Show>}
             </MenuContent>

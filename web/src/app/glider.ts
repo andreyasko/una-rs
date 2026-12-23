@@ -1,99 +1,160 @@
 /**
- * Synchronized 150ms hover / keyboard highlight glider behind vertical MenuRow lists.
- * Positions the glider plate exclusively via CSS custom properties (--glider-y,
- * --glider-h, --glider-o) on the host container so CSP never sees inline styles.
+ * The hover highlight every menu and tab bar shares, as UNA's and NEO's: one fill for a whole list, which fades in on
+ * the first row the pointer (or the keyboard) reaches and slides from there to the next, so rows never fade their own
+ * fills in and out as the pointer crosses them. What is chosen is another matter: its fill crossfades on a press
+ * (docs/web-controls.md, "One highlight follows the pointer").
+ *
+ * One set of listeners on the document serves every list (`HOSTS`), now and later: a list drawn anew, or one whose rows
+ * are, keeps its highlight where the pointer is, at once and with no fade, as the app does when it takes over the
+ * server's page. The fill is the list's `::before` (ui/controls.css), placed by custom properties, so no node is added to
+ * what the app draws and the CSP sees no inline style. Until this runs, and where nothing can hover, rows light
+ * themselves (`:root:not([data-glide])`).
  */
-export function attachGlider(host: HTMLElement, rowSelector = '.u-menu-row, .ui-menu-item, .nav-item, .settings-link'): () => void {
-    let plate = host.querySelector<HTMLElement>(':scope > .u-menu-glider');
-    if (!plate) {
-        plate = document.createElement('div');
-        plate.className = 'u-menu-glider';
-        plate.setAttribute('aria-hidden', 'true');
-        host.prepend(plate);
+const HOSTS = '.u-tabs, .u-menu, .more-list, .ui-menu, .settings-list, .switcher-body, .settings-nav';
+const ROWS = '.u-tab, .u-menu-row, .ui-menu-item, .nav-item, .settings-link, .switcher-home, .switcher-item, .settings-groups a';
+/** Rows with a fill of their own, or none to give: the highlight leaves them. */
+const APART = "[aria-current='page'], [aria-selected='true'], [data-selected], [data-current], [data-no-glider], [disabled], [aria-disabled='true']";
+/** How long a list drawn under the pointer stays without transitions: until the browser says what is hovered. */
+const STILL_MS = 300;
+
+let host: HTMLElement | null = null;
+let row: HTMLElement | null = null;
+/** The size `host` had when its highlight was placed. */
+let size = '';
+/** Where the pointer is; null when it isn't over the page, or is a finger. */
+let at: [number, number] | null = null;
+/** The keyboard lit it, not the pointer. */
+let keys = false;
+/** The row under the pointer went away, and nothing has come in its place yet. */
+let lost = false;
+
+const rowOf = (el: EventTarget | null): HTMLElement | null => {
+    const r = el instanceof Element ? el.closest<HTMLElement>(ROWS) : null;
+    return r?.closest(HOSTS) ? r : null;
+};
+const sizeOf = (h: HTMLElement) => `${h.offsetWidth} ${h.offsetHeight}`;
+
+function hide() {
+    if (host) {
+        host.dataset.glider = '';
+        host.removeAttribute('data-snap');
     }
-    host.setAttribute('data-glider', '1');
+    host = row = null;
+    lost = false;
+}
 
-    const moveTo = (row: HTMLElement | null) => {
-        if (
-            !row ||
-            !host.contains(row) ||
-            row.matches("[aria-current='page'], [data-current], [data-no-glider], [disabled], [aria-disabled='true']")
-        ) {
-            host.style.setProperty('--glider-o', '0');
-            return;
+/**
+ * Lights `r`. `still` puts the highlight there with no fade and no slide: `all` for a row drawn where a lit one was,
+ * whose own colours don't fade in again either, `plate` for a list that changed size, whose rows move as they do.
+ */
+function light(r: HTMLElement, byKeys = false, still?: 'all' | 'plate') {
+    keys = byKeys;
+    if (r === row && !still) return;
+    const h = r.closest<HTMLElement>(HOSTS)!;
+    if (h !== host || r.matches(APART)) hide();
+    if (r.matches(APART)) return;
+    const lit = !!h.dataset.glider;
+    h.dataset.glider ??= '';
+    // Boxes are on screen, so scaled while a menu grows in or a tab is held down: back to the list's own pixels.
+    const list = h.getBoundingClientRect();
+    const box = r.getBoundingClientRect();
+    const look = getComputedStyle(r);
+    const drawn = list.width / h.offsetWidth;
+    const zoom = Math.abs(drawn - 1) > 0.005 ? drawn : 1;
+    const press = zoom * (Number.parseFloat(look.scale) || 1);
+    const w = box.width / press;
+    const t = box.height / press;
+    const put = (name: string, value: number) => h.style.setProperty(`--glider-${name}`, `${value}px`);
+    // The first row it lights fades in where it is, later ones slide to theirs; one still fading out slides on.
+    const first = !lit && getComputedStyle(h, '::before').opacity === '0';
+    if (still) h.dataset.snap = still;
+    else if (first) h.dataset.snap = '';
+    else h.removeAttribute('data-snap');
+    put('x', (box.left + box.width / 2 - list.left) / zoom - w / 2 - h.clientLeft + h.scrollLeft);
+    put('y', (box.top + box.height / 2 - list.top) / zoom - t / 2 - h.clientTop + h.scrollTop);
+    put('w', w);
+    put('h', t);
+    h.style.setProperty('--glider-r', look.borderRadius);
+    h.dataset.glider = r.hasAttribute('data-destructive') ? 'danger' : 'on';
+    if (still === 'all') setTimeout(() => h.dataset.snap === 'all' && h.removeAttribute('data-snap'), STILL_MS);
+    if (h !== host) {
+        resized.disconnect();
+        resized.observe(h);
+    }
+    host = h;
+    row = r;
+    size = sizeOf(h);
+    lost = false;
+}
+
+/** The row drawn where the pointer is, lit at once. */
+function renew() {
+    const r = at && rowOf(document.elementFromPoint(...at));
+    if (r) light(r, false, 'all');
+}
+
+// The list changed size under it (the sidebar folds, a header turns compact).
+const resized = new ResizeObserver(() => row?.isConnected && host && sizeOf(host) !== size && light(row, keys, 'plate'));
+
+/** Starts it, once. */
+export function glide() {
+    const root = document.documentElement;
+    if ('glide' in root.dataset || !matchMedia('(any-hover: hover)').matches) return;
+    const seen = (e: PointerEvent) => (at = e.pointerType === 'touch' ? null : [e.clientX, e.clientY]);
+
+    // A row the pointer rests on already: its own fill hands over in place.
+    const under = rowOf([...document.querySelectorAll(':hover')].pop() ?? null);
+    root.dataset.glide = '';
+    if (under) {
+        const b = under.getBoundingClientRect();
+        at = [b.left + b.width / 2, b.top + b.height / 2];
+        light(under, false, 'all');
+    }
+
+    const on = { capture: true, passive: true };
+    document.addEventListener('pointermove', seen, on);
+    document.addEventListener(
+        'pointerover',
+        (e) => {
+            if (!seen(e)) return;
+            lost = false;
+            const r = rowOf(e.target);
+            if (r) return light(r);
+            // Between two rows it stays on the last; over anything else to press, or outside the list, it goes.
+            const el = e.target instanceof Element ? e.target : null;
+            if (host && (el?.closest(HOSTS) !== host || el?.closest('a, button, input, [data-no-glider]'))) hide();
+        },
+        on,
+    );
+    document.addEventListener('pointerout', (e) => e.relatedTarget === null && row?.isConnected && ((at = null), hide()), on);
+    document.addEventListener(
+        'focusin',
+        (e) => {
+            const r = rowOf(e.target);
+            if (r && (r.matches(':focus-visible') || r.hasAttribute('data-highlighted'))) light(r, true);
+            else if (keys) hide();
+        },
+        on,
+    );
+    document.addEventListener('focusout', (e) => keys && e.relatedTarget === null && hide(), on);
+    document.addEventListener('keydown', (e) => e.key === 'Escape' && hide(), on);
+
+    new MutationObserver((records) => {
+        for (const { target, attributeName } of records) {
+            // A menu's own highlight, which its arrow keys move (UI SDK).
+            if (attributeName === 'data-highlighted' && target instanceof HTMLElement && target.dataset.highlighted !== undefined && rowOf(target) === target)
+                light(target, keys);
         }
-        if (row.hasAttribute('data-destructive')) plate!.setAttribute('data-tone', 'danger');
-        else plate!.removeAttribute('data-tone');
-        const hostRect = host.getBoundingClientRect();
-        const rowRect = row.getBoundingClientRect();
-        const left = rowRect.left - hostRect.left + host.scrollLeft - host.clientLeft;
-        const top = rowRect.top - hostRect.top + host.scrollTop - host.clientTop;
-        // A plate that has faded out appears where the row is and only fades in: gliding from where it was last
-        // (on the first hover, the host's corner at no size) flashes across the list. One still fading glides on.
-        const snap = getComputedStyle(plate!).opacity === '0';
-        if (snap) plate!.setAttribute('data-snap', '');
-        host.style.setProperty('--glider-x', `${left}px`);
-        host.style.setProperty('--glider-y', `${top}px`);
-        host.style.setProperty('--glider-w', `${rowRect.width}px`);
-        host.style.setProperty('--glider-h', `${rowRect.height}px`);
-        if (snap) {
-            void plate!.offsetWidth;
-            plate!.removeAttribute('data-snap');
-        }
-        host.style.setProperty('--glider-o', '1');
-    };
-
-    const hide = () => host.style.setProperty('--glider-o', '0');
-    const reset = () => {
-        host.style.setProperty('--glider-o', '0');
-        host.style.setProperty('--glider-w', '0px');
-        host.style.setProperty('--glider-h', '0px');
-    };
-
-    const rowFrom = (target: EventTarget | null) =>
-        target instanceof Element ? target.closest<HTMLElement>(rowSelector) : null;
-
-    const onPointerOver = (e: PointerEvent) => {
-        if (e.pointerType === 'touch') return;
-        moveTo(rowFrom(e.target));
-    };
-    const onFocusIn = (e: FocusEvent) => {
-        const row = rowFrom(e.target);
-        if (row && (row.matches(':focus-visible') || row.hasAttribute('data-highlighted'))) moveTo(row);
-        else if (!row) hide();
-    };
-    const onFocusOut = (e: FocusEvent) => {
-        const next = e.relatedTarget instanceof Node ? e.relatedTarget : null;
-        if (!next || !host.contains(next)) hide();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') hide();
-    };
-
-    const observer = new MutationObserver(() => {
-        const highlighted = host.querySelector<HTMLElement>('[data-highlighted]');
-        if (highlighted && highlighted.matches(rowSelector)) moveTo(highlighted);
+        if (row && !row.isConnected) {
+            const pointed = !keys;
+            hide();
+            lost = pointed;
+        } else if (row?.matches(APART)) hide();
+        if (lost) renew();
+    }).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['aria-current', 'aria-selected', 'data-selected', 'data-current', 'data-highlighted'],
     });
-    observer.observe(host, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
-
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reset) : null;
-    resize?.observe(host);
-
-    host.addEventListener('pointerover', onPointerOver);
-    host.addEventListener('pointerleave', hide);
-    host.addEventListener('focusin', onFocusIn);
-    host.addEventListener('focusout', onFocusOut);
-    host.addEventListener('keydown', onKeyDown);
-
-    return () => {
-        observer.disconnect();
-        resize?.disconnect();
-        host.removeEventListener('pointerover', onPointerOver);
-        host.removeEventListener('pointerleave', hide);
-        host.removeEventListener('focusin', onFocusIn);
-        host.removeEventListener('focusout', onFocusOut);
-        host.removeEventListener('keydown', onKeyDown);
-        host.removeAttribute('data-glider');
-        plate?.remove();
-    };
 }

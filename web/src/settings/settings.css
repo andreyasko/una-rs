@@ -22,8 +22,8 @@
     border: 0; border-radius: var(--radius-row); background: transparent; color: var(--text); font: inherit; font-size: var(--text-s); font-weight: 500; text-align: start; text-decoration: none; cursor: pointer;
     transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.settings-list:not([data-glider]) .settings-link:hover:not([aria-current='page']),
-.settings-switch-list:not([data-glider]) .settings-link:hover { background: var(--row-hover); color: var(--fg); }
+.settings-link:hover:not([aria-current='page']) { color: var(--fg); }
+:where(:root:not([data-glide])) .settings-link:hover:not([aria-current='page']) { background: var(--row-hover); }
 .settings-link[aria-current='page'],
 .settings-link[aria-current='page']:hover { background: var(--accent-soft); color: var(--accent-strong); font-weight: 500; }
 .settings-list[data-has-indicator] .settings-link[aria-current='page'],

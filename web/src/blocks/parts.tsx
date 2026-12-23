@@ -5,7 +5,7 @@
  * snapshot guardrail (scripts/test-blocks.mjs, docs/web-public.md) holds
  * each component and its template to one tree; change both together.
  */
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
@@ -120,8 +120,9 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
     };
     const hideTitle = () =>
         d()?.frame?.title === false || d()?.title_hidden_on?.includes('desktop') === true;
+    const heading = createMemo(() => !!props.block.heading);
     const titleEl = () =>
-        props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
+        heading() ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
 
     return (
         <section

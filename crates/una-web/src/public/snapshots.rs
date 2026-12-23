@@ -83,6 +83,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 heading: fixture.block.heading,
                 design: &fixture.block.design,
                 target: fixture.block.target.as_deref(),
+                page: "",
                 endpoint: fixture.block.endpoint.as_deref(),
                 address: &fixture.block.address,
                 compact: fixture.block.compact,

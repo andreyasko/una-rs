@@ -4310,6 +4310,41 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     assert_eq!(up[0]["path"], "/posts");
     assert_eq!(up[1]["path"], format!("/posts?category={guides}"));
     assert_eq!(up[1]["label"], "Guides");
+    // With the icon the list's page has; a post's category has none.
+    assert_eq!(up[0]["icon"], "file-text");
+    assert_eq!(up[1]["icon"], Value::Null);
+    // A discussion's category has its own, or the folder its list draws.
+    for (slug, icon, shown) in [
+        ("news", json!("megaphone"), "megaphone"),
+        ("plain", Value::Null, "folder"),
+    ] {
+        let category = app
+            .post(
+                "/api/v1/admin/discussions/categories",
+                &boss.auth,
+                json!({ "slug": slug, "name": slug, "icon": icon }),
+            )
+            .await
+            .body;
+        let talk = app
+            .post(
+                "/api/v1/discussions",
+                &boss.auth,
+                json!({ "title": "Why", "body_html": "<p>x</p>", "audience": "public", "category_id": category["id"] }),
+            )
+            .await
+            .body;
+        let item = page(
+            resolve(
+                &app,
+                &Auth::None,
+                &format!("/discussions/{}", talk["id"].as_str().unwrap()),
+            )
+            .await,
+        );
+        assert_eq!(item["up"][0]["icon"], "messages-square", "{item}");
+        assert_eq!(item["up"][1]["icon"], shown, "{item}");
+    }
     // A list page has none.
     assert!(posts["up"].is_null());
 

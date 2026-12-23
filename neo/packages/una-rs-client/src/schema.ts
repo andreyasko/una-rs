@@ -9208,6 +9208,11 @@ export interface components {
             label: string;
             label_key: string | null;
             path: string | null;
+            /**
+             * @description The Lucide name of the place's icon, in an item's way back
+             *     (`ResolvedPage.up`): the one its page's header has, or its category's.
+             */
+            icon: string | null;
         };
         /**
          * @description Header and cover settings stored on a section (`page_sections.design`) or

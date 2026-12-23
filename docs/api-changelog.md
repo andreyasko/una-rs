@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `HeaderBreadcrumb.icon`, the Lucide name of a place's icon in
+  `ResolvedPage.up`: the one its page's header has, or its category's
+  (`folder` for a discussions category with none set). `null` for a group, a
+  post's category and in `ResolvedPageHeader.breadcrumbs`.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

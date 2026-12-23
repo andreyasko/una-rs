@@ -137,6 +137,9 @@ pub struct HeaderBreadcrumb {
     pub label: String,
     pub label_key: Option<String>,
     pub path: Option<String>,
+    /// The Lucide name of the place's icon, in an item's way back
+    /// (`ResolvedPage.up`): the one its page's header has, or its category's.
+    pub icon: Option<String>,
 }
 
 /// Resolved page header and cover for this viewer and platform: section
@@ -424,6 +427,7 @@ async fn item_up(
                 label: g.display_name,
                 label_key: None,
                 path: Some(format!("/groups/{}", g.id)),
+                icon: None,
             })
             .collect());
     }
@@ -431,6 +435,7 @@ async fn item_up(
         return Ok(Vec::new());
     };
     let section = home.section.as_deref().and_then(|s| cache.page_section(s));
+    let icon = page_icon(cache, &home, section.as_ref(), &[]);
     let (label, label_key) = match section {
         Some(s) if !s.title.is_empty() || s.title_key.is_some() => (s.title, s.title_key),
         _ => (home.title.clone(), home.title_key.clone()),
@@ -439,6 +444,7 @@ async fn item_up(
         label,
         label_key,
         path: Some(home.uri.clone()),
+        icon,
     }];
     // Its category, when the list has a facet that filters by it.
     let faceted = specs
@@ -454,6 +460,10 @@ async fn item_up(
             label: name.to_owned(),
             label_key: None,
             path: Some(format!("{}?category={id}", home.uri)),
+            // One with none set is the folder its list draws for it; a kind whose categories have no icons has none.
+            icon: data["category"]
+                .get("icon")
+                .map(|icon| icon.as_str().unwrap_or("folder").to_owned()),
         });
     }
     Ok(up)
@@ -1619,6 +1629,26 @@ fn main_menu_icon(cache: &LayoutCache, uri: &str, tabs: &[MenuItem]) -> Option<S
     })
 }
 
+/// The icon a page's header has: its own, its section's or its main menu item's, unless its header shows none.
+fn page_icon(
+    cache: &LayoutCache,
+    page: &PageRow,
+    sec: Option<&crate::cache::PageSectionRow>,
+    tabs: &[MenuItem],
+) -> Option<String> {
+    let shown = page.design.header.icon_show;
+    if !shown
+        .or_else(|| sec.and_then(|s| s.design.icon_show))
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    page.icon
+        .clone()
+        .or_else(|| sec.and_then(|s| s.icon.clone()))
+        .or_else(|| main_menu_icon(cache, &page.uri, tabs))
+}
+
 /// Effective header design after overlaying per-page fields on section defaults.
 fn merge_header_design(ph: &HeaderDesign, sh: Option<&HeaderDesign>) -> HeaderDesign {
     HeaderDesign {
@@ -1702,16 +1732,7 @@ fn resolve_header(
     {
         return (effective_submenu, None);
     }
-    let icon = merged
-        .icon_show
-        .unwrap_or(true)
-        .then(|| {
-            page.icon
-                .clone()
-                .or_else(|| sec.as_ref().and_then(|s| s.icon.clone()))
-                .or_else(|| main_menu_icon(cache, &page.uri, &tabs))
-        })
-        .flatten();
+    let icon = page_icon(cache, page, sec.as_ref(), &tabs);
     let (title, title_key, breadcrumbs) = header_title_and_crumbs(page, sec.as_ref(), ph, &tabs);
     let cover_image = page
         .cover_media_id
@@ -1767,11 +1788,13 @@ fn header_title_and_crumbs(
                 label: s.title.clone(),
                 label_key: s.title_key.clone(),
                 path: root_path,
+                icon: None,
             },
             HeaderBreadcrumb {
                 label: page.title.clone(),
                 label_key: page.title_key.clone(),
                 path: None,
+                icon: None,
             },
         ];
         return (page.title.clone(), page.title_key.clone(), crumbs);

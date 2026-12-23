@@ -12,6 +12,7 @@ import { profilePath } from '../app/embedded';
 import { backToApp } from '../app/back';
 import { has, t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
+import { Icon } from '../frame/icon';
 
 export type BlockDesign = Schemas['BlockDesign'];
 
@@ -287,8 +288,8 @@ export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element
  * An item's way back, in its page's header (member/page-header.tsx; docs/list-navigation.md, "An item's way back"),
  * the twin of crates/una-web/templates/up_bar.html: Back, and the places the item is in (`ResolvedPage.up`, nearest
  * last). Back goes back in history when the reader came from inside the app, so the list is as they left it; opened
- * from outside, it goes to the nearest place instead, as its link says. A phone shows the nearest place alone. A
- * place not named yet (the page is still asked for) is Back's alone.
+ * from outside, it goes to the nearest place instead, as its link says. Each place has its page's or its category's
+ * icon before its name. A phone shows the nearest place alone. A place not named yet (the page is still asked for) is Back's alone.
  */
 type Crumb = Schemas['HeaderBreadcrumb'];
 
@@ -314,7 +315,11 @@ export function UpBar(props: { up: Crumb[]; size?: 'mini' | 'small' }): JSX.Elem
                 <For each={named()}>
                     {(c) => (
                         <li class="up-crumb">
-                            <a class="page-head-crumb" href={c.path ?? '/'}>{labelOf(c)}</a>
+                            <a class="page-head-crumb" href={c.path ?? '/'}>
+                                {/* An icon this build doesn't have is a folder, as in the categories' list. */}
+                                <Show when={c.icon}>{(icon) => <Icon name={icon()} or="folder" />}</Show>
+                                <span>{labelOf(c)}</span>
+                            </a>
                         </li>
                     )}
                 </For>

@@ -31,6 +31,8 @@ const NAMES = [
     'check', 'circle-check', 'corner-down-right', 'hand', 'mail-check', 'pencil', 'user-check', 'user-round-check', 'user-round-plus',
     // An item's bar (social/actions.tsx): React, before the viewer has.
     'thumbs-up', 'face-slightly-smiling-plus',
+    // A discussion's category in its page's way back: the rest of what the categories' list draws (cards/glyphs.tsx).
+    'megaphone', 'palette', 'code-xml', 'smartphone', 'circle-question-mark', 'coffee', 'book-open',
 ];
 // Older names menus may still carry, as Lucide renamed them.
 const ALIASES = { home: 'house', gauge: 'circle-gauge', 'user-round': 'user', 'trash-2': 'trash' };

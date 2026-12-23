@@ -394,7 +394,7 @@ fn name_pattern(q: Option<&str>) -> Result<Option<String>> {
             "Search for 1 to 100 characters.",
         ));
     }
-    let escaped = una_core::escape_like(&q);
+    let escaped = una_core::escape_like(q);
     Ok(Some(format!("%{escaped}%")))
 }
 

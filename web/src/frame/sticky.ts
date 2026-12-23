@@ -28,7 +28,9 @@ export function stepShyBar(state: ShyState, nextY: number, minHideY: number, des
 export function observeStickyBar(bar: HTMLElement): () => void {
     const root = document.documentElement;
     const mq = window.matchMedia(DESKTOP_QUERY);
-    let height = Math.round(bar.getBoundingClientRect().height) || 64;
+    // The whole box: a ResizeObserver's contentRect leaves out the line under the bar.
+    const measured = () => Math.round(bar.getBoundingClientRect().height);
+    let height = measured() || 64;
     let state: ShyState = { hidden: false, lastY: Math.max(0, window.scrollY) };
     let raf = 0;
 
@@ -76,10 +78,9 @@ export function observeStickyBar(bar: HTMLElement): () => void {
 
     const ro =
         typeof ResizeObserver === 'function'
-            ? new ResizeObserver((entries) => {
-                  const rect = entries[0]?.contentRect;
-                  const next = rect ? Math.round(rect.height) : Math.round(bar.getBoundingClientRect().height);
-                  if (next > 0 && next !== height) applyBarHeight(next);
+            ? new ResizeObserver(() => {
+                  const next = measured();
+                  if (next !== height) applyBarHeight(next);
               })
             : null;
     ro?.observe(bar);

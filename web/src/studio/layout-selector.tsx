@@ -253,13 +253,7 @@ export function LayoutSelector(props: {
         }
     };
 
-    const widthHint = (w: PageWidth) => {
-        if (w === 'auto') return t('web.studio.pages.width.auto_hint');
-        if (w === 'narrow') return '768 px';
-        if (w === 'standard') return '1080 px';
-        if (w === 'wide') return '1280 px';
-        return '100%';
-    };
+    const widthHint = (w: PageWidth) => (w === 'auto' ? t('web.studio.pages.width.auto_hint') : WIDTH_PX[w]);
 
     return (
         <fieldset class="setting-group stack layout-selector" data-ui="layout-selector" data-inherited={inheriting() ? 'true' : undefined}>

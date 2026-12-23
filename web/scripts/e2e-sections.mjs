@@ -73,4 +73,33 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
     await sleep(250);
     const own = await js(`(() => { const h = document.querySelector('[data-ui="notifications"] .page-head'), tall = (e) => Math.round(e.getBoundingClientRect().height); return { title: h.querySelector('h1')?.textContent, row: tall(h.querySelector('.page-head-row')), read: tall(h.querySelector('[data-ui="notifications-read-all"]')) }; })()`);
     check(S, 'Notifications has the same header, its buttons as tall', own.title === words['page.notifications'] && own.row === Number(first.row.split(',')[3]) && own.read === own.row, { own, row: first.row });
+
+    // A guest's page is una-rs's HTML until the app takes it over: nothing of the header, the page or its cards moves then.
+    const jar = (await send('Network.getAllCookies')).result.cookies;
+    await send('Network.clearBrowserCookies');
+    const guest = {}, origin = await js('location.origin');
+    for (const path of SECTIONS) {
+        const at = async (scripts) => {
+            await send('Network.setBlockedURLs', { urls: scripts ? [] : ['*/assets/*.js'] });
+            if (scripts) await go(path);
+            else {
+                await js('window.__old = true');
+                await send('Page.navigate', { url: origin + path });
+                await until(`!window.__old && document.readyState === 'complete' && document.querySelector('.page-head')`, 10000);
+            }
+            await sleep(400);
+            return js(`(() => {
+                const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(); };
+                const of = (sel) => [...document.querySelectorAll(sel)].map(box);
+                return { page: of('.layout-page').map((b) => b.split(',').slice(0, 3).join()), title: of('.page-head-icon, .page-head-title'), actions: of('.page-head-actions > *'), tabs: of('.page-head-tabs .u-tab'), cards: of('.layout-main :is(.card-grid, .profile-grid) > *').slice(0, 5) };
+            })()`);
+        };
+        const [html, app] = [await at(false), await at(true)];
+        const moved = Object.keys(html).filter((k) => JSON.stringify(html[k]) !== JSON.stringify(app[k]));
+        if (moved.length || !html.title.length) guest[path] = Object.fromEntries(moved.map((k) => [k, { html: html[k], app: app[k] }]));
+    }
+    await send('Network.setBlockedURLs', { urls: [] });
+    await send('Network.clearBrowserCookies');
+    await send('Network.setCookies', { cookies: jar });
+    check(S, 'a guest’s page is drawn with its header, tabs and cards where the app puts them', !Object.keys(guest).length, guest);
 }

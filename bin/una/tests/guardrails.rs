@@ -307,7 +307,7 @@ const BUDGETS: &[Budget] = &[
     Budget {
         operation: "listEvents",
         viewer: As::Guest,
-        path: |_| "/api/v1/events?q=event".into(),
+        path: |_| "/api/v1/events?q=meetup".into(),
         warm: 2,
         cold: 4,
     },

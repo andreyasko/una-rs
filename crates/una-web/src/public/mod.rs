@@ -356,7 +356,7 @@ fn frame_layout(
         "standard" => "standard",
         "wide" => "wide",
         "full" => "full",
-        // As the app has it (web/src/pages/resolved.tsx): columns take the wide page.
+        // As the app has it (web/src/app/page-width.ts): columns take the wide page.
         _ if layout == "single" => "narrow",
         _ => "wide",
     };
@@ -455,9 +455,16 @@ const VIEW_KINDS: &[&str] = &[
     "albums.list",
 ];
 
-/// The list whose views the page's header shows: the main column's first
-/// list of a kind with views whose address the page may change, on a page
-/// with a header. As the app picks it (web/src/pages/resolved.tsx).
+/// Whether the list has a Display menu: a kind with views, whose address the
+/// page may change.
+fn has_views(block: &Value) -> bool {
+    VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
+        && block["address"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// The list the page's header is about, its Search and its Display menu:
+/// the main column's first that has either, on a page with a header. As the
+/// app picks it (web/src/pages/resolved.tsx).
 fn hosted_list(resolved: &Value) -> Option<&Value> {
     resolved.get("header").filter(|h| h.is_object())?;
     resolved["cells"]
@@ -465,10 +472,7 @@ fn hosted_list(resolved: &Value) -> Option<&Value> {
         .iter()
         .filter(|cell| !matches!(cell["name"].as_str(), Some("side" | "left" | "right")))
         .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
-        .find(|block| {
-            VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
-                && block["address"].as_array().is_some_and(|a| !a.is_empty())
-        })
+        .find(|block| block["searchable"] == true || has_views(block))
 }
 
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
@@ -549,7 +553,7 @@ fn header_view(
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),
-        views: hosted_list(resolved).is_some(),
+        views: hosted_list(resolved).is_some_and(has_views),
     })
 }
 
@@ -1135,6 +1139,20 @@ mod tests {
     /// The header for guests is the app's: an icon on a tab and a button that have one, in the app's drawing; the tab
     /// the page is, not one that filters it; the buttons the app keeps out of its More menu; a page of a section named
     /// under it.
+    /// A list that is searched but has no Display takes the header's place
+    /// before one that has, so the header has none in either.
+    #[test]
+    fn the_header_is_about_the_first_list_searched_or_with_views() {
+        let page = |blocks: Value| json!({ "header": {}, "cells": [{ "name": "main", "blocks": blocks }] });
+        let events = json!({ "kind": "events.list", "searchable": true, "address": ["q"] });
+        let posts = json!({ "kind": "posts.list", "address": ["sort"] });
+        let both = page(json!([{ "kind": "layout.text" }, events, posts]));
+        let hosted = hosted_list(&both).unwrap();
+        assert_eq!(hosted["kind"], "events.list");
+        assert!(!has_views(hosted));
+        assert!(hosted_list(&page(json!([posts]))).is_some_and(has_views));
+    }
+
     #[test]
     fn a_header_for_guests_is_drawn_as_the_app_draws_it() {
         let words = Renderer::new(

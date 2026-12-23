@@ -221,15 +221,14 @@ pub(crate) struct FooterLinkView {
 /// The icons a menu item, a page or a category carries by name, as the app
 /// draws them (web/src/frame/icon.tsx): both files are written by
 /// `web/scripts/icons.mjs`.
-#[derive(serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 struct Icons {
     icons: HashMap<String, String>,
     aliases: HashMap<String, String>,
 }
 
-static ICONS: LazyLock<Icons> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("icons.json")).expect("icons.json is written by icons.mjs")
-});
+static ICONS: LazyLock<Icons> =
+    LazyLock::new(|| serde_json::from_str(include_str!("icons.json")).unwrap_or_default());
 
 /// The icon `name`, else `or`'s, else a dot.
 fn icon(name: &str, or: Option<&str>) -> String {

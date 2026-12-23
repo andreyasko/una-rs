@@ -771,6 +771,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-places { min-inline-size: 0; }
 .page-head-crumbs { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
 .page-head-crumb { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+/* With the title at its end the row wraps, so a long title doesn't take its parent's name; the way back stays one line. */
+.page-head-places > .page-head-crumbs { flex-wrap: wrap; }
 .page-head-crumb + .page-head-crumb::before { content: '/'; color: var(--muted); opacity: 0.65; }
 /* Each place's icon before its name, as large as Back's arrow beside it; a long name shortens, the icon doesn't. */
 .page-head-crumb > a { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--muted); text-decoration: none; font-size: var(--text-m); font-weight: 500; }

@@ -127,4 +127,5 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
     await send('Network.clearBrowserCookies');
     await send('Network.setCookies', { cookies: jar });
     check(S, 'a guest’s page is drawn with its header, tabs and cards where the app puts them', !Object.keys(guest).length, guest);
+    await viewport(1280, 800);
 }

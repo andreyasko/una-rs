@@ -21,6 +21,7 @@ prints one offline.
 - Don't edit una-rs's crates or tables from here. A site's module creates and alters only its own tables.
 - Identity is explicit: handlers and services take the viewer and the state as arguments. No globals or thread-locals.
 - Handlers are short lists of steps, inputs check themselves (`Validate`, `Valid<T>`), `?` converts errors, and comments say why (`una docs code-style`).
+- A module declares each extension of another module it reads with `Registrar::requires::<T>()`; its provider is listed earlier and, unless it is core, `depends_on` leads to it. What it can do without is read with `state.try_ext::<T>()` and not declared.
 - Names of job kinds, cron entries, permissions and event types start with `<module>.`.
 
 ### Data
@@ -35,11 +36,11 @@ prints one offline.
 ### Behavior
 
 - A change others react to calls `una_kernel::publish` in its own transaction. Subscribers and jobs run at least once, so they are idempotent.
-- Every write is authorized with a permission, never a role's name. Admin changes are audited in the same transaction. Data its owner didn't share is read only under a sensitive permission, with a reason, and recorded.
+- Every write is authorized with a permission, never a role's name: `acl.check(..)` with `Ext(acl): Ext<una_acl::Acl>` as a handler's argument, and `state.ext::<una_acl::Acl>()` in services and jobs. Admin changes are audited in the same transaction. Data its owner didn't share is read only under a sensitive permission, with a reason, and recorded.
 - Errors carry a stable `code` and never translated prose; declare your own with `Registrar::problem_code`. Internal details are logged, never sent, and private data is never logged.
 - Every route has `#[utoipa::path]`, an `operation_id` and a tag. Mutations are never GET. An `Option` field is sent as `null`, not left out. No HTML in JSON, except sanitized rich text in fields named `*_html`.
 - Configuration is typed, with every key in `una.example.toml`; settings admins change are a `SettingsGroup`.
-- A URL someone else supplied is called through `una_kernel::outbound::pinned`.
+- A URL someone else supplied is called through `una_kernel::outbound::pinned`. Every outgoing request is sent with `outbound::send(request)`, never its own `.send()`.
 
 ### Before committing
 

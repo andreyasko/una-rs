@@ -26,7 +26,22 @@ r.permission(PermissionSpec {
 ```
 
 - Keys start with `<module>.`. A part of Studio is `studio.<what>`; Studio roles hold those and member roles never do, so it names no default holders and no quota.
-- Check with `state.ext::<una_acl::Acl>().check(&viewer.roles, PERMISSION)?`. When the permission has a quota, call `consume` as the action happens: `check` doesn't count a use.
+- Declare that the module reads the ACL with `r.requires::<una_acl::Acl>()`, and take it in a handler as an argument:
+
+```rust
+async fn create_note(
+    State(state): State<AppState>,
+    Ext(acl): Ext<una_acl::Acl>,
+    viewer: Viewer,
+    Json(input): Json<NewNote>,
+) -> ApiResult<(StatusCode, Json<Note>)> {
+    acl.check(&viewer.roles, permissions::CREATE)?;
+    // ...
+}
+```
+
+- `Ext` is `una_kernel::http::Ext`. A service or a job, which has the state, uses `state.ext::<una_acl::Acl>()`.
+- When the permission has a quota, call `consume` as the action happens: `check` doesn't count a use.
 - Ask for a permission, never for a role by name. Sites change which roles hold what.
 - An unconfirmed, pending or suspended account holds only that standing's role, and the refusal's `code` says which.
 

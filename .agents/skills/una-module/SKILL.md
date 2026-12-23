@@ -34,7 +34,8 @@ Every module implements `una_kernel::Module`:
   - Problem codes (for modules outside the core repo): `r.problem_code("my_limit_reached")`.
   - Permissions: `r.permission(PermissionSpec { key: "my_module.create", ... })` (always prefixed with `<module>.`).
   - Routes: `r.routes(api::routes())` using `utoipa_axum::OpenApiRouter`.
-  - Pieces for registries other modules provide (a card source, moderation hooks, a sync source, a dashboard tile): `Registrar::install`, never an extension that returns a marker type.
+  - Each extension of another module that it reads: `r.requires::<una_acl::Acl>()` (section 4).
+  - Pieces for registries other modules provide (a card source, moderation hooks, a sync source, a dashboard tile): `Registrar::install`, never an extension that returns a marker type. The registry is an extension too, so declare it.
   - Metrics: `Registrar::metric`, named `<module>_…`; gauges read on an interval are set in `Registrar::gauges`. A cache is a `una_kernel::IdCache` with a name, or counts with `una_kernel::cache::CacheMetrics`.
 - Nothing is loaded by name at runtime. In una-rs a module is also listed in `una_server::standard_modules` (`crates/una-server/src/modules.rs`); a site lists its own in `site/src/modules.rs` and adds commands with `Site::with_commands`.
 - `migrations(&self)` returns `Some(&MIGRATIONS)` (`static MIGRATIONS: Migrator = sqlx::migrate!();`) with a `build.rs` printing `cargo:rerun-if-changed=migrations`.
@@ -58,7 +59,25 @@ Every module implements `una_kernel::Module`:
 - Deprecate a route in its `#[utoipa::path]` with `extensions(("x-una-deprecation" = json!({ "deprecated": "<date>", "sunset": "<date>", "link": "<changelog entry>" })))`, never with Rust's `#[deprecated]`: `deprecated: true` and the `Deprecation`, `Sunset` and `Link` headers are made from it. The dates are at least six months apart. After the sunset, take the handler out of `routes!` and mount `una_kernel::http::gone` at its path for a release.
 - In una-rs, a change that breaks a client of the last tagged release (a removed route, field, enum value or union member, a retyped field, a new required request field) needs a `- **Breaking` bullet in `docs/api-changelog.md` naming it in backticks after `Allows:`. `node api/breaking.mjs` fails otherwise and prints the bullet to add.
 
-## 4. The Rest
+## 4. What It Takes from Other Modules
+
+A module shares a service or a registry as an extension (`Registrar::extension`), found by its type. Declare each one of another module's that you read, so a set of modules that lacks it refuses to start instead of failing on the request that needs it:
+
+```rust
+fn register(&self, r: &mut Registrar<'_>) {
+    r.requires::<una_acl::Acl>();
+    // ...
+}
+```
+
+- A handler takes it as an argument, `Ext(acl): Ext<una_acl::Acl>` (`una_kernel::http::Ext`). Services, jobs and `Registrar::install` have the state and use `state.ext::<T>()`.
+- When the module that registers `T` isn't core, `depends_on` must lead to it, directly or through another module. Whichever it is, it must be listed earlier.
+- What the module can do without is read with `state.try_ext::<T>()`, which answers an `Option`, and isn't declared.
+- An extension of the module's own is read the same ways and isn't declared.
+- An undeclared read is a fault startup can't see. In una-rs `bin/una/tests/wiring.rs` fails for one; in a site, look for each `Ext<` and `.ext::<` yourself.
+- Startup also refuses two modules with the same method and path, or with one path whose parameters are named differently (`/notes/{id}` and `/notes/{slug}`).
+
+## 5. The Rest
 
 - Tables and queries: `una-migrations-and-sql`. Who may do what: `una-permissions`. Options and words: `una-configuration`. Work after the request: `una-jobs-and-workflows`. Changes other modules or clients react to: `una-sync-and-events`. Posts, listings and feed cards: `una-content-kind`.
 - How the code reads (short handlers, inputs that check themselves, comments that say why) is in `una docs code-style`.

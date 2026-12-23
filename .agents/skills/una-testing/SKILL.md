@@ -24,7 +24,7 @@ async fn guests_do_not_write_notes(pool: PgPool) {
 }
 ```
 
-- `TestApp::new` adds the core modules. `TestApp::with_config` changes the configuration, and `TestApp::with_modules` runs exactly the list it is given, such as `site::modules()`.
+- `TestApp::new` adds the core modules. `TestApp::with_config` changes the configuration, and `TestApp::with_modules` runs exactly the list it is given, such as `site::modules()`. Each checks the list as a server does at startup, so a module's dependencies, and what it `requires`, come before it.
 - `app.member("ana")` is a signed-in member. `grant` gives a role, `grant_studio` a Studio role, `confirm` the recent confirmation admin writes need, and `elevate` opens a sensitive permission.
 - Name a test as a sentence about behavior, one behavior each. Assert the ids the API returned, never fixed ones. Get data through the API and `TestApp`'s helpers, not SQL.
 - Every new behavior has its denied paths tested: a guest, a non-member or a member without the permission, and the wrong owner. A body taken as `Valid<T>` is checked before the 403 or 404, so send a valid one.
@@ -53,6 +53,7 @@ async fn guests_do_not_write_notes(pool: PgPool) {
 | A foreign key without an index | Add an index leading on its column |
 | A cacheable card without triggers | See the `una-content-kind` skill |
 | A problem `code` the document doesn't list | `Registrar::problem_code`; in una-rs, `una_api::PROBLEM_CODES` |
+| An extension read without `Registrar::requires` (`bin/una/tests/wiring.rs`, in una-rs) | Declare it, or read what the module can do without with `try_ext` |
 | An `Option` field with `skip_serializing_if` | Send it as `null` |
 | A route whose documented security isn't what it asks for | Fix its `security(...)` or its extractor |
 

@@ -23,6 +23,7 @@ Never copy visibility, attachment, or listing boilerplate from another module. D
 - Listings & hydration: `list_ids` + `kind::load` (loads authors, attachments, polls, link previews and viewer marks once per page, and answers `can_edit` and `can_delete` by the rules the writes check).
 - Covers and attachments: `una_media::with_cover`, `check_count`, `change_attachments` and `split_cover`.
 - The dashboard tile: `install_authored_tile`. A moderator's edit of someone else's item: `audit_staff_change_in`.
+- Declare each registry the kind installs into or reads with `r.requires::<T>()`, such as `una_content::Cards` and `una_social::ModerationRegistry` (the `una-module` skill, section 4).
 - There are no per-module "published" events: every kind announces with `ItemPublished`, which carries the kind.
 
 ## 3. Feed Cards

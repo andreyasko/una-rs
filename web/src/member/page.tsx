@@ -56,6 +56,7 @@ import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
+import { ColumnEdges } from '../frame/columns';
 import { focusOn, useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { Dashboard } from './dashboard';
@@ -903,6 +904,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
                         <For each={rightBlocks}>{(b) => render(b, false)}</For>
                     </aside>
                 </Show>
+                <ColumnEdges layout={effectiveLayout()} />
             </div>
         </Show>
     );

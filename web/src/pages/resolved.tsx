@@ -28,6 +28,7 @@ import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
+import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
 import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
@@ -272,6 +273,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
                     </div>
                 )}
             </Show>
+            <ColumnEdges layout={effectiveLayout()} />
         </div>
     );
 }

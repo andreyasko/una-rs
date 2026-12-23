@@ -620,7 +620,9 @@ desktop is often wrong for a phone:
   script sets before the first paint, as it does the fold. Hovered, a 2 px
   accent line lies over the edge, brightest at the pointer and fading out
   160 px above and below it. Not on tablets, in Studio or under a finger,
-  where the sidebar is icons alone or the edge too thin to hold. The Create
+  where the sidebar is icons alone or the edge too thin to hold. A page's
+  columns have such edges too ("The columns' edges", below); the drag and the
+  highlight are shared (`frame/splitter.ts`, `frame/splitter.css`). The Create
   button (`frame/create.tsx`) is a primary button the sidebar's width, a
   44 px square with a plus where it is icons alone, over a menu of the
   viewer's `Navigation.add` (UNA's Plus menu: post, group, discussion,
@@ -674,6 +676,36 @@ stop, while site navigation is links to pages, each its own tab stop, in a
 `nav` landmark. Its tools open dialogs and menus, so they are buttons beside
 the links, drawn as the same rows. And `tabs.tsx` imports UI SDK, which the
 frame's first load must not.
+
+#### The columns' edges (23 December)
+
+Between a page's main column and one beside it, a viewer drags the edge to
+give that column the width they like (`frame/column-edge.tsx`). The width is
+kept by the browser, one for the column at the start of a page and one for
+the column at its end (`una.column.start`, `una.column.end`), for every page
+with a column there, so columns stay where they are from page to page.
+
+- **Widths.** 200 to 480 px; a column nobody dragged keeps its layout's own
+  (300 px; 260 and 280 where there are three). `app.css` draws the tracks
+  from `--column-start` and `--column-end`, and holds a width kept on a wide
+  window to 38% of the page (28% each where there are three), so the main
+  column always has the most room. `index.html`'s first script sets both
+  before the first paint, and nothing moves when the edge comes.
+- **The edge** is a window splitter, as the sidebar's: 8 px in the middle of
+  the gap, a 2 px accent line on hover, the arrow keys by 16 px, Home and
+  End to its ends. A double click or Enter gives the column its layout's
+  width back. It doesn't fold.
+- **Where it isn't.** One column, columns one under another (960 px and
+  less), beside the desktop app's detail pane, and under a finger. Its code
+  is a chunk of its own, asked for when the browser is idle, only where a
+  mouse can hold it (`frame/columns.tsx`).
+- **No view transition**: the column follows the pointer as it moves, and a
+  key's step is a jump of 16 px, as the sidebar's.
+
+`scripts/e2e-columns.mjs` holds it, on every pull request
+(`E2E_ONLY=columns` alone), with the 16 px between columns whatever frames
+their blocks have. The messenger's list and the settings' keep their fixed
+widths.
 
 #### The footer (15 December)
 

@@ -88,36 +88,15 @@
     :root:not([data-motion='reduce']) .rail-items.u-tabs .u-tab { transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out; }
 }
 
-/*
- * The sidebar's edge (rail-edge.tsx): 8 px along its edge, which a press folds or unfolds and a drag resizes. On
- * hover a 2 px accent line over its edge line, brightest where the pointer is and fading out 160 px above and below it.
- */
-.rail-edge {
-    --edge-y: 50%;
-    position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; inline-size: 8px;
-    cursor: col-resize; touch-action: none; user-select: none; outline: none;
-}
-.shell[data-folded] .rail-edge { cursor: e-resize; }
-[dir='rtl'] .shell[data-folded] .rail-edge { cursor: w-resize; }
-.rail-edge::after {
-    content: ''; position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: 2px; pointer-events: none;
-    background: linear-gradient(to bottom, transparent calc(var(--edge-y) - 160px), var(--accent) var(--edge-y), transparent calc(var(--edge-y) + 160px));
-    opacity: 0; transition: opacity 150ms ease;
-}
-@media (hover: hover) {
-    .rail-edge:hover::after { opacity: 1; transition-delay: 80ms; }
-}
-.rail-edge:focus-visible::after { --edge-y: 50%; opacity: 1; background: var(--focus); }
-.shell[data-resizing] .rail-edge::after { opacity: 1; transition: none; }
-/* While it is dragged: the pointer keeps its look over the page, and no text is chosen on the way. */
-:root:has(.shell[data-resizing]) { cursor: col-resize; user-select: none; }
-:root:has(.shell[data-resizing]) .rail-edge { cursor: col-resize; }
-/* Only where the sidebar can be wide: not on tablets, nor in Studio, nor under a finger. */
+/* The sidebar's edge (rail-edge.tsx), a splitter (splitter.css) along its edge line, which a press folds or unfolds too. */
+.rail-edge.splitter { --edge-line: 6px; position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; }
+.shell[data-folded] .rail-edge:not([data-dragging]) { cursor: e-resize; }
+[dir='rtl'] .shell[data-folded] .rail-edge:not([data-dragging]) { cursor: w-resize; }
+/* Only where the sidebar can be wide: not on tablets, nor in Studio. */
 .shell[data-studio] .rail-edge { display: none; }
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
     .rail-edge { display: none; }
 }
-:root[data-motion='reduce'] .rail-edge::after { transition: none; }
 
 /* The fold's arrow points at the rail, which right-to-left puts on the right. */
 [dir='rtl'] .rail-toggle .icon { scale: -1 1; }

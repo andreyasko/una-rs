@@ -140,7 +140,15 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
             data-full={props.block.full ? 'true' : undefined}
             data-compact={props.block.compact ? 'true' : undefined}
         >
-            <Show when={props.block.title && !hideTitle()}>
+            <Show
+                when={props.block.title && !hideTitle()}
+                fallback={
+                    // The page's own heading stays for screen readers where the frame hides it.
+                    <Show when={props.block.title && heading()}>
+                        <h1 class="visually-hidden">{props.block.title}</h1>
+                    </Show>
+                }
+            >
                 <Show when={d()?.more_path} fallback={titleEl()}>
                     {(more) => (
                         <div class="block-head">

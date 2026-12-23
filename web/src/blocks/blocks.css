@@ -98,6 +98,12 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
     :root:not([data-motion='reduce']) .categories-nav .categories-item { transition: color 200ms ease, background 200ms ease; }
 }
 @media (max-width: 960px) {
+    /* In a row they are the capsules alone, whatever frame the block has: no card, and its title only for screen readers.
+       On a page with no padding of its own the row's room for a focus ring stays on the screen. */
+    .block.block-categories { background: transparent; box-shadow: none; padding: 0; border-radius: 0; outline: 0; }
+    .block-categories > :is(.block-title, .block-head) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .block-categories > .block-head > .block-more { display: none; }
+    .block.block-categories > .u-menu.categories-nav { margin: calc(-1 * var(--space-1)) calc(-1 * min(var(--space-1), var(--page-bleed, var(--space-1)))); }
     .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
     .categories-nav::-webkit-scrollbar { display: none; }
     .categories-nav .u-menu-row.categories-item,
@@ -120,7 +126,7 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
     }
 }
 /* Single-column desktop pages (e.g. a guest Single override) render Categories as a horizontal chip strip. */
-.layout-page[data-layout='single'] .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: none; }
+.layout-page[data-layout='single'] .block > .categories-nav { display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)) calc(-1 * min(var(--space-1), var(--page-bleed, var(--space-1)))); scrollbar-width: none; }
 .layout-page[data-layout='single'] .categories-nav::-webkit-scrollbar { display: none; }
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item,
 .layout-page[data-layout='single'] .categories-nav .u-menu-row.categories-item:has(> .u-menu-row-chip) {
@@ -260,7 +266,7 @@ ul.card-grid:empty { display: none; }
 .block :is(ul, ol).discussion-rows, :is(ul, ol).discussion-rows { list-style: none; margin: 0 calc(-1 * var(--rows-out, 0px)); padding: 0; display: grid; gap: var(--rows-gap, 0); container-type: inline-size; container-name: discussion-list; }
 .block :is(ul, ol).discussion-rows > li + li, :is(ul, ol).discussion-rows > li + li { border-block-start: var(--rows-rule, 1px) solid var(--rows-line, var(--line)); }
 /* On a padded card the first and last fills are as far from its edge as they are from its sides, as a menu's are. */
-.block:not([data-surface='canvas'], [data-compact='true'])[data-padding='on'] > :is(ul, ol).discussion-rows:first-child { margin-block-start: calc(-1 * var(--rows-out)); }
+.block:not([data-surface='canvas'], [data-compact='true'])[data-padding='on'] > :is(ul, ol).discussion-rows:is(:first-child, .visually-hidden:first-child + *) { margin-block-start: calc(-1 * var(--rows-out)); }
 .block:not([data-surface='canvas'], [data-compact='true'])[data-padding='on'] > :is(ul, ol).discussion-rows:not(:has(~ .list-more)) { margin-block-end: calc(-1 * var(--rows-out)); }
 /*
  * A row is its author's avatar (--avatar-md: 44, compact 40) and two lines exactly as tall: the title's and the meta's

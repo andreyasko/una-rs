@@ -18,8 +18,8 @@
 /* A feed: steady 20px shadow-only cards on canvas (`data-surface="canvas"`). */
 .live-feed { display: grid; gap: var(--space-4); min-inline-size: 0; }
 .feed-view-bar { display: flex; align-items: center; justify-content: flex-end; }
-.block[data-surface='canvas'] .feed-list { gap: var(--space-4); }
-.block[data-surface='canvas'] .feed-list > li + li { border-block-start: 0; padding-block-start: 0; }
+.block[data-surface='canvas'] .feed-list:not(.discussion-rows, .sidebar-rows) { gap: var(--space-4); }
+.block[data-surface='canvas'] .feed-list:not(.discussion-rows, .sidebar-rows) > li + li { border-block-start: 0; padding-block-start: 0; }
 /* The button for what arrived floats over the feed's top and takes no room: showing it moves nothing. */
 .feed-new { position: sticky; inset-block-start: calc(var(--sticky-top) - var(--space-2)); z-index: 5; display: flex; justify-content: center; block-size: 0; overflow: visible; }
 .feed-body { min-inline-size: 0; }
@@ -58,14 +58,15 @@
 .feed-card .clamp { max-block-size: 22em; overflow: hidden; mask-image: linear-gradient(#000 18em, transparent); }
 /* A feed's list view (feed.tsx `FeedRow`): Discussions' rows (blocks.css) on one card, edge to edge, with the
    item's picture at the row's end, no taller than the row; and a side column's feed, as that column's other lists. */
-.block-feed:not([data-surface='canvas']):not([data-compact='true']) { padding: 0; overflow: clip; }
-.block-feed:not([data-surface='canvas']):not([data-compact='true']) > :is(.block-title, .block-head) { padding: var(--card-pad) var(--card-pad) 0; }
+.block-feed:has(> .live-feed[data-view='list']):not([data-surface='canvas'], [data-padding='on']) { padding: 0; overflow: clip; }
+.block-feed:has(> .live-feed[data-view='list']):not([data-surface='canvas'], [data-padding='on']) > :is(.block-title, .block-head) { padding: var(--card-pad) var(--card-pad) 0; }
+.block-feed:has(> .live-feed[data-view='list']) > :is(.block-title, .block-head) { padding-inline: var(--rows-edge); }
 .live-feed[data-view='list'] { gap: 0; }
-.live-feed[data-view='list'] > .feed-view-bar { padding: var(--space-3) var(--card-pad); border-block-end: 1px solid var(--line); }
-.live-feed[data-view='list'] > .feed-more:has(> *) { padding: var(--space-3) var(--card-pad); border-block-start: 1px solid var(--line); }
+.live-feed[data-view='list'] > .feed-view-bar { padding: var(--space-3) var(--rows-edge); border-block-end: 1px solid var(--rows-line); }
+.live-feed[data-view='list'] > .feed-more:has(> *) { padding: var(--space-3) var(--rows-edge); border-block-start: 1px solid var(--rows-line); }
 .live-feed:not([data-view='cards']) .feed-empty { box-shadow: none; background: none; }
 .live-feed[data-view='side'] { gap: var(--space-2); }
-.feed-row:focus-visible { outline-offset: -2px; border-radius: 0; }
+.feed-row:focus-visible { outline-offset: -2px; border-radius: var(--rows-round, 0); }
 .feed-row .discussion-row-top { flex-wrap: nowrap; }
 .feed-row-thumb { flex: none; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); display: block; overflow: hidden; }
 .feed-row-thumb img, .block .feed-row-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; border-radius: inherit; }

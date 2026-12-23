@@ -7,7 +7,8 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
-// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), Studio 2FA sign-in and chunk load, and zero
+// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), a list's rows in each block frame
+// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), Studio 2FA sign-in and chunk load, and zero
 // CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
@@ -86,6 +87,7 @@ import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
+import { frameChecks } from './e2e-frames.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
@@ -841,6 +843,14 @@ if (process.env.E2E_ONLY === 'hover') {
     await hoverScenarios();
     await finish();
 }
+/** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
+const frameScenarios = () => frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base: BASE });
+if (process.env.E2E_ONLY === 'frames') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await frameScenarios();
+    await finish();
+}
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
@@ -1056,6 +1066,7 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clearSession();
         await signInAs(admin, { code: true });
         await hoverScenarios();
+        await frameScenarios();
         await go('/');
         const link = await until(ui('nav-studio'), 8000);
         check(s, 'Studio shows in the bar for an admin', link, link);
@@ -4190,8 +4201,10 @@ await layoutScenarios(admin);
 // ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
 await transitionScenarios(admin);
 
-// ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), in the owner's session ----------
+// ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), and a list's rows in each frame
+// (scripts/e2e-frames.mjs), in the owner's session ----------
 await hoverScenarios();
+await frameScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

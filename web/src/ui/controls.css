@@ -841,7 +841,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     .u-tabs[data-variant='underline']:not([data-orientation='vertical']), .page-head-tabs[data-variant='underline'] { border-block-end: 1px solid CanvasText; }
     .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; }
 }
-.page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; padding-block-end: var(--space-1); }
+.page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
 /*
  * Scrolled, the header stays at the top: under the phone's bar while it shows, at the very top once it hides. It has
@@ -878,6 +878,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 @media (forced-colors: active) {
     .page-head[data-compact]::before { border-block-end: 1px solid CanvasText; }
 }
+/* Put back as a page come back to was left (member/head-stick.ts): at once. */
+.page-head[data-still], .page-head[data-still]::before, .page-head[data-still] * { transition: none !important; }
 
 /* Every size and place the two sizes differ in moves between them, both ways, so the parts grow and shrink into each
    other's places rather than jumping. The tabs' chosen fill crossfades in place, no sliding mark, as the sidebar's

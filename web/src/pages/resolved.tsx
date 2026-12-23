@@ -31,6 +31,7 @@ import { showsSomething } from '../blocks/shows';
 import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
 import { PageHeader } from '../member/page-header';
+import { restore } from '../member/scroll';
 import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
@@ -82,6 +83,7 @@ function Layout(): JSX.Element {
                 // Back on it before another's answer came (a search typed and cleared): that one is dropped.
                 turn++;
                 setErr(null);
+                restore();
                 return;
             }
             const mine = ++turn;
@@ -89,6 +91,7 @@ function Layout(): JSX.Element {
             if (embedded) {
                 setErr(null);
                 setShown(embedded);
+                restore();
                 return;
             }
             const cur = shown();
@@ -105,6 +108,7 @@ function Layout(): JSX.Element {
                 (p) => {
                     if (mine !== turn) return;
                     setShown(p);
+                    restore();
                 },
                 (e: unknown) => {
                     if (mine !== turn) return;

@@ -14,6 +14,9 @@
  *   the top (a tab chosen while compact), where it would otherwise sit that padding lower.
  * - The page under it doesn't jump: turning compact while scrolled, the header keeps the room it took at full size
  *   (and the padding it rose into) as a margin under it (`--head-hold`), and gives it back as it grows again.
+ * - A page that opens at the top while it is compact (a tab) starts right under it: there is no jump to keep from
+ *   there, so it keeps no room, which would only be a gap. Back to a page puts back the room it was left with
+ *   (scroll.ts), so what was read sits where it was.
  * - Its background and line span the content column, from the sidebar's edge to the window's (`--head-out-start`,
  *   `--head-out-end`): the header itself keeps to the page's column.
  * - What else sticks on the page (a side column, the feed's "new posts") sticks under it: the page's `--sticky-top`
@@ -21,18 +24,19 @@
  *
  * Every value is written through CSSOM custom properties, never `style=`, so `style-src 'self'` allows it.
  */
+import { header, keeps, returning, type Place } from './scroll';
 
 /** The size the last header had, for the next page's: unset until a header has been shown since the page loaded. */
 let kept: boolean | undefined;
 
 /**
- * The room the last header kept under it while compact (`--head-hold`): a header that starts compact keeps it too, so a
- * page come back to (Back to a feed far down) sits where it was left rather than that much higher.
+ * The size a new header starts at: compact on a page come back to that was left so, else the last one's, or full on a
+ * page just loaded (the first check corrects it).
  */
-let keptHold = 0;
-
-/** The size a new header starts at: the last one's, or full on a page just loaded (the first check corrects it). */
-export const headCompact = (): boolean => kept ?? false;
+export const headCompact = (): boolean => {
+    const back = returning();
+    return (!!back && back.y > 0 && back.room !== null) || (kept ?? false);
+};
 
 /** How far past the top the header must be pushed before it turns compact. */
 const SLACK = 2;
@@ -42,12 +46,16 @@ const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 const SCROLL_KEYS = new Set([...UP_KEYS, 'ArrowDown', 'PageDown', 'End', ' ']);
 
 export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => void): () => void {
-    let compact = kept ?? false;
-    let decided = kept !== undefined;
+    let compact = headCompact();
+    let decided = compact || kept !== undefined;
+    if (compact) kept = true;
+    /** The size it had when it turned compact while scrolled, whose room it keeps; 0 when it keeps none. */
     let full = 0;
-    // Started compact: the last header's room, held from the first frame, until its own full size is known.
-    let inherit = compact ? keptHold : 0;
-    if (inherit) head.style.setProperty('--head-hold', `${inherit}px`);
+    /**
+     * The room of a page come back to, or of the header this one takes over from partway down the page, kept as it was
+     * until the header grows: it was never full here.
+     */
+    let given = compact ? (returning()?.room ?? (window.scrollY > 0 ? header.room : 0) ?? 0) : 0;
     let frame = 0;
     let lastY = window.scrollY;
     let ownAt = 0;
@@ -69,25 +77,38 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         return window.scrollY + (parseFloat(getComputedStyle(head).insetBlockStart) || 0) - rest;
     };
 
+    const hold = (px: number) => {
+        if (px) head.style.setProperty('--head-hold', `${px}px`);
+        else head.style.removeProperty('--head-hold');
+        keeps(compact ? px : null);
+    };
+    /** Back on a page left compact: as it was left, at once. Growing or shrinking into it would move what was read. */
+    const keep = ({ y, room }: Place) => {
+        // Left at its top there is nothing to put back: the header stays as the reader has it.
+        if (room === null || (!compact && y <= 0)) return;
+        full = 0;
+        given = room;
+        head.dataset.still = '';
+        requestAnimationFrame(() => requestAnimationFrame(() => delete head.dataset.still));
+        if (!compact) {
+            decided = compact = kept = true;
+            setCompact(true);
+        }
+        hold(room);
+        requestAnimationFrame(measure);
+    };
+    /** Whether the reader is back at the top. With no room to give back, growing moves the page: only at its very top. */
+    const risen = () => (full || given ? past() <= 0 : window.scrollY <= 0);
+
     const measure = () => {
         const height = head.offsetHeight;
         // Compact, the header also rises into the page's top padding (ui/controls.css): that room is kept too.
         const pull = -(parseFloat(getComputedStyle(head).marginBlockStart) || 0);
-        if (inherit && height) {
-            full = height + inherit - pull;
-            inherit = 0;
-        }
         if (full) {
-            const hold = Math.max(0, full - height + pull);
+            const room = Math.max(0, full - height + pull);
             // Full again and grown back: the room it kept is its own again.
-            if (!compact && hold === 0) {
-                full = 0;
-                keptHold = 0;
-                head.style.removeProperty('--head-hold');
-            } else {
-                head.style.setProperty('--head-hold', `${hold}px`);
-                if (compact) keptHold = hold;
-            }
+            if (!compact && room === 0) full = 0;
+            hold(room);
         }
         if (!compact) return;
         const column = head.closest('main') ?? pageOf();
@@ -109,8 +130,14 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         if (next === compact) return;
         // Turning compact while scrolled: the room it takes now is kept under it.
         if (next && past() > 0 && !full) full = head.offsetHeight;
+        // Growing on a page come back to: into the room it was given.
+        if (!next && given) {
+            full = head.offsetHeight + given + (parseFloat(getComputedStyle(head).marginBlockStart) || 0);
+            given = 0;
+        }
         compact = next;
         setCompact(next);
+        keeps(next ? 0 : null);
         if (!next) {
             pageOf()?.style.removeProperty('--sticky-top');
             // With motion reduced (or a size that didn't change) nothing grows: give the room back once it has settled.
@@ -118,8 +145,7 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
             settle = window.setTimeout(() => {
                 if (!compact && full) {
                     full = 0;
-                    keptHold = 0;
-                    head.style.removeProperty('--head-hold');
+                    hold(0);
                 }
             }, 400);
         }
@@ -132,7 +158,12 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         const at = past();
         if (!decided) become(at > SLACK);
         else if (at > SLACK) become(true);
-        else if (rose && at <= 0) become(false);
+        else if (rose && risen()) become(false);
+        // The page moved to its top, not the reader: it starts right under the header (before this frame is drawn).
+        else if (compact && (full || given) && window.scrollY <= 0 && !returning()) {
+            full = given = 0;
+            hold(0);
+        }
         rose = false;
         measure();
     };
@@ -155,7 +186,7 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
     /** The reader pushing up with the header already back in place: there is no scroll to see, so it is seen here. */
     const pushedUp = () => {
         ownAt = performance.now();
-        if (compact && past() <= 0) become(false);
+        if (compact && risen()) become(false);
     };
     const onWheel = (e: WheelEvent) => {
         ownAt = performance.now();
@@ -172,15 +203,18 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         if (dy > 0) pushedUp();
     };
     const onKey = (e: KeyboardEvent) => {
+        // A link followed ends the scroll before it: the page moves next, not the reader.
+        if (e.key === 'Enter') ownAt = 0;
         if (!SCROLL_KEYS.has(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
         const target = e.target;
         if (target instanceof Element && target.closest('input, textarea, select, button, [contenteditable], [role="tab"], [role="menu"], [role="listbox"], [role="dialog"]')) return;
         ownAt = performance.now();
         if (UP_KEYS.has(e.key)) pushedUp();
     };
-    // Only the page's own scrollbar: a press anywhere else (a tab) is no scrolling.
+    // Only the page's own scrollbar: a press anywhere else (a tab) is no scrolling, and ends the scroll before it.
     const onPointerDown = (e: PointerEvent) => {
         const root = document.documentElement;
+        ownAt = 0;
         if (e.target === root && e.clientX >= root.clientWidth) dragging = true;
     };
     const onPointerUp = () => {
@@ -204,9 +238,12 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         [head, 'transitionend', soon],
     ];
     for (const [target, type, fn] of on) target.addEventListener(type, fn, { passive: true });
+    header.keep = keep;
+    hold(given);
     soon();
 
     return () => {
+        if (header.keep === keep) header.keep = undefined;
         if (frame) cancelAnimationFrame(frame);
         clearTimeout(settle);
         resized?.disconnect();

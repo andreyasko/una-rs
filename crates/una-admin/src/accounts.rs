@@ -16,7 +16,7 @@ use una_acl::Grantee;
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{ProfileKind, ProfileStatus, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -548,6 +548,7 @@ async fn grantee(state: &AppState, id: Id, profile: Option<Id>) -> una_core::Res
 )]
 async fn grant_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<una_acl::Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path((id, role)): Path<(Id, String)>,
@@ -560,9 +561,7 @@ async fn grant_role(
     // A role holding a sensitive permission reaches members' private data:
     // handing it out is the owners' choice, as giving the permission is
     // (setGrant), and the owners hear of each new holder.
-    let sensitive = state
-        .ext::<una_acl::Acl>()
-        .sensitive_held(&una_acl::RoleSet::from_names([role.clone()]));
+    let sensitive = acl.sensitive_held(&una_acl::RoleSet::from_names([role.clone()]));
     if !sensitive.is_empty() && !crate::is_owner(&viewer) {
         return Err(Error::forbidden("owners_only").into());
     }

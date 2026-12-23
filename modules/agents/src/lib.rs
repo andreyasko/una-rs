@@ -50,6 +50,8 @@ impl Module for AgentsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
         r.settings::<AgentsSettings>();
         r.config::<AgentsConfig>("agents");
         r.permission(PermissionSpec {

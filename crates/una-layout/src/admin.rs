@@ -13,7 +13,7 @@ use una_content::html::sanitize;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -1266,6 +1266,7 @@ fn check_no_actions(items: &[ItemInput], errors: &mut Vec<FieldError>) {
 )]
 async fn put_menu(
     State(state): State<AppState>,
+    Ext(rows): Ext<una_identity::RowActions>,
     viewer: Viewer,
     ip: ClientIp,
     Path(name): Path<String>,
@@ -1294,7 +1295,6 @@ async fn put_menu(
             check_link(&format!("items[{i}].children[{j}]"), child, &mut errors);
         }
     }
-    let rows = state.ext::<una_identity::RowActions>();
     let row_menu = rows.row_menu(&name);
     match row_menu {
         Some(menu) => check_actions(&rows, &menu, &input.items, &mut errors),
@@ -1426,10 +1426,10 @@ pub struct RowActionCatalog {
 )]
 async fn row_actions(
     State(state): State<AppState>,
+    Ext(rows): Ext<una_identity::RowActions>,
     viewer: Viewer,
 ) -> ApiResult<Json<RowActionCatalog>> {
     require_admin(&state, &viewer, una_admin::permissions::STRUCTURE).await?;
-    let rows = state.ext::<una_identity::RowActions>();
     let owned = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect();
     Ok(Json(RowActionCatalog {
         actions: rows

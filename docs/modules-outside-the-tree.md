@@ -122,6 +122,11 @@ the way modules in this repository are (AGENTS.md): routes with
   `Registrar::problem_code`, and the site's document lists it in
   `ProblemCode`. A test request answered with an undeclared code fails, and
   `Guardrails::problem_codes_are_listed` reads the source for them.
+- **Extensions it reads.** What it takes from another module, such as
+  `una_acl::Acl`, is declared with `Registrar::requires::<T>()` and taken
+  by a handler as `Ext(acl): Ext<Acl>` (`una_kernel::http::Ext`). A site
+  whose modules don't register `T` refuses to start, naming the module and
+  the type; so does one where two modules have the same method and path.
 - **Configuration.** Its section of `una.toml` is a struct with
   `Serialize`, `Deserialize` and `Default`, declared with
   `Registrar::config::<T>("name")` and read with `Config::section`. The

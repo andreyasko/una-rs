@@ -19,7 +19,7 @@ use una_acl::{Acl, Grant, Record, Subject};
 use una_core::validate::Checks;
 use una_core::{Error, Id, Result, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
     is_studio, roles,
@@ -135,6 +135,7 @@ impl Module for AdminModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         r.settings::<StudioSettings>();
         r.settings::<FeatureSwitches>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
@@ -661,6 +662,7 @@ async fn list_settings(
 )]
 async fn update_settings(
     State(state): State<AppState>,
+    Ext(settings_checks): Ext<SettingsChecks>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
@@ -687,10 +689,7 @@ async fn update_settings(
         return Err(Error::forbidden("permission_denied").into());
     }
     sign_in::check_settings(&state, account, &key, &value).await?;
-    state
-        .ext::<SettingsChecks>()
-        .check(&state, &key, &value)
-        .await?;
+    settings_checks.check(&state, &key, &value).await?;
     // One transaction: a default language is never stored without the
     // row that makes the site serve it.
     let mut tx = state.db().rw().begin().await?;
@@ -875,10 +874,10 @@ pub struct PermissionInfo {
 )]
 async fn list_permissions(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<PermissionInfo>>> {
     require_admin(&state, &viewer, permissions::CONFIGURATION).await?;
-    let acl = state.ext::<Acl>();
     Ok(Json(
         acl.specs()
             .into_iter()
@@ -949,6 +948,7 @@ impl Validate for GrantRequest {
 )]
 async fn set_grant(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
@@ -959,7 +959,6 @@ async fn set_grant(
         allowed: request.allowed,
         quota: request.quota,
     };
-    let acl = state.ext::<Acl>();
     let sensitive = acl.is_sensitive(&permission);
     if sensitive && request.allowed {
         // Not to everyone: a role every visitor or member holds would let
@@ -1013,12 +1012,12 @@ async fn set_grant(
 )]
 async fn reset_grant(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path((role, permission)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.set_grant_in(&mut tx, &role, &permission, None).await?;
     audit_in(

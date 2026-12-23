@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use una_acl::{Acl, Elevation, ElevationSettings, Reader};
 use una_core::{Error, Id};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem};
 use utoipa::ToSchema;
 
 use crate::viewer::Viewer;
@@ -58,13 +58,14 @@ fn reader(viewer: &Viewer) -> Reader {
 )]
 pub(crate) async fn list_elevations(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
 ) -> ApiResult<Json<Elevations>> {
     let settings = state.settings().get::<ElevationSettings>();
     let open = una_acl::elevation::open_on(state.db(), viewer.session_id).await?;
     Ok(Json(Elevations {
         open,
-        available: state.ext::<Acl>().sensitive_held(&viewer.roles),
+        available: acl.sensitive_held(&viewer.roles),
         reasons: settings
             .reasons
             .iter()
@@ -93,11 +94,11 @@ pub(crate) async fn list_elevations(
 )]
 pub(crate) async fn open_elevation(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Json(request): Json<ElevationRequest>,
 ) -> ApiResult<(StatusCode, Json<Elevation>)> {
-    let acl = state.ext::<Acl>();
     let permission = acl
         .specs()
         .into_iter()

@@ -242,11 +242,14 @@ impl AppState {
         self.0.extensions.get::<T>()
     }
 
-    /// A module's extension.
+    /// A module's extension. The module that reads it declares it with
+    /// `Registrar::requires::<T>()`; a handler takes it as an argument
+    /// ([`crate::http::Ext`]).
     ///
     /// # Panics
-    /// If no module registered an extension of type `T`: a missing module
-    /// dependency, which `Registry::build` should have reported.
+    /// If no module registered an extension of type `T`. `Registry::build`
+    /// refuses that for every type a module declared, so this is a read
+    /// that wasn't declared.
     pub fn ext<T: Send + Sync + 'static>(&self) -> Arc<T> {
         self.try_ext::<T>()
             .unwrap_or_else(|| panic!("extension {} is not registered", std::any::type_name::<T>()))

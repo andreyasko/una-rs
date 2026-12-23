@@ -8,7 +8,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
 use una_core::{Cursor, Error, Id, Page, PageRequest};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 
@@ -61,18 +61,18 @@ pub struct CreateProfileRequest {
 )]
 pub(crate) async fn create_profile(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(profile_fields): Ext<ProfileFields>,
     viewer: Viewer,
     Json(request): Json<CreateProfileRequest>,
 ) -> ApiResult<(StatusCode, Json<Profile>)> {
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::PROFILES_CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::PROFILES_CREATE,
+    )
+    .await?;
     let settings = state.settings().get::<IdentitySettings>();
     let mut v = Validator::default();
     let display_name = v.check(service::validate_display_name(&request.display_name));
@@ -84,7 +84,7 @@ pub(crate) async fn create_profile(
         NewProfileKind::Person => ProfileKind::Person,
         NewProfileKind::Organization => ProfileKind::Organization,
     };
-    let fields = state.ext::<ProfileFields>().check(
+    let fields = profile_fields.check(
         &state,
         &FieldsWrite {
             kind,
@@ -341,6 +341,7 @@ pub struct UpdateProfileRequest {
 )]
 pub(crate) async fn update_profile(
     State(state): State<AppState>,
+    Ext(profile_fields): Ext<ProfileFields>,
     viewer: Viewer,
     Path(id): Path<Id>,
     Json(request): Json<UpdateProfileRequest>,
@@ -365,7 +366,7 @@ pub(crate) async fn update_profile(
             "Use at most 5000 characters.",
         )));
     }
-    let fields = state.ext::<ProfileFields>().check(
+    let fields = profile_fields.check(
         &state,
         &FieldsWrite {
             kind: editing.kind,
@@ -464,6 +465,7 @@ pub struct DeleteProfileQuery {
 )]
 pub(crate) async fn delete_profile(
     State(state): State<AppState>,
+    Ext(profile_fields): Ext<ProfileFields>,
     viewer: Viewer,
     ip: una_kernel::http::ClientIp,
     Path(id): Path<Id>,
@@ -495,7 +497,7 @@ pub(crate) async fn delete_profile(
     }
     // What it said about the person goes, and the unique values it held
     // are free for others, as when the account goes.
-    state.ext::<ProfileFields>().forget(&mut tx, &[id]).await?;
+    profile_fields.forget(&mut tx, &[id]).await?;
     let acts_now = move_sessions(&mut tx, viewer.account_id, id, viewer.session_id).await?;
     una_acl::Record {
         action: "profile.delete",
@@ -746,19 +748,20 @@ struct PeopleCursor(Option<DateTime<Utc>>, Id);
 )]
 pub(crate) async fn list_people(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(profile_fields): Ext<ProfileFields>,
+    Ext(row_actions): Ext<crate::RowActions>,
     viewer: MaybeViewer,
     Query(query): Query<PeopleQuery>,
 ) -> ApiResult<Json<Page<crate::ProfileRow>>> {
     let roles = viewer.roles();
-    state
-        .ext::<Acl>()
-        .check(&roles, permissions::PROFILES_VIEW)?;
+    acl.check(&roles, permissions::PROFILES_VIEW)?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
     };
     let after: Option<PeopleCursor> = request.after()?;
-    let filter = state.ext::<ProfileFields>().filter(
+    let filter = profile_fields.filter(
         &state,
         &FilterRequest {
             conditions: &query.filters,
@@ -786,9 +789,7 @@ pub(crate) async fn list_people(
     // People the acting profile dismissed are left out while its rows offer
     // Dismiss: a site that takes the action away gives them back.
     let hide_dismissed = acting.is_some()
-        && state
-            .ext::<crate::RowActions>()
-            .holds(crate::row_actions::PROFILE_ROW, crate::row_actions::DISMISS);
+        && row_actions.holds(crate::row_actions::PROFILE_ROW, crate::row_actions::DISMISS);
     let f = &filter;
     // Profiles a page may walk: fewer the more conditions each is tested on.
     let scan = SCAN_LIMIT / i64::from(f.conditions.max(1));

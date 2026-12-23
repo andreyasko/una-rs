@@ -1,10 +1,9 @@
 //! The fields a kind of profile has, for forms and profile pages.
 
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use una_identity::FieldAudience;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -80,10 +79,10 @@ pub struct FieldChoice {
     responses((status = 200, body = Vec<ProfileField>)),
 )]
 pub(crate) async fn list_profile_fields(
-    State(state): State<AppState>,
+    Ext(definitions): Ext<Definitions>,
     Query(query): Query<ProfileFieldsQuery>,
 ) -> ApiResult<Json<Vec<ProfileField>>> {
-    let snapshot = state.ext::<Definitions>().current();
+    let snapshot = definitions.current();
     let fields = snapshot
         .fields(query.kind)
         .iter()

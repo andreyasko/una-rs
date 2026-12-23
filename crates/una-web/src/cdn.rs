@@ -173,12 +173,12 @@ impl Purger for Cloudflare {
             // A call over the zone's rate limit waits as long as it is told
             // to, once; past that the job's retries take over.
             for attempt in 0..2 {
-                let response = client
+                let request = client
                     .post(self.url.clone())
                     .bearer_auth(&self.token)
                     .header("content-type", "application/json")
-                    .body(body.clone())
-                    .send()
+                    .body(body.clone());
+                let response = outbound::send(request)
                     .await
                     // Without the URL, which holds nothing secret, but the
                     // error should say only what failed.

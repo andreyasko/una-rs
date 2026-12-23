@@ -60,10 +60,10 @@
    item's picture at the row's end, no taller than the row; and a side column's feed, as that column's other lists. */
 .block-feed:has(> .live-feed[data-view='list']):not([data-surface='canvas'], [data-padding='on']) { padding: 0; overflow: clip; }
 .block-feed:has(> .live-feed[data-view='list']):not([data-surface='canvas'], [data-padding='on']) > :is(.block-title, .block-head) { padding: var(--card-pad) var(--card-pad) 0; }
-.block-feed:has(> .live-feed[data-view='list']) > :is(.block-title, .block-head) { padding-inline: var(--rows-edge); }
+.block-feed:has(> .live-feed[data-view='list']) > :is(.block-title, .block-head) { padding-inline: var(--rows-edge, var(--card-pad)); }
 .live-feed[data-view='list'] { gap: 0; }
-.live-feed[data-view='list'] > .feed-view-bar { padding: var(--space-3) var(--rows-edge); border-block-end: 1px solid var(--rows-line); }
-.live-feed[data-view='list'] > .feed-more:has(> *) { padding: var(--space-3) var(--rows-edge); border-block-start: 1px solid var(--rows-line); }
+.live-feed[data-view='list'] > .feed-view-bar { padding: var(--space-3) var(--rows-edge, var(--card-pad)); border-block-end: 1px solid var(--rows-line, var(--line)); }
+.live-feed[data-view='list'] > .feed-more:has(> *) { padding: var(--space-3) var(--rows-edge, var(--card-pad)); border-block-start: 1px solid var(--rows-line, var(--line)); }
 .live-feed:not([data-view='cards']) .feed-empty { box-shadow: none; background: none; }
 .live-feed[data-view='side'] { gap: var(--space-2); }
 .feed-row:focus-visible { outline-offset: -2px; border-radius: var(--rows-round, 0); }

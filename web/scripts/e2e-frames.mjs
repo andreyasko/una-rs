@@ -11,8 +11,9 @@ const nameOf = (f) => ['title', 'bg', 'padding'].filter((part) => f[part]).join(
 export async function frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base }) {
     const S = 'frames';
     const tag = Date.now().toString(36);
+    await viewport(1280, 800);
     const made = [];
-    const list = (cell, title, frame, view) => ({ cell, kind: 'discussions.list', title, params: { limit: 3 }, design: { frame, ...(view ? { view } : {}) } });
+    const list = (cell, title, frame, view) => ({ cell, kind: 'discussions.list', title, params: { limit: 3 }, url_overrides: true, design: { frame, ...(view ? { view } : {}) } });
     const page = async (uri, layout, blocks, design) => {
         await confirmed(admin);
         made.push((await api('POST', '/admin/layout/pages', { uri, layout, title: 'Frames', blocks, ...(design ? { design } : {}) }, admin.token)).id);
@@ -71,6 +72,7 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
             [
                 ...ON.flatMap((bg) => ON.map((padding) => list('main', 'Cards', { title: true, bg, padding }, 'row'))),
                 ...ON.map((bg) => list('side', 'Side', { title: true, bg, padding: true })),
+                ...ON.map((bg) => ({ cell: 'side', kind: 'identity.people', title: 'People', params: {}, design: { frame: { title: true, bg, padding: true } } })),
             ],
         );
         const edge = await page(`/discussions/frames-edge-${tag}`, 'single', FRAMES.map((f) => list('main', 'Discussions', f)), { padding_hidden_on: ['phone'] });
@@ -98,18 +100,29 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         const more = await measure();
         const [cards, side] = [more.blocks.slice(0, 4), more.blocks.slice(4)];
         check(S, 'cards on a card are inset from its edges, with or without padding, and at the column’s edges with no card', cards.length === 4 && cards.every((c) => (c.card ? c.row[0] >= 12 && c.row[1] >= 12 : Math.abs(c.row[0]) <= 2)), cards);
-        check(S, 'a side column’s list is a card, or none as its frame says', side.length === 2 && side[0].card && !side[1].card, side);
+        // People draws a frame of its own in the app (profiles/people.tsx).
+        await until(`document.querySelectorAll('[data-kind="identity.people"]').length === 2`, 8000);
+        const people = await js(`[...document.querySelectorAll('[data-kind="identity.people"]')].map((b) => getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)')`);
+        check(S, 'a side column’s list is a card, or none as its frame says, and so are its people', side.length === 2 && side[0].card && !side[1].card && people.length === 2 && people[0] && !people[1], { side, people });
+
+        // Emptied by its filters, a list keeps its frame: the title stays where it was.
+        await go(`${rows}?period=day&q=zzz${tag}`);
+        await until(`document.documentElement.dataset.ready !== undefined && document.querySelectorAll('[data-ui="list-empty"], [data-ui="block-empty"]').length === 8`, 10000);
+        const bare = await js(`[...document.querySelectorAll('.block[data-kind="discussions.list"]')].map((block) => { const title = block.querySelector('.block-title'); const words = document.createRange(); if (title) words.selectNodeContents(title); const b = block.getBoundingClientRect(); return { rows: block.querySelectorAll(".discussion-row").length, title: title ? Math.round(words.getBoundingClientRect().left - b.left) : null, card: getComputedStyle(block).backgroundColor !== 'rgba(0, 0, 0, 0)' }; })`);
+        check(S, 'a list its filters empty keeps its frame, its title where it was', bare.length === 8 && bare.every((b, i) => b.rows === 0 && b.title === desktop.blocks[i].title && b.card === desktop.blocks[i].card), bare);
 
         // The feed's list view is the same rows (member/feed.tsx), under a bar of its own.
         const feeds = await page(`/discussions/frames-feed-${tag}`, 'single', FRAMES.filter((f) => f.title).map((frame) => ({ cell: 'main', kind: 'timeline.home', title: 'Feed', params: {}, design: { frame } })));
         await go(feeds);
         await until(`document.querySelectorAll('.block-feed li').length >= 4`, 10000);
+        const wasList = await js(`!!document.querySelector('.block-feed .feed-row')`);
         await clickOn('[data-ui="feed-view-list"]');
         await until(`document.querySelectorAll('.block-feed .feed-row').length >= 4 && !document.documentElement.hasAttribute('data-vt')`, 8000);
         const feed = await measure('timeline.home');
         await clickOn('[data-ui="feed-view-cards"]');
         await until(`document.querySelectorAll('.block-feed .feed-card').length >= 4 && !document.documentElement.hasAttribute('data-vt')`, 8000);
         const feedCards = await measure('timeline.home');
+        if (wasList) await clickOn('[data-ui="feed-view-list"]');
         const offFeed = wrong(feed, FRAMES.filter((f) => f.title));
         check(S, 'a feed’s list view follows the same frames, and its cards are inset on a card', feed.blocks.length === 4 && !offFeed.length && feedCards.blocks.every((c) => (c.card ? c.row[0] >= 12 && c.row[1] >= 12 : Math.abs(c.row[0]) <= 2)), { offFeed, cards: feedCards.blocks });
 

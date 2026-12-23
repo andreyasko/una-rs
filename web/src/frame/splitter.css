@@ -19,7 +19,7 @@
 .splitter[data-dragging]::after { opacity: 1; transition: none; }
 /* While it is dragged: the pointer keeps its look over the page, and no text is chosen on the way. */
 :root:has(.splitter[data-dragging]) { cursor: col-resize; user-select: none; }
-/* Too thin for a finger. */
+/* Too thin for a finger (the sidebar's edge is wider there, nav.css). */
 @media (pointer: coarse) {
     .splitter { display: none; }
 }

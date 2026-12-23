@@ -50,21 +50,38 @@ export async function layoutChecks(ctx) {
     // Every response 120 ms later: a chunk asked for after another arrives a round trip after it, as over the internet.
     await send('Network.emulateNetworkConditions', { offline: false, latency: 120, downloadThroughput: -1, uploadThroughput: -1 });
     const seen = {};
+    // Where the sidebar's Search and account rows are in each frame, from the first that draws them until Create has come.
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `window.__foot = []; (function frame() {
+            const at = ['.rail-foot [data-ui="palette-open"]', '.rail-foot [data-ui="menu-trigger"]'].map((q) => document.querySelector(q)?.getBoundingClientRect().top ?? null);
+            const last = window.__foot.at(-1);
+            if (at[0] !== null && (!last || last.join() !== at.join())) window.__foot.push(at);
+            requestAnimationFrame(frame);
+        })()`,
+    });
+    let footMoves;
     try {
         for (const p of pages) {
             await viewport(p.width ?? 1280, p.width ? 844 : 800);
             await send('Network.clearBrowserCache');
             const first = await measure(p.path, p.ready);
             const again = await measure(p.path, p.ready);
+            if (p.path === '/' && !p.width) {
+                await until(`document.querySelector('.rail .rail-create')`, 8000);
+                await sleep(100);
+                footMoves = await js(`window.__foot`);
+            }
             seen[p.width ? `${p.path} at ${p.width} px` : p.path] = { first: first.sum, again: again.sum };
             const what = (m) => `${m.sum}${m.shifts.length ? ` (${m.shifts.map((e) => `${e.value.toFixed(4)} at ${e.at} ms: ${e.moved.join(' ')}`).join('; ')})` : ''}`;
             check(S, `${p.name} (${p.path.replace(/[0-9]{6,}/g, '…')}${p.width ? `, ${p.width} px` : ''}) shifts at most ${BUDGET} on a first load`, first.sum <= BUDGET, what(first));
             check(S, `and on a repeat visit, with the chunks cached`, again.sum <= BUDGET, what(again));
         }
     } finally {
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
         await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         await viewport(1280, 800);
     }
+    check(S, "the sidebar's Search and account rows stay where they are first drawn while Create's code comes", footMoves?.length > 0 && [0, 1].every((i) => new Set(footMoves.map((at) => at[i]).filter((y) => y !== null)).size === 1), footMoves);
     console.log(`layout shift by page (first load, repeat): ${JSON.stringify(seen)}`);
 
     // ---------- An entity's sections keep its header ----------
@@ -160,6 +177,32 @@ export async function layoutChecks(ctx) {
     await viewport(1280, 800);
     await sleep(300);
     if (await folded()) await clickOn('.rail .rail-edge');
+    // Under a finger, on a tablet wide enough for the whole sidebar: its edge folds it and unfolds it there too, as
+    // nothing else does, and it is wide enough to hit without covering the rows' icons.
+    await viewport(1180, 820);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const byFinger = [];
+    for (let i = 0; i < 2; i++) {
+        await sleep(400);
+        const e = await js(`(() => {
+            const e = document.querySelector('.rail .rail-edge'), r = e.getBoundingClientRect(), y = r.top + 300;
+            const icon = document.querySelector('.rail .nav-item .nav-icon').getBoundingClientRect();
+            return { coarse: matchMedia('(pointer: coarse)').matches, wide: Math.round(r.width), clear: icon.right <= r.left, x: r.left + r.width / 2, y, top: document.elementFromPoint(r.left + r.width / 2, y) === e };
+        })()`);
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: e.x, y: e.y }] });
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(400);
+        byFinger.push({ ...e, folded: await folded() });
+    }
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await viewport(1280, 800);
+    await sleep(300);
+    check(
+        S,
+        "under a finger the sidebar's edge is 16 px wide, clear of the rows' icons, and a tap on it folds the sidebar and another unfolds it",
+        byFinger.every((f) => f.coarse && f.wide === 16 && f.clear && f.top) && byFinger[0].folded && !byFinger[1].folded,
+        byFinger,
+    );
     // Its foot: Create under Search, and the account's face at its token's size, in both densities, centred where the
     // rows' icons are, so folding moves neither it nor its words' start.
     await until(`document.querySelector('.rail .rail-create')`, 8000);

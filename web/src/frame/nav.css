@@ -92,6 +92,11 @@
 @media (max-width: 1023px) {
     .rail-edge { display: none; }
 }
+/* A finger takes hold of it too, unlike a column's edge (splitter.css), as nothing else folds or unfolds the sidebar:
+   wider there, over the room beside the rows and the last of their padding. */
+@media (pointer: coarse) and (min-width: 1024px) {
+    .rail-edge.splitter { --edge-line: calc(var(--space-4) - 2px); display: block; inline-size: var(--space-4); }
+}
 
 /* The phone bar: 56 px over the home indicator's inset, its words under its icons. */
 .tabbar { display: none; }

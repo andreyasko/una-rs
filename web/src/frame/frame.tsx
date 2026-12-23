@@ -180,7 +180,8 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                 </Show>
             </button>
             <Show when={rail}>
-                <div class="rail-create-slot" data-ui="create-slot" hidden={!navigation()?.add?.items.length} />
+                {/* Before the menus are known a member's is kept too, as nearly every site gives them something to make. */}
+                <div class="rail-create-slot" data-ui="create-slot" hidden={navigation() ? !navigation()!.add?.items.length : !me()} />
             </Show>
             <Show
                 when={me()}

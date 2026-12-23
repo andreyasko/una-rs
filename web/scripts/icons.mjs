@@ -25,7 +25,7 @@ const NAMES = [
     'square-pen', 'trash', 'trending-up', 'user', 'user-plus', 'users', 'users-round', 'video', 'wrench',
     'camera', 'film', 'flame', 'hash', 'key', 'x',
     // The frame's: More, the rail's toggle, Studio's areas and settings, the palette's actions, Wave 5 UI icons.
-    'ellipsis', 'panel-left-close', 'panel-left-open', 'layout-grid', 'sliders-horizontal', 'arrow-left-right', 'sun-moon',
+    'ellipsis', 'layout-grid', 'sliders-horizontal', 'arrow-left-right', 'sun-moon',
     'refresh-ccw-dot', 'circle-user-round', 'star', 'arrow-left', 'bookmark', 'chevron-right', 'eye', 'eye-off', 'folder', 'heart',
     'lock', 'message-square', 'pin', 'repeat-2', 'share-2', 'shield-alert', 'sparkles',
     'check', 'circle-check', 'corner-down-right', 'hand', 'mail-check', 'pencil', 'user-check', 'user-round-check', 'user-round-plus',

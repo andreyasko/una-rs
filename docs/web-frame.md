@@ -623,8 +623,9 @@ desktop is often wrong for a phone:
   browser keeps the width (`una.rail.width`), which `index.html`'s first
   script sets before the first paint, as it does the fold. Hovered, a 2 px
   accent line lies over the edge, brightest at the pointer and fading out
-  160 px above and below it. Not on tablets, in Studio or under a finger,
-  where the sidebar is icons alone or the edge too thin to hold. A page's
+  160 px above and below it. Not under 1024 px or in Studio, where the
+  sidebar is icons alone. Under a finger (a large tablet) it is 16 px wide
+  rather than 8, as nothing else unfolds the sidebar. A page's
   columns have such edges too ("The columns' edges", below); the drag and the
   highlight are shared (`frame/splitter.ts`, `frame/splitter.css`). The Create
   button (`frame/create.tsx`) is a primary button the sidebar's width, a

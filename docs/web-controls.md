@@ -238,6 +238,9 @@ Ask what the choice changes (UI SDK's
   at once, with no second fade. A new menu needs only a class it knows
   (`HOSTS`, `ROWS`); don't give its rows a hover fill of their own, except
   under `:root:not([data-glide])`, for the moment before the script runs.
+  `scripts/e2e-hover.mjs` holds it, and every pull request runs it (in
+  `E2E_ONLY=smoke`; `E2E_ONLY=hover` alone): a change to how a press
+  looks has taken the slide away twice.
 - **Hover waits for the pointer to rest.** On buttons and chips the
   hover fill comes 50 ms after the pointer arrives and takes 100 ms; it
   leaves at once, in 100 ms, so a pointer crossing a control on its way

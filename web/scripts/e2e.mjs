@@ -7,7 +7,8 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
-// Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
+// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), Studio 2FA sign-in and chunk load, and zero
+// CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), E2E_ONLY=forms the member pages' forms (scripts/e2e-forms.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
@@ -85,6 +86,7 @@ import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
+import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -831,6 +833,14 @@ if (process.env.E2E_ONLY === 'transitions') {
     await transitionScenarios(member);
     await finish();
 }
+/** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
+const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
+if (process.env.E2E_ONLY === 'hover') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await hoverScenarios();
+    await finish();
+}
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
@@ -1045,7 +1055,9 @@ if (process.env.E2E_ONLY === 'smoke') {
         const s = 'studio-smoke';
         await clearSession();
         await signInAs(admin, { code: true });
-        const link = await js(`!!${ui('nav-studio')}`);
+        await hoverScenarios();
+        await go('/');
+        const link = await until(ui('nav-studio'), 8000);
         check(s, 'Studio shows in the bar for an admin', link, link);
         await clickOn('[data-ui="nav-studio"]');
         await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
@@ -4177,6 +4189,9 @@ await layoutScenarios(admin);
 
 // ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
 await transitionScenarios(admin);
+
+// ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), in the owner's session ----------
+await hoverScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

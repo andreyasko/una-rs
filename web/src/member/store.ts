@@ -414,6 +414,9 @@ export function keepPage(path: string, page: ResolvedPage): void {
     }
 }
 
+/** The first page of each added tab's list shown (profiles/added-list.tsx), by its endpoint. */
+export const tabPages = new Map<string, unknown>();
+
 /** What else holds answers of this viewer's, dropped with the rest (member/page.tsx names them). */
 export const dropped = new Set<() => void>();
 let owner: string | null = null;
@@ -436,6 +439,7 @@ function forget(): void {
     dropped.forEach((drop) => drop());
     activities.clear();
     byItem.clear();
+    tabPages.clear();
     feeds.clear();
     pages.clear();
     pinned.clear();

@@ -3,7 +3,8 @@
  * and compact, its parts a step down the token scale (page-header.tsx). Which one shows follows the reader's scrolling,
  * not where the page is:
  *
- * - Scrolling down until the header reaches the top makes it compact.
+ * - Scrolling down until the header reaches the top makes it compact. A cover scrolls away first (`--head-cover`): it
+ *   is the line under it that stays.
  * - Scrolling up to the top, or past it (a wheel, a finger or a key pushing up at the top), makes it full.
  * - Nothing else changes it: a tab, or any other move to a page, keeps the size the header had, even when the new page
  *   opens at the top, since the page moved there and the reader didn't. A reload starts again from where the page is.
@@ -24,6 +25,7 @@
  *
  * Every value is written through CSSOM custom properties, never `style=`, so `style-src 'self'` allows it.
  */
+import { flush } from 'solid-js';
 import { header, keeps, returning, type Place } from './scroll';
 
 /** The size the last header had, for the next page's: unset until a header has been shown since the page loaded. */
@@ -51,6 +53,8 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
     if (compact) kept = true;
     /** The size it had when it turned compact while scrolled, whose room it keeps; 0 when it keeps none. */
     let full = 0;
+    /** How much of it is cover, over its first line, when it is full: scrolled away before the header stays. */
+    let cover = 0;
     /**
      * The room of a page come back to, or of the header this one takes over from partway down the page, kept as it was
      * until the header grows: it was never full here.
@@ -74,7 +78,9 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
         const box = at?.getBoundingClientRect();
         const pad = at ? parseFloat(getComputedStyle(at).paddingBlockStart) || 0 : 0;
         const rest = (box ? box.top + pad : 0) + window.scrollY;
-        return window.scrollY + (parseFloat(getComputedStyle(head).insetBlockStart) || 0) - rest;
+        // Full, its place at the top is the cover's height over the window's (ui/controls.css).
+        const top = (parseFloat(getComputedStyle(head).insetBlockStart) || 0) + (compact ? 0 : cover);
+        return window.scrollY + top - rest - cover;
     };
 
     const hold = (px: number) => {
@@ -102,6 +108,12 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
 
     const measure = () => {
         const height = head.offsetHeight;
+        if (!compact) {
+            const row = head.querySelector<HTMLElement>('.page-head-row');
+            cover = row && head.querySelector('.page-cover') ? Math.max(0, row.offsetTop - (parseFloat(getComputedStyle(head).paddingBlockStart) || 0)) : 0;
+            if (cover) head.style.setProperty('--head-cover', `${cover}px`);
+            else head.style.removeProperty('--head-cover');
+        }
         // Compact, the header also rises into the page's top padding (ui/controls.css): that room is kept too.
         const pull = -(parseFloat(getComputedStyle(head).marginBlockStart) || 0);
         if (full) {
@@ -136,6 +148,9 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
             given = 0;
         }
         compact = next;
+        // All its room before it shrinks, what it doesn't need given back once measured: shorter for one layout, the
+        // page would be scrolled up by as much (the browser's scroll anchoring), and near its top it would jump there.
+        if (next && full) hold(full);
         setCompact(next);
         keeps(next ? 0 : null);
         if (!next) {
@@ -149,12 +164,15 @@ export function stickHead(head: HTMLElement, setCompact: (compact: boolean) => v
                 }
             }, 400);
         }
+        flush();
+        measure();
         requestAnimationFrame(measure);
     };
 
     const check = () => {
         frame = 0;
         if (!head.isConnected) return;
+        if (!decided) measure();
         const at = past();
         if (!decided) become(at > SLACK);
         else if (at > SLACK) become(true);

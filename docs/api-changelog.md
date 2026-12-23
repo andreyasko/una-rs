@@ -15,6 +15,30 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: tabs added to a profile's page. `createProfileTab`,
+  `updateProfileTab`, `deleteProfileTab` and `orderProfileTabs`
+  (`/profiles/{id}/tabs`) keep up to 10 tabs (`409 profile_tabs_full`) on a
+  person's or an organization's page, by its account, and on a group's, by
+  its admins, for everyone who sees the page. A tab has a name, the list it
+  shows (`kind`: `discussions.list`, `posts.list` and so on) and what that
+  list is asked for (`params`: `sort` and `category`, or an events list's
+  `when`). `422 invalid_input` names `name`, `kind` (`not_a_list`), `params`
+  (`not_in_list`) or `ids` (`not_every_tab`).
+- New: `ResolvedPage.profile_tabs`, those tabs on a profile's or a group's
+  page and its sections' addresses, `null` on any other page and where the
+  profile doesn't let the viewer in. `/people/{id}/tabs/{tab}`,
+  `/organizations/{id}/tabs/{tab}` and `/groups/{id}/tabs/{tab}` resolve to
+  the same page with `shown`, the tab's id, and `list`, what it shows with
+  its first page filled; a tab that isn't there is `404`.
+- New: `setProfileAvatar`, `clearProfileAvatar`, `setProfileCover` and
+  `clearProfileCover` take a group's id from its admins, with an upload of
+  their own; before, a group was `404`. `Group` answers `avatar` and `cover`.
+- New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
+  event's page with `ResolvedPage.section` naming the part, as a profile's
+  sections do.
+- Changed: the starting site's pages of a person, an organization, a group
+  and an event answer `design.width` as `wide`, where it was still the
+  seeded `auto`.
 - New: `listPeople` and `listEvents` take `q` (2 to 200 characters, `422
   invalid_input` otherwise): people whose name holds the words or whose handle
   starts with them, featured or not, in the list's own order; events by the

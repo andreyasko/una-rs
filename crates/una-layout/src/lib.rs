@@ -22,6 +22,7 @@ pub mod permissions {
     pub const SAVE_VIEWS: &str = "layout.save_views";
 }
 mod navigation;
+mod profile_tabs;
 mod resolve;
 mod saved;
 mod splash;
@@ -75,6 +76,7 @@ impl Module for LayoutModule {
         r.requires::<una_admin::SettingsChecks>();
         r.requires::<una_identity::RowActions>();
         r.requires::<una_social::kind::Paths>();
+        r.requires::<una_identity::export::ExportSources>();
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
@@ -101,7 +103,9 @@ impl Module for LayoutModule {
         ));
         r.install(|state: AppState| async move {
             views::install(&state);
-            Ok(())
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(std::sync::Arc::new(profile_tabs::ViewsExport))
         });
         r.install(|state: AppState| async move {
             state.ext::<una_admin::SettingsChecks>().install(
@@ -121,6 +125,7 @@ impl Module for LayoutModule {
         r.on_change("layout", |state: AppState| async move {
             cache::reload(&state).await
         });
+        r.on("forget_profile", profile_tabs::forget);
         // A profile's `visible_to` changed (a trigger on `profiles` says so):
         // a page kept for guests may show what the profile no longer lets
         // them see.
@@ -140,6 +145,7 @@ impl Module for LayoutModule {
                 .merge(forms::routes())
                 .merge(navigation::routes())
                 .merge(saved::routes())
+                .merge(profile_tabs::routes())
                 .merge(tabs::routes())
                 .merge(admin::routes()),
         );

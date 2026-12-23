@@ -1,16 +1,9 @@
-/* A group's pages for a member (src/groups/): its header with what the viewer may do and its sections, the
-   sections the app shows itself, the list of groups. Part of the groups' chunks, never the first load's.
-   Logical properties throughout, so `dir="rtl"` mirrors it. */
-.group-header { display: grid; gap: var(--space-3); min-inline-size: 0; }
-.group-top { display: flex; align-items: center; gap: var(--space-4); min-inline-size: 0; }
-.group-words { display: grid; gap: var(--space-1); min-inline-size: 0; }
-.group-words h1 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
-.group-words .handle { margin: 0; color: var(--muted); }
-.group-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-s); color: var(--muted); }
-.group-facts a { color: inherit; }
-.group-mark { flex: none; display: grid; place-items: center; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; font-size: var(--text-l); }
+/* A group's pages for a member (src/groups/): the sections the app shows itself and the list of groups; its header is the
+   page's (ui/controls.css). Part of the groups' chunks, never the first load's. Logical properties throughout, so
+   `dir="rtl"` mirrors it. */
+.group-mark { flex: none; display: grid; place-items: center; inline-size: var(--avatar-md); block-size: var(--avatar-md); border-radius: var(--radius-m); background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; font-size: var(--text-l); overflow: hidden; }
+.group-mark > img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); font-size: var(--text-xl); }
-.group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .group-invitation { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-m); background: var(--accent-soft); }
 .group-invitation p { margin: 0; }
 .group-page { display: grid; gap: var(--space-4); }
@@ -49,7 +42,6 @@
 .group-card-about { margin: 2px 0 0; color: var(--muted); font-size: var(--text-xs); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .group-standing { justify-self: start; }
 @media (max-width: 640px) {
-    .group-top { align-items: flex-start; }
     .group-mark.large { inline-size: var(--avatar-lg); block-size: var(--avatar-lg); }
 }
 .group-content-add { display: flex; justify-content: flex-end; }

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{Error, Id, Result};
+use una_identity::ImagePath;
 use una_kernel::AppState;
 use utoipa::ToSchema;
 
@@ -91,6 +92,8 @@ pub(crate) struct GroupRow {
     pub(crate) handle: Option<String>,
     pub(crate) display_name: String,
     pub(crate) about: String,
+    pub(crate) avatar: Option<ImagePath>,
+    pub(crate) cover: Option<ImagePath>,
     pub(crate) visibility: Visibility,
     pub(crate) join_policy: JoinPolicy,
     pub(crate) post_policy: PostPolicy,
@@ -103,6 +106,7 @@ pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option
     Ok(sqlx::query_as!(
         GroupRow,
         r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
+                  p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath",
                   g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
                   g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at, p.featured_at IS NOT NULL AS "featured!"
            FROM groups g JOIN profiles p ON p.id = g.id
@@ -119,6 +123,7 @@ pub(crate) async fn load_groups(conn: &mut PgConnection, ids: &[Id]) -> Result<V
     let mut rows = sqlx::query_as!(
         GroupRow,
         r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
+                  p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath",
                   g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
                   g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at, p.featured_at IS NOT NULL AS "featured!"
            FROM groups g JOIN profiles p ON p.id = g.id

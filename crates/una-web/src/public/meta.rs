@@ -105,6 +105,10 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
     if meta.heading.is_empty() {
         meta.heading = site_name.clone();
     }
+    // An added tab is its own page to a reader, named with whose it is.
+    if let Some(tab) = super::subject::tab(resolved) {
+        meta.heading = format!("{} · {}", text(&tab["name"]), meta.heading);
+    }
     // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
     meta.title = if meta.heading == site_name || splash.is_some() {
         meta.heading.clone()

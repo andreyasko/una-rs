@@ -20,6 +20,8 @@ use serde::Serialize;
 use serde_json::Value;
 use una_kernel::ProfileTypes;
 
+use super::subject::SubjectView;
+
 /// Block kinds the server renders for guests, and the renderer of each.
 /// The app's registry (`web/src/blocks/registry.ts`) names the same.
 pub(crate) const RENDERERS: &[(&str, &str)] = &[
@@ -42,6 +44,7 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("albums.list", "album_list"),
     ("events.view", "event"),
     ("events.list", "event_list"),
+    ("events.attendees", "attendees"),
     ("timeline.public", "feed"),
     ("timeline.hot", "feed"),
     ("timeline.for_you", "feed"),
@@ -100,6 +103,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/page_header.html"),
     ),
     ("up_bar.html", include_str!("../../templates/up_bar.html")),
+    ("subject.html", include_str!("../../templates/subject.html")),
     ("crumbs.html", include_str!("../../templates/crumbs.html")),
     (
         "activity",
@@ -154,6 +158,10 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/blocks/profile_info.html"),
     ),
     ("people", include_str!("../../templates/blocks/people.html")),
+    (
+        "attendees",
+        include_str!("../../templates/blocks/attendees.html"),
+    ),
     (
         "profiles",
         include_str!("../../templates/blocks/profiles.html"),
@@ -272,7 +280,9 @@ pub(crate) struct HeaderActionView {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct PageHeaderView {
+pub(crate) struct PageHeaderView<'a> {
+    /// What the page is about, where another has its title.
+    pub(crate) subject: Option<SubjectView<'a>>,
     /// An item's way back, in the title's place: the places it is in,
     /// nearest last.
     pub(crate) up: Vec<HeaderCrumbView>,
@@ -319,6 +329,8 @@ pub(crate) struct BlockView<'a> {
     pub(crate) compact: bool,
     /// The page's header shows this list's views, so it draws no bar of its own.
     pub(crate) hosted: bool,
+    /// The page's header has its name and cover (an event's page).
+    pub(crate) headed: bool,
 }
 
 /// The templates, ready to render. Made once per process.
@@ -414,7 +426,7 @@ impl Renderer {
     }
 
     /// Page header HTML above a guest page's blocks.
-    pub(crate) fn page_header(&self, header: &PageHeaderView) -> anyhow::Result<String> {
+    pub(crate) fn page_header(&self, header: &PageHeaderView<'_>) -> anyhow::Result<String> {
         let template = self.env.get_template("page_header.html")?;
         Ok(template.render(
             minijinja::context! { header => JValue::from(minijinja::value::Serde(header)) },

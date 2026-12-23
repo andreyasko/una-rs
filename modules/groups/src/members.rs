@@ -254,6 +254,22 @@ async fn acting_role(
     })
 }
 
+/// In what standing the viewer changes how the group looks to everyone: an
+/// admin of it or above, else staff.
+pub(crate) async fn administers(
+    state: &AppState,
+    conn: &mut PgConnection,
+    viewer: &Viewer,
+    group: Id,
+) -> Result<una_content::Administers> {
+    let acting = acting_role(state, conn, viewer, group, Role::Admin).await?;
+    Ok(if acting.as_staff {
+        una_content::Administers::Staff
+    } else {
+        una_content::Administers::Member
+    })
+}
+
 #[derive(Debug, Default, Deserialize, ToSchema)]
 pub struct JoinRequest {
     /// From an invite link.

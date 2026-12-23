@@ -93,6 +93,9 @@ const FACETS: Record<string, () => Facet[]> = {
     'albums.list': () => [order('albums.list'), featured(), posted()],
 };
 
+/** What a list of `kind` may be shown by, for what offers them elsewhere (profiles/tab-menus.tsx). */
+export const facetsOf = (kind: string): Facet[] => FACETS[kind]?.() ?? [];
+
 /** Whether a block's list shows as views: its kind has facets and the page's address may change it. */
 export const hasViews = (block: ViewsBlock | null | undefined): boolean => !!block && !!FACETS[block.kind] && (block.address?.length ?? 0) > 0;
 

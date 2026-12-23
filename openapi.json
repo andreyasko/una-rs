@@ -23620,7 +23620,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Serves a profile's avatar or cover. Profile pictures are public: anyone\nmay load the pictures of an active profile.",
+        "summary": "Serves a profile's or a group's avatar or cover. These pictures are\npublic: anyone who has the address may load those of an active profile or\ngroup, a closed or a secret group's too.",
         "operationId": "getImage",
         "parameters": [
           {
@@ -32138,7 +32138,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Makes an upload the profile's avatar.",
+        "summary": "Makes an upload the profile's avatar: a person's or an organization's by\nits account, a group's by its admins.",
         "operationId": "setProfileAvatar",
         "parameters": [
           {
@@ -32548,7 +32548,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Makes an upload the profile's cover.",
+        "summary": "Makes an upload the profile's cover: a person's or an organization's by\nits account, a group's by its admins.",
         "operationId": "setProfileCover",
         "parameters": [
           {
@@ -33790,6 +33790,408 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/profiles/{id}/tabs": {
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Puts the tabs a profile added in another order. The page's own tabs stay\nbefore them.",
+        "operationId": "orderProfileTabs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileTabOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "422": {
+            "description": "`not_every_tab`: a tab is missing, named twice or not the profile's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Adds a tab to a profile's page, for everyone who sees it, after the ones\nit has: a person's or an organization's by its account, a group's by its\nadmins.",
+        "operationId": "createProfileTab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProfileTab"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileTab"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`profile_tabs_full`: the page has as many as it may.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/profiles/{id}/tabs/{tab}": {
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Takes a tab off a profile's page; what it showed stays where it is.",
+        "operationId": "deleteProfileTab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Renames a tab of a profile's page, or changes what it shows.",
+        "operationId": "updateProfileTab",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileTabChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileTab"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -43004,6 +43406,8 @@
           "created_at",
           "featured",
           "handle",
+          "avatar",
+          "cover",
           "viewer"
         ],
         "properties": {
@@ -43022,6 +43426,28 @@
           },
           "about": {
             "type": "string"
+          },
+          "avatar": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath",
+                "description": "Square picture, if set (`setProfileAvatar`, by the group's admins)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImagePath",
+                "description": "Wide banner, if set (`setProfileCover`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -46689,6 +47115,32 @@
           "organization"
         ]
       },
+      "NewProfileTab": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The list it shows: `posts.list`, `discussions.list`, `photos.list`,\n`videos.list`, `files.list`, `albums.list` or `events.list`, where\nthe site has them."
+          },
+          "params": {
+            "type": "object",
+            "description": "`sort` and `category`, or an events list's `when`; one with an empty\nvalue is left out.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "NewProvider": {
         "type": "object",
         "required": [
@@ -49788,6 +50240,7 @@
           "profile_pending",
           "profile_required",
           "profile_restricted",
+          "profile_tabs_full",
           "provider_disabled",
           "provider_in_use",
           "provider_unavailable",
@@ -50080,6 +50533,134 @@
           "suspended",
           "deleted"
         ]
+      },
+      "ProfileTab": {
+        "type": "object",
+        "description": "A tab a profile's owner, or a group's admins, added to its page.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "params",
+          "path",
+          "endpoint"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The list it shows, as a page's blocks name it: `discussions.list`."
+          },
+          "params": {
+            "type": "object",
+            "description": "What the list is asked for besides whose it is: `sort` and\n`category`, or an events list's `when`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "path": {
+            "type": "string",
+            "description": "Its address: `/people/12/tabs/7`."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Where its items are read, a `Page` of them: starts with `/api/v1`;\nfetch more by adding `cursor`."
+          }
+        }
+      },
+      "ProfileTabChange": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replaces what the list is asked for. Left out with a new `kind`, that\nlist is asked for nothing more.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProfileTabOrder": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Every tab the page shows of those the profile added, in the order\nthey are to show.",
+            "maxItems": 10
+          }
+        }
+      },
+      "ProfileTabs": {
+        "type": "object",
+        "description": "The tabs on a profile's page that aren't its type's sections.",
+        "required": [
+          "items",
+          "shown",
+          "list"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileTab"
+            },
+            "description": "In the order they show, after the sections'."
+          },
+          "shown": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The tab the path named (`/people/12/tabs/7`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedBlock",
+                "description": "What that tab shows, its first page filled: a client draws it where\nthe page's main column has the profile's timeline."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ProviderChanges": {
         "type": "object",
@@ -50942,7 +51523,8 @@
           "splash",
           "section",
           "submenu",
-          "header"
+          "header",
+          "profile_tabs"
         ],
         "properties": {
           "id": {
@@ -50997,7 +51579,7 @@
               "string",
               "null"
             ],
-            "description": "The section of a profile's page the path named (`about` for\n`/people/12/about`), when the layout has no page of its own for it:\nthe page is then the profile's, and a client shows the section in\nplace of its main column's blocks after the profile's."
+            "description": "The section of a profile's or an item's page the path named (`about`\nfor `/people/12/about`, `attendees` for `/events/12/attendees`), when\nthe layout has no page of its own for it: the page is then the\nprofile's or the item's, and a client shows the section in place of\nits main column's blocks after the profile's or the item's."
           },
           "submenu": {
             "type": [
@@ -51027,6 +51609,17 @@
               "$ref": "#/components/schemas/HeaderBreadcrumb"
             },
             "description": "Where an item's page leads back to, nearest last: the section that\nholds the list the item is one of and the item's category in it, or\nthe group it was posted in (docs/list-navigation.md). The item itself\nisn't in it: it is the page's own heading. Empty on other pages."
+          },
+          "profile_tabs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProfileTabs",
+                "description": "The tabs a profile's page has besides its type's sections, on that\npage and its sections' and tabs' addresses; `null` on any other, and\nwhere the profile doesn't let the viewer in."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "string",

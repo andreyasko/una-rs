@@ -110,7 +110,12 @@ redirects the query to.
 The sections are a `<nav>` of links with `aria-current="page"`, the
 counts beside Followers, Following and Friends.
 
-**Editing: in place** (built). Edit profile turns the header into the
+Since 24 December 2026 they are the page's header's tabs
+([web-controls.md](web-controls.md), "A context's header"), and the profile's
+owner may add tabs of their own after them (docs/list-navigation.md, "Tabs on
+a profile's page").
+
+**Editing: in place** (built). Edit profile opens, under the header, the
 profile's form (`GET /forms/identity.profile?id=…`: one request with the
 fields, their words, their choices, the site's own fields and the current
 values), with the picture and the cover above it. Saved, the header is
@@ -145,7 +150,7 @@ actions").
 |---|---|---|
 | `ProfileHeader` | `profiles/header.tsx` | The main column's `identity.profile` block (`BlockView` in `member/page.tsx`), stage 3's header until its chunk comes. |
 | `ProfileSection` | `profiles/sections.tsx` | After the header when the address names a section (`View` in `member/page.tsx`); the main column's other blocks are hidden meanwhile. |
-| `ProfileEditor` | `profiles/edit.tsx` | In the header's place while editing. |
+| `ProfileEditor` | `profiles/edit.tsx` | Under the header while editing. Its picture and cover (`profiles/pictures.tsx`) are a group's Settings' too. |
 | `People` | `profiles/people.tsx` | Every `identity.people` block; stage 3's list until its chunk comes. |
 | `Confirm` | `profiles/ask.tsx` | The question before Block and Unfriend (the dialog wrapper's `Prompt`). |
 

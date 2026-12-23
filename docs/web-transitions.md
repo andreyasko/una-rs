@@ -239,7 +239,8 @@ page's `Pending`) and comes in unmorphed.
 
 ### Sections
 
-A profile's and a group's sections (Timeline, About, Members…) slide what
+A profile's and a group's sections (Timeline, About, Members…), the tabs
+added to them, and an event's parts (Details, Attendees, Comments) slide what
 is under the header by the tabs' order; the header (`vt-header`) and the
 side column (`vt-side`) stay, and are the same elements before and after.
 A section whose code hasn't come yet is shown as its placeholder first and

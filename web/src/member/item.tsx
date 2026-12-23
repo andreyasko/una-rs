@@ -15,7 +15,9 @@ import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { pause } from '../app/boot';
+import { notify } from '../app/notify';
 import { navigate } from '../app/router';
+import { Lead, type HeadTab, type Subject } from '../blocks/subject';
 import { READY_MS, swap, tag } from '../app/transition';
 import { mediaUrl, type Activity, type Shown } from './model';
 import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
@@ -77,43 +79,77 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
 }
 
 /**
- * An event's chat, for its organizer and those who answered going or maybe: its conversation, made the first time
- * someone asks (`PUT /events/{id}/conversation`), then the messenger at it. A talk past the site's size says so.
+ * An event as its page's header has it (blocks/subject.tsx): its day where another has a picture, when, where and how
+ * many are going under its name, and its parts as tabs. Its organizer, and those who answered going or maybe, have its
+ * chat there: its conversation, made the first time someone asks (`PUT /events/{id}/conversation`), then the messenger
+ * at it. A talk past the site's size says so.
  */
-function EventChat(props: { id: string }): JSX.Element {
+export function eventSubject(id: string, shown: () => Shown | null, tabs: () => HeadTab[]): Subject {
     const [busy, setBusy] = createSignal(false);
-    const [error, setError] = createSignal<unknown>(null);
+    const event = () => shown()?.event ?? null;
     const open = async () => {
         if (busy()) return;
         setBusy(true);
-        setError(null);
         try {
             const { send } = await import('../app/send');
-            const c = await send<{ id: string }>('PUT', `/events/${encodeURIComponent(props.id)}/conversation`);
+            const c = await send<{ id: string }>('PUT', `/events/${encodeURIComponent(id)}/conversation`);
             navigate(`/messages/${c.id}`);
         } catch (e) {
-            setError(e);
+            const words = problemText(e);
+            if (words) notify({ title: words, kind: 'error' });
         } finally {
             setBusy(false);
         }
     };
-    return (
-        <div class="event-chat">
-            <button type="button" class="button" data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
-                {t('web.event.chat')}
-            </button>
-            <Show when={error()}>
-                <p class="form-error" role="alert" data-ui="event-chat-error">
-                    {problemText(error())}
-                </p>
+    const written = (at: string, how: Intl.DateTimeFormatOptions) => {
+        try {
+            return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { timeZone: event()?.timezone, ...how }).format(new Date(at));
+        } catch {
+            return at.slice(0, 10);
+        }
+    };
+    const attendees = () => tabs().find((tab) => tab.id === 'attendees')?.href;
+    const going = () => `${t('web.event.going')}: ${event()?.going}`;
+    return {
+        kind: 'event',
+        id,
+        cover: () => mediaUrl(event()?.cover, 'large'),
+        lead: () => (
+            <Lead kind="event" name={shown()?.title ?? ''} starts={event() ? { month: written(event()!.starts_at, { month: 'short' }), day: written(event()!.starts_at, { day: 'numeric' }) } : { month: '', day: '' }}>
+                <Show when={event()}>
+                    {(e) => (
+                        <>
+                            <time datetime={e().starts_at}>{written(e().starts_at, { dateStyle: 'medium', ...(e().all_day ? {} : { timeStyle: 'short' }) })}</time>
+                            <Show when={e().location}>
+                                <span>{e().location}</span>
+                            </Show>
+                            <Show when={e().going > 0}>
+                                <Show when={attendees()} fallback={<span>{going()}</span>}>
+                                    {(href) => <a href={href()}>{going()}</a>}
+                                </Show>
+                            </Show>
+                        </>
+                    )}
+                </Show>
+            </Lead>
+        ),
+        actions: (size) => (
+            <Show when={event()?.chat && shown()?.whole}>
+                <button type="button" class={`button ${size()}`} data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
+                    {t('web.event.chat')}
+                </button>
             </Show>
-        </div>
-    );
+        ),
+        tabs,
+        label: () => t('web.event.sections'),
+    };
 }
 
-export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Element {
+/** `headed`: the page's header has its name and its cover (an event's page). */
+export function ItemView(props: { shown: Shown; activity?: Activity; headed?: boolean }): JSX.Element {
     const [viewing, setViewing] = createSignal<number | null>(null);
-    const pictures = () => props.shown.media.filter((m) => m.kind === 'image');
+    const media = () => (props.headed ? props.shown.media.filter((m) => m.id !== props.shown.event?.cover?.id) : props.shown.media);
+    const pictures = () => media().filter((m) => m.kind === 'image');
     let article: HTMLElement | undefined;
     // The picture grows into the viewer and back into its place (docs/web-transitions.md, "Pictures").
     const thumb = (index: number) => article?.querySelectorAll('.pictures img')[index];
@@ -153,16 +189,15 @@ export function ItemView(props: { shown: Shown; activity?: Activity }): JSX.Elem
                 </p>
             </Show>
             {/* A feed post has no title: its first words name the page, to a screen reader and in the tab. */}
-            <h1 class={props.shown.title ? 'item-title' : 'visually-hidden'}>{itemTitle(props.shown)}</h1>
+            <Show when={!props.headed}>
+                <h1 class={props.shown.title ? 'item-title' : 'visually-hidden'}>{itemTitle(props.shown)}</h1>
+            </Show>
             <Who shown={props.shown} />
             <Show when={props.shown.event}>{(event) => <EventFacts event={event()} />}</Show>
-            <Show when={props.shown.event?.chat && props.shown.whole}>
-                <EventChat id={props.shown.id} />
-            </Show>
             <Show when={edit.on()} fallback={<Body shown={props.shown} />}>
                 <ItemEdit shown={props.shown} done={edit.stop} />
             </Show>
-            <MediaList media={props.shown.media} alt={props.shown.title} open={open} large />
+            <MediaList media={media()} alt={props.shown.title} open={open} large />
             <ItemPoll shown={props.shown} />
             <Links links={props.shown.links} />
             <Counts shown={props.shown} />

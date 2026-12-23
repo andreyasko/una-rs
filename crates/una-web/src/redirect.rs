@@ -25,7 +25,7 @@ use una_core::Id;
 use una_identity::ProfileStatus;
 use una_kernel::AppState;
 use una_kernel::cache::CacheMetrics;
-use una_kernel::profile_type::OLD_SEGMENT;
+use una_kernel::profile_type::{OLD_SEGMENT, TABS};
 
 use crate::public::render::item_href;
 
@@ -331,15 +331,17 @@ fn old_profile<'a>(
     let id = parse_id(at.id)?;
     // A section as a query, on the page itself: `/people/12?section=about`.
     let from_query = at.section.is_none()
+        && at.tab.is_none()
         && asked_section
             .as_deref()
             .is_some_and(|section| at.ty.has_section(section));
     Some(OldProfile {
         id,
-        section: match at.section {
-            Some(section) => Some(section.to_owned()),
-            None if from_query => asked_section,
-            None => None,
+        section: match (at.section, at.tab) {
+            (Some(section), _) => Some(section.to_owned()),
+            (None, Some(tab)) => Some(format!("{TABS}/{tab}")),
+            (None, None) if from_query => asked_section,
+            (None, None) => None,
         },
         segment: Some(at.ty.segment),
         query: if from_query {
@@ -356,6 +358,14 @@ fn parse_id(id: &str) -> Option<i64> {
         return None;
     }
     id.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+/// Whether `section` is a tab a profile added, `tabs/7`: a query's
+/// `section` may say anything, and it is written into the address.
+fn is_tab(section: &str) -> bool {
+    section.split_once('/').is_some_and(|(part, id)| {
+        part == TABS && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 /// Where a profile's address that isn't its own leads: its type's page,
@@ -381,7 +391,10 @@ async fn profile_target(
     let Some(ty) = types.of_kind(profile.kind.as_str()) else {
         return Ok(None);
     };
-    let section = old.section.as_deref().filter(|s| ty.has_section(s));
+    let section = old
+        .section
+        .as_deref()
+        .filter(|s| ty.has_section(s) || is_tab(s));
     // `/profiles/12/edit` and the like are pages of their own; a section
     // the type hasn't, asked for as a query, is the profile's page.
     let in_path = path.trim_end_matches('/').matches('/').count() > 2;
@@ -485,6 +498,15 @@ mod tests {
             old("/people/12", Some("section=nope")),
             profile(12, None, Some("people"), "section=nope")
         );
+        // A tab the profile added, its query kept whole.
+        assert_eq!(
+            old("/people/12/tabs/7", Some("section=about&sort=top")),
+            profile(12, Some("tabs/7"), Some("people"), "section=about&sort=top")
+        );
+        assert_eq!(
+            old("/groups/12/tabs/7/", None),
+            profile(12, Some("tabs/7"), Some("groups"), "")
+        );
         for (path, query) in [
             ("/profiles/new", None),
             ("/profiles", None),
@@ -495,6 +517,11 @@ mod tests {
             ("/people", None),
             ("/people/ana", None),
             ("/people/12/photos", None),
+            ("/people/12/tabs", None),
+            ("/people/12/tabs/x", None),
+            ("/people/12/tabs/7/x", None),
+            // Tabs came after profiles had addresses by type.
+            ("/profiles/12/tabs/7", None),
             ("/posts/12", Some("section=about")),
         ] {
             assert_eq!(old(path, query), None, "{path} {query:?}");

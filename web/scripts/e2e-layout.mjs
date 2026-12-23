@@ -85,12 +85,14 @@ export async function layoutChecks(ctx) {
     console.log(`layout shift by page (first load, repeat): ${JSON.stringify(seen)}`);
 
     // ---------- An entity's sections keep its header ----------
-    for (const [name, path, header, nav] of [
-        ['a group', `/groups/${group.id}`, 'group-header', 'group-sections'],
-        ['the viewer’s own profile', `/people/${profile}`, 'profile-header', 'profile-sections'],
+    const meetup = await api('POST', '/events', { title: 'Meetup of the layout check', body_html: '<p>Come along.</p>', starts_at: '2027-02-01T18:00:00Z', timezone: 'UTC' }, me.token);
+    for (const [name, path, header, nav, [to, there], [from, here]] of [
+        ['a group', `/groups/${group.id}`, 'group-header', 'group-sections', ['about', '[data-ui="group-about"]'], ['timeline', '[data-ui="feed"]']],
+        ['the viewer’s own profile', `/people/${profile}`, 'profile-header', 'profile-sections', ['about', '[data-ui="profile-section"], .profile-section'], ['timeline', '[data-ui="feed"]']],
+        ['an event', `/events/${meetup.id}`, 'event-header', 'event-sections', ['attendees', '.block-attendees'], ['details', '[data-ui="item-view"]']],
     ]) {
         await go(path);
-        await until(`!!${ui(header)} && !!${ui('feed')}`, 10000);
+        await until(`!!${ui(header)} && !!document.querySelector('${here}')`, 10000);
         // Its place in the page, not in the window: pressing a tab scrolls it into view (as clickOn does, to the middle),
         // which on a page longer than the window moves everything in the window. Measured in the window, a long
         // timeline (the whole run's owner has one) read as a header that moved.
@@ -107,18 +109,32 @@ export async function layoutChecks(ctx) {
         await js(`window.__header = ${ui(header)}; window.__box = ${box}; window.__scroll = [scrollY, document.documentElement.scrollHeight, innerHeight, document.documentElement.clientWidth]`);
         const mark = sent.length;
         const tab = (section) => `[data-ui="${nav}"] a[data-section="${section}"]`;
-        await clickOn(tab('about'));
-        const about = await until(`location.pathname.endsWith('/about') && !!document.querySelector('${header === 'group-header' ? '[data-ui="group-about"]' : '[data-ui="profile-section"], .profile-section'}')`, 8000);
+        await clickOn(tab(to));
+        const about = await until(`location.pathname.endsWith('/${to}') && !!document.querySelector('${there}')`, 8000);
         // Measured once the section's view transition is over (docs/web-transitions.md): <html> carries `data-vt` until then.
         await until(`!document.documentElement.hasAttribute('data-vt')`, 3000);
         const onAbout = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, was: window.__box, now: ${box}, scroll: [scrollY, document.documentElement.scrollHeight, innerHeight, document.documentElement.clientWidth] })`);
-        await clickOn(tab('timeline'));
-        const back = await until(`location.pathname === ${JSON.stringify(path)} && !!${ui('feed')}?.offsetParent`, 8000);
+        await clickOn(tab(from));
+        const back = await until(`location.pathname === ${JSON.stringify(path)} && !!document.querySelector('${here}')?.offsetParent`, 8000);
         await until(`!document.documentElement.hasAttribute('data-vt')`, 3000);
-        const onTimeline = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, feed: !!${ui('feed')}?.offsetParent, now: ${box} })`);
+        const onTimeline = await js(`({ same: ${ui(header)} === window.__header, box: ${box} === window.__box, feed: !!document.querySelector('${here}')?.offsetParent, now: ${box} })`);
         const asked = sent.slice(mark).filter((r) => /\/layout\/resolve/.test(r.url)).length;
-        check(S, `${name}: Timeline → About → Timeline keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
+        check(S, `${name}: ${from} → ${to} → ${from} keeps the header the same element, in the same place and size, and asks for no page again`, about && back && onAbout.same && onAbout.box && onTimeline.same && onTimeline.box && onTimeline.feed && asked === 0, { about, back, onAbout, onTimeline, asked, before: await js('window.__scroll') });
     }
+
+    // Scrolled a little, a tall header (a person's) turns compact and keeps its room: what is under it stays in place.
+    // Its room given a layout late, the browser scrolled the page back to its top and everything under it jumped.
+    await go(`/people/${profile}`);
+    await until(`!!${ui('profile-header')} && !!${ui('feed')} && !${ui('profile-header')}.querySelector('[aria-busy="true"]')`, 10000);
+    await js(`${ui('feed')}.style.minHeight = '3000px'`);
+    await sleep(200);
+    const under = `({ y: scrollY, at: Math.round(${ui('feed')}.getBoundingClientRect().top + scrollY), compact: ${ui('profile-header')}.hasAttribute('data-compact') })`;
+    const unscrolled = await js(under);
+    await js(`scrollTo(0, 24)`);
+    const compacted = await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(400);
+    const scrolled = await js(under);
+    check(S, 'a tall header turning compact near the top of the page moves nothing under it', !unscrolled.compact && compacted && scrolled.y === 24 && Math.abs(scrolled.at - unscrolled.at) <= 1, { unscrolled, scrolled });
 
     // A member whose navigation runs vertically (the sidebar) has no footer (frame/footer.tsx): the account menu's foot
     // holds the footer's links and its display tools, as UNA's account popup repeats its footer.

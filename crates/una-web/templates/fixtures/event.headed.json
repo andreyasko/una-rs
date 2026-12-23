@@ -1,0 +1,78 @@
+{
+  "words": {
+    "web.event.starts": "Starts",
+    "web.event.ends": "Ends",
+    "web.event.where": "Where",
+    "web.event.going": "Going"
+  },
+  "block": {
+    "kind": "events.view",
+    "title": "",
+    "data": {
+      "id": "901",
+      "title": "Town hall meetup",
+      "summary": "Monthly community sync and demos.",
+      "body_html": "<p>Monthly community sync and <strong>demos</strong>.</p>",
+      "author": {
+        "id": "101",
+        "kind": "person",
+        "handle": "ana",
+        "display_name": "Ana Lima",
+        "about": "",
+        "status": "active",
+        "avatar": "/api/v1/images/1019",
+        "cover": null,
+        "created_at": "2025-12-03T14:19:47.433Z",
+        "featured": false,
+        "visible_to": "public",
+        "restricted": false
+      },
+      "context_id": null,
+      "audience": "public",
+      "selected": null,
+      "state": "published",
+      "moderation": "approved",
+      "cover": {
+        "id": "321",
+        "kind": "image",
+        "mime": "image/jpeg",
+        "size": 10,
+        "state": "ready",
+        "original_name": "hall.jpg",
+        "url": "/api/v1/files/m321?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+        "download_url": "/api/v1/files/m321?disposition=attachment",
+        "variants": {
+          "medium": {
+            "url": "/api/v1/files/m321-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s",
+            "width": 10,
+            "height": 10
+          }
+        },
+        "width": 10,
+        "height": 10,
+        "duration_ms": null
+      },
+      "media": [],
+      "starts_at": "2026-12-15T18:00:00Z",
+      "ends_at": "2026-12-15T20:30:00Z",
+      "all_day": false,
+      "timezone": "Europe/Berlin",
+      "location": "Harbour Hall",
+      "online_url": null,
+      "capacity": null,
+      "going_count": 14,
+      "comments_enabled": true,
+      "featured": false,
+      "stats": {
+        "comments": 0,
+        "reactions": 0,
+        "views": 0
+      },
+      "viewer": null,
+      "published_at": "2026-11-20T09:30:00Z",
+      "created_at": "2026-11-20T09:30:00Z",
+      "updated_at": "2026-11-20T09:30:00Z"
+    },
+    "headed": true
+  }
+}

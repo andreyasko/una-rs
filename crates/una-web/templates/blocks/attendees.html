@@ -1,0 +1,8 @@
+{% import "macros.html" as m %}
+{% set d = block.data %}
+{% call m.frame(block, "attendees") %}<ul class="sidebar-rows">{% for row in d.items %}{% set p = row.profile %}<li data-id="{{ p.id }}">
+<a class="sidebar-row" href="{{ profile_href(p) }}">
+<span class="avatar-wrap">{% if p.avatar %}<img class="avatar sm" src="{{ p.avatar }}?size=thumb" alt="" width="36" height="36">{% else %}<span class="avatar-monogram sm" aria-hidden="true">{{ p.display_name|initial }}</span>{% endif %}</span>
+<span class="sidebar-row-body"><span class="sidebar-row-title">{{ p.display_name }}</span>{% if row.status == "maybe" %}<span class="sidebar-row-sub">{{ t("web.event.maybe") }}</span>{% endif %}</span>
+</a>
+</li>{% endfor %}</ul>{% endcall %}

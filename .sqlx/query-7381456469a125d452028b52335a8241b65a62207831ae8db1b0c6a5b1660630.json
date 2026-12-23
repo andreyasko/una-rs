@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', profile_id::text, 'page', path, 'name', name, 'params', params,\n                       'created_at', created_at, 'updated_at', updated_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM layout_saved_views WHERE profile_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7381456469a125d452028b52335a8241b65a62207831ae8db1b0c6a5b1660630"
+}

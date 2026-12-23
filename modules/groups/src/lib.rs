@@ -332,7 +332,8 @@ fn extensions(r: &mut Registrar<'_>) {
     // landing are members' pages of their own.
     r.profile_type(
         una_kernel::ProfileType::new("group", "groups")
-            .with_sections(&["about", "members", "content"]),
+            .with_sections(&["about", "members", "content"])
+            .posted_into(),
     );
     r.install(|state: AppState| async move {
         state.ext::<Contexts>().install(Arc::new(GroupContexts));
@@ -625,6 +626,16 @@ impl ContextProvider for GroupContexts {
                 .and_then(|m| m.active_role());
             Ok(role.is_some_and(|r| r.at_least(Role::Moderator)))
         })
+    }
+
+    fn administers<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        viewer: &'a una_identity::Viewer,
+        context: Id,
+    ) -> BoxFuture<'a, Result<una_content::Administers>> {
+        Box::pin(members::administers(state, conn, viewer, context))
     }
 
     fn members<'a>(

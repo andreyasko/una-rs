@@ -262,5 +262,6 @@
   "problem.unknown_action": "No action of this name acts on this menu's rows.",
   "problem.duplicate_action": "The menu has this action already.",
   "problem.too_deep": "An action menu's items have no sub-items.",
+  "problem.profile_tabs_full": "A page may have up to 10 tabs of its own. Remove one to add another.",
   "problem.saved_views_full": "You keep as many saved views as you may. Delete one to save another."
 }

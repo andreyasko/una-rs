@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_tabs t SET position = o.place::int, updated_at = now()\n         FROM unnest($2::bigint[]) WITH ORDINALITY AS o(id, place)\n         WHERE t.id = o.id AND t.profile_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9aab64f9804fec5f6c30d9f0425e42e2fc2fcb6c084e2217786f8fcc9482709"
+}

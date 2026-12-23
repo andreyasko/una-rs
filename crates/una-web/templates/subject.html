@@ -1,0 +1,41 @@
+{#- What a page is about, in its header, the twin of web/src/blocks/subject.tsx (`plainSubject`) and of `SubjectTabs` in
+    web/src/member/page-header.tsx: `part` is the lead, in the header's row, or what is under it. -#}
+{%- set d = subject.data -%}
+{%- if part == "lead" -%}
+<div class="page-head-lead">
+<span class="page-head-face" data-kind="{{ subject.kind }}" aria-hidden="true">
+{%- if subject.kind == "event" -%}
+<span class="page-head-month">{{ subject.month }}</span><span class="page-head-day">{{ subject.day }}</span>
+{%- elif d.avatar -%}
+<img src="{{ d.avatar }}?size=medium" alt="">
+{%- else -%}
+{{ d.display_name|initial }}
+{%- endif -%}
+</span>
+<div class="page-head-names">
+<h1 class="page-head-title">{{ d.title if subject.kind == "event" else d.display_name }}</h1>
+<p class="page-head-facts">
+{%- if subject.kind == "event" -%}
+<time datetime="{{ d.starts_at }}">{% if d.all_day %}{{ d.starts_at|day }}{% else %}{{ d.starts_at|moment }}{% endif %}</time>
+{%- if d.location %}<span>{{ d.location }}</span>{% endif -%}
+{%- if d.going_count > 0 %}<span>{{ t("web.event.going") }}: {{ d.going_count }}</span>{% endif -%}
+{%- elif subject.kind == "group" -%}
+<span>{{ t("form.groups.visibility." ~ d.visibility) }}</span><span>{{ t("web.groups.section.members") }}: {{ d.member_count }}</span>
+{%- elif d.handle -%}
+<span>@{{ d.handle }}</span>
+{%- endif -%}
+</p>
+</div>
+</div>
+{%- else -%}
+{%- if d.about and subject.kind != "event" %}<p class="page-head-about">{{ d.about }}</p>{% endif -%}
+{%- if subject.tabs -%}
+<nav class="page-head-tabs" data-ui="{{ subject.kind }}-sections" data-vt-nav="" data-vt-indicator="none" data-variant="capsule" data-size="{{ size }}" aria-label="{{ subject.label }}">
+<div class="u-tabs" data-vt-indicator-host="" data-variant="capsule" data-size="{{ size }}">
+{%- for tab in subject.tabs -%}
+<a href="{{ tab.href }}" class="u-tab" data-section="{{ tab.id }}"{% if tab.current %} aria-current="page"{% endif %}>{% if tab.icon %}{{ icon(tab.icon) }}{% endif %}<span>{{ tab.label }}</span></a>
+{%- endfor -%}
+</div>
+</nav>
+{%- endif -%}
+{%- endif -%}

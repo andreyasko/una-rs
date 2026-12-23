@@ -1,0 +1,21 @@
+<section class="block block-attendees" data-kind="events.attendees">
+  <h2 class="block-title">
+    "Attendees"
+  <ul class="sidebar-rows">
+    <li data-id="501">
+      <a class="sidebar-row" href="/people/501">
+        <span class="avatar-wrap">
+          <img alt="" class="avatar sm" height="36" src="/media/7?size=thumb" width="36">
+        <span class="sidebar-row-body">
+          <span class="sidebar-row-title">
+            "Ana & <Co>"
+    <li data-id="502">
+      <a class="sidebar-row" href="/organizations/502">
+        <span class="avatar-wrap">
+          <span aria-hidden="true" class="avatar-monogram sm">
+            "M"
+        <span class="sidebar-row-body">
+          <span class="sidebar-row-title">
+            "Makers"
+          <span class="sidebar-row-sub">
+            "Maybe"

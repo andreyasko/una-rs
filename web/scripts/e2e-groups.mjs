@@ -42,6 +42,20 @@ export async function groupChecks(t) {
         await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
         return entries;
     };
+    /** What the menu within `within` offers, read and closed. */
+    const entries = async (within) => {
+        await clickOn(`${within} [data-ui="menu-trigger"]`);
+        await until(q('[data-ui="menu-item"]'), 8000);
+        const values = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
+        await key('Escape');
+        return values;
+    };
+    const rightClick = async (selector) => {
+        const [x, y] = await js(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1, buttons: 2 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 });
+    };
     const typeInto = async (selector, text) => {
         await js(`${q(selector)}.focus()`);
         await typeText(text);
@@ -132,7 +146,7 @@ export async function groupChecks(t) {
     const outside = await js(`(() => { const h = ${q(header)}; return { h1: h.querySelector('h1')?.textContent, about: h.textContent.includes('Readers who meet on Fridays'), count: h.querySelector('[data-ui="group-count"]')?.textContent, join: h.querySelector('[data-ui="group-join"]')?.textContent, invite: !!h.querySelector('[data-ui="group-invite"]'), chat: !!h.querySelector('[data-ui="group-chat"]'), sections: [...h.querySelectorAll('[data-ui="group-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('aria-current')]) }; })()`);
     check(
         s,
-        "an outsider's header: the name as the page's heading, the count, Join, Share, and the sections with the timeline current; nothing a member does, and not the description (About's)",
+        "an outsider's header: the name as the page's heading, the count, Join, and the sections with the timeline current; nothing a member does, and not the description (About's)",
         outside.h1 === open.display_name && !outside.about && outside.count === plural('web.groups.members', 1) && outside.join === words['web.groups.join'] && !outside.invite && !outside.chat && outside.sections.map((x) => x[0]).join() === 'timeline,about,members,content' && outside.sections[0][1] === 'page',
         outside,
     );
@@ -141,10 +155,11 @@ export async function groupChecks(t) {
     await until(`${q(`${header}[data-standing="member"]`)}`, 8000);
     await until(`${q('[data-ui="composer-slot"]')}?.hidden === false`, 8000);
     const joined = await asJoiner(open.id);
-    const after = await js(`(() => { const h = ${q(header)}; return { count: h.querySelector('[data-ui="group-count"]')?.textContent, role: h.querySelector('[data-ui="group-role"]')?.textContent, leave: !!h.querySelector('[data-ui="group-leave"]'), invite: !!h.querySelector('[data-ui="group-invite"]') }; })()`);
-    check(s, 'Join makes them a member at once: the count, their role, Leave and Invite, and the composer above the timeline', noComposer && joined.viewer?.status === 'active' && joined.member_count === 2 && after.count === plural('web.groups.members', 2) && after.role === words['web.groups.role.member'] && after.leave && after.invite, { after, status: joined.viewer?.status });
-    check(s, 'focus is on the button that took the place of the one pressed', /Leave|Invite|Share/.test(await focused()) || (await js(`document.activeElement?.closest('[data-ui="group-actions"]') !== null`)), await focused());
-    await clickOn('[data-ui="group-leave"]');
+    const after = await js(`(() => { const h = ${q(header)}; return { count: h.querySelector('[data-ui="group-count"]')?.textContent, role: h.querySelector('[data-ui="group-role"]')?.textContent, chat: !!h.querySelector('[data-ui="group-chat"]'), invite: !!h.querySelector('[data-ui="group-invite"]') }; })()`);
+    check(s, 'Join makes them a member at once: the count, their role, Group chat and Invite, and the composer above the timeline', noComposer && joined.viewer?.status === 'active' && joined.member_count === 2 && after.count === plural('web.groups.members', 2) && after.role === words['web.groups.role.member'] && after.chat && after.invite, { after, status: joined.viewer?.status });
+    check(s, 'focus is on the button that took the place of the one pressed', (await js(`document.activeElement?.closest('[data-ui="group-actions"]') !== null`)), await focused());
+    const offeredThem = await menu(header, 'leave');
+    check(s, 'the menu has the rest: Share, Leave and Report', offeredThem.join() === 'share,leave,report', offeredThem);
     await until(ui('group-leave-form'), 6000);
     const asks = await js(`({ title: ${ui('prompt')}?.querySelector('.ui-dialog-title')?.textContent, text: ${ui('prompt')}?.querySelector('.ui-dialog-description')?.textContent, focus: document.activeElement?.dataset.ui })`);
     check(s, 'Leave asks first, saying what coming back takes, with focus on Cancel', asks.title === fill('web.groups.leave.title', { name: open.display_name }) && asks.text === words['web.groups.leave.text.open'] && asks.focus === 'group-leave-cancel', asks);
@@ -200,9 +215,9 @@ export async function groupChecks(t) {
 
     // Report: the dialog items are reported with, sent as a report of the group (docs/api-shared.md, "Reports").
     await go(`/groups/${open.id}`);
-    await until(ui('group-report'), 8000);
+    await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
     mark = sent.length;
-    await clickOn('[data-ui="group-report"]');
+    await menu(header, 'report');
     await until(ui('report-form'), 6000);
     const reportAsk = await js(`({ title: ${q('[data-ui="prompt"] .ui-dialog-title')}?.textContent, reasons: document.querySelectorAll('[data-ui="report-form"] input[name=reason]').length })`);
     await js(`${ui('report-form')}.querySelector('input[value=spam]').click()`);
@@ -211,8 +226,8 @@ export async function groupChecks(t) {
     await clickOn('[data-ui="report-submit"]');
     const reportClosed = await until(`!${ui('report-form')}`, 8000);
     const reportSent = asked(/\/api\/v1\/reports$/, mark).filter((r) => r.method === 'POST').length;
-    check(s, 'Report on the header: the dialog items are reported with, sent once as a report of the group, focus back on Report', reportAsk.title === words['web.report.title'] && reportAsk.reasons === 8 && reportClosed && reportSent === 1 && (await js(`document.activeElement?.dataset.ui`)) === 'group-report', { reportAsk, reportClosed, reportSent, focus: await focused() });
-    await clickOn('[data-ui="group-report"]');
+    check(s, 'Report in the header’s menu: the dialog items are reported with, sent once as a report of the group, focus back on the menu', reportAsk.title === words['web.report.title'] && reportAsk.reasons === 8 && reportClosed && reportSent === 1 && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger', { reportAsk, reportClosed, reportSent, focus: await focused() });
+    await menu(header, 'report');
     await until(ui('report-form'), 6000);
     await clickOn('[data-ui="report-submit"]');
     await until(ui('report-error'), 6000);
@@ -238,7 +253,7 @@ export async function groupChecks(t) {
     await until(ui('group-member-tabs'), 8000);
     const tabs = await js(`[...document.querySelectorAll('[data-ui="group-member-tabs"] a')].map((a) => a.dataset.status)`);
     check(s, "a moderator's Members has who asked, who was invited and who is banned, each a list of its own", tabs.join() === 'active,pending,invited,banned', tabs);
-    check(s, 'the owner has no Report on their own group', !(await js(`!!${ui('group-report')}`)), await textOf('[data-ui="group-actions"]'));
+    check(s, 'the owner has no Report on their own group', (await entries(header)).join() === 'share', await textOf('[data-ui="group-actions"]'));
     await clickOn('[data-ui="group-member-tabs"] a[data-status="pending"]');
     await until(`${q(`[data-ui="group-member"][data-id="${ids.joiner}"] [data-ui="group-approve"]`)}`, 8000);
     check(s, 'a request has Approve and Decline on its row, named for whom', (await js(`${q('[data-ui="group-approve"]')}.getAttribute('aria-label')`)) === fill('web.groups.member.approve_who', { name: joiner.name }), await js(`location.search`));
@@ -377,6 +392,49 @@ export async function groupChecks(t) {
     check(s, 'Make owner asks, then gives the group away: the member is its owner and the giver an admin, here at once', given.viewer?.role === 'admin' && (await asJoiner(inviting.id)).viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), given.viewer);
     await shot('group-members-1280-light');
 
+    // Tabs for everyone (docs/list-navigation.md, "Tabs on a profile's page").
+    const ADDED = '[data-ui="group-sections"] a[href*="/tabs/"]';
+    const tabsOf = () => js(`[...document.querySelectorAll('[data-ui="group-sections"] a')].map((a) => a.textContent.trim() + (a.getAttribute('aria-current') ? '*' : ''))`);
+    const addTab = async (name) => {
+        await clickOn('[data-ui="profile-tab-add"]');
+        await until(`${ui('profile-tab-name')} && ${ui('profile-tab-save')}`, 8000);
+        await until(`document.activeElement?.dataset.ui === 'profile-tab-name'`, 3000);
+        await typeText(name);
+        await clickOn('[data-ui="profile-tab-save"]');
+        await until(`!${ui('profile-tab-dialog')} && [...document.querySelectorAll('${ADDED}')].some((a) => a.textContent.trim() === ${JSON.stringify(name)} && a.getAttribute('aria-current'))`, 8000);
+    };
+    await go(`/groups/${open.id}`);
+    await until(ui('profile-tab-add'), 8000);
+    await addTab('Reading');
+    await until(ui('profile-tab'), 8000);
+    const addedAt = await js('location.pathname');
+    const addedShows = await until(`${ui('profile-tab')}?.textContent.includes(${JSON.stringify(article.title)})`, 8000);
+    check(
+        s,
+        "an admin adds a tab with +: it is last, opens at its address with the group's posts, takes focus and names the browser's tab",
+        /^\/groups\/\d+\/tabs\/\d+$/.test(addedAt) && addedShows && (await tabsOf()).at(-1) === 'Reading*' && (await js(`document.activeElement?.textContent.trim()`)) === 'Reading' && (await js('document.title')).includes(fill('web.groups.title', { section: 'Reading', name: open.display_name })) && (await count('main h1')) === 1,
+        { addedAt, addedShows, tabs: await tabsOf(), focus: await focused(), title: await js('document.title') },
+    );
+    await shot('group-tab-1280-light');
+    await addTab('Second');
+    await rightClick(`${ADDED}[aria-current]`);
+    await until(`${q('[data-ui="context-menu"] [data-value="earlier"]')}`, 8000);
+    const tabMenu = await js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].map((e) => e.dataset.value)`);
+    await clickOn('[data-ui="context-menu"] [data-value="earlier"]');
+    await until(`document.querySelector('${ADDED}')?.textContent.trim() === 'Second'`, 8000);
+    check(s, 'its menu edits it, moves it, copies its link and removes it; Move earlier puts it before the other, still open', tabMenu.join() === 'edit,earlier,copy,remove' && (await tabsOf()).slice(-2).join() === 'Second*,Reading', { tabMenu, tabs: await tabsOf() });
+    await rightClick(`${ADDED}[aria-current]`);
+    await until(`${q('[data-ui="context-menu"] [data-value="remove"]')}`, 8000);
+    await clickOn('[data-ui="context-menu"] [data-value="remove"]');
+    await until(ui('profile-tab-remove'), 6000);
+    await clickOn('[data-ui="profile-tab-remove"]');
+    await until(`location.pathname === '/groups/${open.id}' && document.querySelectorAll('${ADDED}').length === 1`, 8000);
+    check(s, "Remove asks, takes it off and leaves its address for the group's page", (await tabsOf()).at(-1) === 'Reading' && (await js('location.pathname')) === `/groups/${open.id}`, { tabs: await tabsOf(), at: await js('location.pathname') });
+
+    // A guest reads it as HTML, with one heading and the same tabs.
+    const guestHtml = await (await fetch(new URL(addedAt, await js('location.origin')))).text();
+    check(s, 'a guest gets the tab from una-rs as HTML: the header, the tab current, its posts, one heading', /<header class="page-head" data-ui="group-header"/.test(guestHtml) && /aria-current="page"[^>]*>.*?<span>Reading<\/span>/s.test(guestHtml) && guestHtml.includes(`/posts/${article.id}`) && guestHtml.match(/<h1/g)?.length === 1, guestHtml.match(/<header class="page-head".*?<\/header>/s)?.[0]?.slice(0, 400));
+
     // ---------- The member again: in by the link ----------
     await become(yuri, `/groups/${open.id}/join?token=${encodeURIComponent(token)}`);
     await until(ui('group-join-link-join'), 8000);
@@ -385,8 +443,21 @@ export async function groupChecks(t) {
     await until(`location.pathname === '/groups/${open.id}' && ${q(`${header}[data-standing="member"]`)}`, 10000);
     check(s, 'Join by the link lets them in, though the group now asks for approval, and opens the group', (await asJoiner(open.id)).viewer?.status === 'active', (await asJoiner(open.id)).viewer);
 
-    // A phone.
+    // The tab is theirs to read, not to change.
+    await until(`${q(ADDED)}`, 8000);
+    await rightClick(ADDED);
+    await sleep(400);
+    check(s, "a member sees the group's added tab, with no + and no menu to change it", (await tabsOf()).at(-1) === 'Reading' && !(await js(`!!${ui('profile-tab-add')}`)) && !(await js(`!!${q('[data-ui="context-menu"]')}`)), await tabsOf());
+    const refusedTab = await fetch(new URL(`/api/v1/profiles/${open.id}/tabs`, await js('location.origin')), { method: 'POST', headers: { authorization: `Bearer ${joiner.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Mine', kind: 'posts.list' }) });
+    check(s, 'and una-rs refuses one from them', refusedTab.status === 403, refusedTab.status);
+
+    // A phone: the current tab, the last, is in view along the row.
     await viewport(390, 844);
+    await go(addedAt);
+    await until(ui('profile-tab'), 8000);
+    await sleep(300);
+    const inView = await js(`(() => { const a = ${q(`${ADDED}[aria-current]`)}.getBoundingClientRect(); return a.left >= 0 && a.right <= innerWidth; })()`);
+    check(s, 'at 390 px an added tab is in view when it is the current one', inView, inView);
     await go(`/groups/${open.id}/members`);
     await until(`${q('[data-ui="group-member"]')}`, 8000);
     const fits = await js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);

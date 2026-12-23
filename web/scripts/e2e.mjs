@@ -1515,7 +1515,7 @@ await signUpScenarios();
     await shot('public-updates-1280-light');
     requests.length = 0;
     await clickOn('.block-feed a.author');
-    const profile = await until(`document.querySelector('.block-profile h1')`, 6000);
+    const profile = await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     const next = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
     check(s, 'a link followed in the app asks for the next page, which its components show', profile && next.length === 1, { profile, asked: next.length, path: await js('location.pathname') });
 
@@ -1525,7 +1525,7 @@ await signUpScenarios();
     const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
     const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     await go(at);
-    await until(`!document.querySelector('[data-public]') && document.querySelector('.block-profile h1')`, 6000);
+    await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     const titled = await js('document.title');
     check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
 

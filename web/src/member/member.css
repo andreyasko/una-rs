@@ -156,9 +156,9 @@
 ::view-transition-group(vt-row) { animation: none; }
 ::view-transition-new(vt-row) { animation-name: vt-rise; }
 @keyframes vt-rise { from { opacity: 0; translate: 0 8px; } }
-/* A section of a profile or a group: the header and the side column stay pinned when that header's own nav drives the switch. */
-:root[data-vt~='section'] :is([data-ui='profile-header'], [data-ui='group-header']):has([data-vt-active]) { view-transition-name: vt-header; }
-:root[data-vt~='section']:has(:is([data-ui='profile-header'], [data-ui='group-header']) [data-vt-active]) .member-side { view-transition-name: vt-side; }
+/* A section of a profile, a group or an event: the header and the side column stay pinned when that header's own nav drives the switch. */
+:root[data-vt~='section'] .page-head[data-subject]:has([data-vt-active]) { view-transition-name: vt-header; }
+:root[data-vt~='section']:has(.page-head[data-subject] [data-vt-active]) .member-side { view-transition-name: vt-side; }
 ::view-transition-group(vt-header), ::view-transition-new(vt-header), ::view-transition-group(vt-side), ::view-transition-new(vt-side) { animation: none; }
 ::view-transition-old(vt-header), ::view-transition-old(vt-side) { display: none; }
 

@@ -34,6 +34,8 @@ export type Block = {
     searchable?: boolean;
     /** The page's header shows the list's views, so the list draws no bar of its own. */
     hosted?: boolean;
+    /** The page's header has its name and cover (an event's page). */
+    headed?: boolean;
     compact?: boolean;
     /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
     endless?: boolean;
@@ -96,7 +98,7 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
 }
 
 /** The renderers that draw a list, which say so when it has nothing (as templates/macros.html's frame does). */
-const LISTS = new Set(['post_list', 'album_list', 'event_list', 'media_list', 'discussion_list', 'profiles']);
+const LISTS = new Set(['post_list', 'album_list', 'event_list', 'media_list', 'discussion_list', 'profiles', 'attendees']);
 
 /**
  * `empty`, what a list shows in place of "Nothing here yet" when it has nothing (lists/empty.tsx); `count`, how many

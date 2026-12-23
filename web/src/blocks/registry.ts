@@ -11,6 +11,7 @@ import type { BlockProps } from './parts';
 import { Activity } from './activity';
 import { Album } from './album';
 import { AlbumList } from './album_list';
+import { Attendees } from './attendees';
 import { Categories } from './categories';
 import { Comments } from './comments';
 import { Discussion } from './discussion';
@@ -55,6 +56,7 @@ export const BLOCKS: Record<string, (props: BlockProps) => JSX.Element> = {
     'albums.list': AlbumList,
     'events.view': Event,
     'events.list': EventList,
+    'events.attendees': Attendees,
     'timeline.public': Feed,
     'timeline.hot': Feed,
     'timeline.for_you': Feed,

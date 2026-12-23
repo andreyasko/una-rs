@@ -1,0 +1,14 @@
+{
+  "words": {
+    "web.event.maybe": "Maybe",
+    "web.block.empty": "Nothing here yet."
+  },
+  "block": {
+    "kind": "events.attendees",
+    "title": "Attendees",
+    "data": {
+      "items": [],
+      "next_cursor": null
+    }
+  }
+}

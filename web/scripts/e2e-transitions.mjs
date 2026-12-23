@@ -292,6 +292,46 @@ export async function transitionChecks(ctx) {
         const timeline = await records();
         check(S, 'and back to Timeline slides the other way', ranOne(timeline)?.vt === 'section back', timeline.map((v) => ({ vt: v.vt, ready: v.ready })));
 
+        // An added tab is a section as the page's own are, and so are the parts of an event's page.
+        {
+            const added = await api('POST', `/profiles/${profile}/tabs`, { name: 'Added', kind: 'posts.list' }, me.token);
+            const meetup = await api('POST', '/events', { title: 'Meetup of the transitions check', body_html: '<p>Come along.</p>', starts_at: '2027-02-01T18:00:00Z', timezone: 'UTC' }, me.token);
+            for (const [name, path, ui_, to, there, here] of [
+                ['an added tab', `/people/${profile}`, 'profile', added.id, '[data-ui="profile-tab"]', '[data-ui="feed"]'],
+                ['an event’s Attendees', `/events/${meetup.id}`, 'event', 'attendees', '.block-attendees', '[data-ui="item-view"]'],
+            ]) {
+                const link = (id) => `[data-ui="${ui_}-sections"] a[data-section="${id}"]`;
+                const first = ui_ === 'event' ? 'details' : 'timeline';
+                await ready(path, `document.querySelector('${link(to)}') && document.querySelector('${here}')`);
+                // Once to bring its code and its list, then measured.
+                await clickOn(link(to));
+                await until(`document.querySelector('${there}')`, 8000);
+                await clickOn(link(first));
+                await until(`document.querySelector('${here}')?.offsetParent`, 8000);
+                await sleep(450);
+                await js(`window.__vts.length = 0; window.__header = ${ui(`${ui_}-header`)}`);
+                await clickOn(link(to));
+                await until(`document.querySelector('${there}')`, 8000);
+                await sleep(450);
+                const ran = await records();
+                const kept = await js(`${ui(`${ui_}-header`)} === window.__header`);
+                await js(`window.__vts.length = 0`);
+                await clickOn(link(first));
+                await until(`document.querySelector('${here}')?.offsetParent`, 8000);
+                await sleep(450);
+                const back = await records();
+                check(S, `${name}: slides in under the same header and back, once each`, kept && ranOne(ran)?.vt === 'section forward' && has(ranOne(ran).old, 'vt-header') && has(ranOne(ran).new, 'vt-header') && unique(ranOne(ran).old) && unique(ranOne(ran).new) && ranOne(back)?.vt === 'section back', { kept, ran: ran.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })), back: back.map((v) => ({ vt: v.vt, ready: v.ready })) });
+            }
+            await api('DELETE', `/profiles/${profile}/tabs/${added.id}`, undefined, me.token);
+            await api('DELETE', `/events/${meetup.id}`, undefined, me.token);
+            await ready(`/people/${profile}`, `${ui('profile-header')} && ${ui('feed')}`);
+            await clickOn(tab('about'));
+            await until(`location.pathname.endsWith('/about') && document.querySelector('.profile-section:not(:empty)')`, 8000);
+            await clickOn(tab('timeline'));
+            await until(`!!${ui('feed')}?.offsetParent`, 8000);
+            await sleep(450);
+        }
+
         // A press while one animates (the browser gives it to <html> until it ends) ends it and reaches the page.
         await js(`window.__vts.length = 0`);
         await clickOn(tab('about'));

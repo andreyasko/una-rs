@@ -542,7 +542,11 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
     let bo = app.member("bob").await;
     let profile = guest(&app, &format!("/people/{}", bo.profile_id)).await;
     assert!(!profile.is_shell());
-    assert!(profile.body.contains("<h1>bob</h1>"));
+    assert!(
+        profile
+            .body
+            .contains("<h1 class=\"page-head-title\">bob</h1>")
+    );
     let reply = app
         .patch(
             &format!("/api/v1/profiles/{}", bo.profile_id),
@@ -693,9 +697,12 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
         ),
         (
             format!("/people/{}", ana.profile_id),
-            "<h1>ana</h1>".to_owned(),
+            "<h1 class=\"page-head-title\">ana</h1>".to_owned(),
         ),
-        (format!("/groups/{group}"), "<h1>Makers</h1>".to_owned()),
+        (
+            format!("/groups/{group}"),
+            "<h1 class=\"page-head-title\">Makers</h1>".to_owned(),
+        ),
         ("/groups".to_owned(), format!("href=\"/groups/{group}\"")),
         (
             "/people".to_owned(),
@@ -858,7 +865,7 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     let page = guest(&app, &path).await;
     assert_eq!(page.status, StatusCode::OK);
     for part in [
-        "<h1>Rust &lt;meetup&gt;</h1>",
+        "<h1 class=\"page-head-title\">Rust &lt;meetup&gt;</h1>",
         "<title>Rust &lt;meetup&gt; · UNA</title>",
         "<dt>Starts</dt>",
         "<dt>Where</dt>",
@@ -1649,6 +1656,27 @@ async fn a_profiles_old_addresses_lead_to_its_types_pages(pool: PgPool) {
                 format!("/profiles/{ana}?section=members"),
                 format!("/people/{ana}"),
             ),
+            // A tab it added goes with it, and no other address of that shape.
+            (
+                format!("/people/{group}/tabs/7"),
+                format!("/groups/{group}/tabs/7"),
+            ),
+            (
+                format!("/groups/{bakery}/tabs/7?sort=top"),
+                format!("/organizations/{bakery}/tabs/7?sort=top"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/7"),
+                format!("/people/{ana}/tabs/7"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/../../../x"),
+                format!("/people/{ana}"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/7%0d%0aSet-Cookie:x"),
+                format!("/people/{ana}"),
+            ),
         ] {
             let answer = send(&app, &old, &headers).await;
             assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{old}");
@@ -1668,6 +1696,11 @@ async fn a_profiles_old_addresses_lead_to_its_types_pages(pool: PgPool) {
         format!("/people/{ana}?section=nonsense"),
         format!("/organizations/{bakery}/content?kind=photos"),
         format!("/groups/{group}/members"),
+        format!("/people/{ana}/tabs/7"),
+        format!("/groups/{group}/tabs/7"),
+        format!("/organizations/{bakery}/tabs/7?sort=top"),
+        format!("/people/{group}/tabs/99999999999999999999x"),
+        format!("/profiles/{ana}/tabs/7"),
         format!("/profiles/{ana}/edit"),
         "/profiles/new".to_owned(),
         "/profiles/999999999".to_owned(),
@@ -1704,13 +1737,22 @@ async fn a_profiles_sections_are_its_page_for_guests(pool: PgPool) {
     assert!(reply.status.is_success(), "{}", reply.body);
     let page = guest(&app, &format!("/people/{}", ana.profile_id)).await;
     assert!(!page.is_shell(), "{}", page.body);
-    assert!(page.body.contains("<h1>ana</h1>"), "{}", page.body);
+    assert!(
+        page.body.contains("<h1 class=\"page-head-title\">ana</h1>"),
+        "{}",
+        page.body
+    );
     for section in ["about", "content", "followers", "following", "friends"] {
         let path = format!("/people/{}/{section}", ana.profile_id);
         let answer = guest(&app, &path).await;
         assert_eq!(answer.status, StatusCode::OK, "{path}");
         assert!(!answer.is_shell(), "{path}: {}", answer.body);
-        assert!(answer.body.contains("<h1>ana</h1>"), "{path}");
+        assert!(
+            answer
+                .body
+                .contains("<h1 class=\"page-head-title\">ana</h1>"),
+            "{path}"
+        );
         let data = answer.data("una-page");
         assert_eq!(data["path"], path.as_str());
         assert_eq!(data["page"]["uri"], "/people/{id}");

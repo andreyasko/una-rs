@@ -12,7 +12,7 @@ use una_core::{
     Error, FieldError, Id, Page, PageRequest, Result, Validate, escape_like, search_words,
 };
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
-use una_identity::{MaybeViewer, Viewer};
+use una_identity::{ImagePath, MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -78,6 +78,10 @@ pub struct Group {
     pub handle: Option<String>,
     pub display_name: String,
     pub about: String,
+    /// Square picture, if set (`setProfileAvatar`, by the group's admins).
+    pub avatar: Option<ImagePath>,
+    /// Wide banner, if set (`setProfileCover`).
+    pub cover: Option<ImagePath>,
     pub visibility: Visibility,
     pub join_policy: JoinPolicy,
     pub post_policy: PostPolicy,
@@ -99,6 +103,8 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         handle: row.handle,
         display_name: row.display_name,
         about: row.about,
+        avatar: row.avatar,
+        cover: row.cover,
         visibility: row.visibility,
         join_policy: row.join_policy,
         post_policy: row.post_policy,

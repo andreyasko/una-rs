@@ -158,7 +158,8 @@ fn blocks(r: &mut Registrar<'_>) {
             "/events/{id}",
             false,
         )
-        .item_of("events.list"),
+        .item_of("events.list")
+        .sections(&["attendees", "comments"]),
     );
     r.block(BlockSpec::new::<ItemListParams>(
         "events.attendees",

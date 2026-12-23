@@ -117,6 +117,11 @@ browser check holds both (`scripts/e2e-layout.mjs`: Timeline → About →
 Timeline keeps the header the same element, in the same place and size, and
 asks for no page).
 
+Since 24 December 2026 the header is the page's own
+([web-controls.md](web-controls.md), "A context's header"), as a person's and
+an event's, and its admins may add tabs to it (docs/list-navigation.md, "Tabs
+on a profile's page"); Settings has the group's picture and cover.
+
 **The header no longer shows the description**, on any section: it is on
 About, whole, and a block can show it where a site wants it (there is no
 group information block for the side column yet: "Not done").
@@ -293,8 +298,9 @@ signs in no more than before and no sign-up is added.
   room for a route of its own).
 - **The invitation on a list's card.** `GET /me/groups` answers active
   memberships only, so a card doesn't say "Invited"; the group's page does.
-- **Pictures for groups.** The API's `Group` has no avatar or cover; the
-  header shows the name's first letter.
+- **Pictures for groups.** The API has them since 24 December 2026:
+  `Group` answers `avatar` and `cover`, which the group's admins set (`PUT`
+  and `DELETE /profiles/{id}/avatar|cover`).
 - **A request's count in the header**, and a notification of a request
   leading to `?status=pending` (the notifications' targets are 4b's
   `logic.ts`).

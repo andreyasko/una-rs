@@ -274,10 +274,42 @@ Ask what the choice changes (UI SDK's
   a thumb, never separate pills.
 - `/ui/tabs` shows both variants in both sizes, as panels and as pages, a
   segmented control beside them, and every tab bar in the app against this
-  rule with what it becomes. Profile and group sections, search kinds, a
-  profile's content kinds, conversation details and the reactions list still
-  draw their own; Groups' All or Mine and the inbox's filters are segmented
+  rule with what it becomes. Search kinds, a profile's content kinds,
+  conversation details and the reactions list still draw their own; Groups' All or Mine and the inbox's filters are segmented
   controls drawn as chips.
+
+## A context's header
+
+A person's, an organization's, a group's and an event's page have one header
+(24 December 2026), the sections' own (docs/list-navigation.md, "One
+header"), with who or what the page is about where a section has its icon and
+title. A new kind of context (spaces) takes it as it is.
+
+- **The line.** The picture is 64 px (`--avatar-lg`), round for a person and
+  an organization, a rounded square for a group; an event has its day there.
+  Without a picture it is the name's first letter. Beside it the name, the
+  page's `h1`, and under that one line of facts parted by dots: who may see a
+  group, how many are in it, the viewer's role; when and where an event is.
+  At the end the actions, buttons first and the rest in the More menu. The
+  way back is a line of its own above.
+- **A cover** only when one was uploaded, a band above the line. It scrolls
+  away with the page; the line under it is what stays (`--head-cover`).
+- **The tabs** are capsules, links as in every section, with the header's
+  line under them at full size and compact. After the page's own come the
+  ones its people added (docs/list-navigation.md, "Tabs on a profile's
+  page"), each with its list's icon, and a + for those who may add one: a
+  profile's owner and a group's admins. An added tab's menu (right-click, a
+  long press, or the menu key) edits, moves, copies its link and removes it.
+  On a phone the row scrolls, and starts with the current tab in view.
+- **Compact**, once scrolled: the picture is 28 px (`--avatar-xs`) beside the
+  name, the facts go, buttons and tabs are a size down, and Back stands
+  alone. What is under it doesn't move (`member/head-stick.ts`).
+- **The code.** `Subject` (`web/src/blocks/subject.tsx`) is what a page gives
+  `PageHeader`; `profiles/header.tsx`, `groups/header.tsx` and
+  `member/item.tsx`'s `eventSubject` build it for members, and `plainSubject`
+  until their code is in. Guests get the same from `templates/subject.html`
+  (`crates/una-web/src/public/subject.rs`).
+- `/ui/views` shows it.
 
 ## The guardrail
 

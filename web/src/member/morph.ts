@@ -47,7 +47,7 @@ const card = (id: string) => one(`${CARD}[data-id="${CSS.escape(id)}"]`);
 const ENTRY = ':is(.discussion-row:not(.feed-row), .content-card)[data-id]';
 const entry = (id: string) => one(`${ENTRY}[data-id="${CSS.escape(id)}"]`);
 const view = (id: string) => one(`[data-ui="item-view"][data-id="${CSS.escape(id)}"]`);
-const header = () => one(':is([data-ui="profile-header"], [data-ui="group-header"])');
+const header = () => one('.page-head[data-subject]');
 
 /** A card's or an item view's parts. */
 function item(el: Element | null): boolean {
@@ -56,6 +56,13 @@ function item(el: Element | null): boolean {
     tag(el.querySelector('.card-title, .feed-row-title, .discussion-row-title, .content-card-title, h1.item-title'), 'title');
     tag(el.querySelector('.who-line'), 'who');
     return true;
+}
+
+/** An item's own page: its view, and its name in the page's header where that is there (an event's). */
+function page(id: string): boolean {
+    const el = view(id);
+    if (el && !el.querySelector('h1.item-title')) tag(header()?.querySelector('h1'), 'title');
+    return item(el);
 }
 
 /** A row's picture and the link to the person or group in it. */
@@ -69,7 +76,7 @@ function row(el: Element | null, path: string): boolean {
 /** A header's picture and heading. */
 function head(el: Element | null): boolean {
     if (!el) return false;
-    tag(el.querySelector('.profile-face, .group-mark'), 'face');
+    tag(el.querySelector('.page-head-face'), 'face');
     tag(el.querySelector('h1'), 'name');
     return true;
 }
@@ -102,7 +109,7 @@ function plan(o: Opened, out: boolean, link?: Element): Plan {
     const source = () =>
         'card' in o ? (link?.closest(CARD) ?? card(o.card)) : 'entry' in o ? (link?.closest(ENTRY) ?? entry(o.entry)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null));
     const side = () => ('row' in o ? row(source(), o.path) : item(source()));
-    const target = () => ('row' in o ? head(header()) : item(view('card' in o ? o.item : o.entry)));
+    const target = () => ('row' in o ? head(header()) : page('card' in o ? o.item : o.entry));
     let named = false;
     return { old: () => void (named = out ? side() : target()), new: () => void (named && (out ? target() : side())) };
 }

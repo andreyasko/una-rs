@@ -4411,6 +4411,27 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
         )
         .await,
     );
+    // A person's page leads back to the people; an organization's, which has
+    // no list of its own, to nowhere.
+    let bakery = app
+        .post(
+            "/api/v1/profiles",
+            &boss.auth,
+            json!({ "display_name": "Bakery" }),
+        )
+        .await;
+    assert_eq!(bakery.status, StatusCode::CREATED, "{}", bakery.body);
+    for (path, back) in [
+        (format!("/people/{}", boss.profile_id), Some("/people")),
+        (
+            format!("/organizations/{}", bakery.body["id"].as_str().unwrap()),
+            None,
+        ),
+    ] {
+        let theirs = page(resolve(&app, &boss.auth, &path).await);
+        assert_eq!(theirs["up"][0]["path"].as_str(), back, "{path}");
+    }
+
     // A group's page leads back to the groups.
     let up = group["up"].as_array().unwrap();
     assert_eq!(up.len(), 1, "{up:?}");

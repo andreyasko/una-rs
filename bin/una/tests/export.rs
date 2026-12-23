@@ -156,6 +156,24 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
             .is_success()
     );
 
+    // Tabs on both their pages, and a view each saved for themselves.
+    for (who, name) in [(&ana, "Ana's logbook"), (&bob, "Bob's shelf")] {
+        created(
+            &app,
+            &at(who, "tabs"),
+            who,
+            json!({ "name": name, "kind": "posts.list", "params": { "sort": "top" } }),
+        )
+        .await;
+        created(
+            &app,
+            "/api/v1/me/saved-views",
+            who,
+            json!({ "path": "/posts", "name": format!("{name}, sorted"), "params": { "sort": "top" } }),
+        )
+        .await;
+    }
+
     // A group conversation Ana was in and left.
     let left = id(&created(
         &app,
@@ -204,6 +222,7 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
         "notifications.json",
         "people.json",
         "posts.json",
+        "views.json",
     ] {
         assert!(files.contains_key(name), "{name} in {:?}", files.keys());
     }
@@ -227,6 +246,20 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
         content["reports"][0]["note"],
         "Ana's note to the moderators"
     );
+    let views = part("views.json");
+    assert_eq!(
+        views["profile_tabs"].as_array().unwrap().len(),
+        1,
+        "{views}"
+    );
+    let tab = &views["profile_tabs"][0];
+    assert_eq!(tab["profile"], json!(ana.profile_id));
+    assert_eq!(tab["name"], "Ana's logbook");
+    assert_eq!(tab["shows"], "posts.list");
+    assert_eq!(tab["params"], json!({ "sort": "top" }));
+    assert_eq!(views["saved_views"].as_array().unwrap().len(), 1, "{views}");
+    assert_eq!(views["saved_views"][0]["name"], "Ana's logbook, sorted");
+    assert_eq!(views["saved_views"][0]["page"], "/posts");
     let messages = part("messages.json");
     assert_eq!(messages["written"].as_array().unwrap().len(), 1);
     assert_eq!(messages["written"][0]["text"], "Ana writes to Bob");
@@ -304,6 +337,7 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
     for theirs in [
         "Moe's secret room",
         "Bob's secret diary",
+        "Bob's shelf",
         "Nobody reads this",
         "bob@example.com",
         "moe@example.com",

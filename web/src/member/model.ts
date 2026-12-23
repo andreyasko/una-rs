@@ -191,7 +191,7 @@ export type Shown = {
      */
     actions: RowAction[];
     /** An event's time and place, and whether the viewer is in its chat (its organizer, or going or maybe). */
-    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number; chat: boolean } | null;
+    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number; cover: Media | null; chat: boolean } | null;
     /** A discussion's state: `locked`, `resolved`, `pinned`. */
     marks: string[];
     /** Whether this is the whole item, or what a feed held of it while the item loads. */
@@ -311,6 +311,7 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
                       location: d.location ?? null,
                       online_url: d.online_url ?? null,
                       going: d.going_count ?? 0,
+                      cover: d.cover ?? null,
                       chat: d.viewer?.can_edit === true || d.viewer?.rsvp === 'going' || d.viewer?.rsvp === 'maybe',
                   }
                 : null,

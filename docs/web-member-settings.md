@@ -1124,6 +1124,8 @@ download goes through a signed link as well as the session.
     body, an event's time, place and body, a discussion's body and
     category, an album's or an item's text, an item's upload, link and
     album), an event's answers, the discussions followed.
+  - `views` (layout): the tabs the profiles added to their pages, and the
+    views of the sections' lists they saved for themselves.
   - `graph`: whom the profiles follow and who follows them, friends,
     friend requests either way, whom they block and mute; never who blocks
     or mutes them.

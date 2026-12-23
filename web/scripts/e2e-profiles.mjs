@@ -261,14 +261,14 @@ export async function profileChecks(t) {
     await key('Escape');
     await until(`!document.querySelector('[data-ui="select-popup"]:popover-open')`, 3000);
     const opened = {
-        heading: await textOf('[data-ui="profile-editor"] h1'),
+        heading: await textOf('[data-ui="profile-editor"] h2'),
         focus: focusAtOpen,
         name: await js(`${q('[name="display_name"]')}.value`),
         handle: await js(`${q('[name="handle"]')}.value`),
         label: await textOf('[data-field="contactable_by"] label'),
         choices: visibleChoices,
     };
-    check(s, 'Edit profile: the form in the header’s place, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
+    check(s, 'Edit profile: the form under the header, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
     await js(`${q('[name="handle"]')}.focus(); ${q('[name="handle"]')}.select()`);
     await typeText('x');
     await js(`${q('[name="about"]')}.focus()`);
@@ -288,11 +288,11 @@ export async function profileChecks(t) {
     await typeText(readerHandle);
     mark = sent.length;
     await clickOn('[data-ui="profile-edit-save"]');
-    await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .about')}`, 8000);
+    await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')}`, 8000);
     await sleep(300);
     const patch = sent.slice(mark).filter((r) => r.method === 'PATCH');
     const saved = await api('GET', `/profiles/${readerId}`, undefined, reader.token);
-    check(s, 'saved: only what changed is sent, the header shows it, focus is back on Edit profile', patch.length === 1 && saved.about === 'Reads the check.' && saved.handle === readerHandle && (await textOf('[data-ui="profile-header"] .about')) === 'Reads the check.' && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { patch: patch.length, about: saved.about, focus: await focused() });
+    check(s, 'saved: only what changed is sent, the header shows it, focus is back on Edit profile', patch.length === 1 && saved.about === 'Reads the check.' && saved.handle === readerHandle && (await textOf('[data-ui="profile-header"] .page-head-about')) === 'Reads the check.' && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { patch: patch.length, about: saved.about, focus: await focused() });
 
     // A picture: made the profile's at once, and taken off.
     await clickOn('[data-ui="profile-edit"]');
@@ -310,6 +310,32 @@ export async function profileChecks(t) {
     check(s, 'and Remove takes it off, focus on the button that chooses one', (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).avatar === null && (await js(`document.activeElement?.dataset.ui`)) === 'profile-avatar-pick', await focused());
     await clickOn('[data-ui="profile-edit-cancel"]');
     await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
+
+    // A cover, over the header's line: it scrolls away before the header stays at the top and turns compact.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-cover-pick'), 8000);
+    await js(`(() => { const b = atob('${bytes}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([a], 'cover.png', { type: 'image/png' }));
+        const input = ${q('[data-ui="profile-cover-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    await until(`${q('[data-ui="profile-header"] > .page-cover img')} && !${ui('profile-cover-progress')}`, 10000);
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
+    await go(`/people/${readerId}`);
+    await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+    await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
+    await sleep(400);
+    const placed = () => js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, row: Math.round(h.querySelector('.page-head-row').getBoundingClientRect().top), under: Math.round(${q('.layout-main')}.getBoundingClientRect().top + scrollY), compact: h.hasAttribute('data-compact') }; })()`);
+    const covered = await placed();
+    await js(`scrollTo(0, 100)`);
+    await sleep(400);
+    const partly = await placed();
+    await js(`scrollTo(0, 400)`);
+    await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(400);
+    const away = await placed();
+    check(s, 'a cover scrolls away with the page first, then the header stays, compact, and what is under it never moves', !covered.compact && !partly.compact && partly.row === covered.row - 100 && away.compact && away.row >= 0 && away.row < 20 && [partly, away].every((p) => Math.abs(p.under - covered.under) <= 1), { covered, partly, away });
+    await api('DELETE', `/profiles/${readerId}/cover`, undefined, reader.token);
+    await js(`scrollTo(0, 0)`);
 
     // ---------- People ----------
     mark = sent.length;
@@ -382,12 +408,12 @@ export async function profileChecks(t) {
     // ---------- A guest ----------
     await clearSession();
     await go(`/people/${authorId}`);
-    await until(`document.querySelector('.block-profile h1')`, 6000);
+    await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     check(s, 'a guest gets the guests’ header: nothing to press', !(await js(`!!${ui('profile-actions')}`)) && !(await js(`!!${ui('profile-sections')}`)), await textOf('main h1'));
     // A section's address, old style, for a guest: its path, and the profile's page rendered there, not "not found".
     await go(`/profiles/${authorId}?section=followers`);
-    await until(`document.querySelector('.block-profile h1')`, 6000);
-    check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.block-profile h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
+    await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
+    check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.page-head[data-subject="profile"] h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
 
     // What the reader changed of their own is put back for the scenarios after these.
     await api('PATCH', `/profiles/${readerId}`, { about: readerMe.profiles[0].about ?? '' }, reader.token);

@@ -170,16 +170,29 @@ export async function linksChecks(t) {
     const name = await js(`${q(opener)}.getAttribute('aria-label')`);
     check(s, 'the reaction count is a button of its own, named by the count and what it opens', name === words['web.reactors.open'].replace(/\{count, plural, one \{[^}]*\} other \{([^}]*)\}\}/, (_, other) => other.replace('#', '3')), name);
 
-    // Two a page, so the list has a next page to read.
+    // Two a page, so the list has a next page to read. The counts by kind, which the tabs are made from, are kept back
+    // until the sheet has taken focus.
+    const counts = [];
+    let keepBack = true;
+    const goOn = (requestId) => void send('Fetch.continueRequest', { requestId });
     const restore = alone('Fetch.requestPaused', (p) => {
         const url = new URL(p.request.url);
+        if (url.pathname.endsWith('/social')) return keepBack ? void counts.push(p.requestId) : goOn(p.requestId);
         if (url.pathname.endsWith('/reactions') && url.pathname.includes('/content/')) url.searchParams.set('limit', '2');
         void send('Fetch.continueRequest', { requestId: p.requestId, url: url.href });
     });
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/content/*/reactions*' }] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/content/*/reactions*' }, { urlPattern: `*/api/v1/content/${reacted}/social` }] });
     try {
         await js(`${q(opener)}.focus()`);
         await key('Enter');
+        const onAll = `document.activeElement?.dataset.ui === 'reactors-tab' && document.activeElement.dataset.kind === ''`;
+        const took = await until(onAll, 10000);
+        await sleep(300);
+        keepBack = false;
+        counts.forEach(goOn);
+        const kindsCame = await until(`document.querySelectorAll('[data-ui="reactors-tab"]').length === 3`, 8000);
+        await sleep(100);
+        check(s, "the kinds' tabs, coming once the sheet is open, leave focus on the tab it went to", took && kindsCame && (await js(onAll)), { took, kindsCame, keptBack: counts.length, focus: await focused() });
         const opened = await until(`document.querySelectorAll('[data-ui="reactors"] [data-ui="reactor"]').length === 2 && document.activeElement?.closest('[data-ui="sheet"]')`, 10000);
         const tabs = await js(`[...document.querySelectorAll('[data-ui="reactors-tab"]')].map((b) => [b.dataset.kind, b.getAttribute('aria-selected'), b.getAttribute('aria-label')])`);
         const inside = await js(`!!document.activeElement?.closest('[data-ui="sheet"]')`);
@@ -195,6 +208,8 @@ export async function linksChecks(t) {
         await js(`${ui('reactors-more')}.focus()`);
         await key('Enter');
         const third = await until(`document.querySelectorAll('[data-ui="reactors"] [data-ui="reactor"]').length === 3 && !${ui('reactors-more')}`, 8000);
+        // Focus follows the row it goes to; a key pressed before it has moved would be that row's.
+        await until(`document.activeElement?.closest('[data-ui="reactor"]')`, 5000);
         const focusThird = await js(`document.activeElement?.closest('[data-ui="reactor"]')?.dataset.profile`);
         check(s, '"Show more" reads the next page by its cursor and moves focus to the first it added; at the end the button goes', third && focusThird === people[2].profile.id, { focusThird, rows: await js(`document.querySelectorAll('[data-ui="reactor"]').length`) });
 

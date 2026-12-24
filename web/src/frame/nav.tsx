@@ -262,6 +262,8 @@ function Sections(): JSX.Element {
  */
 export function Nav(props: { slot: 'rail' | 'bar' | 'sections'; head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
     installShortcut();
-    if (props.slot !== 'bar') createEffect(() => (canOpenStudio(me()) ? me()!.account.id : null), () => refreshNotices());
+    // An account's first count is asked at once. Signing in where guests have the top bar and members the sidebar draws
+    // both, one after the other: the second takes what the first was answered.
+    if (props.slot !== 'bar') createEffect(() => (canOpenStudio(me()) ? me()!.account.id : null), () => refreshNotices(15_000));
     return props.slot === 'rail' ? <Rail head={props.head} tools={props.tools} /> : props.slot === 'bar' ? <Bar /> : <Sections />;
 }

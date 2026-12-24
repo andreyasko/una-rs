@@ -397,14 +397,8 @@ async fn run_parallel_reads(
         }
     }
     let futs = calls.into_iter().map(|call| async move {
-        let (result, failed) = tools::run(
-            ctx.state,
-            &ctx.agent.token,
-            &ctx.agent.tools,
-            &call.name,
-            call.input.as_ref(),
-        )
-        .await;
+        let (result, failed) =
+            tools::run(ctx.state, ctx.agent, &call.name, call.input.as_ref(), None).await;
         (call, result, failed)
     });
     let outcomes = join_all(futs).await;
@@ -504,16 +498,11 @@ async fn execute_tool_batch(
             }
             GateDecision::Allow => {
                 if severity.is_high_risk() {
-                    governance::reserve_high_severity(ctx.state).await?;
+                    let mut conn = ctx.state.db().rw().acquire().await?;
+                    governance::reserve_high_severity(&mut conn, ctx.state).await?;
                 }
-                let (result, failed) = tools::run(
-                    ctx.state,
-                    &ctx.agent.token,
-                    &ctx.agent.tools,
-                    &call.name,
-                    call.input.as_ref(),
-                )
-                .await;
+                let (result, failed) =
+                    tools::run(ctx.state, ctx.agent, &call.name, call.input.as_ref(), None).await;
                 let result =
                     if call.input.is_none() && ctx.agent.provider.kind == ProviderKind::Anthropic {
                         json!({ "INVALID_JSON": call.raw }).to_string()

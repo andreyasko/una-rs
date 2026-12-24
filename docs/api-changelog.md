@@ -27,6 +27,15 @@ before, and by reading the commits between them.
   `ResolvedPage.up`: the one its page's header has, or its category's
   (`folder` for a discussions category with none set). `null` for a group, a
   post's category and in `ResolvedPageHeader.breadcrumbs`.
+- Changed: `decideAgentApproval` runs an approved tool that uses the admin API
+  with the permissions of whoever approved it, not the agent's, so
+  `config_propose`, `type_publish` and `pack_install` work once approved. The
+  viewer must also hold the permission the tool needs (`403
+  permission_denied` otherwise, and the approval stays pending).
+- New: `AgentApprovalStatus` `running`, from the decision until the tool's
+  result is recorded; deciding again meanwhile is `409 approval_not_pending`.
+- New: `AgentApprovalInfo.run_error`, why the run an approval belongs to
+  failed or was stopped, `null` when it didn't.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

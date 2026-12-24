@@ -20,8 +20,8 @@ use crate::AgentsSettings;
 use crate::governance::{
     AgentApprovalStatus, AgentRuleMode, compile_rule, ensure_not_stopped, reserve_high_severity,
 };
-use crate::run;
-use crate::tools::{self, ToolSeverity};
+use crate::run::{self, Agent};
+use crate::tools::{self, Approver, ToolSeverity};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -90,6 +90,9 @@ pub struct AgentApprovalInfo {
     pub decision_note: Option<String>,
     pub created_at: DateTime<Utc>,
     pub decided_at: Option<DateTime<Utc>>,
+    /// Why the run the call belongs to failed or was stopped: for an approved
+    /// call, what its tool answered.
+    pub run_error: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
@@ -345,9 +348,11 @@ pub(super) async fn list_approvals(
         r#"SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,
                   ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,
                   ap.digest, ap.status AS "status: AgentApprovalStatus",
-                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at
+                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at,
+                  r.error AS run_error
            FROM agent_approvals ap
            JOIN agents a ON a.id = ap.agent_id
+           JOIN agent_runs r ON r.id = ap.run_id
            WHERE ($1::agent_approval_status IS NULL OR ap.status = $1)
              AND ($2::bigint IS NULL OR ap.id < $2)
            ORDER BY ap.id DESC
@@ -375,6 +380,7 @@ pub(super) async fn list_approvals(
             decision_note: r.decision_note,
             created_at: r.created_at,
             decided_at: r.decided_at,
+            run_error: r.run_error,
         })
         .collect();
     Ok(Json(Page::from_overfetch(items, page.limit(), |a| {
@@ -382,39 +388,155 @@ pub(super) async fn list_approvals(
     })))
 }
 
-async fn execute_approved_tool(
+/// Claims a pending approval for `by`, in the caller's transaction: of two
+/// decisions at once one gets it, and the other is `409
+/// approval_not_pending`. The decision's audit row commits with it.
+async fn claim(
+    tx: &mut sqlx::PgConnection,
     state: &AppState,
+    (by, ip): (Id, ClientIp),
     row: &AgentApprovalInfo,
-) -> una_core::Result<(AgentApprovalStatus, &'static str, String, Option<String>)> {
-    ensure_not_stopped(state)?;
-    if ToolSeverity::parse(&row.severity).is_some_and(ToolSeverity::is_high_risk) {
-        reserve_high_severity(state).await?;
+    req: &DecideAgentApprovalRequest,
+) -> una_core::Result<()> {
+    let status = if req.approved {
+        AgentApprovalStatus::Running
+    } else {
+        AgentApprovalStatus::Rejected
+    };
+    let claimed = sqlx::query!(
+        "UPDATE agent_approvals
+         SET status = $2, decided_by = $3, decision_note = $4, decided_at = now()
+         WHERE id = $1 AND status = 'pending'",
+        row.id.get(),
+        status as AgentApprovalStatus,
+        by.get(),
+        req.note,
+    )
+    .execute(&mut *tx)
+    .await?;
+    if claimed.rows_affected() == 0 {
+        return Err(Error::conflict("approval_not_pending"));
     }
+    audit_in(
+        tx,
+        state,
+        by,
+        ip,
+        "agents.approval.decide",
+        &row.id.to_string(),
+        json!({
+            "approved": req.approved,
+            "tool": row.tool_name,
+            "severity": row.severity,
+            "digest": row.digest,
+            "proposed_by_agent": row.agent_id,
+            "note": req.note,
+        }),
+    )
+    .await
+}
+
+/// Runs a claimed call and records what came of it. Nothing runs it again:
+/// if this process dies meanwhile, `agents.settle_approvals` says so on the
+/// run.
+async fn run_claimed(
+    state: AppState,
+    agent: Agent,
+    row: AgentApprovalInfo,
+    input: Value,
+    approver: Approver,
+) -> una_core::Result<()> {
+    let (out, failed) = tools::run(
+        &state,
+        &agent,
+        &row.tool_name,
+        Some(&input),
+        Some(&approver),
+    )
+    .await;
+    let mut tx = state.db().rw().begin().await?;
+    sqlx::query!(
+        "UPDATE agent_approvals SET status = 'approved' WHERE id = $1",
+        row.id.get()
+    )
+    .execute(&mut *tx)
+    .await?;
+    let outcome = if failed {
+        RunOutcome::Failed(&out)
+    } else {
+        RunOutcome::Done(&out)
+    };
+    finish_run(&mut tx, row.run_id, outcome).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+enum RunOutcome<'a> {
+    Done(&'a str),
+    Failed(&'a str),
+}
+
+/// Ends the run that was waiting for the decision.
+async fn finish_run(
+    tx: &mut sqlx::PgConnection,
+    run: Id,
+    outcome: RunOutcome<'_>,
+) -> una_core::Result<()> {
+    let (status, output, error) = match outcome {
+        RunOutcome::Done(out) => ("done", out, None),
+        RunOutcome::Failed(why) => ("failed", "", Some(why)),
+    };
+    sqlx::query!(
+        "UPDATE agent_runs
+         SET status = $2::text::agent_run_status, output = $3, error = $4, finished_at = now()
+         WHERE id = $1",
+        run.get(),
+        status,
+        output.chars().take(4000).collect::<String>(),
+        error.map(|e| e.chars().take(500).collect::<String>()),
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Claims an approval, then runs its tool as the approver. Everything that
+/// can refuse the decision is checked before the claim, which leaves it
+/// pending for someone who may.
+async fn approve(
+    state: &AppState,
+    viewer: Viewer,
+    (by, ip): (Id, ClientIp),
+    row: AgentApprovalInfo,
+    req: &DecideAgentApprovalRequest,
+) -> una_core::Result<()> {
+    ensure_not_stopped(state)?;
     let agent = run::load(state, row.agent_id)
         .await?
         .ok_or(Error::not_found("agent"))?;
-    let parsed: Value = serde_json::from_str(&row.input_json).unwrap_or(Value::Null);
-    let (out, failed) = tools::run(
-        state,
-        &agent.token,
-        &agent.tools,
-        &row.tool_name,
-        Some(&parsed),
-    )
-    .await;
-    if failed {
-        Ok((
-            AgentApprovalStatus::Approved,
-            "failed",
-            String::new(),
-            Some(out),
-        ))
-    } else {
-        Ok((AgentApprovalStatus::Approved, "done", out, None))
+    let input: Value = serde_json::from_str(&row.input_json).unwrap_or(Value::Null);
+    if let Some(permission) = tools::admin_permission(&row.tool_name, &input) {
+        require_admin(state, &viewer, permission).await?;
     }
+    let mut tx = state.db().rw().begin().await?;
+    claim(&mut tx, state, (by, ip), &row, req).await?;
+    if ToolSeverity::parse(&row.severity).is_some_and(ToolSeverity::is_high_risk) {
+        reserve_high_severity(&mut tx, state).await?;
+    }
+    tx.commit().await?;
+    // On a task of its own: a client that goes away, or a request that times
+    // out, drops this handler, and mustn't stop the tool halfway.
+    let approver = Approver { viewer, ip };
+    tokio::spawn(run_claimed(state.clone(), agent, row, input, approver))
+        .await
+        .map_err(|e| Error::Internal(e.into()))?
 }
 
 /// Approves or rejects a pending digest-bound agent tool call.
+///
+/// An approved call runs once, before this answers. One that uses the admin
+/// API runs with the permissions of whoever approved it, who must hold the
+/// one it needs. `run_error` says why the tool failed, if it did.
 #[utoipa::path(
     post, path = "/admin/agents/approvals/{id}/decide", tag = "agents", operation_id = "decideAgentApproval",
     extensions(("x-una-permission" = json!(["studio.configuration"]))),
@@ -422,6 +544,7 @@ async fn execute_approved_tool(
     request_body = DecideAgentApprovalRequest,
     responses(
         (status = 200, body = AgentApprovalInfo),
+        (status = 403, description = "`permission_denied`, also for a permission the tool needs and the viewer lacks.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`approval_not_pending` or `approval_digest_mismatch`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -443,62 +566,19 @@ pub(super) async fn decide_approval(
     if row.digest != req.digest {
         return Err(Error::conflict("approval_digest_mismatch").into());
     }
-    let (new_status, run_status, run_output, run_error) = if req.approved {
-        execute_approved_tool(&state, &row).await?
+    if req.approved {
+        approve(&state, viewer, (by, ip), row, &req).await?;
     } else {
-        (
-            AgentApprovalStatus::Rejected,
-            "done",
-            "Rejected by operator.".to_owned(),
-            None,
+        let mut tx = state.db().rw().begin().await?;
+        claim(&mut tx, &state, (by, ip), &row, &req).await?;
+        finish_run(
+            &mut tx,
+            row.run_id,
+            RunOutcome::Done("Rejected by operator."),
         )
-    };
-    let mut tx = state.db().rw().begin().await?;
-    let updated = sqlx::query!(
-        "UPDATE agent_approvals
-         SET status = $2, decided_by = $3, decision_note = $4, decided_at = now()
-         WHERE id = $1 AND status = 'pending'",
-        id.get(),
-        new_status as AgentApprovalStatus,
-        by.get(),
-        req.note,
-    )
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() == 0 {
-        return Err(Error::conflict("approval_not_pending").into());
+        .await?;
+        tx.commit().await?;
     }
-    sqlx::query!(
-        "UPDATE agent_runs
-         SET status = $2::text::agent_run_status, output = $3, error = $4, finished_at = now()
-         WHERE id = $1",
-        row.run_id.get(),
-        run_status,
-        run_output.chars().take(4000).collect::<String>(),
-        run_error
-            .as_deref()
-            .map(|e| e.chars().take(500).collect::<String>()),
-    )
-    .execute(&mut *tx)
-    .await?;
-    audit_in(
-        &mut tx,
-        &state,
-        by,
-        ip,
-        "agents.approval.decide",
-        &id.to_string(),
-        json!({
-            "approved": req.approved,
-            "tool": row.tool_name,
-            "severity": row.severity,
-            "digest": row.digest,
-            "proposed_by_agent": row.agent_id,
-            "note": req.note,
-        }),
-    )
-    .await?;
-    tx.commit().await?;
     let info = fetch_approval(&state, id)
         .await?
         .ok_or(Error::not_found("agent approval"))?;
@@ -510,9 +590,11 @@ async fn fetch_approval(state: &AppState, id: Id) -> una_core::Result<Option<Age
         r#"SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,
                   ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,
                   ap.digest, ap.status AS "status: AgentApprovalStatus",
-                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at
+                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at,
+                  r.error AS run_error
            FROM agent_approvals ap
            JOIN agents a ON a.id = ap.agent_id
+           JOIN agent_runs r ON r.id = ap.run_id
            WHERE ap.id = $1"#,
         id.get(),
     )
@@ -533,6 +615,7 @@ async fn fetch_approval(state: &AppState, id: Id) -> una_core::Result<Option<Age
         decision_note: r.decision_note,
         created_at: r.created_at,
         decided_at: r.decided_at,
+        run_error: r.run_error,
     }))
 }
 

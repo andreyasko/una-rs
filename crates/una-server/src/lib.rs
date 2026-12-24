@@ -14,10 +14,12 @@
 //! ```
 
 mod dev_cmd;
+mod docs_cmd;
 mod jobs;
 mod modules;
 mod routes_cmd;
 mod scaffold;
+mod skills_cmd;
 mod upgrade;
 
 use std::future::Future;
@@ -234,6 +236,16 @@ enum Command<C: Commands> {
     /// Generate a new component (e.g. a custom module crate).
     #[command(subcommand)]
     Make(scaffold::MakeCommand),
+    /// The agent skills and rules this version ships into a site.
+    #[command(subcommand)]
+    Skills(skills_cmd::SkillsCommand),
+    /// Print one of this version's guides, or list them.
+    Docs {
+        #[arg(value_parser = clap::builder::PossibleValuesParser::new(
+            docs_cmd::TOPICS.iter().map(|t| t.name),
+        ))]
+        topic: Option<String>,
+    },
     /// Operator tasks.
     #[command(subcommand)]
     Admin(AdminCommand),
@@ -402,14 +414,9 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
         }
         Command::New(cmd) => scaffold::run_new(cmd),
         Command::Make(cmd) => scaffold::run_make(cmd),
-        Command::Admin(command) => {
-            // A kernel of its own for the ids of the audit rows it writes,
-            // given back when it ends.
-            let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-admin").await?;
-            let done = admin(kernel.state(), command).await;
-            kernel.release_node().await;
-            done
-        }
+        Command::Skills(cmd) => skills_cmd::run(cmd),
+        Command::Docs { topic } => docs_cmd::run(topic.as_deref()),
+        Command::Admin(command) => run_admin(cli.config.as_deref(), &modules, command).await,
         Command::Jobs(command) => {
             let kernel = tool_kernel(cli.config.as_deref(), &modules, "una-jobs").await?;
             let done = jobs::run(&kernel, command).await;
@@ -433,6 +440,19 @@ fn init(path: Option<&std::path::Path>) -> anyhow::Result<Config> {
     una_realtime::configure(&mut config);
     telemetry::init_tracing(&config.telemetry, config.environment)?;
     Ok(config)
+}
+
+async fn run_admin(
+    config_path: Option<&Path>,
+    modules: &[Arc<dyn Module>],
+    command: AdminCommand,
+) -> anyhow::Result<()> {
+    // A kernel of its own for the ids of the audit rows it writes, given back
+    // when it ends.
+    let kernel = tool_kernel(config_path, modules, "una-admin").await?;
+    let done = admin(kernel.state(), command).await;
+    kernel.release_node().await;
+    done
 }
 
 async fn run_migrate(
@@ -1185,7 +1205,7 @@ mod tests {
             names,
             [
                 "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
-                "admin", "jobs", "count"
+                "skills", "docs", "admin", "jobs", "count"
             ]
         );
         let cli = Cli::<Extra>::try_parse_from(["una", "-c", "site.toml", "count", "--times", "3"])
@@ -1218,7 +1238,7 @@ mod tests {
             names,
             [
                 "serve", "worker", "migrate", "upgrade", "openapi", "routes", "dev", "new", "make",
-                "admin", "jobs"
+                "skills", "docs", "admin", "jobs"
             ]
         );
         assert!(

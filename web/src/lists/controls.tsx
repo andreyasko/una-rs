@@ -162,5 +162,5 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
         );
     }
 
-    return { items, count, busy, More };
+    return { items, count, next, busy, More };
 }

@@ -70,6 +70,7 @@ import { storeChecks } from './e2e-store.mjs';
 import { EVERY_RUN, GROUPS, selected } from './e2e-shards.mjs';
 import { frameChecks } from './e2e-frames.mjs';
 import { columnChecks } from './e2e-columns.mjs';
+import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
@@ -582,7 +583,9 @@ async function clickOn(selector) {
     // While a view transition runs, what is under the pointer is its picture of the page, and a press there is lost: on a
     // busy machine the transition into a page can last until the first button pressed on it.
     await until(`!document.documentElement.matches(':active-view-transition')`, 5000);
-    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
+    // What is in a header stuck to the top is on screen already. Scrolling it to the middle only moves the page under
+    // it, further each time it is measured, and on a phone brings the top bar back and the header down.
+    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; if (!e.closest('.page-head[data-compact]')) e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
     let r = await js(point);
     // Pressed once it stands still: something drawn above it a moment later (an editor's toolbar, a picture) moves it from
     // under the press.
@@ -835,6 +838,8 @@ const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, ke
 const frameScenarios = () => frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base: BASE });
 /** A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), in the owner's session; they stay in it. */
 const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
+/** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
+const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
@@ -2282,11 +2287,11 @@ if (group('studio-batch2')) {
         check(s, 'row menus: moved up by keyboard and saved, Dismiss comes before Follow', reordered.join() === 'identity.dismiss,graph.follow', reordered);
 
         await go('/people');
-        await until(`document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]')`, 8000);
-        const row = await js(`(() => { const r = document.querySelector('[data-ui="people"] [data-ui="row-action"][data-action="identity.dismiss"]').closest('[data-ui="person"]'); return { id: r.dataset.id, actions: [...r.querySelectorAll('[data-ui="row-action"]')].map((b) => b.dataset.action) }; })()`);
+        await until(`document.querySelector('.member-main [data-ui="row-action"][data-action="identity.dismiss"]')`, 8000);
+        const row = await js(`(() => { const r = document.querySelector('.member-main [data-ui="row-action"][data-action="identity.dismiss"]').closest('[data-ui="person"]'); return { id: r.dataset.id, actions: [...r.querySelectorAll('[data-ui="row-action"]')].map((b) => b.dataset.action) }; })()`);
         check(s, 'row menus: People’s rows offer what the menu holds, in its order', row.actions.join() === 'identity.dismiss,graph.follow', row);
         await clickOn(`[data-ui="person"][data-id="${row.id}"] [data-ui="row-action"][data-action="identity.dismiss"]`);
-        await until(`!document.querySelector('[data-ui="people"] [data-ui="person"][data-id="${row.id}"]')`, 6000);
+        await until(`!document.querySelector('.member-main [data-ui="person"][data-id="${row.id}"]')`, 6000);
         await sleep(300);
         const hidden = !(await api('GET', '/people?limit=100', undefined, admin.token)).items.some((p) => p.id === row.id);
         const toast = await until(`${ui('toast')}?.textContent.length > 0`, 4000);
@@ -2770,10 +2775,11 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="revision-new"]');
     await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
     await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
-    await typeText('Smoke invite-only toggle');
-    await pick('[data-ui="revision-draft-switch"]', 'invite_only_signup');
+    await typeText('Smoke uploads toggle');
+    await pick('[data-ui="revision-draft-switch"]', 'uploads_enabled');
+    await pick('[data-ui="revision-draft-enabled"]', 'false');
     await clickOn('[data-ui="revision-create-dialog-submit"]');
-    const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('invite_only_signup') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
@@ -3416,13 +3422,16 @@ if (group('new-build')) {
     // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
     let mine = true;
     let deployed = false;
+    // What asks whether this page's build is gone waits here while `probes` is a list.
+    let probes = null;
     const asked = [];
     on('Fetch.requestPaused', (p) => {
         if (!mine) return;
         const file = p.request.url.split('?')[0].split('/').pop();
         asked.push(`${p.request.method} ${file}`);
-        if (deployed && ([PALETTE_CHUNK, RESOLVED_CHUNK].includes(file) || (file === ENTRY && p.request.method === 'HEAD')))
-            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        const gone = () => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        if (deployed && file === ENTRY && p.request.method === 'HEAD') probes ? probes.push(gone) : gone();
+        else if (deployed && [PALETTE_CHUNK, RESOLVED_CHUNK].includes(file)) gone();
         else void send('Fetch.continueRequest', { requestId: p.requestId });
     });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -3465,7 +3474,12 @@ if (group('new-build')) {
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
     const triesFrom = asked.length;
+    // The pointer over the link already asks for the chunk: were its 404 looked into before the press, the page would be
+    // known stale and the browser would follow the link, as above. The answer waits for the press.
+    probes = [];
     await clickOn(LINK);
+    probes.splice(0).forEach((answer) => answer());
+    probes = null;
     const routeNote = await until(`${ui('new-build')}`, 6000);
     await sleep(4000);
     const route = await js(`[location.pathname, !!${ui('new-build')}, !!document.querySelector('main .public-page')]`);
@@ -4174,6 +4188,10 @@ if (group('frames')) {
 if (group('columns')) {
     await as(admin);
     await columnScenarios();
+}
+if (group('sections')) {
+    await as(admin);
+    await sectionScenarios();
 }
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------

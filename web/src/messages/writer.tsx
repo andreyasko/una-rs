@@ -26,6 +26,7 @@ import { t } from '../app/i18n';
 import { needsNetwork } from '../app/online';
 import { status } from '../app/live';
 import { problemText } from '../app/problems';
+import { can } from '../app/session';
 import { draftKey, readDraft, writeDraft } from '../compose/draft';
 import { Editor, type EditorHandle } from '../compose/editor';
 import { upload, type Upload } from '../compose/upload';
@@ -302,24 +303,26 @@ export function Writer(props: {
                 </Show>
                 <div class="writer-row">
                     {/* A file goes up as it is picked, which needs the network: a message's text can wait in the outbox, an upload can't. */}
-                    <label class="button ghost icon writer-attach" title={needsNetwork() ?? t('web.compose.attach')} aria-disabled={needsNetwork() ? 'true' : undefined}>
-                        <span class="visually-hidden">{t('web.compose.attach')}</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
-                        </svg>
-                        <input
-                            type="file"
-                            multiple
-                            class="visually-hidden"
-                            data-ui="writer-attach"
-                            disabled={!!needsNetwork()}
-                            onChange={(e) => {
-                                const input = e.currentTarget;
-                                attach(Array.from(input.files ?? []));
-                                input.value = '';
-                            }}
-                        />
-                    </label>
+                    <Show when={can('media.upload')}>
+                        <label class="button ghost icon writer-attach" title={needsNetwork() ?? t('web.compose.attach')} aria-disabled={needsNetwork() ? 'true' : undefined}>
+                            <span class="visually-hidden">{t('web.compose.attach')}</span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
+                            </svg>
+                            <input
+                                type="file"
+                                multiple
+                                class="visually-hidden"
+                                data-ui="writer-attach"
+                                disabled={!!needsNetwork()}
+                                onChange={(e) => {
+                                    const input = e.currentTarget;
+                                    attach(Array.from(input.files ?? []));
+                                    input.value = '';
+                                }}
+                            />
+                        </label>
+                    </Show>
                     <div class="writer-field">
                         <Editor
                             label={props.label}

@@ -720,6 +720,17 @@ async fn unbookmark(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Drops a deleted account's own dock.
+pub(crate) async fn forget_bookmarks(state: &AppState, account: Id) -> anyhow::Result<()> {
+    sqlx::query!(
+        "DELETE FROM studio_bookmarks WHERE account_id = $1",
+        account.get(),
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Notices {
     /// Open reports and items waiting for approval, up to 100.

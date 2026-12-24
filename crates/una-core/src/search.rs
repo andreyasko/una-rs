@@ -3,6 +3,15 @@
 
 use crate::{Error, Result};
 
+/// `words` as they stand in an `ILIKE` pattern: its wildcards and its escape
+/// are characters to find.
+pub fn escape_like(words: &str) -> String {
+    words
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 /// The words to find, trimmed, or `None` when there are none. Fails with
 /// `invalid_length` on `q` unless there are 2 to 200 characters, and with
 /// `invalid` for a NUL, which the database takes in no text.

@@ -314,36 +314,36 @@ export async function profileChecks(t) {
     // ---------- People ----------
     mark = sent.length;
     await go('/people');
-    await until(`${q('[data-ui="people"] [data-ui="person"]')}`, 8000);
-    const rows = await count('[data-ui="people"] [data-ui="person"]');
-    check(s, 'People: the layout’s list with no request of its own, and a search', rows > 0 && (await js(`!!${ui('people-search')}`)) && asked(/\/api\/v1\/people/, mark).length === 0, rows);
-    if (await js(`!!${ui('people-more')}`)) {
-        await clickOn('[data-ui="people-more"]');
-        await until(`document.querySelectorAll('[data-ui="people"] [data-ui="person"]').length > ${rows}`, 6000);
-        await sleep(200);
-        const more = await count('[data-ui="people"] [data-ui="person"]');
-        check(s, 'Show more pages by the cursor, focus on the first of the new rows, said politely', more > rows && (await js(`document.activeElement?.closest('[data-ui="person"]') === document.querySelectorAll('[data-ui="people"] [data-ui="person"]')[${rows}]`)) && (await textOf('[data-ui="people-status"]')).includes(String(more - rows)), { rows, more, focus: await focused(), said: await textOf('[data-ui="people-status"]') });
+    await until(`${q('.member-main [data-ui="person"]')}`, 8000);
+    const PERSON = '.member-main [data-ui="person"]';
+    const rows = await count(PERSON);
+    check(s, 'People: the layout’s list with no request of its own, and a search in the page’s header', rows > 0 && (await js(`!!${q('.page-head [data-ui="page-header-search"]')}`)) && asked(/\/api\/v1\/people/, mark).length === 0, rows);
+    // The next page comes as the list's end nears.
+    if (rows >= 20) {
+        await js(`${q('.member-main [data-ui="list-more"]')}?.scrollIntoView()`);
+        await until(`document.querySelectorAll('${PERSON}').length > ${rows}`, 6000);
+        check(s, 'the next page of people comes on scrolling to the end', (await count(PERSON)) > rows, { rows, more: await count(PERSON) });
+        await js(`scrollTo(0, 0)`);
     }
-    const listed = await count('[data-ui="people"] [data-ui="person"]');
     mark = sent.length;
-    await js(`${q('[data-ui="people-search"]')}.focus()`);
+    await clickOn('[data-ui="page-header-search"]');
+    await until(`document.activeElement === ${ui('list-search-field')}`, 4000);
     await typeText(author.name);
-    await until(`${q('[data-ui="people"] [aria-label]')}?.getAttribute('aria-label') === ${JSON.stringify(words['web.people.results'])}`, 6000);
-    await sleep(200);
-    const found = await js(`[...document.querySelectorAll('[data-ui="people"] [data-ui="person"]')].map((p) => p.dataset.id)`);
-    const searches = asked(/\/api\/v1\/search\/profiles/, mark).map((r) => decodeURIComponent(r.url.split('q=')[1] ?? ''));
-    check(s, 'a search shows who it found in the list’s place, said politely, asked once for what was typed; the field keeps focus', found.includes(authorId) && found.length < listed && (await textOf('[data-ui="people-status"]')).includes(String(found.length)) && searches.length === 1 && searches[0] === author.name && (await js(`document.activeElement?.dataset.ui`)) === 'people-search', { found: found.length, status: await textOf('[data-ui="people-status"]'), searches });
-    await js(`${q('[data-ui="people-search"]')}.select()`);
-    await key('Backspace');
-    await until(`document.querySelectorAll('[data-ui="people"] [data-ui="person"]').length === ${listed}`, 6000);
-    check(s, 'emptied, the list is back as it was, every page of it', (await count('[data-ui="people"] [data-ui="person"]')) === listed, await count('[data-ui="people"] [data-ui="person"]'));
+    await until(`location.search.startsWith('?q=') && document.querySelectorAll('${PERSON}').length < ${rows}`, 6000);
+    await sleep(300);
+    const found = await js(`[...document.querySelectorAll('${PERSON}')].map((p) => p.dataset.id)`);
+    const said = await textOf('[data-ui="list-search-status"]');
+    check(s, 'a search shows who it found in the list’s place, said politely; the field keeps focus', found.includes(authorId) && said === fill('web.lists.search.found', { count: found.length }) && (await js(`document.activeElement === ${ui('list-search-field')}`)), { found: found.length, said });
+    await clickOn('[data-ui="list-search-clear"]');
+    await until(`location.search === '' && document.querySelectorAll('${PERSON}').length >= ${rows}`, 6000);
+    check(s, 'emptied, the list is back', (await count(PERSON)) >= rows, await count(PERSON));
 
     // ---------- Row actions (docs/web-frame.md): the `profile_row` menu, Follow ----------
-    const rowFollow = (id) => `[data-ui="people"] [data-ui="person"][data-id="${id}"] [data-ui="row-action"][data-action="graph.follow"]`;
+    const rowFollow = (id) => `.member-main [data-ui="person"][data-id="${id}"] [data-ui="row-action"][data-action="graph.follow"]`;
     const authorRow = await js(`(() => { const b = ${q(rowFollow(authorId))}; return b && [b.getAttribute('aria-pressed'), b.textContent.trim(), b.getAttribute('aria-label')]; })()`);
-    const ownRow = await js(`!!${q(`[data-ui="people"] [data-ui="person"][data-id="${readerId}"] [data-ui="row-actions"]`)}`);
+    const ownRow = await js(`!!${q(`.member-main [data-ui="person"][data-id="${readerId}"] [data-ui="row-actions"]`)}`);
     check(s, 'People’s rows offer Follow as the row menu has it: pressed and worded Following on one they follow, named for the row; nothing on their own', authorRow?.[0] === 'true' && authorRow[1] === words['row_action.graph.follow.following'] && authorRow[2] === fill('row_action.graph.follow.following.named', { name: author.name }) && !ownRow, { authorRow, ownRow });
-    const stranger = await js(`(() => { const b = [...document.querySelectorAll('[data-ui="people"] [data-ui="row-action"][data-action="graph.follow"][data-state="follow"]')][0]; return b ? b.closest('[data-ui="person"]').dataset.id : null; })()`);
+    const stranger = await js(`(() => { const b = [...document.querySelectorAll('.member-main [data-ui="row-action"][data-action="graph.follow"][data-state="follow"]')][0]; return b ? b.closest('[data-ui="person"]').dataset.id : null; })()`);
     const followsStranger = async () => (await api('GET', `/profiles/${stranger}/connections`, undefined, reader.token)).viewer?.following;
     if (stranger) {
         await clickOn(rowFollow(stranger));
@@ -365,7 +365,7 @@ export async function profileChecks(t) {
     await viewport(390, 800);
     for (const path of [`/people/${authorId}`, `/people/${authorId}/followers`, '/people']) {
         await go(path);
-        await until(`${ui('profile-header')} || ${ui('people')}`, 8000);
+        await until(`${ui('profile-header')} || ${ui('people-list')}`, 8000);
         await sleep(300);
     }
     const sideways = {};

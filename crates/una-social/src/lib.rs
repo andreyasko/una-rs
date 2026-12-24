@@ -31,6 +31,7 @@ use std::sync::{Arc, RwLock};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use una_acl::Switch;
 use una_core::{FieldError, Id, Result};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, Job, Manifest, Module,
@@ -140,6 +141,10 @@ fn extensions(r: &mut Registrar<'_>) {
         },
     );
     r.install(|state: AppState| async move {
+        let acl = state.ext::<una_acl::Acl>();
+        acl.switched(permissions::COMMENT, Switch::Comments);
+        acl.switched(permissions::REACT, Switch::Reactions);
+        acl.switched(permissions::REPORT, Switch::Reports);
         state
             .ext::<una_identity::SignupChecks>()
             .install(Arc::new(spam::SpamSignupCheck));
@@ -221,6 +226,7 @@ fn jobs(r: &mut Registrar<'_>) {
         "erase_profile",
         |state: AppState,
          e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+            defaults::forget(&state, e.event.profile_id).await?;
             if e.event.erases_marks() {
                 erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
             }

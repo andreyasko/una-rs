@@ -14,7 +14,7 @@ pub use cursor::{Cursor, Page, PageRequest};
 pub use error::{Error, FieldError, Result};
 pub use id::{Id, IdGenerator, NoId};
 pub use money::format_money;
-pub use search::search_words;
+pub use search::{escape_like, search_words};
 pub use validate::Validate;
 
 /// For a field of a `PATCH` body that can be cleared: absent leaves it as it

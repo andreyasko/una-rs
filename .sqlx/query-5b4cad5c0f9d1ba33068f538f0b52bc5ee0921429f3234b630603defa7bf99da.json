@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM dismissed_profiles WHERE (profile_id, dismissed_id) IN (\n                 SELECT profile_id, dismissed_id FROM dismissed_profiles\n                 WHERE profile_id = $1 OR dismissed_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b4cad5c0f9d1ba33068f538f0b52bc5ee0921429f3234b630603defa7bf99da"
+}

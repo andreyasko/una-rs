@@ -426,6 +426,16 @@ async fn upcoming_and_past_in_order(pool: PgPool) {
         list(&app, &Auth::None, &format!("author={}", ana.profile_id)).await,
         ["Soon", "Tomorrow", "Later", "Next week"]
     );
+    // Searched, the same order and the same half of time.
+    assert_eq!(list(&app, &Auth::None, "q=week").await, ["Next week"]);
+    assert_eq!(
+        list(&app, &Auth::None, "when=past&q=last").await,
+        ["Last week", "Last month"]
+    );
+    assert_eq!(
+        app.get("/api/v1/events?q=w", &Auth::None).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     let first = app.get("/api/v1/events?limit=2", &Auth::None).await.body;
     assert_eq!(titles(&first), ["Running", "Soon"]);

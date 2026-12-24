@@ -54,7 +54,7 @@ below says what changed):
 | Hidden from People | `dismissProfile`, `undismissProfile` (M1), `listDismissed` (S2) | acting profile | `Page<Connected>`, newest first. |
 | Default audience for new posts | `getContentDefaults`, `updateContentDefaults` (S2) | acting profile | `public`, `members`, `followers`, `friends` or `private`; a write that names no `audience` gets it outside a group. |
 | The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields), `deleteProfile` (S2) | account | `max_profiles_per_account` (5), `identity.profiles.create`. Deleting asks for a recent confirmation; `last_profile`, `owns_groups`, `last_admin`; `delete_content`. |
-| Delete the account | `deleteAccount` (`current_password`, `delete_content`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. With `delete_content` (S2) what the profiles wrote is erased too. |
+| Delete the account | `deleteAccount` (`current_password`, `delete_content`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. In the background the profiles' names, handles and about texts, the agent chats and the rest that was only the account's (docs/access-model.md). With `delete_content` (S2) what the profiles wrote is erased too. |
 | Export my data | none | | Nothing in una-rs or UNA's core. |
 | Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors; review.md puts them in Phase 5). |
 | Staff's elevations | `listElevations`, `openElevation`, `closeElevation` | session | Studio's, not a member's (Not in this plan). |
@@ -637,7 +637,10 @@ so), 8 and 10 before 4l, 11 is its own slice.
     included, not to be acted as or edited, no longer counted toward
     `max_profiles_per_account`; fields forgotten; sessions acting as it
     act as the account's person. Its handle stays taken, as a deleted
-    account's does (the user's answer, 24 November). Its ties go in the
+    account's does (the user's answer, 24 November); since 24 December only
+    as a hash that refuses it, the profile's row keeping no name, handle or
+    about text (docs/access-model.md, "What is left of someone who deletes
+    their account"). Its ties go in the
     background, the others' counts with them (`graph.forget_profile`:
     follows both ways, friendships, friend requests, the mutes and blocks
     it made; `groups.forget_member`: its memberships, as leaving goes, an

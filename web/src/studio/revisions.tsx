@@ -38,8 +38,6 @@ const FEATURE_SWITCH_KEYS = [
     'reactions_enabled',
     'uploads_enabled',
     'reports_enabled',
-    'member_agents_enabled',
-    'invite_only_signup',
 ] as const;
 
 type DetailState = { loading: true } | { detail: RevisionDetail } | { error: unknown };

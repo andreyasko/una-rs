@@ -408,3 +408,15 @@ pub(crate) fn paths<'a>(
             .collect())
     })
 }
+
+/// Drops a deleted profile's views, which only it saw: at most a few dozen,
+/// as many as one may save.
+pub(crate) async fn forget(state: &AppState, profile: Id) -> anyhow::Result<()> {
+    sqlx::query!(
+        "DELETE FROM layout_saved_views WHERE profile_id = $1",
+        profile.get(),
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}

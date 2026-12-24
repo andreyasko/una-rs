@@ -79,7 +79,7 @@ UNA_WEB__DIR=web/dist cargo run -p una -- serve --with-worker
 docker build --build-arg UNA_BUILD_COMMIT=$(git rev-parse HEAD) -t una .
 ```
 
-One image runs `serve`, `worker` and `migrate`, with ffmpeg for video and a user that isn't root. [docs/operations.md](docs/operations.md#the-image) says how to configure it and where it keeps files. It isn't published anywhere yet.
+One image runs `serve`, `worker` and `migrate`, with ffmpeg for video and a user that isn't root. [docs/operations.md](docs/operations.md#the-image) says how to configure it and where it keeps files. It isn't published anywhere yet: the next release's tag is the first that will ([api-versioning.md](docs/api-versioning.md#making-a-release)).
 
 ## Commands
 

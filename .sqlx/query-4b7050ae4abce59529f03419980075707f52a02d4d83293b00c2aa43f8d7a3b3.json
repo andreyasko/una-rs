@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM discussion_reads WHERE profile_id = $1 AND discussion_id IN (\n                 SELECT discussion_id FROM discussion_reads WHERE profile_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b7050ae4abce59529f03419980075707f52a02d4d83293b00c2aa43f8d7a3b3"
+}

@@ -11,13 +11,15 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 use una_core::{FieldError, Id};
+use una_identity::events::AccountDeleted;
 use una_kernel::{
-    AnyEvent, AppState, BlockSpec, Enqueue, ItemParams, Job, Manifest, Module, PermissionSpec,
-    Quota, Registrar, SettingsGroup, roles,
+    AnyEvent, AppState, BlockSpec, Enqueue, Envelope, ItemParams, Job, Manifest, Module,
+    PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 
 mod api;
+mod erase;
 mod export;
 pub mod governance;
 mod provider;
@@ -103,6 +105,14 @@ impl Module for AgentsModule {
             },
             on_event,
         );
+        r.job::<erase::EraseAccount>();
+        r.on(
+            "forget_account",
+            |state: AppState, e: Envelope<AccountDeleted>| async move {
+                erase::queue(&state, e.event.account_id).await?;
+                Ok(())
+            },
+        );
         r.job::<RunAgent>();
         r.job::<Tick>();
         r.cron("agents.tick", "0 * * * * *", Tick);
@@ -115,6 +125,12 @@ impl Module for AgentsModule {
             false,
         ));
         r.install(|state: AppState| async move {
+            if let Some(config) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+                config.fill(|state, features| {
+                    features.member_agents_enabled = state.modules().is_enabled("agents")
+                        && governance::ensure_not_stopped(state).is_ok();
+                });
+            }
             state
                 .ext::<una_identity::export::ExportSources>()
                 .install(Arc::new(export::AgentsExport))

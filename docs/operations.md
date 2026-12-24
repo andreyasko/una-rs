@@ -2,7 +2,7 @@
 
 ## The image
 
-The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on every pull request, starts it against a database and pushes nothing; no registry holds it yet.
+The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on `main` (and on a pull request labelled `full-ci`), starts it against a database and pushes nothing. A release's tag publishes it as `ghcr.io/<owner>/una-rs:<version>`, with provenance ([api-versioning.md](api-versioning.md#making-a-release)); no release has been published that way yet, 0.6.0 and earlier included.
 
 ```bash
 docker build \
@@ -280,7 +280,7 @@ If a failover loses a write older than the margin, a process can be working unde
 Two cases are outside what a table in the database can prevent:
 
 - **Two servers accepting writes for one site** (an old primary that wasn't fenced off). Processes connected to each hold claims in each.
-- **Restoring a backup under running processes.** Stop every `una` process before a restore or a point-in-time recovery, and start them after it.
+- **Restoring a backup under running processes.** Stop every `una` process before a restore or a point-in-time recovery, and start them after it. `scripts/backup.sh` and `scripts/restore.sh` make a backup and restore one ([cutover.md](cutover.md#backing-up)).
 
 Don't edit or truncate `node_claims` while processes run. To see who holds what:
 
@@ -400,6 +400,29 @@ changes and openings) and whom it is about (`subject_account_id`,
   its comments and replies, so one view is about five `report.read` rows
   and a reload five more. They aren't merged, so every read stays
   answered for.
+
+## Erasing deleted accounts
+
+Deleting an account or a profile takes effect at once; what the modules keep
+of it is erased by jobs within minutes (docs/access-model.md, "What is left
+of someone who deletes their account"). `identity.erase_earlier` runs hourly
+at minute 35, for a minute at most, and starts the erasure of accounts and
+profiles whose `erased_at` is unset an hour after they were deleted: those
+deleted before 0.7, and any that a server of an older release deleted during
+an upgrade. How many are left:
+
+```sql
+SELECT (SELECT count(*) FROM accounts WHERE status = 'deleted' AND erased_at IS NULL) AS accounts,
+       (SELECT count(*) FROM profiles WHERE status = 'deleted' AND kind <> 'group' AND erased_at IS NULL) AS profiles;
+```
+
+Backups made earlier still hold what was erased since: keep them no longer
+than you need to. Restoring one brings back an account deleted after it was
+made, to be deleted again.
+
+Invitations, requests for one and agents' run logs of accounts that aren't
+deleted have no retention of their own: they are kept until someone removes
+them.
 
 ## Members' data exports
 

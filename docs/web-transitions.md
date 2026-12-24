@@ -339,10 +339,13 @@ never does.
   view transition, which would freeze the page under it for its length;
   the background fades in and out with it, the list under it never moves,
   and under reduced motion it changes at once. A tab keeps the size the
-  header had, though its page opens at the top: only the reader scrolling
-  down past the top (compact) or up to it (full) changes it, and a reload
-  starts from where the page is. The browser check covers the sizes, the
-  transitions and the size kept across a tab.
+  header had, though its page opens at the top, its list then right under
+  the compact header. Back puts a page back as it was left, its header compact
+  with the room it had, at once and before the first frame: only
+  the reader scrolling down past the top (compact) or up to it (full)
+  changes it, and a reload starts from where the page is. The browser
+  check covers the sizes, the transitions, the size kept across a tab and
+  the list's place in every frame after a tab, Back and Forward.
 - **An item's Back bar**: the transition back, as the browser's Back
   (`app/back.ts` goes back in history past the item's own `#fragment`
   moves); opened from outside the app, its link to the nearest place runs

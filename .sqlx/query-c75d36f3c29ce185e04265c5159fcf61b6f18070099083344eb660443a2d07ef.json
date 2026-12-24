@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles\n         SET handle = NULL, about = '', display_name = $2, featured_at = NULL,\n             status = CASE WHEN status IN ('active', 'pending') THEN 'suspended' ELSE status END,\n             erased_at = COALESCE(erased_at, now()), updated_at = now()\n         WHERE id = $1 AND (handle IS NOT NULL OR about <> '' OR display_name <> $2\n                            OR featured_at IS NOT NULL OR status IN ('active', 'pending')\n                            OR erased_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c75d36f3c29ce185e04265c5159fcf61b6f18070099083344eb660443a2d07ef"
+}

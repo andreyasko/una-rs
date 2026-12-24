@@ -21,7 +21,6 @@ const id = encodeURIComponent;
 export const connections = (profile: string) => get<Connections>(`/profiles/${id(profile)}/connections`);
 export const info = (profile: string) => get<ProfileInfo>(`/profiles/${id(profile)}/info`);
 export const editForm = (profile: string) => get<Form>(`/forms/identity.profile?id=${id(profile)}`);
-export const search = (q: string) => get<ProfileRow[]>(`/search/profiles?q=${id(q)}`);
 
 /** What `act` answers for a follow the outbox kept for later (offline). */
 export const QUEUED = Symbol('queued');

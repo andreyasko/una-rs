@@ -28,7 +28,7 @@ Code: `web/src/profiles/` (`header.tsx`, `sections.tsx`, `edit.tsx`,
 | One's own profile (or any, with `identity.profiles.edit_any`) | Edit profile: the profile's form in its header's place | `GET /forms/identity.profile?id=`, `PATCH /profiles/{id}` |
 | | The picture and the cover, replaced or taken off at once | `POST /uploads`, `PUT`/`DELETE /profiles/{id}/avatar|cover` |
 | Any profile they may see whole | Its sections: Timeline, About, Content (posts, discussions, photos, videos, files, events, albums), Followers, Following, Friends | `GET /profiles/{id}/info`, `/{kind}?author=`, `/profiles/{id}/followers|following|friends` |
-| `/people` | The site's people, page by page, and a search | the block's `GET /people`, `GET /search/profiles?q=` |
+| `/people` | The site's people, page by page, and a search | the block's `GET /people?q=` |
 
 What the viewer may do is una-rs's word: `GET /profiles/{id}/connections`
 answers the counts, the viewer's ties (`viewer`: following, followed by,
@@ -126,14 +126,12 @@ as soon as it is in, or taken off with Remove), so Cancel then reads Done.
 | C. A dialog | The page under it | A form with uploads and a dozen fields is a page in a box on a phone; UI SDK's dialog before the first keystroke |
 
 **People.** The layout's `identity.people` block as a list of rows (the
-picture, the name as a link, the handle), the block's first page as it
-came with the page, "Show more" by its cursor (focus on the first new row,
-said in a polite live region; `GET /people` may answer a short page and
-still a cursor), and, in the main column, a search field above it: `GET
-/search/profiles` 300 ms after the last keystroke, two characters at
-least, the results in the list's place with their count said politely,
-the list back as it was when the field is emptied. A side column's people
-block (Featured people) has the list without the search. A follow button
+picture, the name as a link, the handle), read as every list is
+(`web/src/lists/controls.tsx`: the first page as it came with the page, the
+next by its cursor; `GET /people` may answer a short page and still a
+cursor). Its search is the page's header's (docs/list-navigation.md, "One
+header"), `GET /people?q=`. A side column's people
+block (Featured people) has the list alone. A follow button
 per row was left out here: una-rs's profile rows carried no viewer ties.
 Slice M1 added it the server's way: each row of People, search results and
 the Followers, Following and Friends sections carries what the
@@ -148,7 +146,7 @@ actions").
 | `ProfileHeader` | `profiles/header.tsx` | The main column's `identity.profile` block (`BlockView` in `member/page.tsx`), stage 3's header until its chunk comes. |
 | `ProfileSection` | `profiles/sections.tsx` | After the header when the address names a section (`View` in `member/page.tsx`); the main column's other blocks are hidden meanwhile. |
 | `ProfileEditor` | `profiles/edit.tsx` | In the header's place while editing. |
-| `People` | `profiles/people.tsx` | Every `identity.people` block, with the search in the main column; stage 3's list until its chunk comes. |
+| `People` | `profiles/people.tsx` | Every `identity.people` block; stage 3's list until its chunk comes. |
 | `Confirm` | `profiles/ask.tsx` | The question before Block and Unfriend (the dialog wrapper's `Prompt`). |
 
 Each is a lazy chunk of its own (gzip: the header 3.9 KB, the editor

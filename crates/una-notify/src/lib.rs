@@ -20,6 +20,7 @@ mod about;
 mod admin;
 mod email;
 mod export;
+mod forget;
 pub mod outgoing;
 pub mod prefs;
 pub mod push;
@@ -38,6 +39,7 @@ use serde_json::{Value, json};
 use una_content::{ContentState, ViewerCtx};
 use una_core::{Id, Page, Result};
 use una_graph::events::{Befriended, Blocked, Followed, FriendRequested};
+use una_identity::events::ProfileDeleted;
 use una_identity::{Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Query};
 use una_kernel::{
@@ -95,6 +97,12 @@ impl Module for NotifyModule {
         });
         graph_subscribers(r);
         social_subscribers(r);
+        r.on(
+            "forget_profile",
+            |state: AppState, e: Envelope<ProfileDeleted>| async move {
+                forget::forget_profile(&state, e.event.profile_id).await
+            },
+        );
         r.job::<PruneDeliveries>();
         r.cron("notify.prune_deliveries", "0 40 3 * * *", PruneDeliveries);
         blocks(r);

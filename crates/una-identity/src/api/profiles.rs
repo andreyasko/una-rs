@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_core::{Cursor, Error, Id, Page, PageRequest};
+use una_core::{Cursor, Error, Id, Page, PageRequest, escape_like, search_words};
 use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -105,13 +105,17 @@ pub(crate) async fn create_profile(
     };
 
     let mut tx = state.db().rw().begin().await?;
-    // Serializes concurrent creations by one account, so the limit holds.
-    sqlx::query!(
-        "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
+    // Serializes concurrent creations by one account, so the limit holds,
+    // and with the account's deletion, which must leave no profile behind.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT status = 'deleted' AS "gone!" FROM accounts WHERE id = $1 FOR UPDATE"#,
         viewer.account_id.get()
     )
     .fetch_one(&mut *tx)
     .await?;
+    if gone {
+        return Err(Error::not_found("account").into());
+    }
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM profiles
            WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
@@ -410,6 +414,18 @@ pub(crate) async fn update_profile(
         }
         other => other?,
     };
+    // The update waited for a deletion under way, whose erasure may be over
+    // by now: words written after it would stay.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted') AS "gone!"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
+        id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if gone {
+        return Err(Error::not_found("profile").into());
+    }
     // After the profile's row is updated, which holds concurrent edits of
     // the same profile back until this one commits.
     fields.save(&mut tx, id).await?;
@@ -439,8 +455,10 @@ pub struct DeleteProfileQuery {
 /// and for good (there is no grace period): it is gone from the site, its
 /// page and from `/me`, and no session can act as it; one that did acts as
 /// another of the account's profiles. Its fields go and the unique values
-/// they held are free for others; the roles granted to it go; its handle
-/// stays taken, as a deleted account's does. Its ties go in the
+/// they held are free for others; the roles granted to it go. Its name,
+/// handle and about text go in the background: what it wrote is shown
+/// under a name that says it was deleted, and nobody can take its handle,
+/// as a deleted account's. Its ties go in the
 /// background, the others' counts with them: follows both ways,
 /// friendships, friend requests either way, the mutes and blocks it made,
 /// its group memberships. Its conversations stay, and so does what it
@@ -699,6 +717,9 @@ pub struct PeopleQuery {
     #[serde(default, rename = "where")]
     #[param(style = Form, explode, max_items = 8)]
     pub filters: Vec<String>,
+    /// Only people whose name holds these words or whose handle starts with
+    /// them: 2 to 200 characters (`invalid_length` otherwise).
+    pub q: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -722,7 +743,7 @@ struct PeopleCursor(Option<DateTime<Utc>>, Id);
 
 /// Active people (person profiles): everyone, newest first, or only the
 /// featured ones, most recently featured first, either of them only those
-/// whose fields meet `where`. People the viewer blocked, or who blocked
+/// whose fields meet `where` and whose name or handle has `q`. People the viewer blocked, or who blocked
 /// them, are left out.
 ///
 /// A guest is shown only profiles that are `public` (`visible_to`); anyone
@@ -761,6 +782,7 @@ pub(crate) async fn list_people(
         limit: query.limit,
     };
     let after: Option<PeopleCursor> = request.after()?;
+    let named = search_words(query.q.as_deref())?.map(|q| escape_like(&q));
     let filter = profile_fields.filter(
         &state,
         &FilterRequest {
@@ -803,6 +825,7 @@ pub(crate) async fn list_people(
     // always holds.
     let people = PeopleScan {
         filter: f,
+        named: named.as_deref(),
         featured_before: after.as_ref().and_then(|c| c.0),
         before_id,
         acting,
@@ -815,6 +838,8 @@ pub(crate) async fn list_people(
     let db = state.db().ro();
     let rows = if query.featured {
         featured_people(db, &people).await?
+    } else if named.is_some() {
+        named_people(db, &people).await?
     } else if f.conditions == 0 && viewer.0.is_none() {
         public_people(db, &people).await?
     } else if f.conditions == 0 {
@@ -839,6 +864,8 @@ pub(crate) async fn list_people(
 /// What a page of people is read with, as the queries bind it.
 struct PeopleScan<'a> {
     filter: &'a crate::fields::FieldFilter,
+    /// What the name holds or the handle starts with, as an `ILIKE` takes it.
+    named: Option<&'a str>,
     /// When the last person of the page before was featured.
     featured_before: Option<DateTime<Utc>>,
     before_id: i64,
@@ -854,6 +881,7 @@ struct PeopleScan<'a> {
 async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
     let PeopleScan {
         filter: f,
+        named,
         featured_before,
         before_id,
         acting,
@@ -877,6 +905,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
                            p.featured_at, p.visible_to, p.contactable_by,
                           (p.status = 'active'
+                           AND ($22::text IS NULL OR p.display_name ILIKE '%' || $22 || '%' OR p.handle::text ILIKE $22 || '%')
                            AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')
                                 OR $18 = 2 OR p.account_id = $19::int8)
                            AND ($20::int4 = 0 OR p.visible_to = 'public'
@@ -931,11 +960,92 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
             account,
             f.conditions,
             hide_dismissed,
+            named,
         )
         .fetch_all(db)
         .await?
         .into_iter()
         .map(Scanned::from)
+        .collect())
+}
+
+/// The people of a name, newest first, with or without `where`. Its own
+/// query, whose condition on the name always holds a pattern, so the trigram
+/// indexes find a rare one whatever plan is kept.
+async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
+    let PeopleScan {
+        filter: f,
+        named,
+        before_id,
+        acting,
+        class,
+        account,
+        hide_dismissed,
+        fetch_limit,
+        ..
+    } = *people;
+    Ok(sqlx::query_as!(
+            Profile,
+            r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
+                      p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
+                      p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at,
+                      p.featured_at IS NOT NULL AS "featured!",
+                      p.visible_to AS "visible_to: FieldAudience", false AS "restricted!",
+                      p.contactable_by AS "contactable_by: FieldAudience"
+               FROM profiles p
+               WHERE p.kind = 'person' AND p.status = 'active' AND p.id < $1
+                 AND (p.display_name ILIKE '%' || $19::text || '%' OR p.handle::text ILIKE $19 || '%')
+                 AND (p.visible_to = 'public' OR ($4::int2 >= 1 AND p.visible_to <> 'private')
+                      OR $4 = 2 OR p.account_id = $5::int8)
+                 AND ($7::int4 = 0 OR p.visible_to = 'public'
+                      OR ($4 >= 1 AND p.visible_to = 'members') OR $4 = 2)
+                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
+                                                        OR (b.blocker_id = $3 AND b.blocked_id = p.id))
+                 AND NOT ($6::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d
+                                               WHERE d.profile_id = $3 AND d.dismissed_id = p.id))
+                 AND NOT EXISTS (
+                     SELECT 1 FROM UNNEST($16::int8[], $17::int2[], $18::int4[], $20::int4[]) AS q(f, r, s, e)
+                     WHERE NOT EXISTS (
+                         SELECT 1 FROM profile_field_values v
+                         WHERE v.profile_id = p.id AND v.field_id = q.f
+                           AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))
+                           AND EXISTS (
+                               SELECT 1
+                               FROM UNNEST(($8::text[])[q.s:q.e], ($9::float8[])[q.s:q.e], ($10::float8[])[q.s:q.e],
+                                           ($11::date[])[q.s:q.e], ($12::date[])[q.s:q.e], ($13::timestamptz[])[q.s:q.e],
+                                           ($14::timestamptz[])[q.s:q.e], ($15::bool[])[q.s:q.e])
+                                    AS c(t, nl, nh, dl, dh, sl, sh, b)
+                               WHERE (c.t IS NULL OR v.t = c.t)
+                                 AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)
+                                 AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)
+                                 AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)
+                                 AND (c.b IS NULL OR v.b = c.b))))
+               ORDER BY p.id DESC LIMIT $2"#,
+            before_id,
+            fetch_limit,
+            acting,
+            class,
+            account,
+            hide_dismissed,
+            f.conditions,
+            &f.t as &[Option<String>],
+            &f.n_lo as &[Option<f64>],
+            &f.n_hi as &[Option<f64>],
+            &f.d_lo as &[Option<NaiveDate>],
+            &f.d_hi as &[Option<NaiveDate>],
+            &f.ts_lo as &[Option<DateTime<Utc>>],
+            &f.ts_hi as &[Option<DateTime<Utc>>],
+            &f.b as &[Option<bool>],
+            &f.cond_field,
+            &f.cond_reach,
+            &f.cond_first,
+            named,
+            &f.cond_last,
+        )
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(Scanned::listed)
         .collect())
 }
 
@@ -968,12 +1078,7 @@ async fn public_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resu
         .fetch_all(db)
         .await?
         .into_iter()
-        .map(|profile| Scanned {
-            profile: profile.withheld(),
-            featured_at: None,
-            ok: true,
-            edge: false,
-        })
+        .map(Scanned::listed)
         .collect())
 }
 
@@ -1014,12 +1119,7 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
         .fetch_all(db)
         .await?
         .into_iter()
-        .map(|profile| Scanned {
-            profile: profile.withheld(),
-            featured_at: None,
-            ok: true,
-            edge: false,
-        })
+        .map(Scanned::listed)
         .collect())
 }
 
@@ -1275,6 +1375,18 @@ struct Scanned {
     featured_at: Option<DateTime<Utc>>,
     ok: bool,
     edge: bool,
+}
+
+impl Scanned {
+    /// One of a list whose query answers only what it shows.
+    fn listed(profile: Profile) -> Self {
+        Self {
+            profile: profile.withheld(),
+            featured_at: None,
+            ok: true,
+            edge: false,
+        }
+    }
 }
 
 /// The page of what was read: the matches, a cursor after the last shown

@@ -39,7 +39,8 @@ pub enum InviteStatus {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Invite {
     pub id: Id,
-    /// Where it was emailed; absent for a link to share.
+    /// Where it was emailed; `null` for a link to share, and once the account
+    /// with that address, or the one that joined by it, is deleted.
     pub email: Option<String>,
     pub status: InviteStatus,
     /// Whether the link was opened.
@@ -311,7 +312,7 @@ async fn check_invite(
     Ok(Json(InviteCheck {
         valid: found.is_some(),
         email: found.and_then(|(_, email)| email),
-        invite_only: state.settings().get::<InvitesSettings>().invite_only,
+        invite_only: crate::invite_only(&state),
     }))
 }
 

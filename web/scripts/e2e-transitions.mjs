@@ -880,6 +880,22 @@ export async function transitionChecks(ctx) {
         await until(`location.pathname === '/discussions/popular'`, 8000);
         await sleep(700);
         const afterNext = await headAt();
+        // The page moved with no `scroll` said yet as a tab is pressed, as when the header has just changed its size:
+        // Back is to where it was then.
+        await js(`window.scrollTo(0, 500)`);
+        await sleep(700);
+        await js(`(window.scrollTo(0, 507), document.querySelector('[data-ui="page-tab"][href="/discussions"]').click())`);
+        await onTab('/discussions');
+        await sleep(700);
+        await js(`history.back()`);
+        await onTab('/discussions/popular');
+        await sleep(700);
+        const unsaid = await js(`Math.round(scrollY)`);
+        check(S, 'Back puts the page where it was as the tab was pressed, not where its last scroll event said', unsaid === 507, { pressed: 507, said: 500, back: unsaid });
+        // At its top with the header full, as the checks after this one take it.
+        await js(`window.scrollTo(0, 0)`);
+        await sleep(300);
+        await wheel(-300);
         await js(`document.getElementById('e2e-head-pad')?.remove()`);
         check(
             S,

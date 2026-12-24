@@ -312,7 +312,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
 }
 
 /** `held`: a copy this tab kept, reached by a link, drawn at once and asked for again behind it. */
-type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean };
+type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean; back?: boolean };
 
 const trimmed = (path: string) => path.replace(/\/+$/, '');
 /** Whether `at` is another list of the section `page` is: its header and its columns stay while its rows are asked for. */
@@ -375,7 +375,7 @@ function Answered(props: { me: Me }): JSX.Element {
         }
         if (came) keepPage(path, came);
         const page = came ?? pageAt(path);
-        return { path, page, held: !came && !!page && !arrival.back };
+        return { path, page, held: !came && !!page && !arrival.back, back: !came && !!page && arrival.back };
     };
     const [state, setState] = createSignal<State>({ path: pageFor(location.pathname + location.search) });
     /** The page on its way, or shown when none is: a press on it again asks for nothing, one on the page shown drops it. */
@@ -432,6 +432,7 @@ function Answered(props: { me: Me }): JSX.Element {
             behind = null;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
+            drawing.back = !!next.back;
             const cur = state();
             // When switching tabs or categories within the same section and matching block slots, keep <View>
             // mounted so the page header, categories sidebar, and sort controls stay motionless while rows update.
@@ -448,7 +449,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 setState(next);
             }
             flush();
-            drawing.held = false;
+            drawing.held = drawing.back = false;
             then?.();
             done?.();
         });
@@ -470,30 +471,55 @@ function Answered(props: { me: Me }): JSX.Element {
             () => {},
         );
     };
+    /** Whether a cover is being chosen, placed or uploaded on itself (profiles/cover-button.tsx). */
+    const placing = () => !!document.querySelector('main [data-ui="cover-change"][data-changing]');
     /**
      * Whether the profile or the group the page is about is being edited on it: drawn anew, it would take the form and
-     * what is written in it, or a cover being placed or uploaded (profiles/cover-button.tsx). Its own change of a picture
-     * is one the stream answers with a newer copy, too.
+     * what is written in it, or the cover being changed (`placing`). Its own change of a picture is one the stream
+     * answers with a newer copy, too.
      */
-    const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"], [data-ui="cover-change"][data-changing])');
+    const editor = () => placing() || !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
     /** What came for the page shown while it was edited, drawn once that is over (`catchUp`). */
     let behind: State | null = null;
-    /** The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn. */
+    /**
+     * The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn.
+     * It waits on for a cover being changed, which calls it again (`freed`).
+     */
     const catchUp = (then?: () => void): boolean => {
+        if (placing()) return false;
         const next = behind;
         behind = null;
         if (!next || next.path !== state().path || going !== next.path) return false;
         // What has focus (the tab that closed it, or the heading of what it shows) is drawn anew with the page: it keeps it.
         const on = document.activeElement?.closest('main') ? document.activeElement : null;
         const href = on?.getAttribute('href');
-        draw(next, turn, () => {
+        const after = () => {
             then?.();
             if (!on || document.activeElement !== document.body) return;
             const again = (href && document.querySelector<HTMLElement>(`main a[href="${CSS.escape(href)}"]`)) || document.querySelector<HTMLElement>('main h1');
             if (!again) return;
             if (again.localName === 'h1') again.tabIndex = -1;
             again.focus({ preventScroll: true });
-        });
+        };
+        if (viaWorker()) draw(next, turn, after);
+        else {
+            // No stream kept it current: what was saved since it came isn't in it. It is read again, and drawn itself only
+            // when that fails.
+            const mine = turn;
+            askPage(next.path).then(
+                (page) => {
+                    if (mine !== turn) return;
+                    keepPage(next.path, page);
+                    if (editor()) behind = { path: next.path, page };
+                    else draw({ path: next.path, page }, mine, after);
+                },
+                () => {
+                    if (mine !== turn) return;
+                    if (editor()) behind = next;
+                    else draw(next, mine, after);
+                },
+            );
+        }
         return true;
     };
     /** A cover is no longer being changed: the page as it is by now, unless it is still being edited. */
@@ -595,7 +621,7 @@ function Answered(props: { me: Me }): JSX.Element {
             await after;
             if (mine !== turn || answered) return;
             rememberPage(path, page);
-            const next: State = { path, page, held: true };
+            const next: State = { path, page, held: true, back: arrival.back };
             stored = new Promise((drawn) => draw(next, mine, () => (landing(), drawn(next))));
         });
     };

@@ -101,7 +101,8 @@ export async function readView<T>(type: ViewType, id: string, ms: number): Promi
  */
 export function holdView<T>(type: ViewType, id: string, listen?: (now: Kept<T> | null) => void): () => void {
     const k = key(type, id);
-    const mine = listen as ((now: Kept | null) => void) | undefined;
+    // Its own for each hold: a page drawn anew listens with the same function before the one it replaces lets go.
+    const mine = listen && ((now: Kept | null) => listen(now as Kept<T> | null));
     if (mine) {
         let set = listeners.get(k);
         if (!set) listeners.set(k, (set = new Set()));

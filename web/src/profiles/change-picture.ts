@@ -19,6 +19,12 @@ import * as api from './api';
 
 export type Which = 'avatar' | 'cover';
 
+/** The picture changed, as una-rs answered it: only that one, since the other may have been changed meanwhile. */
+export type Changed = Partial<Pick<api.Profile, Which>>;
+
+/** The newest answer for each profile's picture and cover: one that waited for its picture mustn't undo a later one. */
+const newest = new Map<string, number>();
+
 /** How long a new picture may take to load before it is shown as it comes. */
 const LOADED_MS = 2000;
 
@@ -45,7 +51,7 @@ export type ChangePicture = {
 };
 
 /** `onAnswer` shows what una-rs answered; `onDone`, when a chosen picture is dealt with, says whether it changed. */
-export function changePicture(which: Which, on: { of: () => string; opener: () => HTMLElement | null; onAnswer: (p: api.Profile) => void; onDone?: (changed: boolean) => void }): ChangePicture {
+export function changePicture(which: Which, on: { of: () => string; opener: () => HTMLElement | null; onAnswer: (now: Changed) => void; onDone?: (changed: boolean) => void }): ChangePicture {
     const [progress, setProgress] = createSignal<number | null>(null);
     const [open, setOpen] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -67,11 +73,17 @@ export function changePicture(which: Which, on: { of: () => string; opener: () =
         setProgress(0);
         try {
             const answer = await write();
+            const key = `${answer.id}:${which}`;
+            const mine = (newest.get(key) ?? 0) + 1;
+            newest.set(key, mine);
             const src = answer[which];
+            const show = () => {
+                if (newest.get(key) === mine) on.onAnswer(which === 'avatar' ? { avatar: answer.avatar } : { cover: answer.cover });
+            };
             if (src && !gone) await loaded(`${src}?size=${SHOWN[which]}`);
             // With the page left meanwhile there is nothing to fade, but what this tab holds is told.
-            if (gone) on.onAnswer(answer);
-            else await swap(() => on.onAnswer(answer), 'same');
+            if (gone) show();
+            else await swap(show, 'same');
             notify({ title: t(done), kind: 'success' });
             return true;
         } catch (e) {

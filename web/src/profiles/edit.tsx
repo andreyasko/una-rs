@@ -21,6 +21,7 @@ import { fieldWords, refusalWords } from '../social/words';
 import { ChoiceSelect, DateControl } from '../ui/form-controls';
 import * as api from './api';
 import { current, editBody, errorField, ownChoices, richToText, type EditHint } from './logic';
+import type { Changed } from './change-picture';
 import { Pictures } from './pictures';
 import './profiles.css';
 import { Wait } from '../ui/wait';
@@ -108,9 +109,9 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
         }
     };
 
-    const picked = (p: api.Profile) => {
+    const picked = (now: Changed) => {
         setPictures(true);
-        props.onProfile(p);
+        props.onProfile({ ...props.profile, ...now });
         void loadMe().catch(() => {});
     };
 

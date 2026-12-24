@@ -270,7 +270,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         of: id,
         // Its own account's: una-rs takes only that account's uploads for it, so staff who may edit it can't.
         may: mine,
-        onAnswer: setProfile,
+        onAnswer: (now) => setProfile({ ...profile(), ...now }),
         changed: props.changed,
         catchUp: props.catchUp,
     });

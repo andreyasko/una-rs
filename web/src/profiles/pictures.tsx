@@ -9,13 +9,13 @@ import { t } from '../app/i18n';
 import { can } from '../app/session';
 import { refusalWords } from '../social/words';
 import type * as api from './api';
-import { changePicture } from './change-picture';
+import { changePicture, type Changed } from './change-picture';
 import './profiles.css';
 
 type Pictured = Pick<api.Profile, 'id' | 'avatar' | 'cover'>;
 
 /** The picture and the cover: each replaced or taken off at once, as una-rs answers. */
-export function Pictures(props: { of: Pictured; onAnswer: (p: api.Profile) => void }): JSX.Element {
+export function Pictures(props: { of: Pictured; onAnswer: (now: Changed) => void }): JSX.Element {
     return (
         <div class="profile-pictures" data-ui="profile-pictures">
             <Picture which="avatar" of={props.of} onAnswer={props.onAnswer} />
@@ -24,13 +24,13 @@ export function Pictures(props: { of: Pictured; onAnswer: (p: api.Profile) => vo
     );
 }
 
-function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p: api.Profile) => void }): JSX.Element {
+function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (now: Changed) => void }): JSX.Element {
     let input: HTMLInputElement | undefined;
     const id = createUniqueId();
     const path = () => props.of[props.which];
     const noUpload = () => (can('media.upload') ? undefined : t('problem.permission_denied'));
     const pick = () => document.getElementById(`${id}-pick`);
-    const { busy, progress, error, take, remove, Dialog } = changePicture(props.which, { of: () => props.of.id, opener: pick, onAnswer: (p) => props.onAnswer(p) });
+    const { busy, progress, error, take, remove, Dialog } = changePicture(props.which, { of: () => props.of.id, opener: pick, onAnswer: (now) => props.onAnswer(now) });
     onSettled(() => {
         input?.addEventListener('change', () => {
             const file = input?.files?.[0];

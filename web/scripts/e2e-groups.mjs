@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -104,8 +104,11 @@ export async function groupChecks(t) {
 
     // Not an admin: the cover is only a picture.
     await go(`/groups/${open.id}`);
-    await until(`${q(`${header} > .page-cover img`)} && ${q(`${header} [data-ui="menu-trigger"]`)}`, 8000);
-    check(s, 'someone who may not edit a group has no button on its cover and no Edit group', !(await js(`!!${ui('cover-change')}`)) && !(await entries(header)).some((v) => v?.endsWith('/edit')));
+    const itsCover = await until(`${q(`${header} > .page-cover img`)} && ${q(`${header} [data-ui="menu-trigger"]`)}`, 8000);
+    // A press before the trigger is live opens nothing.
+    let menuOf = [];
+    for (let i = 0; i < 3 && !menuOf.length; i++) menuOf = await entries(header);
+    check(s, 'someone who may not edit a group has no button on its cover and no Edit group', itsCover && !(await js(`!!${ui('cover-change')}`)) && menuOf.includes('share') && !menuOf.some((v) => v?.endsWith('/edit')), { itsCover, menuOf });
 
     // Finding groups.
     let mark = sent.length;
@@ -409,14 +412,22 @@ export async function groupChecks(t) {
     const coverPaths = () => js(`${q(`${header} > .page-cover img`)}?.getAttribute('src').split('?')[0] ?? null`);
     const hadCover = await coverPaths();
     const onIt = await js(`(() => { const c = ${q(`${header} > .page-cover`)}, b = ${ui('cover-change')}, r = c.getBoundingClientRect(), i = b.getBoundingClientRect(); return { words: b.textContent.trim(), inside: i.left >= r.left && i.right <= r.right && i.top >= r.top && i.bottom <= r.bottom, hidden: !!b.closest('[aria-hidden="true"]') }; })()`);
-    await js(`${ui('cover-change')}.focus()`);
+    const elsewhere = async (display_name) => {
+        await api('PATCH', `/groups/${open.id}`, { display_name }, owner.token);
+        await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    };
+    // The browser's own picker, which stays shut here: the page isn't drawn anew under it either, or what it answers is lost.
+    await send('Page.setInterceptFileChooserDialog', { enabled: true });
+    await clickOn('[data-ui="cover-change"]');
+    await elsewhere(`Open circle ${tag} now`);
+    const redrawn = await until(`${q(`${header} h1`)}?.textContent !== ${JSON.stringify(open.display_name)}`, 3000);
     await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
-    await until(ui('cover-crop-stage'), 8000);
+    const framed = await until(ui('cover-crop-stage'), 8000);
+    check(s, 'a group changed elsewhere while a picture is being chosen for its cover: the one chosen is placed all the same', !redrawn && framed, { redrawn, framed });
     await sleep(300);
     // The group changed elsewhere meanwhile: the page isn't drawn anew under the frame, but once it is closed.
     const renamed = `Open circle ${tag} again`;
-    await api('PATCH', `/groups/${open.id}`, { display_name: renamed }, owner.token);
-    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await elsewhere(renamed);
     const taken = await until(`!${ui('cover-crop-stage')}`, 3000);
     const under = await js(`${q(`${header} h1`)}?.textContent`);
     await key('Escape');
@@ -425,8 +436,14 @@ export async function groupChecks(t) {
     await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
     const gaveUp = { cover: await coverPaths(), focus: await js(`document.activeElement?.dataset.ui`) };
     check(s, 'a group changed elsewhere while its cover is being placed leaves the frame open, and is drawn once it is closed', !taken && under !== renamed && caught, { taken, under, caught });
-    await api('PATCH', `/groups/${open.id}`, { display_name: open.display_name }, owner.token);
-    await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)} && ${ui('cover-change')}`, 6000);
+    // The picker given up, too.
+    await clickOn('[data-ui="cover-change"]');
+    await elsewhere(open.display_name);
+    const waited = !(await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)}`, 1500));
+    await js(`${ui('cover-change-file')}.dispatchEvent(new Event('cancel'))`);
+    const shownNow = await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)} && ${ui('cover-change')}`, 6000);
+    check(s, 'and with the picker given up, the page is drawn as it is by now', waited && shownNow, { waited, shownNow });
+    await send('Page.setInterceptFileChooserDialog', { enabled: false });
     await give('[data-ui="cover-change-file"]', 'cover.png', newCover);
     await until(ui('cover-crop-stage'), 8000);
     await sleep(300);
@@ -445,6 +462,20 @@ export async function groupChecks(t) {
     await menu(header, `/groups/${open.id}/edit`);
     const editing = await until(`location.pathname === '/groups/${open.id}/edit' && ${ui('group-form')}`, 8000);
     check(s, 'Edit group in the menu opens the group’s settings', editing, await js('location.pathname'));
+    // Settings left while a cover is being placed, with a newer copy of the page waiting: it waits for the cover too.
+    await until(q('[data-ui="group-form"] [data-ui="profile-cover-pick"]'), 8000);
+    await elsewhere(renamed);
+    await sleep(1500);
+    await give('[data-ui="cover-change-file"]', 'left.png', newCover);
+    await until(ui('cover-crop-stage'), 8000);
+    await js(`history.back()`);
+    await until(`location.pathname === '/groups/${open.id}' && !${ui('group-form')}`, 8000);
+    await sleep(600);
+    const placedOn = await js(`!!${ui('cover-crop-stage')}`);
+    await key('Escape');
+    const newerDrawn = await until(`!${ui('cover-crop-stage')} && ${q(`${header} h1`)}?.textContent === ${JSON.stringify(renamed)}`, 6000);
+    check(s, 'settings left while a cover is being placed leave its frame open, and the newer page is drawn after it', placedOn && newerDrawn, { placedOn, newerDrawn });
+    await api('PATCH', `/groups/${open.id}`, { display_name: open.display_name }, owner.token);
 
     // Settings: a refused handle, then a change.
     await go(`/groups/${open.id}/edit`);
@@ -497,6 +528,20 @@ export async function groupChecks(t) {
     mark = sent.length;
     await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
     const unnamed = await groupNow((g) => g.handle === null);
+    // A new picture still loading while the cover is taken off: what is shown last is both.
+    await until(`!${ui('group-form')}?.querySelector('[data-ui="form-submit"][aria-busy="true"]')`, 8000);
+    const face = await js(`${q(`${header} .page-head-lead img`)}?.getAttribute('src') ?? null`);
+    const slow = await hold('GET', '*/api/v1/images/*size=medium*', 12000, { every: true });
+    await give('[data-ui="profile-avatar-file"]', 'face.png', png(200, 200, [60, 60, 160]).toString('base64'));
+    const loading = await slow.paused;
+    await clickOn('[data-ui="profile-cover-remove"]');
+    const off = await until(`!${ui('profile-cover-remove')}`, 6000);
+    const faced = await until(`${ui('profile-avatar-pick')}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await slow.release();
+    await sleep(300);
+    const both = { remove: await js(`!!${ui('profile-cover-remove')}`), cover: await coverPaths(), changed: (await js(`${q(`${header} .page-head-lead img`)}?.getAttribute('src') ?? null`)) !== face };
+    check(s, 'a cover taken off while a new picture loads stays off once the picture is shown', loading && off && faced && !both.remove && both.cover === null && both.changed, { loading, off, faced, both });
+    await api('PUT', `/profiles/${open.id}/cover`, { media_id: await pictured(640, 240) }, owner.token);
     check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":null}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
     // Opened by links, as the stream holds a page drawn once its link is up, and changed by another admin meanwhile: the stream says so, and the form stays with what is written in it.
     await go('/groups?q=circle');

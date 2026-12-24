@@ -366,8 +366,11 @@ export function refreshed(endpoint: string, page: Page): void {
 /**
  * While a page this tab held is drawn because a link led back to it (not Back): its feeds open as they were left,
  * as by Back (feed.tsx), and `refreshed` brings what is new.
+ *
+ * `back`: while Back draws the copy kept of a page, which may be older than what was answered since of what it is about
+ * (groups/header.tsx). Any other is as una-rs has it, one that comes after Back too.
  */
-export const drawing = { held: false };
+export const drawing = { held: false, back: false };
 
 const pages = new Map<string, ResolvedPage>();
 /** The page una-rs resolved at `path` earlier in this tab. */

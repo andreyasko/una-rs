@@ -121,7 +121,7 @@ Since 24 December 2026 the header is the page's own
 ([web-controls.md](web-controls.md), "A context's header"), as a person's and
 an event's, and its admins may add tabs to it (docs/list-navigation.md, "Tabs
 on a profile's page"); Settings has the group's picture and cover.
-Its menu starts with Edit group, which is Settings, for those who may edit
+Its menu starts with Edit group, at both sizes, which is Settings, for those who may edit
 it, and its cover has Change cover on it (`profiles/cover-button.tsx`). The
 form that makes a group takes both pictures too. A group with no cover has
 no band for the button: its first is chosen in Settings.

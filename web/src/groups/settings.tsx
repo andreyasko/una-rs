@@ -41,7 +41,7 @@ export function GroupForm(props: { group: Group }): JSX.Element {
                         {(f) => (
                             <>
                                 <div class="block">
-                                    <Pictures of={props.group} onAnswer={({ avatar, cover }) => void keepGroup({ ...props.group, avatar, cover })} />
+                                    <Pictures of={props.group} onAnswer={(now) => void keepGroup({ ...props.group, ...now })} />
                                 </div>
                                 <LayoutForm form={f()} onSaved={(answer) => void keepGroup(answer as Group)} />
                             </>

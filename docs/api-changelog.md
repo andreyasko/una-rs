@@ -15,6 +15,19 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: what a site switches off in `ClientConfiguration.features` is
+  refused by the server, with the new code `feature_off` (403), for everyone:
+  comments (`createComment`, `editComment`), reactions (`react`, `vote`,
+  `votePoll`, `reactToMessage`), uploads (`upload`) and reports
+  (`report`, `reportSubject`). Reading, taking back one's own
+  reaction, vote or comment, favorites and moderation go on. `Me.permissions`,
+  `can_react`, `can_comment`, a comment's `can_edit`, a poll's `can_vote`,
+  offered forms and row actions leave out what is off.
+- Changed: `ClientFeatures.invite_only_signup` is whether an account needs an
+  invitation (the `invites` settings' `invite_only`), and
+  `member_agents_enabled` whether the agents module is on and agents aren't
+  stopped. The settings group `feature_switches` no longer has either: `true`
+  for one is `422` with the field's code `moved`.
 - Changed: `decideAgentApproval` runs an approved tool that uses the admin API
   with the permissions of whoever approved it, not the agent's, so
   `config_propose`, `type_publish` and `pack_install` work once approved. The

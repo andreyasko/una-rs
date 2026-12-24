@@ -23,6 +23,12 @@ export function onStandingSwap(swap: (update: () => void) => void) {
 /** A stored `me` from before `standing` was sent has none: good standing, as far as it knows. */
 export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? null;
 
+/**
+ * Whether the viewer may use `permission` now, as `/me` says: a role of theirs holds it and the site hasn't switched
+ * off what it allows (Studio's feature switches). Otherwise what it does isn't offered; una-rs refuses it anyway.
+ */
+export const can = (permission: string): boolean => me()?.permissions.includes(permission) ?? false;
+
 function setMe(m: Me | null) {
     const was = me();
     if (was && m && standingSwap && standingOf(was) !== standingOf(m)) standingSwap(() => setMeNow(m));

@@ -1150,10 +1150,11 @@ if (process.env.E2E_ONLY === 'smoke') {
         await clickOn('[data-ui="revision-new"]');
         await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
         await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
-        await typeText('Smoke invite-only toggle');
-        await pick('[data-ui="revision-draft-switch"]', 'invite_only_signup');
+        await typeText('Smoke uploads toggle');
+        await pick('[data-ui="revision-draft-switch"]', 'uploads_enabled');
+        await pick('[data-ui="revision-draft-enabled"]', 'false');
         await clickOn('[data-ui="revision-create-dialog-submit"]');
-        const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('invite_only_signup') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+        const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
         check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
         await clickOn('[data-ui="revision-publish"]');
         await until(`${ui('revision-confirm-dialog-submit')}`, 5000);

@@ -32,6 +32,7 @@ mod accounts;
 mod audit_log;
 mod i18n;
 mod jobs;
+mod moved_switches;
 pub mod revisions;
 mod role_admin;
 mod settings_checks;
@@ -43,7 +44,7 @@ mod workflows;
 pub use audit_log::{AuditEntry, AuditQuery};
 pub use role_admin::RemindExpiring;
 pub use settings_checks::{SettingsCheck, SettingsChecks};
-pub use una_acl::{OPERATOR, OWNER};
+pub use una_acl::{FeatureSwitches, OPERATOR, OWNER};
 
 /// Give and take roles other than the staff roles; admins hold it anyway.
 pub const ASSIGN_ROLES: &str = "admin.assign_roles";
@@ -137,7 +138,6 @@ impl Module for AdminModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
         r.settings::<StudioSettings>();
-        r.settings::<FeatureSwitches>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
         r.extension(|state: AppState| async move {
             let rev = revisions::current_revision(&state).await?;
@@ -148,8 +148,8 @@ impl Module for AdminModule {
                     reactions_enabled: sw.reactions_enabled,
                     uploads_enabled: sw.uploads_enabled,
                     reports_enabled: sw.reports_enabled,
-                    member_agents_enabled: sw.member_agents_enabled,
-                    invite_only_signup: sw.invite_only_signup,
+                    // The agents and invites modules say theirs.
+                    ..una_kernel::ClientFeatures::default()
                 }
             }))
         });
@@ -176,6 +176,7 @@ impl Module for AdminModule {
             }
             Ok(())
         });
+        r.install(|state: AppState| async move { moved_switches::install(&state).await });
         r.background("admin.live_dashboard", studio::live_dashboard);
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
@@ -249,41 +250,6 @@ impl Default for StudioSettings {
 
 impl SettingsGroup for StudioSettings {
     const KEY: &'static str = "studio";
-}
-
-/// Site-wide feature switches that take effect across clients without a deploy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(default)]
-pub struct FeatureSwitches {
-    /// Allow members to post new comments across content.
-    pub comments_enabled: bool,
-    /// Allow members to react and vote on content.
-    pub reactions_enabled: bool,
-    /// Allow members to upload new images, files and media.
-    pub uploads_enabled: bool,
-    /// Allow members to flag content for moderation.
-    pub reports_enabled: bool,
-    /// Allow members to interact with configured site agents.
-    pub member_agents_enabled: bool,
-    /// Require a valid invitation to create a new account.
-    pub invite_only_signup: bool,
-}
-
-impl Default for FeatureSwitches {
-    fn default() -> Self {
-        Self {
-            comments_enabled: true,
-            reactions_enabled: true,
-            uploads_enabled: true,
-            reports_enabled: true,
-            member_agents_enabled: false,
-            invite_only_signup: false,
-        }
-    }
-}
-
-impl SettingsGroup for FeatureSwitches {
-    const KEY: &'static str = "feature_switches";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

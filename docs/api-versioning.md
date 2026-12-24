@@ -344,7 +344,18 @@ Not done:
    (`yarn workspace una-rs-client generate` from `neo/`).
 2. Rename `## Unreleased` in `docs/api-changelog.md` to
    `## X.Y.Z (D Month YYYY)`.
-3. Once that is on main, tag it `vX.Y.Z`.
+3. Once that is on main and CI has passed on the commit, tag it `vX.Y.Z` and
+   push the tag. The Release workflow checks the changelog, that the commit is
+   on main and that CI passed there, then builds the server's image and
+   publishes it as `ghcr.io/<owner>/una-rs:X.Y.Z`, and as `latest` when no
+   higher version is tagged. Tagged too early, it fails: run its failed jobs
+   again once CI is green. Any other `v*` tag, `v0.7.0-rc.1` for one,
+   publishes nothing. To try the build before tagging, run the workflow by
+   hand (Actions, Release, Run workflow): it builds the image and pushes
+   nothing. The first image GitHub makes a package of is private until
+   someone makes the package public.
+   Check an image's provenance with
+   `gh attestation verify oci://ghcr.io/<owner>/una-rs:X.Y.Z --owner <owner>`.
 4. Run `scripts/make-upgrade-fixture.sh vX.Y.Z` and commit the
    `fixtures/upgrade/vX.Y.Z.sql.gz` it writes: a small database as that
    release makes it, which CI's `upgrade` job restores and migrates to the

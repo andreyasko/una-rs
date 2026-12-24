@@ -1,28 +1,43 @@
 name: Release
 
-# A tag pushed for a version whose changelog section is missing, or whose
-# document breaks clients without saying so, shows red here. api.yml runs
-# the same two checks on pull requests, which is where a version bump is
-# meant to be caught; this is the backstop, and it is a workflow of its own
-# because api.yml's path filters don't apply cleanly to a tag push.
+# A tag vX.Y.Z publishes the release image, ghcr.io/<owner>/una-rs:X.Y.Z, once
+# the changelog and CI agree that it's a release. Nothing else publishes: a run
+# by hand (workflow_dispatch) is a dry run that builds the same image and
+# pushes nothing, and branches and pull requests don't run this at all.
+#
+# The changelog's two checks also run on pull requests, in api.yml, which is
+# where a version bump is meant to be caught; here they are the backstop.
+#
+# Actions are pinned by commit: a job here holds a token that can publish.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Named, because only then does a failure inside a pipe fail its step.
 defaults:
   run:
-    working-directory: api
+    shell: bash
 
 jobs:
   changelog:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Every tag and its tree: the comparison reads openapi.json at
           # the release before this one.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: The tag, the workspace, the document and the changelog agree
@@ -31,3 +46,117 @@ jobs:
         run: |
           before=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_REF_NAME^")
           node breaking.mjs --base "$before"
+
+  # A tag pushed before CI has finished on its commit fails here: re-run the
+  # failed jobs once it has.
+  ci-passed:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit is on main and passed every lane of CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$commit" origin/main \
+            || { echo "::error::$commit isn't on main."; exit 1; }
+          gh run list --workflow ci.yml --commit "$commit" --limit 100 --json event,status,conclusion \
+            | scripts/release-check.sh ci-passed
+
+  # Builds the image and starts it, with a token that can only read. CI's
+  # `image` job has already run it against a database at this commit.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: The workspace's version
+        id: version
+        run: |
+          version=$(scripts/release-check.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: una:release
+          # `publish` repeats these, and finds every layer in the cache.
+          build-args: |
+            UNA_BUILD_COMMIT=${{ github.sha }}
+            UNA_BUILD_VERSION=${{ steps.version.outputs.version }}
+            UNA_BUILD_SOURCE=${{ github.server_url }}/${{ github.repository }}
+          cache-to: type=gha,scope=release-${{ github.sha }},mode=max
+      - name: It is the version and the commit it says
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          label() { docker inspect -f "{{ index .Config.Labels \"org.opencontainers.image.$1\" }}" una:release; }
+          test "$(docker run --rm una:release --version)" = "una $VERSION"
+          test "$(label version)" = "$VERSION"
+          test "$(label revision)" = "$GITHUB_SHA"
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [changelog, ci-passed, image]
+    runs-on: ubuntu-latest
+    # One at a time, so that two tags pushed together agree on `latest`.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+      # Signs the provenance and stores it with the repository's attestations.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Every tag, to know whether this one is the newest.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The image's name and tags
+        id: names
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/una-rs"
+          tags=$(git tag --list | scripts/release-check.sh tags "$GITHUB_REF_NAME" | sed "s|^|$image:|")
+          version=$(scripts/release-check.sh version)
+          printf '%s\n' "image=$image" "version=$version" "tags<<END" "$tags" END >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.names.outputs.tags }}
+          provenance: mode=max
+          build-args: |
+            UNA_BUILD_COMMIT=${{ github.sha }}
+            UNA_BUILD_VERSION=${{ steps.names.outputs.version }}
+            UNA_BUILD_SOURCE=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=release-${{ github.sha }}
+      - name: Sign its provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-name: ${{ steps.names.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

@@ -580,7 +580,9 @@ async function clickOn(selector) {
     // While a view transition runs, what is under the pointer is its picture of the page, and a press there is lost: on a
     // busy machine the transition into a page can last until the first button pressed on it.
     await until(`!document.documentElement.matches(':active-view-transition')`, 5000);
-    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
+    // What is in a header stuck to the top is on screen already. Scrolling it to the middle only moves the page under
+    // it, further each time it is measured, and on a phone brings the top bar back and the header down.
+    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; if (!e.closest('.page-head[data-compact]')) e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
     let r = await js(point);
     // Pressed once it stands still: something drawn above it a moment later (an editor's toolbar, a picture) moves it from
     // under the press.

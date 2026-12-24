@@ -285,11 +285,136 @@ out="$(links_out)" || rc=$?
 assert_eq "stale exception exit code" "$rc" "1"
 assert_eq "stale exception" "${out%%$'\n'*}" "exception no longer needed, remove it: docs/broken.md gone.md"
 
-# 15. The browser suite's shards: every scenario in exactly one, and the workflow's matrix is their list.
+# 15. A release's image tags: only vX.Y.Z is one, and only the newest is `latest`.
+release_tags() { printf 'v0.6.0\nv0.7.0\nv0.10.0-rc.1\nnext\n' | scripts/release-check.sh tags "$1" | tr '\n' ' '; }
+assert_eq "tags of the newest release" "$(release_tags v0.7.0)" "0.7.0 latest "
+assert_eq "tags of one not listed yet" "$(release_tags v0.10.0)" "0.10.0 latest "
+assert_eq "tags of a fix to an older release" "$(release_tags v0.6.1)" "0.6.1 "
+for tag in v0.7 v0.7.0-rc.1 0.7.0 v01.2.3 main; do
+    if release_tags "$tag" >/dev/null 2>&1; then fail "$tag counts as a release"; fi
+done
+assert_eq "workspace version" "v$(scripts/release-check.sh version)" \
+    "v$(node -p 'JSON.parse(require("fs").readFileSync("openapi.json", "utf8")).info.version')"
+
+# A release needs a run of every lane that passed, which a pull request's isn't.
+ci_passed() { printf '[%s]' "$1" | scripts/release-check.sh ci-passed 2>/dev/null; }
+run_json() { printf '{"event":"%s","status":"%s","conclusion":"%s"}' "$1" "$2" "$3"; }
+ci_passed "$(run_json push completed success)" || fail "a push run that passed"
+ci_passed "$(run_json push completed failure),$(run_json workflow_dispatch completed success)" || fail "a run by hand that passed"
+for runs in "" "$(run_json pull_request completed success)" "$(run_json push in_progress '')" "$(run_json push completed cancelled)"; do
+    if ci_passed "$runs"; then fail "counts as passed: [$runs]"; fi
+done
+
+# release.yml pins every action by commit.
+unpinned="$(grep -nE '^ *(- )?uses:' .github/workflows/release.yml | grep -vE '@[0-9a-f]{40} # v[0-9.]+$')" || true
+assert_eq "actions release.yml doesn't pin" "$unpinned" ""
+
+# 16. Backups, with stand-ins for the Postgres clients that say what they were given.
+STUBS="$TMP/pg-stubs"
+mkdir -p "$STUBS"
+cat > "$STUBS/psql" <<'STUB'
+#!/bin/sh
+echo "$PGPASSWORD $*" >> "$PG_CALLS"
+echo "${PG_TABLES-0}"
+STUB
+cat > "$STUBS/pg_dump" <<'STUB'
+#!/bin/sh
+echo "$PGPASSWORD $*" >> "$PG_CALLS"
+[ -z "$PG_FAILS" ] || { echo half; exit 1; }
+echo dump
+STUB
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho pg_restore >> "$PG_CALLS"\ncat > /dev/null\n' > "$STUBS/pg_restore"
+chmod +x "$STUBS"/*
+MEDIA="$TMP/site-media" BACKUPS="$TMP/backups"
+mkdir -p "$MEDIA/m"
+echo picture > "$MEDIA/m/1"
+chmod 644 "$MEDIA/m/1"
+# Every secret una.example.toml has a key for, each with a value to look for.
+cat > "$TMP/una.toml" <<'TOML'
+secret_key = "SENTINEL-key"
+[mail]
+smtp_url = "smtps://una:SENTINEL-mail@smtp.example.com"
+[push]
+apns_key = """
+-----BEGIN PRIVATE KEY-----
+SENTINELpem=
+-----END PRIVATE KEY-----"""
+[sign_in.providers.google]
+client_secret = "SENTINEL-google"
+TOML
+run_backup() {
+    PATH="$STUBS:$PATH" PG_CALLS="$TMP/pg-calls" PG_FAILS="${PG_FAILS:-}" PG_DOCKER="" UNA_DATABASE__DIRECT_URL="" \
+        UNA_DATABASE__URL='postgres://una:SENTINEL%2Fdb@db.example/una?sslmode=require' \
+        UNA_PAYMENTS__STRIPE_SECRET_KEY=SENTINEL-stripe scripts/backup.sh "$@" 2>/dev/null
+}
+made="$(run_backup --out "$BACKUPS" --media "$MEDIA" --config "$TMP/una.toml")" || fail "a backup"
+if grep -r SENTINEL "$made"; then fail "a secret's value is in the backup"; fi
+for named in 'secret_key: .*\[set in una.toml\]' 'mail.smtp_url: .*\[set in una.toml\]' 'push.apns_key: ' \
+    'client_secret: .*\[set in una.toml\]' 'stripe_secret_key: .*\[set in the environment\]' 'AWS_ACCESS_KEY_ID: '; do
+    grep -q "$named" "$made/secrets.txt" || fail "secrets.txt doesn't say $named"
+done
+assert_eq "how pg_dump is called" "$(grep custom "$TMP/pg-calls")" \
+    "SENTINEL/db -d postgres://una@db.example/una?sslmode=require --format=custom --no-owner --no-privileges"
+assert_eq "a backup is its owner's alone" "$(find "$made" -perm +077 2>/dev/null || find "$made" -perm /077)" ""
+# A secret with a key in the configuration is one a restore is told about.
+secret_keys="$(sed -nE 's/^#? ?([a-z_]*(secret|token|api_key|private_key|service_account|akismet_key|apns_key|smtp_url|valkey_url|secret_key)) = .*/\1/p' una.example.toml | sort -u)"
+[ "$(printf '%s\n' "$secret_keys" | wc -l)" -ge 10 ] || fail "found few secrets in una.example.toml: $secret_keys"
+while read -r key; do
+    grep -qE "^([a-z_.<>]*\.)?$key\|" scripts/backup.sh || fail "scripts/backup.sh doesn't name the secret $key of una.example.toml"
+done <<< "$secret_keys"
+for args in "" "--media $MEDIA --media-bucket b"; do
+    # shellcheck disable=SC2086
+    if run_backup --out "$BACKUPS" $args >/dev/null; then fail "a backup that doesn't say where media is: $args"; fi
+done
+if PG_FAILS=1 run_backup --out "$TMP/half" --media "$MEDIA" >/dev/null; then fail "a dump that failed made a backup"; fi
+assert_eq "half a backup keeps its name" "$(find "$TMP/half" -mindepth 1 -maxdepth 1 ! -name '*.partial')" ""
+# Another database than una's isn't backed up as a site.
+if PG_TABLES="" run_backup --out "$TMP/not-una" --media "$MEDIA" >/dev/null; then fail "a backup of a database without migrations"; fi
+# GNU tar exits 1 when members added or deleted files while it read, which a
+# running site's do, and 2 when it couldn't read one. Another tar's 1 is an error.
+tar_that_exits() {
+    mkdir -p "$TMP/tar-stub"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "$1" != --version ] || { echo "%s"; exit 0; }\nfor out; do case "$out" in */media.tar) echo files > "$out" ;; esac; done\nexit %s\n' "$1" "$2" > "$TMP/tar-stub/tar"
+    chmod +x "$TMP/tar-stub/tar"
+}
+tar_that_exits "tar (GNU tar) 1.35" 1
+PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/busy" --media "$MEDIA" >/dev/null || fail "a backup while members add files"
+tar_that_exits "tar (GNU tar) 1.35" 2
+if PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/unread" --media "$MEDIA" >/dev/null; then fail "a backup without a file it couldn't read"; fi
+tar_that_exits "bsdtar 3.5.3" 1
+if PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/unread" --media "$MEDIA" >/dev/null; then fail "a backup without a file bsdtar couldn't read"; fi
+
+run_restore() {
+    PATH="$STUBS:$PATH" PG_CALLS="$TMP/pg-calls" PG_DOCKER="" UNA_DATABASE__DIRECT_URL="" \
+        UNA_DATABASE__URL=postgres://una@db.example/other scripts/restore.sh "$@" 2>&1
+}
+run_restore --from "$made" --media "$TMP/restored" >/dev/null || fail "a restore"
+assert_eq "restored media" "$(cat "$TMP/restored/m/1")" "picture"
+# As they were: a server running as someone else may have to read them.
+# shellcheck disable=SC2012
+assert_eq "restored media's mode" "$(ls -l "$TMP/restored/m/1" | cut -c1-10)" "-rw-r--r--"
+assert_eq "restore over files" "$(run_restore --from "$made" --media "$TMP/restored" | tail -n 1)" "$TMP/restored isn't empty"
+out="$(run_restore --from "$made" || true)"
+assert_eq "restore without --media" "${out##*$'\n'}" "the backup has media: say where it goes with --media"
+restores="$(grep -c pg_restore "$TMP/pg-calls")"
+assert_eq "restore into a database in use" "$(PG_TABLES=3 run_restore --from "$made" --media "$TMP/other" | tail -n 1)" \
+    "the database isn't empty: it has 3 tables"
+assert_eq "and nothing is restored" "$(grep -c pg_restore "$TMP/pg-calls")" "$restores"
+# Media in a bucket: noted, and a restore needs no directory for it.
+in_bucket="$(run_backup --out "$TMP/bucket-backups" --media-bucket una-media)" || fail "a backup with media in a bucket"
+[ ! -e "$in_bucket/media.tar" ] || fail "a bucket's media was copied"
+out="$(run_restore --from "$in_bucket")" || fail "a restore with media in a bucket: $out"
+case "$out" in *'in the bucket "una-media" and is not in this backup'*) ;; *) fail "the restore doesn't name the bucket: $out" ;; esac
+echo changed >> "$made/database.dump"
+assert_eq "restore of a damaged backup" "$(run_restore --from "$made" --media "$TMP/other" | tail -n 1)" "$made is damaged"
+
+# 17. The browser suite's shards: every scenario in exactly one, and the workflow's matrix is their list.
 node web/scripts/e2e-shards.mjs --check
 node --test web/scripts/test-e2e-shards.mjs >/dev/null || fail "web/scripts/test-e2e-shards.mjs"
 
-# 16. The workflows: every job has a timeout, a merge's run on main is cancelled by nothing, and the gate has every lane.
+# 18. The workflows: every job has a timeout, a merge's run on main is cancelled by nothing, and the gate has every lane.
 node scripts/check-workflows.mjs || fail "the workflows"
 WF="$TMP/workflows"
 expect_workflow_failure() {

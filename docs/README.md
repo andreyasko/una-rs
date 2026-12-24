@@ -30,6 +30,7 @@ Guides marked **binary** are compiled into `una` and printed by `una docs <name>
 
 ## Moving from UNA
 
+- [cutover.md](cutover.md): moving a site, going back, backing up and restoring, and what of it has been rehearsed
 - [una-parity.md](una-parity.md): what each page and app of UNA has here
 - [parity/](../parity/README.md): how the two are compared, and [what differs or isn't imported](../parity/EXPECTED_DIFFS.md)
 - [una-php-access-alignment.md](una-php-access-alignment.md): a brief on access for work in UNA's own repository

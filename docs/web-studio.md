@@ -736,6 +736,15 @@ use says how many agents use it, and una-rs refuses it
 `x-una-secret`, so the client sends them without an Idempotency-Key and
 never again by itself (`UNKEYED`), and the browser check sees that.
 
+Approving a call in *Oversight* runs it once, before the answer: a second
+decision is refused (`approval_not_pending`) while it shows *Running*. A
+tool that uses the admin API runs with the permissions of whoever approved
+it, who must hold the one it needs (`studio.structure` for content types,
+`studio.apps` for packs), and what it changes is recorded as theirs; the
+decision's own audit row names the agent that asked. A post, a comment or a
+reaction stays the agent's. When the tool fails, the notice and the row say
+why (`run_error`).
+
 **Better than UNA's and the Next Studio's:** UNA's AI app keeps keys in
 plain settings fields and shows them again. The Next Studio has the same
 routes on one long page. Here the key is never shown again after it is

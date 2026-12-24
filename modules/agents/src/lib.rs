@@ -27,7 +27,7 @@ pub mod tools;
 pub use governance::{AgentApprovalStatus, AgentRuleMode, CompiledRule, compile_rule};
 pub use provider::ProviderKind;
 pub use run::Trigger;
-pub use tools::{ToolHandler, ToolInvocation, ToolRegistry, ToolSeverity, ToolSpec};
+pub use tools::{Approver, ToolHandler, ToolInvocation, ToolRegistry, ToolSeverity, ToolSpec};
 
 pub mod permissions {
     pub const CHAT: &str = "agents.chat";
@@ -106,6 +106,8 @@ impl Module for AgentsModule {
         r.job::<RunAgent>();
         r.job::<Tick>();
         r.cron("agents.tick", "0 * * * * *", Tick);
+        r.job::<SettleApprovals>();
+        r.cron("agents.settle_approvals", "30 */5 * * * *", SettleApprovals);
         r.block(BlockSpec::new::<ItemParams>(
             "agents.chat",
             "A chat with one agent, for the people it's open to.",
@@ -444,6 +446,44 @@ impl Job for Tick {
             .await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Ends approvals whose process died while their tool ran. Whether the tool
+/// took effect isn't known, so it isn't run again: the run says so, for
+/// someone to look.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct SettleApprovals;
+
+/// Far past what an API call takes. A tool that's slower still records its
+/// result over this one when it ends.
+const ABANDONED_AFTER_SECS: f64 = 15.0 * 60.0;
+
+impl Job for SettleApprovals {
+    const KIND: &'static str = "agents.settle_approvals";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let settled = sqlx::query!(
+            "WITH abandoned AS (
+                 UPDATE agent_approvals SET status = 'approved'
+                 WHERE status = 'running' AND decided_at < now() - make_interval(secs => $1)
+                 RETURNING run_id
+             )
+             UPDATE agent_runs r SET status = 'failed', finished_at = now(),
+                    error = 'The server stopped while the approved tool ran. Check whether it took effect before trying again.'
+             FROM abandoned WHERE r.id = abandoned.run_id",
+            ABANDONED_AFTER_SECS,
+        )
+        .execute(state.db().rw())
+        .await?
+        .rows_affected();
+        if settled > 0 {
+            tracing::warn!(
+                settled,
+                "approved agent tools ended with no result recorded"
+            );
+        }
         Ok(())
     }
 }

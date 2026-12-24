@@ -40,9 +40,11 @@ impl DomainEvent for ProfileUpdated {
 /// A person or organization profile went: deleted by its owner
 /// (`DELETE /profiles/{id}`), or with its account (`POST /me/delete`), whose
 /// profiles are suspended. Published in the deletion's transaction, once a
-/// profile, and again by `identity.erase_earlier` for one deleted before its
-/// erasure was built. Modules clean up what they hold of it from here, each
+/// profile. Modules clean up what they hold of it from here, each
 /// idempotently.
+///
+/// `identity.erase_earlier` publishes it again, with its account when that
+/// is deleted too, for one deleted before its erasure was built.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileDeleted {
     pub profile_id: Id,

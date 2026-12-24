@@ -194,7 +194,8 @@ refunds that went through or may still into the order's
   `duplicate_subscription`) is refunded the same way, money only. A
   `paid_mismatch` was charged something else than its order says, so
   Studio doesn't refund it (`409 not_refundable`): staff refund the
-  payment in Stripe's dashboard, and its event records it on the order.
+  payment in Stripe's dashboard, and its event records it on the order
+  when it is in the order's currency (another is only logged).
 - **Sent once.** A refund's id is its idempotency key at Stripe. One
   Stripe never answered, answered unreadably or is still working on stays
   `opening`, and the next refund of that order goes on with it, whatever
@@ -238,7 +239,9 @@ and reads one (`getPaymentOrder`).
 the routes answer `503 payments_off` and nothing is offered. The Stripe
 secret key and the webhook's signing secret are configuration, inline or
 as files, never settings, and never logged. Whether keys are live or test
-follows from the key (`sk_live_…`, `rk_live_…`).
+follows from the key (`sk_live_…`, `rk_live_…`). A restricted key also
+reads PaymentIntents, invoice payments and refunds: without them a refund
+told before its payment is settled fails and is tried again.
 
 The webhook endpoint in Stripe's dashboard sends
 `checkout.session.completed`, `checkout.session.expired`,

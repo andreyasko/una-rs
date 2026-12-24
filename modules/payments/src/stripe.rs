@@ -501,17 +501,15 @@ impl Stripe {
     }
 
     /// The order whose checkout made a one-off payment, if una-rs's did.
+    /// A payment Stripe doesn't know isn't this site's.
     pub(crate) async fn order_of_payment(&self, payment_intent: &str) -> Result<Option<Id>> {
         let request = self.client.get(format!(
             "{}/v1/payment_intents/{}",
             self.api,
             path_id(payment_intent)?
         ));
-        let payment: Payment = self.send(request).await?;
-        Ok(payment
-            .metadata
-            .get("una_order")
-            .and_then(|o| o.parse().ok()))
+        let payment: Option<Payment> = self.find(request).await?;
+        Ok(payment.and_then(|p| p.metadata.get("una_order")?.parse().ok()))
     }
 
     /// The PaymentIntent that paid `invoice`: an invoice carries none of
@@ -556,6 +554,17 @@ impl Stripe {
     /// read, or it is still working on a call with the same key. Any other
     /// error means it refused.
     async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
+        self.find(request)
+            .await?
+            .ok_or_else(|| Error::Internal(anyhow::anyhow!("Stripe refused a call (404)")))
+    }
+
+    /// Sends a call as `send` does, and answers `None` for something Stripe
+    /// doesn't have.
+    async fn find<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<Option<T>> {
         let request = request
             .bearer_auth(&self.key)
             .header("Stripe-Version", VERSION);
@@ -565,7 +574,7 @@ impl Stripe {
         })?;
         let status = response.status();
         if status.is_success() {
-            return response.json().await.map_err(|e| {
+            return response.json().await.map(Some).map_err(|e| {
                 tracing::error!(error = %e.without_url(), "Stripe's answer couldn't be read");
                 unavailable()
             });
@@ -578,6 +587,9 @@ impl Stripe {
             code = code.as_deref().unwrap_or(""),
             "Stripe refused a call"
         );
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
         if status.is_server_error()
             || status == reqwest::StatusCode::TOO_MANY_REQUESTS
             || status == reqwest::StatusCode::CONFLICT

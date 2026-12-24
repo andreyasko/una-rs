@@ -2087,6 +2087,14 @@ async fn a_refund_made_at_stripe_comes_in_by_its_event(pool: PgPool) {
         StatusCode::NO_CONTENT
     );
     app.kernel.run_pending().await.unwrap();
+    let failed = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM jobs
+           WHERE kind = 'payments.sync_refund' AND last_error IS NOT NULL"#
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    assert_eq!(failed, 0, "left, not tried again and again");
     let count = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM payment_refunds"#)
         .fetch_one(app.state().db().rw())
         .await

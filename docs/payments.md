@@ -321,9 +321,9 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   (`past_due` in the standing) is "Yours until" the day it is lost, never
   "renews" on it. An order's page looks for its subscription through as many
   pages of them as there are.
-- **Pressed twice, sent once.** Refund, and every form in Studio's dialogs,
-  and the button that confirms a cancellation send one request however often
-  they are pressed (`studio/dialogs.tsx`, `groups/confirm.tsx`).
+- **Pressed twice, sent once.** Refund, finishing one, and the button that
+  confirms a cancellation send one request however often they are pressed
+  (`studio/dialogs.tsx`, `studio/payments.tsx`, `groups/confirm.tsx`).
 - **A refund's dialog says what becomes of the role.** A part leaves it, and
   a part that comes to all that is left takes it back, as a full refund does.
 

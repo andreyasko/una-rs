@@ -785,6 +785,18 @@ export async function paymentChecks(t) {
     await shot('settings-cancel-past-due-1280-light');
     await key('Escape');
     check(s, 'past due, nothing she reads promises her the role for a period nobody paid for', Date.parse(moved) - Date.parse(paidUntil) > 20 * 86_400_000 && Math.abs(Date.parse(unpaidUntil) - Date.parse(paidUntil)) < 5 * 86_400_000 && unpaidAsk === fill('web.payments.cancel_ask.past_due', { role: 'Patron' }), { paidUntil, moved, unpaidUntil, unpaidAsk });
+    // Cancelled since: what she keeps, not a next try.
+    await until(`!document.querySelector('.ui-dialog')`, 3000);
+    await clickOn(`${row} [data-ui="payment-cancel"]`);
+    await has('[data-ui="confirm-ok"]');
+    await clickOn('[data-ui="confirm-ok"]');
+    await has(`${row} [data-ui="payment-resume"]`);
+    const cancelledLate = (await api('GET', '/payments/subscriptions', undefined, member.token)).items[0];
+    const itsOrder = (await api('GET', '/payments/orders?limit=100', undefined, member.token)).items.find((o) => o.subscription_id === cancelledLate.id && o.status === 'paid');
+    await go(`/payments/orders/${itsOrder.id}`);
+    await has('[data-ui="payment-order"][data-state="past_due"]');
+    const endsSays = await text('.pay-state p');
+    check(s, 'cancelled while past due, its order says that it ends, not that it is tried again', cancelledLate.cancel_at_period_end && endsSays === words['web.payments.sub.past_due.ends'], { ends: cancelledLate.cancel_at_period_end, endsSays });
 
     await as(admin);
     await go(`/studio/payments/${trialId}`);

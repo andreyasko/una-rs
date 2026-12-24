@@ -3,8 +3,8 @@
  * and a question before something that can't be undone (deleting a role).
  * Both are the dialog wrapper's `Prompt`: opened by the screen, not closed
  * by a stray press outside; Escape, the close icon and Cancel give up, and
- * focus goes back to the button that opened it. A form is submitted once,
- * however often its button is pressed, also as the dialog fades.
+ * focus goes back to the button that opened it. Pressed again while its
+ * screen is `busy`, or as the dialog fades, it submits nothing.
  */
 import { createEffect, createMemo, createUniqueId, flush, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';

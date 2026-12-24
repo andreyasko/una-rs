@@ -118,6 +118,8 @@ export async function linksChecks(t) {
     await js(`${q(`${box} [data-ui="poll-vote"]`)}.focus()`);
     await key('Enter');
     const counted = await until(`${q(`${box} [data-ui="poll-results"]`)} && ${q(`${box} [data-ui="poll-said"]`)}?.textContent === ${JSON.stringify(words['web.poll.counted'])}`, 8000);
+    // Focus comes a frame after the results are drawn.
+    await until(`document.activeElement === ${q(`${box} [data-ui="poll-results-box"]`)}`, 4000);
     const result = await js(`({ shares: [...document.querySelectorAll('${box} [data-ui="poll-share"]')].map((e) => e.textContent), yours: ${q(`${box} li.voted .poll-title`)}?.firstChild?.textContent, voters: ${q(`${box} [data-ui="poll-voters"]`)}?.textContent, focus: document.activeElement === ${q(`${box} [data-ui="poll-results-box"]`)}, form: !!${q(`${box} [data-ui="poll-form"]`)} })`);
     const apiPoll = await api('GET', `/polls/${pollId}`, undefined, nina.token);
     check(s, 'voting counts it with one request: the results, "Your vote" on the answer chosen, said once, focus on them, and no way to vote again', counted && votes() === 1 && result.yours === 'Coffee' && result.shares.join() === '0%,100%' && result.voters.startsWith('1 vote') && result.focus && !result.form && apiPoll.viewer.voted === apiPoll.options[1].id, { result, votes: votes() });

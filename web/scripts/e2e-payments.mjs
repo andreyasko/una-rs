@@ -516,7 +516,7 @@ export async function paymentChecks(t) {
     await has(REMIND);
     const setting = [await text(REMIND), await js(`${q(`${REMIND} input`)}?.value`)];
     await shot('studio-settings-payments-1280-light');
-    check(s, 'Configuration has when reminders of a charge go out, in words', !!setting[0]?.includes('Days a reminder comes before a charge') && setting[1] === '7', setting);
+    check(s, "Studio's settings have when reminders of a charge go out, in words", !!setting[0]?.includes('Days a reminder comes before a charge') && setting[1] === '7', setting);
     // What this group put on sale goes off it, for the scenarios after it.
     await confirmed(admin);
     for (const p of await priceList()) await api('PATCH', `/admin/role-prices/${p.id}`, { active: false }, admin.token);

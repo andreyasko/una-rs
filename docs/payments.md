@@ -304,7 +304,7 @@ once, so whatever arrives twice from Stripe sends one:
 | Ended | A subscription ended, saying so when it was for want of payment. One that ends when its cancellation said it would sends no second mail. |
 
 - **When a reminder is sent.** `renewal_reminder_days` (7 by default, 0 to
-  30, 0 for never; Studio > Configuration > Payments) before a subscription's first charge, after a free
+  30, 0 for never; Studio > Settings > Payments) before a subscription's first charge, after a free
   trial or a deferred start, and before each renewal of a period of half a
   year or longer. A trial shorter than twice that is reminded of halfway
   through, and one of two days or less isn't: the mail that began it has

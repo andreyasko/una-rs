@@ -220,6 +220,7 @@ pub(crate) struct FooterLinkView {
 pub(crate) struct HeaderCrumbView {
     pub(crate) label: String,
     pub(crate) path: Option<String>,
+    pub(crate) icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

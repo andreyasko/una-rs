@@ -115,7 +115,7 @@ search hits) open as a third pane at the inline end when the messenger is
 ```
 1280: rail expanded
 +------------------------------------------------------------------------------+
-| [mark] Site       [ Search or go to...  Ctrl K ]          [bell 3] [Ana v]   |
+| [mark] Site       [ Search              Ctrl K ]          [bell 3] [Ana v]   |
 +----------+-----------------------------+-------------------------------------+
 | Home     | Messages        [New]       | (B) Bo Lee                [?][i][..]|
 | People   | [Search conversations    ]  |     typing...                       |

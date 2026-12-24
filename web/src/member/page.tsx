@@ -56,6 +56,7 @@ import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
+import { ColumnEdges } from '../frame/columns';
 import { focusOn, useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { Dashboard } from './dashboard';
@@ -638,7 +639,7 @@ function Pending(props: { path: string }): JSX.Element {
     // comes. From the last page of its kind this tab showed, else as una-rs lays out that kind unless a site changed it.
     const like = () => pageLike(props.path);
     const base = () => `/${props.path.split('/')[1] ?? ''}`;
-    const up = () => like()?.up?.slice(0, 1) ?? [{ label: '', label_key: null, path: base() }];
+    const up = () => like()?.up?.slice(0, 1) ?? [{ label: '', label_key: null, path: base(), icon: null }];
     const layout = () => like()?.layout ?? (base() === '/discussions' ? 'sidebar_right' : 'single');
     const width = () => like()?.design?.width ?? (layout() === 'single' ? 'narrow' : 'wide');
     return (
@@ -903,6 +904,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
                         <For each={rightBlocks}>{(b) => render(b, false)}</For>
                     </aside>
                 </Show>
+                <ColumnEdges layout={effectiveLayout()} />
             </div>
         </Show>
     );

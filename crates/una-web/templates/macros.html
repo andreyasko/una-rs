@@ -14,6 +14,9 @@
 {%- else -%}
 {% if block.heading %}<h1 class="block-title">{{ block.title }}</h1>{% else %}<h2 class="block-title">{{ block.title }}</h2>{% endif %}
 {%- endif -%}
+{%- elif block.title and block.heading -%}
+{#- The page's own heading stays for screen readers where the frame hides it. -#}
+<h1 class="visually-hidden">{{ block.title }}</h1>
 {%- endif -%}
 {{ caller() }}
 {%- if renderer in ["post_list", "album_list", "event_list", "media_list", "discussion_list", "profiles"] and block.data and block.data.items is defined and block.data.items|length == 0 -%}

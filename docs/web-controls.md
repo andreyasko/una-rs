@@ -60,6 +60,7 @@ stepping cleanly across UNA PHP and NEO:
 | `--avatar-xl` | 96 px | 80 px | Desktop profile / group header (UNA `.bx-def-ava-size`, NEO `2xl`) |
 | `--avatar-2xl` | 160 px | 128 px | Profile hero / cover overlap (NEO `3xl`) |
 | `--avatar-3xl` | 320 px | 256 px | Full display / cropper (NEO `4xl`) |
+| `--avatar-rail` | 32 px | 28 px | The account at the sidebar's foot alone: larger than the rows' icons, inside its row |
 
 Rules:
 
@@ -260,8 +261,7 @@ Ask what the choice changes (UI SDK's
   the site's sections are one component, styled alike, but they are links in
   a `nav`, not `ui/tabs.tsx`'s tablist (which switches panels in place, and
   imports UI SDK). The site's mark heads the sidebar; at its foot search,
-  display, notifications, the account and the fold toggle open dialogs and
-  menus, so they are buttons drawn as the same rows (`u-tab nav-item`, their
+  notifications and the account open dialogs and menus, so they are buttons drawn as the same rows (`u-tab nav-item`, their
   menus opening upward), apart from the links under a line. The phone's
   drawer (`frame/drawer.tsx`) is the same rows. See
   [web-frame.md](web-frame.md), "The layout per screen".

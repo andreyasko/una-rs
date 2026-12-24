@@ -43176,7 +43176,8 @@
         "required": [
           "label",
           "label_key",
-          "path"
+          "path",
+          "icon"
         ],
         "properties": {
           "label": {
@@ -43193,6 +43194,13 @@
               "string",
               "null"
             ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Lucide name of the place's icon, in an item's way back\n(`ResolvedPage.up`): the one its page's header has, or its category's."
           }
         }
       },

@@ -177,7 +177,7 @@ organization's privacy thinking it is their own.
 ```
 1280: rail expanded, /settings/security
 +------------------------------------------------------------------------------+
-| [mark] Site       [ Search or go to...  Ctrl K ]          [bell 3] [Ana v]   |
+| [mark] Site       [ Search              Ctrl K ]          [bell 3] [Ana v]   |
 +----------+----------------------+--------------------------------------------+
 | Home     | Settings             | Sign-in and security                       |
 | Messages |                      |                                            |

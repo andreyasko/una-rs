@@ -391,7 +391,8 @@ async fn an_erased_chats_run_keeps_no_late_answer(pool: PgPool) {
     let decided = decide(&app, &owner.auth, &approval, true).await;
     assert_eq!(decided.status, StatusCode::OK, "{}", decided.body);
     let kept: (String, String, Option<String>) =
-        sqlx::query_as("SELECT status::text, output, error FROM agent_runs")
+        sqlx::query_as("SELECT status::text, output, error FROM agent_runs WHERE id = $1")
+            .bind(approval["run_id"].as_str().unwrap().parse::<i64>().unwrap())
             .fetch_one(&pool)
             .await
             .unwrap();

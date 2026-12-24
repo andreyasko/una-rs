@@ -135,7 +135,7 @@ pub(crate) fn spec<'a>(state: &'a AppState, kind: &str) -> Option<&'a Notificati
 /// The channels each of `recipients` gets `kind` on, as the bits
 /// `notifications.channels` keeps ([`Channel::bit`]); 0 for none. One
 /// query, whatever the number of recipients; profiles that don't exist
-/// are left out.
+/// or are deleted are left out: nobody would read what they got.
 pub async fn resolve(state: &AppState, kind: &str, recipients: &[Id]) -> Result<HashMap<Id, i16>> {
     let Some(spec) = spec(state, kind) else {
         return Err(anyhow::anyhow!("notification kind `{kind}` isn't registered").into());
@@ -182,7 +182,7 @@ async fn read_recipients<'e>(
            LEFT JOIN notification_prefs i ON i.profile_id = p.id AND i.kind = $2 AND i.channel = 'in_app'
            LEFT JOIN notification_prefs e ON e.profile_id = p.id AND e.kind = $2 AND e.channel = 'email'
            LEFT JOIN notification_prefs u ON u.profile_id = p.id AND u.kind = $2 AND u.channel = 'push'
-           WHERE p.id = ANY($1)"#,
+           WHERE p.id = ANY($1) AND p.status <> 'deleted' AND a.status <> 'deleted'"#,
         &ids,
         kind,
         services,

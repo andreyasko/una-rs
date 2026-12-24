@@ -789,6 +789,44 @@ async fn resolve_answers_each_recipient_once(pool: PgPool) {
     );
 }
 
+/// Someone who is gone is told nothing, though what they wrote stays and
+/// others go on answering it: nobody would read the row, nor delete it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_recipient_gets_nothing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    // Ana's profile alone, her account going on; Bob's with his account.
+    for (sql, id) in [
+        (
+            "UPDATE profiles SET status = 'deleted' WHERE id = $1",
+            ana.profile_id,
+        ),
+        (
+            "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+            bob.account_id,
+        ),
+        (
+            "UPDATE profiles SET status = 'suspended' WHERE id = $1",
+            bob.profile_id,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let everyone = [ana.profile_id, bob.profile_id, cyd.profile_id];
+    let answer = una_notify::prefs::resolve(app.state(), FOLLOWED, &everyone)
+        .await
+        .unwrap();
+    assert_eq!(answer.keys().collect::<Vec<_>>(), [&cyd.profile_id]);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_fan_out_writes_each_recipient_once_on_its_own_channels(pool: PgPool) {
     let app = app(&pool).await;

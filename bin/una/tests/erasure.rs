@@ -244,6 +244,25 @@ async fn a_deleted_account_leaves_no_words_and_no_rows(pool: PgPool) {
     assert_eq!(retired.unwrap().into_iter().collect::<Vec<_>>(), ["Ana"]);
     drop(conn);
 
+    // What goes on around what she wrote is told to nobody: a row about it
+    // would stay for good, its reader gone.
+    let comment = app.get(&comments, &bob.auth).await.body["items"][0]["id"].clone();
+    created(
+        &app,
+        &comments,
+        &bob,
+        json!({ "body": "Thanks", "parent_id": comment }),
+    )
+    .await;
+    app.kernel.run_pending().await.unwrap();
+    let told: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notifications WHERE recipient_id = $1")
+            .bind(ana.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(told, 0, "a deleted account is notified of a reply");
+
     // Another's rows are theirs, but what they had with the one who went.
     for ((rows, before), (_, now)) in bobs.iter().zip(theirs(&pool, &bob).await) {
         if !rows.starts_with("dismissed_profiles") && !rows.starts_with("notifications") {

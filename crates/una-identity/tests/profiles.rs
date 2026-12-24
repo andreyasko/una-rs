@@ -284,3 +284,59 @@ async fn deleting_the_account_tells_of_its_profiles(pool: PgPool) {
         .unwrap();
     assert_eq!(status, "deleted");
 }
+
+/// A request under way as its account is deleted writes nothing the
+/// erasure would miss: no new profile, and no words on the one it had.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_write_that_waited_for_the_deletion_is_refused(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let page = format!("/api/v1/profiles/{}", ana.profile_id);
+    let writes = async || {
+        tokio::join!(
+            app.post(
+                "/api/v1/profiles",
+                &ana.auth,
+                json!({ "kind": "organization", "display_name": "Boats", "handle": "boats" }),
+            ),
+            app.patch(&page, &ana.auth, json!({ "about": "All about me" })),
+        )
+    };
+    // As the deletion does: the account, then its profiles, in one go.
+    let mut deletion = pool.begin().await.unwrap();
+    for sql in [
+        "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+        "UPDATE profiles SET status = 'suspended' WHERE account_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(ana.account_id.get())
+            .execute(&mut *deletion)
+            .await
+            .unwrap();
+    }
+    let ((made, edited), ()) = tokio::join!(writes(), async {
+        // Both wait for the deletion's locks.
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        deletion.commit().await.unwrap();
+    });
+    assert_eq!(made.status, StatusCode::NOT_FOUND, "{}", made.body);
+    assert_eq!(edited.status, StatusCode::NOT_FOUND, "{}", edited.body);
+    let left: Vec<String> = sqlx::query_scalar("SELECT about FROM profiles WHERE account_id = $1")
+        .bind(ana.account_id.get())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [""]);
+}

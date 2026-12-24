@@ -164,5 +164,6 @@
   "identity.email.email_changed.subject": "Your {site} account's email address was changed",
   "identity.email.email_changed.body": "Hi {name},\n\nThe email address of your {site} account is now {email}. Mail about the account goes there, and this address no longer signs in to it.\n\nIf this was you, there's nothing to do. If it wasn't, contact the site's administrators from this address.\n\n{link}",
   "identity.email.email_changed.action": "Open account settings",
-  "problem.invalid_email_code": "That code isn't right, or has expired. Check the latest email we sent, or ask for a new one."
+  "problem.invalid_email_code": "That code isn't right, or has expired. Check the latest email we sent, or ask for a new one.",
+  "identity.deleted_profile": "Deleted profile"
 }

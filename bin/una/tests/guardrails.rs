@@ -2088,6 +2088,32 @@ async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
     guardrails::foreign_keys_are_indexed(&pool, &[]).await;
 }
 
+/// Accounts and profiles are never removed when they are deleted: every
+/// column that refers to one says how erasure treats it
+/// (`guardrails::PLATFORM_ERASURE`, which a site's run of the same check
+/// has too).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
+    guardrails::erasure_is_declared(&pool, &[]).await;
+
+    // A table nobody spoke for fails, by its key or by its name alone.
+    for column in [
+        "profile_id bigint REFERENCES profiles (id) ON DELETE CASCADE",
+        "account_id bigint",
+    ] {
+        let sql = format!("DROP TABLE IF EXISTS planted; CREATE TABLE planted ({column})");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let checked = tokio::spawn({
+            let pool = pool.clone();
+            async move { guardrails::erasure_is_declared(&pool, &[]).await }
+        });
+        assert!(checked.await.is_err(), "{column}");
+    }
+}
+
 /// Discovery states the limits the socket enforces, from the same constants,
 /// and the ping interval the server is configured with.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

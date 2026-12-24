@@ -42,6 +42,9 @@ impl DomainEvent for ProfileUpdated {
 /// profiles are suspended. Published in the deletion's transaction, once a
 /// profile. Modules clean up what they hold of it from here, each
 /// idempotently.
+///
+/// `identity.erase_earlier` publishes it again, with its account when that
+/// is deleted too, for one deleted before its erasure was built.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileDeleted {
     pub profile_id: Id,
@@ -67,6 +70,19 @@ impl ProfileDeleted {
 
 impl DomainEvent for ProfileDeleted {
     const TYPE: &'static str = "identity.profile_deleted";
+}
+
+/// An account is deleted, whatever deleted it: published once, as what
+/// identity kept of it is erased. For modules that keep rows by account;
+/// what they keep by profile goes with [`ProfileDeleted`], which an account
+/// with no profile has none of.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountDeleted {
+    pub account_id: Id,
+}
+
+impl DomainEvent for AccountDeleted {
+    const TYPE: &'static str = "identity.account_deleted";
 }
 
 /// An account was used again after `dormant_days` away.

@@ -591,17 +591,14 @@ impl ExportSource for ViewsExport {
     }
 }
 
-/// A deleted profile's tabs, and the views it saved for itself, go with it:
-/// their names are its owner's words, and nothing shows them again.
+/// A deleted profile's tabs go with it: their names are its owner's words,
+/// and nothing shows them again. (Its saved views go in `saved::forget`.)
 pub(crate) async fn forget(
     state: AppState,
     e: una_kernel::Envelope<una_identity::events::ProfileDeleted>,
 ) -> anyhow::Result<()> {
     let id = e.event.profile_id.get();
     sqlx::query!("DELETE FROM profile_tabs WHERE profile_id = $1", id)
-        .execute(state.db().rw())
-        .await?;
-    sqlx::query!("DELETE FROM layout_saved_views WHERE profile_id = $1", id)
         .execute(state.db().rw())
         .await?;
     Ok(())

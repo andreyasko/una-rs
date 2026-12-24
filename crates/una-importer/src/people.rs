@@ -474,7 +474,8 @@ struct RememberedPrivacy {
 
 /// Person, organization and group profiles, with groups' settings.
 pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let links = seo_links(import).await;
+    let mut links = seo_links(import).await;
+    drop_retired(import, &mut links).await?;
     read_profile_owners(import).await?;
     let accounts: Vec<i64> = import
         .legacy_ids(Entity::Account)
@@ -536,6 +537,19 @@ async fn seo_links(import: &Import<'_>) -> HashMap<(String, i64), String> {
         ((text(r, "module"), id), text(r, "uri"))
     })
     .collect()
+}
+
+/// Leaves out the addresses of profiles deleted here since: their handles
+/// are refused to everyone, and one refused would fail its whole batch.
+async fn drop_retired(
+    import: &Import<'_>,
+    links: &mut HashMap<(String, i64), String>,
+) -> anyhow::Result<()> {
+    let handles: Vec<String> = links.values().filter_map(|uri| map::handle(uri)).collect();
+    let mut conn = import.state.db().rw().acquire().await?;
+    let retired = una_identity::retired_handles(&mut conn, &handles).await?;
+    links.retain(|_, uri| map::handle(uri).is_none_or(|h| !retired.contains(&h)));
+    Ok(())
 }
 
 async fn read_profile_owners(import: &mut Import<'_>) -> anyhow::Result<()> {

@@ -793,6 +793,40 @@ How A6 built it (22 November):
   second delivery removes nothing more. The `audit` and `elevation`
   groups are owners' settings, as `studio` is: an operator with the
   settings app can't shorten what records them.
+- **What is left of someone who deletes their account.** Accounts and
+  profiles are marked deleted and their rows stay, because what others
+  read names its author by them, so no foreign key's `ON DELETE` to them
+  ever runs: every table says instead what becomes of its rows, in
+  `una_testkit::guardrails::PLATFORM_ERASURE`, and `erasure_is_declared`
+  fails for a column that refers to one and isn't there. Modules hear
+  `identity.profile_deleted`, once a profile, and
+  `identity.account_deleted`, once an account, and erase in the
+  background, a batch at a time.
+  - A deleted profile keeps no words of the person: no about text, no
+    handle, and a name that says it was deleted
+    (`identity.deleted_profile`, in the site's language when it went),
+    which clients show as any author's. Nobody may take its handle, since
+    what others wrote still says `@handle`; `retired_handles` keeps a hash
+    of it to refuse it by, and not whose it was.
+  - The account's agent chats go, with their messages, the logs of their
+    runs and the tool calls nobody has decided (`agents.erase_account`). An
+    approval someone decided stays, as staff's record: who, when, their
+    note, the tool and its input. The run it belongs to stays too, without
+    what was asked or answered.
+  - Invitations and requests for one that name its confirmed address lose
+    it as the account goes, by a trigger, since the address is overwritten
+    then; so do the invitation it joined by, the request behind that, and
+    the addresses its profiles sent invitations to. One that wasn't
+    confirmed may be someone else's, and what names it stays.
+  - Its roles, quotas, preferences, saved views, the tabs added to its
+    profiles' pages, bookmarks and the notifications it received go.
+  - The audit log keeps its rows about the account until their retention
+    ends, and staff's elevations theirs; reports, payments and the
+    messages others hold stay, by id.
+  - Accounts and profiles deleted before this are found by
+    `erased_at` being unset, and told of again by
+    `identity.erase_earlier`, hourly, so each module erases what it keeps
+    of them by the same code (docs/upgrade.md).
 - **Migrations that lock little.** The foreign key's drop, which locks
   `accounts`, is a file of its own; adding the columns, the role rows'
   backfill (row locks only), the trigger and functions, the `elevations`

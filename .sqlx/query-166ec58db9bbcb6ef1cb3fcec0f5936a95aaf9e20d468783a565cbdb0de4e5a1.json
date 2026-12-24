@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM invite_requests\n         WHERE invite_id IN (SELECT id FROM invites WHERE joined_account_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "166ec58db9bbcb6ef1cb3fcec0f5936a95aaf9e20d468783a565cbdb0de4e5a1"
+}

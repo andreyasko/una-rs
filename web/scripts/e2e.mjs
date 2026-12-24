@@ -2734,7 +2734,9 @@ if (group('studio-tools')) {
         for (const n of [1, 2]) {
             const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-            await sleep(350);
+            // At the row once its fade and its slide are over, however long a busy machine takes to draw them.
+            await sleep(100);
+            await until(`!document.getAnimations().some((a) => a.effect?.pseudoElement === '::before' && a.effect.target.matches('[data-glider]') && a.playState === 'running')`, 5000);
             out.push(
                 await js(`(() => {
                     const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
@@ -2852,6 +2854,8 @@ if (group('studio-tools')) {
     const packsReady = await until(`document.querySelector('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]')`, 8000);
     check(s, 'Studio Modules opens App packs tab with starter recipes', packsReady, packsReady);
     await clickOn('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]');
+    // Notices stay while the pointer rests on them, and a few of them reach up to the new row's Install: it leaves, and so do they.
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     const packDrafted = await until(`(() => { const b = document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
     check(s, 'Studio App packs stages job_board starter recipe as a draft', packDrafted, packDrafted);
     await clickOn('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]');

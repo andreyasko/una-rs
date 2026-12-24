@@ -259,6 +259,8 @@ export async function messagesChecks(t) {
     await clickOn('[data-ui="remove-confirm"]');
     const removed = await until(`${q(`#message-${editedId} [data-ui="message-deleted"]`)}`, 8000);
     check(s, 'Delete asks first (focus on Cancel), then leaves "Message deleted" in its place', asks && askFocus.includes(words['web.cancel']) && removed, askFocus);
+    // The question gives focus back once it has faded out, which can be after the message went: not while the checks below move it.
+    await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
 
     // ---------- A picture ----------
     const dir = mkdtempSync(join(tmpdir(), 'una-e2e-messages-'));

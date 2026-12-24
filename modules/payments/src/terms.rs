@@ -68,14 +68,15 @@ pub(crate) async fn lock_profile(conn: &mut PgConnection, profile: Id) -> Result
 
 /// The profile's paid term that ends last, of those that run or wait: what
 /// a new one starts after. A term whose role the profile no longer holds
-/// (an admin took it) doesn't count.
+/// (an admin took it) doesn't count, nor one that added nothing to a longer
+/// grant.
 pub(crate) async fn latest(conn: &mut PgConnection, profile: Id) -> Result<Option<Running>> {
     let row = sqlx::query_as!(
         Running,
         "SELECT t.role, t.starts_at, t.ends_at, t.queued
          FROM role_terms t
          WHERE t.profile_id = $1 AND t.ended_at IS NULL
-           AND (t.ends_at IS NULL OR t.ends_at > now())
+           AND (t.ends_at IS NULL OR t.ends_at > GREATEST(now(), t.starts_at))
            AND (t.queued OR EXISTS (
                    SELECT 1 FROM profile_roles r
                    WHERE r.profile_id = t.profile_id AND r.role = t.role

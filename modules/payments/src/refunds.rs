@@ -199,7 +199,8 @@ pub(crate) async fn admin_view(conn: &mut PgConnection, id: Id) -> Result<AdminO
 /// Refunds `amount` of a paid order (all that is left when `None`) for
 /// `by`, from Studio. A refund the provider never answered is looked for
 /// there and sent again with its own key only if it wasn't made, whatever
-/// is asked now, so it can't refund twice. Answers the order as it now is.
+/// is asked now, and one its event has told of since is answered, so asking
+/// again can't refund twice. Answers the order as it now is.
 pub(crate) async fn refund(
     state: &AppState,
     by: (Id, ClientIp),
@@ -215,6 +216,11 @@ pub(crate) async fn refund(
         .ok_or(Error::not_found("order"))?;
     if order.status != "paid" {
         return Err(Error::conflict("not_refundable"));
+    }
+    if already_made(&mut tx, id, input.amount).await? {
+        let view = admin_view(&mut tx, id).await?;
+        tx.commit().await?;
+        return Ok(view);
     }
     let sending = open(state, &mut tx, &order, by.0, input).await?;
     let refund = sending.id;
@@ -249,6 +255,7 @@ pub(crate) async fn refund(
         return Err(Error::conflict("payment_unknown"));
     };
     // Stripe forgets a key after a day, so one sent before is looked for.
+    // One that can't be looked for stays `opening`: it may have been made.
     let made = if sending.again {
         stripe.refund_made(&payment, refund).await?
     } else {
@@ -256,18 +263,7 @@ pub(crate) async fn refund(
     };
     let sent = match made {
         Some(remote) => Ok(remote),
-        None => {
-            stripe
-                .create_refund(&NewRefund {
-                    refund,
-                    order: id,
-                    payment_intent: &payment,
-                    amount: sending.amount,
-                    currency: &order.currency,
-                    reason: sending.reason.as_deref(),
-                })
-                .await
-        }
+        None => send(stripe, &order, &payment, &sending).await,
     };
     let remote = match sent {
         Ok(remote) => remote,
@@ -291,9 +287,56 @@ pub(crate) async fn refund(
     .execute(&mut *tx)
     .await?;
     apply(state, &mut tx, &order, Some(refund), &remote).await?;
+    sqlx::query!(
+        "UPDATE payment_refunds SET answered_at = now() WHERE id = $1",
+        refund.get(),
+    )
+    .execute(&mut *tx)
+    .await?;
     let view = admin_view(&mut tx, id).await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// Whether this request asks again for a refund of `amount` the provider
+/// made and only its event told of: whoever asked was answered `503`, and
+/// is answered with it now, once, rather than sent a second refund.
+async fn already_made(conn: &mut PgConnection, order: Id, amount: Option<i64>) -> Result<bool> {
+    let Some(amount) = amount else {
+        return Ok(false);
+    };
+    let made = sqlx::query!(
+        "UPDATE payment_refunds SET answered_at = now()
+         WHERE id = (SELECT id FROM payment_refunds
+                     WHERE order_id = $1 AND amount = $2 AND by_account IS NOT NULL
+                       AND answered_at IS NULL
+                       AND status IN ('pending', 'requires_action', 'succeeded')
+                     ORDER BY id LIMIT 1)",
+        order.get(),
+        amount,
+    )
+    .execute(conn)
+    .await?;
+    Ok(made.rows_affected() == 1)
+}
+
+/// Asks Stripe for a refund of `order`'s `payment`.
+async fn send(
+    stripe: &stripe::Stripe,
+    order: &OrderRow,
+    payment: &str,
+    sending: &Sending,
+) -> Result<stripe::Refund> {
+    stripe
+        .create_refund(&NewRefund {
+            refund: sending.id,
+            order: order.id,
+            payment_intent: payment,
+            amount: sending.amount,
+            currency: &order.currency,
+            reason: sending.reason.as_deref(),
+        })
+        .await
 }
 
 /// A refund to send to the provider.

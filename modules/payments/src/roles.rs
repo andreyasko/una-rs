@@ -694,6 +694,10 @@ impl Seller for RoleSeller {
         ended: &'a TrialEnded,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
+            // As deliveries and refunds do, before holds and terms.
+            if terms::lock_profile(conn, ended.profile).await.is_err() {
+                return Ok(());
+            }
             let ended_role = sqlx::query_scalar!(
                 "UPDATE profile_roles SET expires_at = now()
                  WHERE profile_id = $1

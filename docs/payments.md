@@ -46,8 +46,9 @@ acl module, paid joins of groups); its code isn't ported.
 - **A payment that doesn't match its order is kept, not delivered.** A
   paid session whose amount, currency, mode or reference differs from the
   order fails it as `paid_mismatch` with the payment's id, for staff to
-  refund in Stripe's dashboard. Adaptive Pricing (the buyer paying in their own currency) keeps
-  the session's amount and currency the price's own, so it matches.
+  refund in Stripe's dashboard. Adaptive Pricing (the buyer paying in
+  their own currency) keeps the session's amount and currency the price's
+  own, so it matches.
 - **A delivery that may succeed later is tried again.** If delivering a
   paid order fails for a reason that may pass (the database, ids), nothing
   is committed and the job or the buyer's return settles it again. If the
@@ -131,7 +132,8 @@ the subscription is cancelled, so it charges no more for nothing.
 
 A profile holds one paid role at a time, as in UNA. Every term a payment
 gives is a row in `role_terms`, and what a new purchase does depends on
-the profile's paid term that ends last:
+the profile's paid term that ends last (one that added nothing to a longer
+grant doesn't count):
 
 - **None runs.** The new term starts now.
 - **The same role runs.** A one-off term is added after the hold's end,
@@ -201,7 +203,9 @@ refunds that went through or may still into the order's
   `opening`, and the next refund of that order goes on with it, whatever
   is asked. Stripe forgets a key after a day, so it is first looked for
   among the payment's refunds and sent again only if it isn't there: a
-  lost answer can't refund twice, however late it is asked again.
+  lost answer can't refund twice, however late it is asked again. If the
+  refund's event settles it first, asking for the same `amount` again
+  answers that refund, once, and sends nothing.
 - **Which payment.** A one-off order keeps its PaymentIntent. A
   subscription's order doesn't (an invoice carries none since Stripe's
   API version 2025-03-31): Studio's refund finds it through the
@@ -215,7 +219,8 @@ refunds that went through or may still into the order's
   aren't this site's are left.
 
 Each refund asked for in Studio is audited as it is asked for, whether or
-not Stripe answers (`payments.refund`, about the buyer); a full refund (`payments.refunded`) and the term taken back
+not Stripe answers (`payments.refund`, about the buyer); a full refund
+(`payments.refunded`) and the term taken back
 (`payments.role_taken_back`) are audited too.
 
 Members list their orders (`listMyOrders`); Studio lists every order

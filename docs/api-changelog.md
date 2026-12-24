@@ -33,6 +33,10 @@ before, and by reading the commits between them.
 - New: `setProfileAvatar`, `clearProfileAvatar`, `setProfileCover` and
   `clearProfileCover` take a group's id from its admins, with an upload of
   their own; before, a group was `404`. `Group` answers `avatar` and `cover`.
+- Changed: a deleted profile's `avatar` and `cover` become `null`, where it
+  is still named (as the author of what it wrote), and `setProfileAvatar`,
+  `clearProfileAvatar`, `setProfileCover` and `clearProfileCover` answer
+  `404` for one, or for one whose account is deleted, to staff too.
 - New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
   event's page with `ResolvedPage.section` naming the part, as a profile's
   sections do.

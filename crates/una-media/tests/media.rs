@@ -587,3 +587,183 @@ async fn a_picture_something_still_holds_does_not_expire(pool: PgPool) {
         assert!(expires().await, "{lets_go}");
     }
 }
+
+/// The migration lets go of the pictures of profiles deleted before
+/// `media.forget_profile` was there, alone or with their account, and of
+/// nothing a living profile, a suspended one or a group shows.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pictures_of_profiles_deleted_before_go(pool: PgPool) {
+    const MIGRATION: &str =
+        include_str!("../../../migrations/20261224000131_media_deleted_profiles_pictures.sql");
+    let app = app(&pool).await;
+    let who = [
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+        app.member("eve").await,
+    ];
+    let mut own = Vec::new();
+    for member in &who {
+        let up = app.upload(&member.auth, "face.jpg", &jpeg(40, 40)).await;
+        assert_eq!(up.status, StatusCode::CREATED, "{}", up.body);
+        own.push(up.body["id"].as_str().unwrap().parse::<i64>().unwrap());
+    }
+    sqlx::query("UPDATE media SET expires_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Each shows their own picture; Ana's and Bob's cover is Cyd's.
+    for (i, member) in who.iter().enumerate() {
+        sqlx::query("UPDATE profiles SET avatar_media_id = $2, cover_media_id = $3 WHERE id = $1")
+            .bind(member.profile_id.get())
+            .bind(own[i])
+            .bind((i < 2).then_some(own[2]))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // Ana deleted her profile, Bob his account; Dee is suspended; Eve's is
+    // a group whose maker's account is gone.
+    for (sql, member) in [
+        ("UPDATE profiles SET status = 'deleted' WHERE id = $1", 0),
+        ("UPDATE profiles SET status = 'suspended' WHERE id = $1", 1),
+        ("UPDATE profiles SET status = 'suspended' WHERE id = $1", 3),
+        ("UPDATE profiles SET kind = 'group' WHERE id = $1", 4),
+    ] {
+        sqlx::query(sql)
+            .bind(who[member].profile_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for member in [1, 4] {
+        sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+            .bind(who[member].account_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // Run again, it finds nothing more.
+    for _ in 0..2 {
+        sqlx::raw_sql(MIGRATION).execute(&pool).await.unwrap();
+        let expiring: Vec<bool> =
+            sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(expiring, [true, true, false, false, false]);
+        let shown: Vec<(Option<i64>, Option<i64>)> =
+            sqlx::query_as("SELECT avatar_media_id, cover_media_id FROM profiles ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            shown,
+            [
+                (None, None),
+                (None, None),
+                (Some(own[2]), None),
+                (Some(own[3]), None),
+                (Some(own[4]), None),
+            ]
+        );
+    }
+}
+
+/// Two profiles that share a picture and let it go at the same moment: the
+/// one that comes second sees the first did, and the picture goes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_picture_let_go_twice_at_once_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let up = app.upload(&ana.auth, "face.jpg", &jpeg(40, 40)).await;
+    let media: Id = serde_json::from_value(up.body["id"].clone()).unwrap();
+    sqlx::query("UPDATE media SET expires_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET avatar_media_id = $1")
+        .bind(media.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let clear = "UPDATE profiles SET avatar_media_id = NULL WHERE id = $1";
+    let (mut first, mut second) = (pool.begin().await.unwrap(), pool.begin().await.unwrap());
+    for (tx, who) in [(&mut first, &ana), (&mut second, &bob)] {
+        sqlx::query(clear)
+            .bind(who.profile_id.get())
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+    }
+    una_media::release_pictures(&mut first, &[media])
+        .await
+        .unwrap();
+    let later = tokio::spawn(async move {
+        una_media::release_pictures(&mut second, &[media])
+            .await
+            .unwrap();
+        second.commit().await.unwrap();
+    });
+    // Until the second waits for the first.
+    loop {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting || later.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    first.commit().await.unwrap();
+    later.await.unwrap();
+    let expires: bool = sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(expires);
+}
+
+/// Staff who may edit anyone's profile can't put a picture on a deleted
+/// one: nothing would let it go again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_profile_takes_no_picture(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let up = app.upload(&ana.auth, "face.jpg", &jpeg(40, 40)).await;
+    let media = up.body["id"].clone();
+    let set = async |who: &una_testkit::Member| {
+        app.put(
+            &format!("/api/v1/profiles/{}/avatar", who.profile_id),
+            &mod_.auth,
+            serde_json::json!({ "media_id": media }),
+        )
+        .await
+    };
+    assert_eq!(set(&ana).await.status, StatusCode::OK);
+    sqlx::query("UPDATE profiles SET status = 'deleted' WHERE id = $1")
+        .bind(ana.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(bob.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    for who in [&ana, &bob] {
+        set(who)
+            .await
+            .assert_problem(StatusCode::NOT_FOUND, "not_found");
+    }
+}

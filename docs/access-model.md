@@ -643,6 +643,27 @@ How A5 built it (22 November):
   the subject item too: `profile.picture` (which one, and whether it was
   removed), `profile.tab_add`, `profile.tab_edit`, `profile.tab_remove` and
   `profile.tab_order`. The page's own people record nothing.
+- **Pictures of who is gone (24 December).** Deleting a profile, alone or
+  with its account, deletes its avatar and cover: `media.forget_profile`
+  hears `identity.profile_deleted`, takes both off the profile's row and
+  lets the uploads go (`una_media::release_pictures`), in one transaction.
+  They expire in an hour and `media.prune_uploads` deletes them with their
+  stored files within the quarter after. The address `/images/{id}` is `404`
+  as soon as the profile is gone; a browser that fetched the picture may
+  keep its copy for the day the answer allows. An upload something else
+  still shows stays until that lets it go: another of the account's
+  profiles, a group (a group outlives the account that made it), the site's
+  branding, a page's or section's cover, a message. Nothing else is told:
+  the change to the row drops the profile from memory on every node and
+  queues its pages' purge at the CDN (triggers on `profiles`), and an
+  item's stored document (`content_docs`) names its author by id, so what
+  the profile wrote shows no picture from the next read. A deleted profile
+  takes no new picture either: staff get `404`, and the importer skips one
+  that is deleted, or whose account is (`deleted_in_una_rs`). An account a
+  full import deletes, as UNA no longer has it, publishes no event; the
+  same run takes its profiles' pictures off. Profiles deleted before this
+  had theirs let go by a migration (docs/upgrade.md, "pictures of deleted
+  profiles").
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or

@@ -538,3 +538,9 @@ A server on 0.6 didn't start with two such routes either: the router panicked, w
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/people/{id}/tabs/{tab}`, `/organizations/{id}/tabs/{tab}`, `/groups/{id}/tabs/{tab}`, `/events/{id}/attendees` and `/events/{id}/comments` (`una.example.toml` has the list). Left as it was, a member opening one of them is sent to `neo_url`, or told the page isn't here yet.
 - **A site that wants one of those pages at its old width** sets the page's width in Studio (Structure, Pages and menus).
 - **A module outside this repository** that provides contexts implements `ContextProvider::administers`, and a type of profile it declares can no longer have a section called `tabs`; one that members post into says `posted_into()`.
+
+## From 0.6: pictures of deleted profiles
+
+Deleting a profile or an account left its avatar and cover in storage. From this release they expire with it (`media.forget_profile`, docs/access-model.md, "Pictures of who is gone"). `20261224000131_media_deleted_profiles_pictures.sql` does the same for the people and organizations deleted before: it takes the pictures off their rows and gives the uploads nothing else shows an expiry an hour away. The migration deletes no file; `media.prune_uploads` does, on its next runs, so the media store gets as many deletions as there are such pictures. Profiles that are only suspended, and groups, keep theirs.
+
+**In a rolling upgrade** a worker of the last release that is still running hands `identity.profile_deleted` only to the subscribers it knows, so the pictures of a profile deleted between the migration and that worker's stop stay. If someone deleted a profile in that time, run the migration's two statements again once no old worker is left: they find what is left by what the rows say, and change nothing when run once more.

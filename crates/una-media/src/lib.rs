@@ -39,13 +39,14 @@ use sqlx::PgConnection;
 use subtle::ConstantTimeEq;
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 
 pub use api::Media;
 pub use branding::{Branding, BrandingSettings, Slot as BrandingSlot};
 pub use process::thumbnail;
+pub use profile_images::forget_pictures;
 
 pub const UPLOAD: &str = "media.upload";
 
@@ -103,6 +104,13 @@ impl Module for MediaModule {
             "media.prune_uploads",
             "0 */15 * * * *",
             process::PruneUploads,
+        );
+        r.on(
+            "forget_profile",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                profile_images::forget(&state, e.event.profile_id).await?;
+                Ok(())
+            },
         );
         r.settings::<BrandingSettings>();
         r.install(|state: AppState| async move {
@@ -657,11 +665,23 @@ pub async fn release(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
 /// avatar and cover, replaced or deleted with it): each expires like any
 /// unattached upload, unless something else still holds it. One upload may
 /// be several things' picture, and expiring removes it from all of them.
+/// Call it after the change that stops naming them, in its transaction:
+/// what still names a picture holds it.
 pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
     if media_ids.is_empty() {
         return Ok(());
     }
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    // Taken first, in a statement of its own, so the check below sees what
+    // others letting go of the same upload, or taking it up, committed. Two
+    // profiles that share a picture and go at once would otherwise each see
+    // the other still holding it, and neither would let it go.
+    sqlx::query!(
+        "SELECT id FROM media WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     sqlx::query!(
         "UPDATE media m SET expires_at = now() + interval '1 hour'
          WHERE m.id = ANY($1) AND m.content_id IS NULL

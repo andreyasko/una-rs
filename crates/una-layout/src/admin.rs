@@ -840,7 +840,7 @@ async fn create_page(
         input.actions_menu.as_deref(),
     )
     .await?;
-    sync_cover_media(&mut tx, account, None, input.cover_media_id).await?;
+    claim_cover(&mut tx, account, None, input.cover_media_id).await?;
     save_page(&mut tx, &state, id, &input, params, true).await?;
     let page = load_page(&mut tx, id).await?;
     audit_in(
@@ -896,16 +896,12 @@ async fn update_page(
         input.actions_menu.as_deref(),
     )
     .await?;
-    sync_cover_media(
-        &mut tx,
-        account,
-        current.cover_media_id,
-        input.cover_media_id,
-    )
-    .await?;
+    let previous = current.cover_media_id;
+    claim_cover(&mut tx, account, previous, input.cover_media_id).await?;
     if !save_page(&mut tx, &state, id, &input, params, false).await? {
         return Err(Error::not_found("page").into());
     }
+    release_cover(&mut tx, previous, input.cover_media_id).await?;
     let page = load_page(&mut tx, id).await?;
     audit_in(
         &mut tx,
@@ -1504,57 +1500,56 @@ async fn check_refs(
     }
 }
 
-/// Claims a newly assigned cover upload (removing its expiry) and releases
-/// the previous upload if replaced or cleared.
-async fn sync_cover_media(
+/// Keeps a newly assigned cover upload (removing its expiry), before the
+/// page or section that names it is saved.
+async fn claim_cover(
     conn: &mut PgConnection,
     account: Id,
     previous: Option<Id>,
     next: Option<Id>,
 ) -> Result<()> {
-    if previous == next {
+    let Some(id) = next.filter(|_| next != previous) else {
         return Ok(());
-    }
-    if let Some(id) = next {
-        let media = sqlx::query!(
-            r#"SELECT kind::text AS "kind!", mime FROM media
-               WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed' FOR UPDATE"#,
-            id.get(),
-            account.get(),
+    };
+    let media = sqlx::query!(
+        r#"SELECT kind::text AS "kind!", mime FROM media
+           WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed' FOR UPDATE"#,
+        id.get(),
+        account.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| {
+        Error::invalid(
+            "cover_media_id",
+            "unknown_media",
+            "No such upload of yours.",
         )
-        .fetch_optional(&mut *conn)
-        .await?
-        .ok_or_else(|| {
-            Error::invalid(
-                "cover_media_id",
-                "unknown_media",
-                "No such upload of yours.",
-            )
-        })?;
-        if media.kind != "image" || media.mime == "image/svg+xml" {
-            return Err(Error::invalid(
-                "cover_media_id",
-                "not_an_image",
-                "Upload a PNG, JPEG, GIF or WebP image.",
-            ));
-        }
-        sqlx::query!("UPDATE media SET expires_at = NULL WHERE id = $1", id.get())
-            .execute(&mut *conn)
-            .await?;
+    })?;
+    if media.kind != "image" || media.mime == "image/svg+xml" {
+        return Err(Error::invalid(
+            "cover_media_id",
+            "not_an_image",
+            "Upload a PNG, JPEG, GIF or WebP image.",
+        ));
     }
-    if let Some(old) = previous {
-        sqlx::query!(
-            "UPDATE media SET expires_at = now() + interval '1 hour'
-             WHERE id = $1
-               AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = $1)
-               AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = $1)
-               AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = $1)",
-            old.get()
-        )
+    sqlx::query!("UPDATE media SET expires_at = NULL WHERE id = $1", id.get())
         .execute(&mut *conn)
         .await?;
-    }
     Ok(())
+}
+
+/// Lets go of the cover a page or section had, once it is saved with
+/// another or none: until then its own row holds it.
+async fn release_cover(
+    conn: &mut PgConnection,
+    previous: Option<Id>,
+    next: Option<Id>,
+) -> Result<()> {
+    let Some(old) = previous.filter(|_| next != previous) else {
+        return Ok(());
+    };
+    una_media::release_pictures(conn, &[old]).await
 }
 
 /// Every page section with its shared header defaults.
@@ -1660,7 +1655,7 @@ async fn put_section(
     .fetch_optional(&mut *tx)
     .await?
     .flatten();
-    sync_cover_media(&mut tx, account, previous, input.cover_media_id).await?;
+    claim_cover(&mut tx, account, previous, input.cover_media_id).await?;
     sqlx::query!(
         "INSERT INTO page_sections (name, title, title_key, icon, submenu, actions_menu, cover_media_id, design)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -1684,6 +1679,7 @@ async fn put_section(
     )
     .execute(&mut *tx)
     .await?;
+    release_cover(&mut tx, previous, input.cover_media_id).await?;
     audit_in(
         &mut tx,
         &state,

@@ -501,14 +501,8 @@ async fn deleting_the_account_erases_its_marks(pool: PgPool) {
     );
 }
 
-/// An erased item's uploads expire with it, and the uploads' prune deletes
-/// them with their stored files.
-#[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn an_erased_items_uploads_go(pool: PgPool) {
-    let app = app(&pool).await;
-    let ana = app.member("ana").await;
-    let org = organization(&app, &ana).await;
-    act_as(&app, &ana, org).await;
+/// An upload of a small picture, by its id.
+async fn upload(app: &TestApp, who: &Member) -> String {
     let image = image::RgbImage::from_pixel(16, 12, image::Rgb([200, 100, 50]));
     let mut bytes = Vec::new();
     image
@@ -517,9 +511,64 @@ async fn an_erased_items_uploads_go(pool: PgPool) {
             image::ImageFormat::Jpeg,
         )
         .unwrap();
-    let upload = app.upload(&ana.auth, "boat.jpg", &bytes).await;
+    let upload = app.upload(&who.auth, "boat.jpg", &bytes).await;
     assert_eq!(upload.status, StatusCode::CREATED, "{}", upload.body);
-    let media = id(&upload.body);
+    id(&upload.body)
+}
+
+/// Makes an upload a profile's `avatar` or `cover`.
+async fn set_picture(app: &TestApp, who: &Member, profile: Id, which: &str, media: &str) {
+    let set = app
+        .put(
+            &format!("/api/v1/profiles/{profile}/{which}"),
+            &who.auth,
+            json!({ "media_id": media }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+}
+
+/// Every upload, and whether it expires.
+async fn uploads(pool: &PgPool) -> Vec<(String, bool)> {
+    sqlx::query_as("SELECT id::text, expires_at IS NOT NULL FROM media ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// The pictures a profile's row names: its avatar and its cover.
+async fn pictures(pool: &PgPool, profile: Id) -> (Option<i64>, Option<i64>) {
+    sqlx::query_as("SELECT avatar_media_id, cover_media_id FROM profiles WHERE id = $1")
+        .bind(profile.get())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Runs the uploads' cleanup as if every upload let go had expired.
+async fn prune(app: &TestApp, pool: &PgPool) {
+    sqlx::query(
+        "UPDATE media SET expires_at = now() - interval '1 minute' WHERE expires_at IS NOT NULL",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
+        .execute(pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// An erased item's uploads expire with it, and the uploads' prune deletes
+/// them with their stored files.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_erased_items_uploads_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let org = organization(&app, &ana).await;
+    act_as(&app, &ana, org).await;
+    let media = upload(&app, &ana).await;
     created(
         &app,
         "/api/v1/posts",
@@ -692,4 +741,114 @@ async fn an_erased_events_talk_goes_first(pool: PgPool) {
         .await
         .unwrap();
     assert!(!left);
+}
+
+/// A deleted profile names no pictures, and its uploads expire and are
+/// deleted; one another profile of the account also shows stays. What it
+/// wrote shows no picture of it from then on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_profiles_pictures_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let org = organization(&app, &ana).await;
+    let (face, shared) = (upload(&app, &ana).await, upload(&app, &ana).await);
+    set_picture(&app, &ana, org, "avatar", &face).await;
+    set_picture(&app, &ana, org, "cover", &shared).await;
+    set_picture(&app, &ana, ana.profile_id, "avatar", &shared).await;
+    act_as(&app, &ana, org).await;
+    let post = id(&created(
+        &app,
+        "/api/v1/posts",
+        &ana,
+        json!({ "title": "Boats", "body_html": "<p>For sale</p>" }),
+    )
+    .await);
+    act_as(&app, &ana, ana.profile_id).await;
+    app.kernel.run_pending().await.unwrap();
+    let post = format!("/api/v1/posts/{post}");
+    let image = format!("/api/v1/images/{face}");
+    assert_eq!(
+        app.get(&post, &bob.auth).await.body["author"]["avatar"],
+        image.as_str()
+    );
+    assert_eq!(app.raw(&image).await.0, StatusCode::OK);
+
+    app.confirm(&ana).await;
+    let deleted = app
+        .delete(&format!("/api/v1/profiles/{org}"), &ana.auth)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(pictures(&pool, org).await, (None, None));
+    assert_eq!(
+        uploads(&pool).await,
+        [(face.clone(), true), (shared.clone(), false)]
+    );
+    let after = app.get(&post, &bob.auth).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert!(after.body["author"]["avatar"].is_null(), "{}", after.body);
+    assert_eq!(app.raw(&image).await.0, StatusCode::NOT_FOUND);
+
+    prune(&app, &pool).await;
+    assert_eq!(uploads(&pool).await, [(shared.clone(), false)]);
+    assert_eq!(
+        pictures(&pool, ana.profile_id).await,
+        (Some(shared.parse().unwrap()), None)
+    );
+}
+
+/// Deleting the account lets go of the pictures of all its profiles, one
+/// two of them share too; a group's picture that its owner uploaded is the
+/// group's, and stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_accounts_pictures_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let org = organization(&app, &ana).await;
+    let (face, shared, clubs) = (
+        upload(&app, &ana).await,
+        upload(&app, &ana).await,
+        upload(&app, &ana).await,
+    );
+    set_picture(&app, &ana, ana.profile_id, "avatar", &face).await;
+    set_picture(&app, &ana, ana.profile_id, "cover", &shared).await;
+    set_picture(&app, &ana, org, "avatar", &shared).await;
+    let club: Id = serde_json::from_value(
+        created(
+            &app,
+            "/api/v1/groups",
+            &ana,
+            json!({ "display_name": "Sailing" }),
+        )
+        .await["id"]
+            .clone(),
+    )
+    .unwrap();
+    set_picture(&app, &ana, club, "avatar", &clubs).await;
+    let bobs = upload(&app, &bob).await;
+    set_picture(&app, &bob, bob.profile_id, "avatar", &bobs).await;
+    app.kernel.run_pending().await.unwrap();
+
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &ana.auth,
+            json!({ "current_password": "a long passphrase" }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(pictures(&pool, ana.profile_id).await, (None, None));
+    assert_eq!(pictures(&pool, org).await, (None, None));
+    assert_eq!(
+        uploads(&pool).await,
+        [
+            (face, true),
+            (shared, true),
+            (clubs.clone(), false),
+            (bobs.clone(), false)
+        ]
+    );
+    prune(&app, &pool).await;
+    assert_eq!(uploads(&pool).await, [(clubs, false), (bobs, false)]);
 }

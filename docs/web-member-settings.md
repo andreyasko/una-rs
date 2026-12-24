@@ -641,7 +641,9 @@ so), 8 and 10 before 4l, 11 is its own slice.
     follows both ways, friendships, friend requests, the mutes and blocks
     it made; `groups.forget_member`: its memberships, as leaving goes, an
     owner's kept), for account deletion too, which kept them before;
-    conversations stay. It is recorded
+    conversations stay. Its avatar and cover go too
+    (`media.forget_profile`, docs/access-model.md, "Pictures of who is
+    gone"). It is recorded
     in the audit log every time (`profile.delete`, about the profile, with
     its roles and `delete_content`), the owner's own deletion too: a
     profile going is what a data access request asks about. Every profile

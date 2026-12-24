@@ -166,3 +166,67 @@ async fn admins_brand_the_site(pool: PgPool) {
     assert_eq!(branding["theme_color"], "#112233");
     assert_eq!(branding["app_short_name"], "Club");
 }
+
+/// An image in two slots, or that is also a profile's picture, is let go
+/// only once nothing shows it, whether its slot is given another or
+/// emptied.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_image_something_else_shows_stays(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    let upload = async || {
+        let reply = app.upload(&boss.auth, "logo.png", &png()).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let put = async |path: &str, media: &str| {
+        let set = app
+            .put(path, &boss.auth, json!({ "media_id": media }))
+            .await;
+        assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    };
+    let expires = async |media: &str| -> bool {
+        sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+            .bind(media.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let slot = |name: &str| format!("/api/v1/admin/branding/{name}");
+    let avatar = format!("/api/v1/profiles/{}/avatar", boss.profile_id);
+    let (both, face, next) = (upload().await, upload().await, upload().await);
+    put(&slot("logo"), &both).await;
+    put(&slot("logo_dark"), &both).await;
+    put(&slot("mark"), &face).await;
+    put(&slot("icon"), &face).await;
+    put(&avatar, &face).await;
+
+    // Another image takes a slot.
+    put(&slot("logo"), &next).await;
+    assert!(!expires(&both).await, "the dark logo shows it");
+    put(&slot("mark"), &next).await;
+    assert!(!expires(&face).await, "the icon and a profile show it");
+    // The same image again changes nothing.
+    put(&slot("logo"), &next).await;
+    assert!(!expires(&next).await);
+
+    // A slot is emptied.
+    let clear = async |name: &str| {
+        let cleared = app.delete(&slot(name), &boss.auth).await;
+        assert_eq!(cleared.status, StatusCode::NO_CONTENT, "{}", cleared.body);
+    };
+    clear("icon").await;
+    assert!(!expires(&face).await, "a profile shows it");
+    clear("logo").await;
+    assert!(!expires(&next).await, "the mark shows it");
+    clear("mark").await;
+    clear("logo_dark").await;
+    assert!(expires(&next).await && expires(&both).await);
+    assert_eq!(
+        app.raw(&format!("/api/v1/images/{face}")).await.0,
+        StatusCode::OK
+    );
+}

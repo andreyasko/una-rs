@@ -486,7 +486,10 @@ async fn undelivered(
     Ok(notes)
 }
 
-/// Writes one note on `channels`, if the recipient may see what it's about.
+/// Writes one note on `channels`, if the recipient may see what it's about
+/// and hasn't been deleted since its channels were read, which in a long
+/// fan-out is a while: what erases a profile's notifications may be over,
+/// and nothing would take this one.
 async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow::Result<()> {
     if channels == 0 {
         return Ok(());
@@ -527,7 +530,9 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
     }
     let written = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9
+           FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = $2 AND p.status <> 'deleted' AND a.status <> 'deleted'
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors
                    + CASE WHEN $10 AND EXCLUDED.last_event <= notifications.last_event THEN 0 ELSE 1 END,
@@ -550,8 +555,11 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         channels,
         standing,
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(written) = written else {
+        return Ok(());
+    };
     let id = written.id;
     if channels & Channel::InApp.bit() != 0 {
         let unread = unread(&mut tx, note.recipient).await?;

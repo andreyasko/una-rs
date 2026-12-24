@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', id::text, 'order', order_id::text, 'profile', profile_id::text,\n                       'status', status, 'item_kind', item_kind, 'item', item_id::text,\n                       'title', title, 'amount', amount, 'currency', currency,\n                       'period_unit', period_unit, 'period_count', period_count,\n                       'cancel_at_period_end', cancel_at_period_end,\n                       'current_period_end', current_period_end, 'trial_end', trial_end,\n                       'starts_at', starts_at, 'created_at', created_at, 'ended_at', ended_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM payment_subscriptions WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "38a0d621ccfb11ea9c7b07dd22cb783c0c39f760cada958c560c0c5ec12ef830"
+}

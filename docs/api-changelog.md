@@ -15,6 +15,14 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: buyers are mailed receipts, refunds, reminders before a trial's end
+  or a long period's renewal, failed charges, and the end of a subscription
+  (`docs/payments.md`, "Mails").
+- New: the notification kinds `payments.charge_failed` and
+  `payments.renewal_ahead` in `Notification`. They are the site's own:
+  `actor` is `null` and `actors` is 1, so word them without a name.
+- New: a member's export has `payments.json`, their orders, subscriptions
+  and refunds.
 - Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
   gives back money for a paid order from Studio, all that is left or an
   `amount`; refunding all of it takes back what is left of the role's term

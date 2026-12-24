@@ -2471,6 +2471,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
          gives a trial only to a profile not holding the role; and ends what a cancelled trial gave",
     ),
     (
+        "modules/payments/src/mails.rs",
+        2,
+        "a mail says until when the buyer holds the role an order gave a term of; no right is checked",
+    ),
+    (
         "modules/payments/src/lib.rs",
         1,
         "depends on the admin module, not a role",

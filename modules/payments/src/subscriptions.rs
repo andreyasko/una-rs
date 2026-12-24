@@ -13,7 +13,9 @@ use una_core::{Error, Id, Result};
 use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
 
+use crate::events::{ChargeFailed, ChargeFailedNotice};
 use crate::jobs::CancelSubscription;
+use crate::mails::{self, Mail};
 use crate::orders::{self, Delivery, OrderRow, Period};
 use crate::stripe::{self, Session};
 use crate::{Payments, Sellers, TrialEnded};
@@ -76,6 +78,8 @@ pub struct Subscription {
 
 pub(crate) struct SubscriptionRow {
     pub(crate) id: Id,
+    /// The checkout's.
+    pub(crate) order_id: Id,
     pub(crate) account_id: Option<Id>,
     pub(crate) profile_id: Option<Id>,
     pub(crate) item_kind: String,
@@ -134,7 +138,8 @@ pub(crate) async fn load(
     let row = if lock {
         sqlx::query_as!(
             SubscriptionRow,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+            r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                      profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
                       current_period_end, trial_end, created_at, ended_at, starts_at
@@ -149,7 +154,8 @@ pub(crate) async fn load(
     } else {
         sqlx::query_as!(
             SubscriptionRow,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+            r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                      profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
                       current_period_end, trial_end, created_at, ended_at, starts_at
@@ -305,16 +311,30 @@ pub(crate) async fn settle_checkout(
             )
             .execute(&mut *tx)
             .await?;
+            mails::queue(tx, state, order.account_id, Mail::Paid { order: order.id }).await?;
             cancel_later(tx, state, &remote.id).await?;
         }
     }
     Ok(())
 }
 
-/// Copies what the provider says of a subscription onto its row. An ended
+/// Copies what the provider says of a subscription onto its row, in the
+/// caller's transaction, and tells the buyer what that changed. An ended
 /// subscription stays ended.
-async fn apply(conn: &mut PgConnection, id: Id, remote: &stripe::Subscription) -> Result<()> {
+async fn apply(
+    state: &AppState,
+    tx: &mut PgConnection,
+    id: Id,
+    remote: &stripe::Subscription,
+) -> Result<()> {
     let Some(status) = local_status(&remote.status) else {
+        return Ok(());
+    };
+    // Locked, so that a change told of twice at once is one change.
+    let Some(before) = load(tx, Some(id), None, true)
+        .await?
+        .filter(|row| row.status != "ended")
+    else {
         return Ok(());
     };
     sqlx::query!(
@@ -323,15 +343,63 @@ async fn apply(conn: &mut PgConnection, id: Id, remote: &stripe::Subscription) -
              current_period_end = COALESCE($4, current_period_end), trial_end = $5,
              updated_at = now(),
              ended_at = CASE WHEN $2 = 'ended' THEN COALESCE(ended_at, now()) END
-         WHERE id = $1 AND status <> 'ended'",
+         WHERE id = $1",
         id.get(),
         status,
         remote.cancel_at_period_end,
         remote.period_end(),
         remote.trial_end(),
     )
-    .execute(conn)
+    .execute(&mut *tx)
     .await?;
+    tell(state, tx, &before, status, remote.cancel_at_period_end).await
+}
+
+/// Tells the buyer of what just became of the subscription `before`: its
+/// charge failed (once, not for each try), it was cancelled, or it ended.
+/// One that ends when its cancellation said it would has been told of.
+async fn tell(
+    state: &AppState,
+    tx: &mut PgConnection,
+    before: &SubscriptionRow,
+    status: &str,
+    cancelled: bool,
+) -> Result<()> {
+    let subscription = before.id;
+    if status == "ended" {
+        // Stripe may end it a moment before una-rs's clock says so.
+        let as_told = before.cancel_at_period_end
+            && before.current_period_end <= Utc::now() + TimeDelta::hours(1);
+        if !as_told {
+            let unpaid = before.status == "past_due";
+            let mail = Mail::Ended {
+                subscription,
+                unpaid,
+            };
+            mails::queue(tx, state, before.account_id, mail).await?;
+        }
+        return Ok(());
+    }
+    if cancelled && !before.cancel_at_period_end {
+        let mail = Mail::Cancelled { subscription };
+        mails::queue(tx, state, before.account_id, mail).await?;
+    }
+    if status == "past_due" && before.status != "past_due" {
+        let mail = Mail::ChargeFailed { subscription };
+        mails::queue(tx, state, before.account_id, mail).await?;
+        if let Some(profile_id) = before.profile_id {
+            let event = ChargeFailed {
+                profile_id,
+                notice: ChargeFailedNotice {
+                    subscription_id: subscription,
+                    title: before.title.clone(),
+                    amount: before.amount,
+                    currency: before.currency.clone(),
+                },
+            };
+            una_kernel::publish(tx, state.ids(), &event).await?;
+        }
+    }
     Ok(())
 }
 
@@ -374,7 +442,7 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
     let Some(row) = load(&mut tx, Some(row.id), None, true).await? else {
         return Ok(());
     };
-    apply(&mut tx, row.id, &remote).await?;
+    apply(state, &mut tx, row.id, &remote).await?;
     let known = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM payment_orders
                           WHERE provider = 'stripe' AND invoice_ref = $1) AS "known!""#,
@@ -465,7 +533,7 @@ pub(crate) async fn sync(state: &AppState, reference: &str) -> Result<()> {
     };
     let remote = stripe.subscription(reference).await?;
     let mut tx = db.begin().await?;
-    apply(&mut tx, row.id, &remote).await?;
+    apply(state, &mut tx, row.id, &remote).await?;
     tx.commit().await?;
     if let Some(invoice) = &remote.latest_invoice {
         renew(state, invoice).await?;
@@ -500,7 +568,9 @@ pub(crate) async fn cancel_now(state: &AppState, reference: &str) -> Result<()> 
     }
     let db = state.db().rw();
     if let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? {
-        apply(&mut *db.acquire().await?, row.id, &remote).await?;
+        let mut tx = db.begin().await?;
+        apply(state, &mut tx, row.id, &remote).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -517,7 +587,9 @@ pub(crate) async fn stop_renewing(state: &AppState, reference: &str) -> Result<(
     let remote = stripe.cancel_at_period_end(reference, true).await?;
     let db = state.db().rw();
     if let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? {
-        apply(&mut *db.acquire().await?, row.id, &remote).await?;
+        let mut tx = db.begin().await?;
+        apply(state, &mut tx, row.id, &remote).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -582,7 +654,7 @@ pub(crate) async fn cancel(
     let row = load(&mut tx, Some(id), None, true)
         .await?
         .ok_or(Error::not_found("subscription"))?;
-    apply(&mut tx, row.id, &remote).await?;
+    apply(state, &mut tx, row.id, &remote).await?;
     if trial
         && !deferred
         && let Some(holder) = row.profile_id
@@ -653,7 +725,7 @@ pub(crate) async fn resume(state: &AppState, account: Id, id: Id) -> Result<Subs
         .cancel_at_period_end(&row.provider_ref, false)
         .await?;
     let mut tx = state.db().rw().begin().await?;
-    apply(&mut tx, row.id, &remote).await?;
+    apply(state, &mut tx, row.id, &remote).await?;
     let view = load(&mut tx, Some(id), None, false)
         .await?
         .ok_or(Error::not_found("subscription"))?

@@ -264,6 +264,8 @@
     "web.notifications.kind.groups.join_requested": "{actor} asked to join a group you manage",
     "web.notifications.kind.invites.joined": "{actor} joined with your invitation",
     "web.notifications.kind.other": "New notification: {kind}",
+    "web.notifications.kind.payments.charge_failed": "A payment for {title} didn't go through",
+    "web.notifications.kind.payments.renewal_ahead": "Your subscription to {title} will soon be charged",
     "web.notifications.kind.social.comment": "{actor} commented on your content",
     "web.notifications.kind.social.mentioned": "{actor} mentioned you",
     "web.notifications.kind.social.reacted": "{actor} reacted to your content: {reaction}",

@@ -19,7 +19,10 @@ acl module, paid joins of groups); its code isn't ported.
 - **Money is an integer of the currency's minor unit and an ISO 4217
   code** (`amount: 1999`, `currency: "EUR"`). The API never sends
   formatted prices: clients format by locale. Zero-decimal currencies
-  (JPY, KRW, …) count whole units.
+  (JPY, KRW, …) count whole units. What the server words itself, a mail,
+  is written by one function, `una_core::format_money`: the currency's own
+  decimals (none for JPY, three for KWD), the separators of the reader's
+  language, and the code (`1,234.50 EUR`, «1 234,50 EUR»).
 - **Prices are rows; orders keep a copy.** An order records the title,
   amount, currency and term it was sold with, so editing or switching off
   a price never changes what someone paid for. A price itself is never
@@ -227,6 +230,59 @@ Members list their orders (`listMyOrders`); Studio lists every order
 with its refunds (`listPaymentOrders`, filtered by status or profile)
 and reads one (`getPaymentOrder`).
 
+## Mails
+
+The buyer is mailed about what was, or is about to be, charged. Each mail
+is queued in the transaction of the change it tells of, which happens
+once, so whatever arrives twice from Stripe sends one:
+
+| Mail | When |
+|---|---|
+| Receipt | An order is paid: a one-off purchase, a subscription's charge at checkout, each renewal. It has the item, the amount, the date, the order's number, and until when the role runs, from when a term that waits starts, or until when the subscription is paid. An order that was paid and gave nothing (`undelivered`, `duplicate_subscription`) says that. |
+| Trial or later start | A checkout that charged nothing: what will be charged and when. |
+| Refund | A refund went through, in Studio or in Stripe's dashboard, full or partial: the amount, and whether the role ends, stays, or runs until another date because something else gives it too. |
+| Reminder | Before a charge that may be forgotten, below. |
+| Failed charge | A subscription becomes `past_due`: what to do, and until when the role stays. Once for each charge, not for each time Stripe tries. |
+| Cancelled | A subscription won't renew: when it ends, and until when the role stays. |
+| Ended | A subscription ended, saying so when it was for want of payment. One that ends when its cancellation said it would sends no second mail. |
+
+- **When a reminder is sent.** `payments.renewal_reminder_days` (7 by
+  default, 0 for never) before a subscription's first charge, after a free
+  trial or a deferred start, and before each renewal of a period of half a
+  year or longer. A trial shorter than twice that is reminded of halfway
+  through, and one of two days or less isn't: the mail that began it has
+  just said it. Shorter periods, a month or a quarter, get no reminder,
+  only their receipts. Nothing is sent for a subscription that is
+  cancelled or past due. The `payments.remind` cron looks hourly, and
+  `payment_subscriptions.reminded_for` keeps the charge last told of.
+- **They can't be switched off.** All are `system` mail, without an
+  unsubscribe link, as sign-in mail is.
+- **Who gets them.** The account that bought, in its language, at its
+  verified address; never one that is suspended or deleted. A queued mail
+  holds ids only and is worded when it is sent, from the rows as they are
+  then, so one that no longer holds (a failed charge paid meanwhile, a
+  cancellation undone) isn't sent.
+- **What isn't in them.** Nothing about how the buyer paid. A payment that
+  didn't match its order (`paid_mismatch`) has no receipt: it was charged
+  something else than the order says. Stripe is told nothing more of the
+  buyer than before.
+- **In the app** the buyer is also notified of a failed charge
+  (`payments.charge_failed`) and a charge ahead
+  (`payments.renewal_ahead`). A member may switch those off; the mails go
+  out all the same. They are the site's own notices, with no `actor`.
+
+The button opens the order's page, `/payments/orders/{id}`; a
+subscription's mails open that of its checkout. Set Stripe to cancel a
+subscription when all tries of a charge have failed: the failed charge's
+mail says it ends then. Switch off Stripe's own receipts and reminders to
+its customers, or they get both.
+
+## A member's data
+
+An export of a member's data has `payments.json`: the account's orders with
+the role terms they gave, its subscriptions and its refunds. It leaves out
+Stripe's ids and who of the staff refunded, and why.
+
 ## Slices
 
 | Slice | What | State |
@@ -234,7 +290,7 @@ and reads one (`getPaymentOrder`).
 | PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2b | One paid role at a time: a new one queued after the current paid term, or `immediate` | Built against a fake of Stripe's API |
-| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | Refunds and the order lists built against the fake; the pages, receipts and renewal emails are not done |
+| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | Refunds, the order lists, receipts and the other mails built against the fake; the pages are not done |
 | PAY4 | Import: UNA's level prices, active subscriptions (kept renewing on the same Stripe account) and order history | |
 | PAY5 | Sellers among members: Stripe Connect accounts, commissions; then paid group roles, market items and donations (M17) | |
 

@@ -15,6 +15,7 @@ use una_kernel::AppState;
 use una_kernel::http::ClientIp;
 use utoipa::ToSchema;
 
+use crate::mails::{self, Mail};
 use crate::orders::{self, Order, OrderRow};
 use crate::stripe::{self, NewRefund};
 use crate::{Payments, Refunded, Sellers, subscriptions};
@@ -437,7 +438,10 @@ pub(crate) async fn apply(
         tracing::error!(order = %order.id, "a refund in another currency than its order's; not applied");
         return Ok(());
     }
-    record(state, tx, order, local, remote).await?;
+    let went_through = record(state, tx, order, local, remote).await?;
+    if let Some(refund) = went_through {
+        mails::queue(tx, state, order.account_id, Mail::Refunded { refund }).await?;
+    }
     let totals = sqlx::query!(
         "UPDATE payment_orders
          SET refunded_amount = (SELECT COALESCE(sum(amount), 0)::bigint FROM payment_refunds
@@ -473,15 +477,18 @@ pub(crate) async fn apply(
 /// have been read before something newer was saved (an answer slower than
 /// the refund's event, two events at once), so a refund the provider ended
 /// stays ended, and one that went through is never on its way again.
+/// Answers the refund when this is what says it went through.
 async fn record(
     state: &AppState,
     tx: &mut PgConnection,
     order: &OrderRow,
     local: Option<Id>,
     remote: &stripe::Refund,
-) -> Result<()> {
+) -> Result<Option<Id>> {
     let status = RefundStatus::of_remote(remote.status.as_deref());
     let amount = stripe::from_stripe_amount(remote.amount, &remote.currency);
+    // The order is locked, so nothing else records a refund of it now.
+    let before = succeeded(tx, order.id).await?;
     let known = match local {
         Some(id) => {
             sqlx::query!(
@@ -533,7 +540,18 @@ async fn record(
         .execute(&mut *tx)
         .await?;
     }
-    Ok(())
+    let after = succeeded(tx, order.id).await?;
+    Ok(after.into_iter().find(|refund| !before.contains(refund)))
+}
+
+/// The refunds of `order` that went through.
+async fn succeeded(conn: &mut PgConnection, order: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM payment_refunds WHERE order_id = $1 AND status = 'succeeded'"#,
+        order.get(),
+    )
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Takes back what `order`, now refunded in full, gave, and stops its

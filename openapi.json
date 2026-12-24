@@ -47600,6 +47600,12 @@
             "$ref": "#/components/schemas/InvitesJoinedNotification"
           },
           {
+            "$ref": "#/components/schemas/PaymentsChargeFailedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/PaymentsRenewalAheadNotification"
+          },
+          {
             "$ref": "#/components/schemas/SocialCommentNotification"
           },
           {
@@ -47626,6 +47632,8 @@
             "groups.invited": "#/components/schemas/GroupsInvitedNotification",
             "groups.join_requested": "#/components/schemas/GroupsJoinRequestedNotification",
             "invites.joined": "#/components/schemas/InvitesJoinedNotification",
+            "payments.charge_failed": "#/components/schemas/PaymentsChargeFailedNotification",
+            "payments.renewal_ahead": "#/components/schemas/PaymentsRenewalAheadNotification",
             "social.comment": "#/components/schemas/SocialCommentNotification",
             "social.mentioned": "#/components/schemas/SocialMentionedNotification",
             "social.reacted": "#/components/schemas/SocialReactedNotification",
@@ -60576,7 +60584,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60660,7 +60668,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60739,7 +60747,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60818,7 +60826,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60910,7 +60918,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60989,7 +60997,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61068,7 +61076,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61147,7 +61155,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61198,6 +61206,230 @@
         },
         "description": "Someone the recipient invited has joined."
       },
+      "ChargeFailedNotice": {
+        "type": "object",
+        "description": "`data` of a `payments.charge_failed` notification.",
+        "required": [
+          "subscription_id",
+          "title",
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "subscription_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it was sold as."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the charge was for, in the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          }
+        }
+      },
+      "PaymentsChargeFailedNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "payments.charge_failed"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ChargeFailedNotice"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A charge of the recipient's subscription failed; it will be tried again."
+      },
+      "RenewalAheadNotice": {
+        "type": "object",
+        "description": "`data` of a `payments.renewal_ahead` notification.",
+        "required": [
+          "subscription_id",
+          "title",
+          "amount",
+          "currency",
+          "charges_at",
+          "first"
+        ],
+        "properties": {
+          "subscription_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it was sold as."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What will be charged, in the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          },
+          "charges_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "first": {
+            "type": "boolean",
+            "description": "It is the first charge: a free trial, or the wait for other paid\ntime to end, is over then."
+          }
+        }
+      },
+      "PaymentsRenewalAheadNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "payments.renewal_ahead"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/RenewalAheadNotice"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The recipient's subscription will soon be charged."
+      },
       "CommentNote": {
         "type": "object",
         "description": "What a `social.comment` or `social.reply` notification carries.",
@@ -61239,7 +61471,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61318,7 +61550,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61411,7 +61643,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61490,7 +61722,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61583,7 +61815,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -63001,6 +63233,12 @@
     },
     "invites.joined": {
       "description": "Someone the recipient invited has joined."
+    },
+    "payments.charge_failed": {
+      "description": "A charge of the recipient's subscription failed; it will be tried again."
+    },
+    "payments.renewal_ahead": {
+      "description": "The recipient's subscription will soon be charged."
     }
   },
   "x-una-sync-types": {

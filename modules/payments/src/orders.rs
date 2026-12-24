@@ -10,6 +10,7 @@ use una_core::{Error, Id, Result};
 use una_kernel::AppState;
 use utoipa::ToSchema;
 
+use crate::mails::{self, Mail};
 use crate::stripe::{self, NewSession, Renewal, Session};
 use crate::subscriptions;
 use crate::{Buyer, Payments, Sale, Sellers};
@@ -141,6 +142,14 @@ pub(crate) struct OrderRow {
 impl OrderRow {
     pub(crate) fn term(&self) -> Result<Term> {
         Term::from_parts(self.period_unit.as_deref(), self.period_count)
+    }
+
+    /// A checkout whose first charge comes later, with a renewal: a free
+    /// trial's, or one waiting for the buyer's paid time to end.
+    pub(crate) fn charged_nothing(&self) -> bool {
+        self.recurring
+            && self.checkout_ref.is_some()
+            && (self.trial_days > 0 || self.starts_at.is_some())
     }
 
     pub(crate) fn view(&self) -> Result<Order> {
@@ -345,9 +354,7 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
     // A subscription's checkout with a trial, or whose first charge waits
     // for the buyer's paid time to end, charges nothing now.
     let amount_matches = session.amount_total == Some(amount)
-        || (order.recurring
-            && (order.trial_days > 0 || order.starts_at.is_some())
-            && session.amount_total == Some(0));
+        || (order.charged_nothing() && session.amount_total == Some(0));
     let mode = if order.recurring {
         "subscription"
     } else {
@@ -545,6 +552,7 @@ pub(crate) async fn paid(
     }
     .write_in(tx, state.ids())
     .await?;
+    mails::queue(tx, state, order.account_id, Mail::Paid { order: id }).await?;
     Ok(delivery)
 }
 

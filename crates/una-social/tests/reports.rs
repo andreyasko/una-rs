@@ -316,6 +316,114 @@ async fn comments_are_reported_and_shown_with_their_item(pool: PgPool) {
     assert_eq!(audited(&pool, "moderation.report_delete").await.len(), 1);
 }
 
+/// What a moderator deletes through a report leaves the counts as its own
+/// delete route does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reported_comment_that_is_deleted_leaves_the_counts(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana, Audience::Public).await;
+    let comments = format!("/api/v1/content/{post}/comments");
+    let mut written: Vec<String> = Vec::new();
+    for _ in 0..3 {
+        let body = json!({ "body": "Nice", "parent_id": written.first() });
+        let reply = app.post(&comments, &bob.auth, body).await;
+        reply.assert_status(StatusCode::CREATED);
+        written.push(reply.body["id"].as_str().unwrap().to_owned());
+    }
+    let (status, body) = report(&app, &ana, "content", &written[1], "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let id = open.assert_page_len(1)[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let resolve = format!("/api/v1/moderation/reports/{id}/resolve");
+    let counts = async || {
+        let stats = app
+            .get(&format!("/api/v1/content/{post}/social"), &ana.auth)
+            .await;
+        let listed = app.get(&comments, &ana.auth).await;
+        (
+            stats.assert_ok()["stats"]["comments"].clone(),
+            listed.assert_page_len(1)[0]["replies"].clone(),
+        )
+    };
+
+    let delete = json!({ "action": "delete" });
+    app.post(&resolve, &ana.auth, delete.clone())
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    assert_eq!(counts().await, (json!(3), json!(2)));
+    app.post(&resolve, &mod_.auth, delete)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(counts().await, (json!(2), json!(1)));
+}
+
+/// A comment whose author's words were erased is there for its replies
+/// only: when a report takes the last one, it goes too, out of the counts
+/// once.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_reply_deleted_through_a_report_takes_the_erased_comment_along(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana, Audience::Public).await;
+    let comments = format!("/api/v1/content/{post}/comments");
+    let write = async |who: &Member, parent: Option<&str>| {
+        let body = json!({ "body": "Nice", "parent_id": parent });
+        let reply = app.post(&comments, &who.auth, body).await;
+        reply.assert_status(StatusCode::CREATED);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let counted = async || {
+        let path = format!("/api/v1/content/{post}/social");
+        app.get(&path, &ana.auth).await.assert_ok()["stats"]["comments"].clone()
+    };
+    let answered = write(&bob, None).await;
+    let last = write(&cyd, Some(&answered)).await;
+    write(&bob, None).await;
+    app.kernel.run_pending().await.unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")
+        .bind(json!({ "profile_id": bob.profile_id, "content": true }))
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left = app.get(&comments, &ana.auth).await;
+    let left = left.assert_page_len(1);
+    assert_eq!(
+        (&left[0]["id"], &left[0]["deleted"]),
+        (&json!(answered), &json!(true))
+    );
+    assert_eq!(counted().await, 2);
+
+    let (status, body) = report(&app, &ana, "content", &last, "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let id = open.assert_page_len(1)[0]["id"].as_str().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/reports/{id}/resolve"),
+        &mod_.auth,
+        json!({ "action": "delete" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    app.get(&comments, &ana.auth).await.assert_page_len(0);
+    assert_eq!(counted().await, 0);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn reports_go_with_their_subject(pool: PgPool) {
     let app = app(&pool).await;

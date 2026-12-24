@@ -14,6 +14,7 @@ import { createSignal, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get } from '../app/api';
 import { patient } from '../app/chunks';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -83,12 +84,7 @@ export function ContentRowsMenu<T extends ContentRow>(props: ContentRowsMenuProp
         return at?.querySelector<HTMLElement>(props.linkSelector) ?? null;
     };
     const act = async (value: string, p: ContentRowPayload) => {
-        if (value === 'copy') {
-            return navigator.clipboard?.writeText(`${window.location.origin}${p.href}`).then(
-                () => notify({ title: t('web.groups.copied'), kind: 'success' }),
-                () => {},
-            );
-        }
+        if (value === 'copy') return copyLink(`${window.location.origin}${p.href}`, t('web.groups.copied'));
         const why = needsNetwork();
         if (why) return notify({ title: why });
         if (value === 'social.edit') return navigate(`${p.href}/edit`);

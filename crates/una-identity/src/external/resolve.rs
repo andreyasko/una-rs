@@ -220,19 +220,6 @@ pub(crate) async fn has_link(
     .await?)
 }
 
-/// Whether two-factor is on for `account`.
-pub(crate) async fn two_factor(
-    conn: &mut sqlx::PgConnection,
-    account: Id,
-) -> una_core::Result<bool> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-        account.get(),
-    )
-    .fetch_one(&mut *conn)
-    .await?)
-}
-
 /// Keeps a sign-up waiting for its form: the identity sealed on the flow,
 /// found by the token's hash for [`super::flow::SIGNUP_TTL`].
 pub(crate) async fn hold_signup(

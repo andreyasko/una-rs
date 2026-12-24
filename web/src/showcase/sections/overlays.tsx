@@ -238,7 +238,7 @@ function OverlaysDemo(): JSX.Element {
                             defaultValue={['csp']}
                             items={[
                                 { value: 'csp', title: 'How does CSP work with UI SDK?', content: 'An empty <meta property="csp-nonce"> in index.html switches UI SDK to adoptedStyleSheets, compatible with style-src \'self\'.' },
-                                { value: 'budget', title: 'Why keep UI SDK lazy?', content: 'The first-load takeover budget is 50 KB compressed; keeping wrappers behind lazy routes or intent keeps first paint fast.' },
+                                { value: 'budget', title: 'Why keep UI SDK lazy?', content: 'The first load and the takeover of a rendered page have budgets, which `npm run budget` checks; keeping wrappers behind lazy routes or intent keeps first paint fast.' },
                                 { value: 'mcp', title: 'Can agents inspect closed sections?', content: 'Yes — UI SDK\'s agent bridge exposes accordion sections and can expand them when acting on a nested control.' },
                             ]}
                         />

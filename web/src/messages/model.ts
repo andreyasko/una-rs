@@ -269,7 +269,7 @@ export function layout(shown: Message[], dayOf: (iso: string) => string): { firs
 
 // ---------- What a write sends ----------
 
-/** `sendMessage`'s body: the text (the editor's rich text), the uploads in order, what it replies to. */
+/** A message's body, as `queueMessage` sends it: the text (the editor's rich text), the uploads in order, what it replies to. */
 export function messageBody(text: string, media: string[], replyTo: string | null): { text?: string; media_ids?: string[]; reply_to_id?: string } {
     const body: { text?: string; media_ids?: string[]; reply_to_id?: string } = {};
     if (text.trim()) body.text = text;

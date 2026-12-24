@@ -62,7 +62,7 @@ pub use row_actions::{Connected, ProfileRow, RowAction, RowActions, profile_rows
 pub use service::{
     AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
     find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
-    mark_email_verified, owned_profile_ids, validate_email, validate_locale,
+    mark_email_verified, owned_profile_ids, two_factor, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,

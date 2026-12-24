@@ -82,7 +82,7 @@
 .item-media .pictures li { min-inline-size: 0; }
 .item-media .pictures img { display: block; inline-size: 100%; block-size: 100%; max-block-size: 520px; object-fit: cover; border-radius: inherit; background: var(--surface-2); }
 .item-media .pictures[data-count='1'] img { block-size: auto; object-fit: contain; }
-.video-well { position: relative; aspect-ratio: 16 / 9; background: var(--media-bg); }
+.video-well { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); }
 .video-well .u-duration-badge { inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }
 .item-media video { inline-size: 100%; block-size: 100%; display: block; object-fit: contain; border-radius: inherit; }
 .item-media audio { inline-size: 100%; border-radius: var(--radius-row); }

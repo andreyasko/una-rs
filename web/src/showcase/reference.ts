@@ -234,6 +234,3 @@ export const SEGMENTS: Segment[] = [
         ],
     },
 ];
-
-/** The segments a section shows. */
-export const segmentsOf = (section: Exclude<SectionId, 'all'>) => SEGMENTS.filter((s) => s.section === section);

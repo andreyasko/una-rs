@@ -930,6 +930,9 @@ pub(crate) async fn delete_account(
     .await?;
     let mut tx = state.db().rw().begin().await?;
     leave_staff(&mut tx, &state, account.id).await?;
+    // Before the account's row: a reset or a confirmation locks its token
+    // first and the account after.
+    service::retire_all_tokens(&mut tx, account.id).await?;
     // Marking it deleted also drops its links to sign-in providers and the
     // answers kept under its writes' `Idempotency-Key`s (triggers, so every
     // path that deletes an account does).
@@ -977,12 +980,7 @@ pub(crate) async fn delete_account(
         )
         .await?;
     }
-    sqlx::query!(
-        "DELETE FROM totp_credentials WHERE account_id = $1",
-        account.id.get()
-    )
-    .execute(&mut *tx)
-    .await?;
+    service::forget_second_factor(&mut tx, account.id).await?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
     tx.commit().await?;
     crate::forget_sessions(&state, account.id);
@@ -1009,12 +1007,7 @@ async fn confirm_deletion(
     // does (an older client's form sends it); sent without one, the answer
     // asks for a confirmation, which `confirmIdentity` gives with the code.
     if !recently_confirmed(state, viewer.session_id).await? {
-        let two_factor = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-            account.id.get(),
-        )
-        .fetch_one(state.db().rw())
-        .await?;
+        let two_factor = service::two_factor(state.db().rw(), account.id).await?;
         let password = password.filter(|p| !p.is_empty());
         match password {
             Some(password) if !two_factor && account.password_hash.is_some() => {
@@ -1089,7 +1082,7 @@ async fn confirm_password(
     .await?;
     let dummy = state.ext::<Identity>().dummy_hash.clone();
     let password = password.unwrap_or_default().to_owned();
-    match crypto::verify_password(password, stored, dummy).await {
+    match crypto::verify_password(password, stored, dummy).await? {
         PasswordCheck::Invalid => Err(Error::unauthenticated_because("invalid_credentials").into()),
         _ => Ok(()),
     }
@@ -1648,13 +1641,7 @@ pub(crate) async fn confirm(
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;
-    let two_factor = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-        account.id.get(),
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if two_factor {
+    if service::two_factor(&mut *tx, account.id).await? {
         let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Err(Error::invalid(
                 "code",

@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use tokio::sync::Semaphore;
 use una_acl::Acl;
 use una_content::ViewerCtx;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -32,6 +33,14 @@ const MAX_URL: usize = 2_048;
 const MAX_PAGE_BYTES: usize = 512 * 1024;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const IMAGE_EDGE: u32 = 800;
+/// What decoding a picture may take: enough for a large photo (24
+/// megapixels are 72 MB), and far less than an upload's, since the page is
+/// anyone's.
+const MAX_DECODE_BYTES: u64 = 128 * 1024 * 1024;
+/// Pictures decoded at once in a process, however many previews its jobs
+/// and requests are fetching.
+const DECODES_AT_ONCE: u32 = 2;
+static DECODES: Semaphore = Semaphore::const_new(DECODES_AT_ONCE as usize);
 const IMAGE_CACHE_SECS: u32 = 86_400;
 /// Ready previews older than this are fetched again when linked anew.
 const REFRESH_DAYS: i64 = 30;
@@ -505,13 +514,22 @@ async fn store_image(
     url: &Url,
 ) -> anyhow::Result<(String, String, u32, u32)> {
     let fetched = guard.get(url, "image/*", MAX_IMAGE_BYTES, false).await?;
-    let (bytes, mime, width, height) =
-        tokio::task::spawn_blocking(move || una_media::thumbnail(&fetched.body, IMAGE_EDGE))
-            .await??;
+    let (bytes, mime, width, height) = shrink(fetched.body).await?;
     let extension = if mime == "image/png" { "png" } else { "jpg" };
     let key = format!("l/{id}.{extension}");
     una_media::put_object(state, &key, bytes).await?;
     Ok((key, mime.to_owned(), width, height))
+}
+
+/// The picture as a preview keeps it, decoded when it's this one's turn.
+async fn shrink(picture: Vec<u8>) -> anyhow::Result<(Vec<u8>, &'static str, u32, u32)> {
+    let turn = DECODES.acquire().await?;
+    tokio::task::spawn_blocking(move || {
+        // Held until the decoding ends, also when the request is gone.
+        let _turn = turn;
+        una_media::thumbnail(&picture, IMAGE_EDGE, MAX_DECODE_BYTES)
+    })
+    .await?
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -844,7 +862,24 @@ impl Job for PruneLinkPreviews {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
+
+    #[tokio::test]
+    async fn a_picture_waits_for_its_turn_to_be_decoded() {
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(10, 10)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let others = DECODES.acquire_many(DECODES_AT_ONCE).await.unwrap();
+        let mut waiting = std::pin::pin!(shrink(png));
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut waiting).await;
+        assert!(early.is_err(), "as many as may are being decoded");
+        drop(others);
+        let (_, _, width, height) = waiting.await.unwrap();
+        assert_eq!((width, height), (10, 10));
+    }
 
     #[test]
     fn urls_come_out_of_prose() {

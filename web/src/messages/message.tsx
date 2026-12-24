@@ -18,6 +18,7 @@
  */
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { copyLink, copyText } from '../app/copy';
 import { t } from '../app/i18n';
 import { fileSize, mediaUrl } from '../member/model';
 import { Menu, type MenuEntry } from '../ui/menu';
@@ -120,8 +121,8 @@ export function MessageView(props: {
         else if (value === 'reply') props.actions.reply(x);
         else if (value === 'edit') props.actions.edit(x);
         else if (value === 'save' || value === 'unsave') props.actions.save(x, value === 'save');
-        else if (value === 'copy') await navigator.clipboard?.writeText(x.text).catch(() => {});
-        else if (value === 'link') await navigator.clipboard?.writeText(location.origin + conversationPath(x.conversation_id, x.id)).catch(() => {});
+        else if (value === 'copy') await copyText(x.text, t('web.groups.copied'), t('web.problem.unknown', { code: 'clipboard' }));
+        else if (value === 'link') await copyLink(location.origin + conversationPath(x.conversation_id, x.id));
         // Once the menu has closed and given focus back to its button, which the question then returns to.
         else if (value === 'delete') setTimeout(() => props.actions.remove(x, trigger()), 0);
         else if (value === 'report') setTimeout(() => props.actions.report(x, trigger()), 0);

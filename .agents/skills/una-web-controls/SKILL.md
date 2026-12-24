@@ -19,8 +19,8 @@ description: Only for a checkout with una-rs's web app in web/ (a generated site
 Each kind of screen takes `@ui-sdk/solid` in its own way (`docs/web-ui-sdk.md`):
 
 1. **Guest SSR and read-only feeds** stay 100% plain semantic HTML and `controls.css`.
-2. **Interactive lazy routes** (Settings, Compose, Group/Profile editors, Studio) mount `@ui-sdk/solid` wrappers directly, so controls are live at once for users and for `agent.snapshot()` / `agent.query()` / `agent.act()`, with `data-agent-confirm` on sensitive writes, redacted secret/OTP fields and no mid-typing DOM swaps.
-3. **Frame and feed popups** (account menu, the footer's display tools, card action menus) load lazy-on-intent for normal browsing, plus an idle / WebMCP preload (`requestIdleCallback` after `boot()`, or immediately when `navigator.modelContext` / `document.modelContext` is present), so agents see the full control tree without delaying first paint.
+2. **Interactive lazy routes** (Settings, Compose, Group/Profile editors, Studio) mount `@ui-sdk/solid` wrappers directly, so controls are live at once and no field is swapped while someone types. Mark sensitive writes with `data-agent-confirm`, and keep secret and OTP fields redacted. Studio registers an agent (`web/src/studio/studio.tsx`), so its controls answer `agent.snapshot()`, `agent.query()` and `agent.act()` where the browser has WebMCP; the other routes don't register one yet.
+3. **Frame and feed popups** (account menu, the footer's display tools, card action menus) load on intent (hover, focus or a press; `OnIntent` in `web/src/frame/intent.tsx`); the menus of list rows and saved views load once the page is idle. Loading them at once when the browser has WebMCP is planned and not built.
 
 ## 3. Solid 2 Dev-Mode & Dialog Rules
 

@@ -9,8 +9,7 @@
 //    attribute. una-rs's `style-src 'self'` blocks both, and una-web.json
 //    carries script hashes only, so there is no way to allow one.
 // 3. A Studio module (anything under src/studio/) is in the first load:
-//    Studio is a lazy chunk the member entry never imports statically
-//    (review.md, stage 2, "One app, one session").
+//    Studio is a lazy chunk the member entry never imports statically.
 // 4. A Studio module is reachable from the entry, through static or lazy
 //    imports, other than through the Studio gate's lazy import of
 //    src/studio/studio.tsx or the command palette's

@@ -12,17 +12,15 @@ extends: ["spectral:oas"]
 functions: [nullLast]
 
 rules:
-  # Recommended rules turned off because they fail today and the fix belongs
-  # to another step. The number is the count of violations on the document.
-  # docs/api-clients.md has the same list.
+  # Recommended rules turned off, each with its reason. docs/api-clients.md
+  # has the same list.
   #
-  # 272: operations without a description (0.5e, with the changelog).
+  # 417 of the 444 operations have no description.
   operation-description: off
-  # 1: `info.contact` is absent on purpose while the project is private.
+  # The document names no contact address (`info.contact`).
   info-contact: off
-  # Not in the recommended set, so already off; counted for whoever takes
-  # them on: oas3-parameter-description 254, license-url 1,
-  # openapi-tags-alphabetical 1.
+  # Not in the recommended set, so already off: oas3-parameter-description,
+  # license-url and openapi-tags-alphabetical, which fail today.
 
   # Project rules. Every one holds today.
   una-operation-id:
@@ -88,8 +86,8 @@ rules:
           items: { type: object, properties: { url: { const: /api/v1 } }, required: [url] }
 
 overrides:
-  # 1: `GET /realtime` upgrades to a WebSocket (101), so it has no 2xx or
-  # 3xx answer. Its frames get a schema in 0.5e.
+  # `GET /realtime` upgrades to a WebSocket (101), so it has no 2xx or 3xx
+  # answer. Its frames are described in docs/realtime.asyncapi.yaml.
   - files: ["../openapi.json#/paths/~1realtime/get/responses"]
     rules:
       operation-success-response: off

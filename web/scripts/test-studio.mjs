@@ -20,6 +20,9 @@
 //   alone; its buttons are the document's `ReportResolution`, only Delete
 //   asks first, and every action, type, kind and reason is worded in English
 //   and Russian.
+// - src/studio/bulk.ts sends a write for each row picked a few at a time and
+//   lets them all finish, so one failure neither hides the others' outcome nor
+//   leaves writes on their way; Cancel in the confirm dialog sends no more.
 //
 //   node scripts/test-studio.mjs
 
@@ -43,11 +46,41 @@ const { parseNumber, parseOptional } = await import('../src/studio/numbers.ts');
 const { canOpenStudio } = await import('../src/app/studio-access.ts');
 const { findPlural, missingForms, pluralTemplate } = await import('../src/studio/plurals.ts');
 const { keysAsSent } = await import('../src/studio/block-keys.ts');
+const { sendEach } = await import('../src/studio/bulk.ts');
 
 let failed = 0;
 function expect(name, ok, observed) {
     if (!ok) failed += 1;
     console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `: ${JSON.stringify(observed)}`}`);
+}
+
+// ---------- A write for each row picked ----------
+{
+    const ids = Array.from({ length: 10 }, (_, i) => `${i}`);
+    const run = async (answer) => {
+        const seen = { sent: [], finished: 0, most: 0 };
+        let out = 0;
+        const failure = await sendEach(ids, async (id) => {
+            seen.sent.push(id);
+            seen.most = Math.max(seen.most, ++out);
+            await new Promise((r) => setTimeout(r, id === '1' ? 1 : 5));
+            out--;
+            seen.finished++;
+            answer(id);
+        });
+        return { ...seen, left: out, failure };
+    };
+    const fine = await run(() => {});
+    expect('every row picked is written once, a few at a time', fine.sent.join() === ids.join() && fine.most > 1 && fine.most <= 4 && fine.failure === null, fine);
+    const some = await run((id) => {
+        if (id === '1' || id === '6') throw new Error(id);
+    });
+    expect('one that fails leaves none of the others unsent or on its way, and the first failure is told', some.finished === ids.length && some.left === 0 && some.failure?.error.message === '1', some);
+    const closed = await run(() => {
+        throw Object.assign(new Error('confirmation_required'), { dismissed: true });
+    });
+    expect('a confirmation closed sends no more', closed.sent.length <= 4 && closed.left === 0 && closed.failure?.error.dismissed === true, closed);
+    expect('nothing picked sends nothing', (await sendEach([], () => Promise.reject(new Error('sent')))) === null);
 }
 
 expect('1,5 is one and a half', parseNumber('1,5').value === 1.5, parseNumber('1,5'));
@@ -152,7 +185,7 @@ expect('what was sent is left as it was', input.length === 1 && input[0].key ===
     const { readFileSync } = await import('node:fs');
     const { AREAS, CATEGORIES } = await import('../src/studio/areas.ts');
     const { holds } = await import('../src/app/studio-access.ts');
-    const { TYPES, asksFirst, destructive } = await import('../src/studio/reports.ts');
+    const { TYPES, asksFirst, destructive, onePerSubject } = await import('../src/studio/reports.ts');
     const doc = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8'));
     const catalogs = ['en', 'ru'].map((l) => [l, JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'))]);
     const apps = AREAS.filter((a) => a.slug !== 'home');
@@ -167,6 +200,10 @@ expect('what was sent is left as it was', input.length === 1 && input[0].key ===
     expect('Moderation stays shut to a Studio role without it', !!moderation && !holds(member(['studio.content', 'studio.users']), moderation.holds ?? []) && moderation.opens.length === 0, moderation);
     const actions = doc.components.schemas.ReportResolution.enum;
     expect('the actions are the document’s', actions.join() === 'dismiss,reject,delete', actions);
+    const report = (id, subject_type, target_id) => ({ id, subject_type, target_id });
+    const open = [report('1', 'content', '7'), report('2', 'content', '7'), report('3', 'profile', '7'), report('4', 'content', '8'), report('5', 'content', '7')];
+    const dismissed = onePerSubject(open, new Set(['2', '3', '5']));
+    expect('of the reports picked, one for each subject is dismissed: una-rs closes the others with it', dismissed.join() === '2,3', dismissed);
     expect('only delete asks first, and only dismiss is plain', actions.filter(asksFirst).join() === 'delete' && actions.filter((a) => !destructive(a)).join() === 'dismiss', actions);
     for (const [locale, words] of catalogs) {
         const missing = [

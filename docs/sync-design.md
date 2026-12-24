@@ -1,32 +1,25 @@
 # Prebuilt feeds, local-first clients and live data
 
-A design for three connected changes: feeds served from prebuilt entries
-rather than assembled from every module on each read; NEO and Studio
-keeping a local database that answers at once and works offline; and data
-that arrives by itself, with no reload buttons. They share one piece: a
+The design of three connected things: feeds served from prebuilt entries
+rather than assembled from every module on each read; clients that keep a
+local database, which answers at once and works offline; and data that
+arrives by itself, with no reload buttons. They share one piece: a
 per-viewer stream of versioned changes. Prebuilt entries are what the
 stream carries, the client's database is where it lands, and realtime is
 that stream kept open.
 
-## Where things are
+A feed page is one query for its rows and one for what is live, with the
+rest from prebuilt documents kept in memory (section 1). `POST /sync` and
+the WebSocket's `hello` answer what changed for a viewer since their cursor
+(section 2). NEO and the web app keep what the viewer has seen on the device
+and send its changes through a queue (section 3). An open socket carries the
+same changes as they happen, over Valkey between servers where it is
+configured (section 4).
 
-- **Feeds.** UNA builds every feed at read time from up to nine UNION'd
-  queries plus per-item calls into each module. una-rs already fans out on
-  write: a new activity goes into each follower's `feed_inbox` row
-  (pull for large accounts), so finding a page's ids is one indexed query.
-  But turning ids into cards is still assembly at read time: the activity
-  rows, each kind's card, authors, media, links, polls, the viewer's
-  reactions, saves and reposts, group moderation. That was 16 queries a
-  page; the item cache (`[cache] items_seconds`) took it to 12.
-- **Realtime.** One WebSocket per app, per profile only (unlike UNA's
-  public Pusher channels). It carries hints ("a new notification",
-  "something new in home"), sent over Postgres `NOTIFY`. Nothing is
-  numbered, so a client that was disconnected can't tell what it missed;
-  it refetches whole lists.
-- **Clients.** NEO fetches with React Query, keeps shared per-item state
-  for reactions and saves, and patches cached lists after its own changes.
-  Nothing survives a restart, nothing works offline, and Studio's
-  dashboard has a reload button.
+Code comments and other documents name the slices this was built in: slice 1
+is the prebuilt documents, slice 2 the stream on the server, slice 3 live
+NEO and Studio, slice 4 NEO's local store and slice 5 scale (Valkey, rounds
+under load, the load test).
 
 ## 1. Prebuilt feed entries
 
@@ -250,7 +243,8 @@ Studio's topics.
 NEO keeps what the viewer has seen on the device and sends its changes
 through a queue that survives a lost connection (slice 4). The network
 brings the local copy up to date; the change stream (section 4) keeps it
-current.
+current. This section describes NEO's store. The web app's is the Rust sync
+core with SQLite on OPFS, in a worker: [web-offline.md](web-offline.md).
 
 - **Storage** (`neo/packages/app/lib/una-rs/store`). SQLite through
   `expo-sqlite` on native, in the app's sandbox; IndexedDB on web
@@ -267,7 +261,13 @@ current.
   ahead of the stored lists: after a restart `hello` sends the stored
   cursor with the restored holds and gets whatever happened since. A
   tombstone deletes the stored activity.
-- **Reading.** Pages come from una-rs as before, each with its lists'
+- **Following the stream.** NEO says `hello` with the activities in its
+  cached lists and its home head, holds lists as they load and releases them
+  as they go. Changed activities replace their cached copies everywhere, gone
+  ones are dropped, new home entries go on top, notifications and the unread
+  count follow, and coming back to the app asks for a round. For You
+  refetches on `feed.new`.
+- **Reading.** Pages come from una-rs, each with its lists'
   first page. When una-rs can't be reached, the app shows the page as it
   was last resolved, with its lists as the device keeps them (the stream
   kept those current), the viewer, menus and catalog as last seen. On
@@ -344,7 +344,9 @@ server side.
   call) writes to the unlogged `realtime_outbox` table instead. Every server
   drains it in batches (`FOR UPDATE SKIP LOCKED`, so a row goes out once),
   merges the batch's item ids, publishes over Valkey and deletes the batch
-  only once Valkey took it; every server subscribes. Channels are named
+  only once Valkey took it; every server subscribes. While a server's own
+  connections to Valkey are down it leaves the table alone, and drains it
+  when both are back. Channels are named
   after the database, so sites can share a Valkey. Servers keep listening
   on Postgres too: connections without the setting (psql, scripts,
   PgBouncer in transaction mode, which can't carry it) still `NOTIFY`, and
@@ -378,36 +380,6 @@ server side.
   votes in one query; each viewer's copy is then put together in memory.
   Rounds with lists (hints, `hello`, `sync`) still run one connection at a
   time.
-
-## Order of work
-
-Each slice ships on its own and is measured.
-
-1. **Prebuilt documents** (done). `content_docs` with versions bumped
-   in the change's transaction, built from card sources, a warming job;
-   the viewer's state in one query; the viewer's context in memory. Feeds
-   in two or three queries, benchmarked against the item cache.
-2. **The stream, server side** (done). Activity versions, `POST /sync`
-   with tombstones, notifications by snapshot cursor, new home entries,
-   `Idempotency-Key` on every signed-in write, and the socket protocol
-   (`hello`, catch-up, pushes) next to today's hints.
-3. **Live NEO and Studio** (done). NEO says `hello` with the activities in
-   its cached lists and its home head, holds lists as they load and
-   releases them as they go, and applies what comes back: changed
-   activities replace their cached copies everywhere, gone ones are
-   dropped, new home entries go on top, notifications and the unread count
-   follow, and coming back to the app asks for a round. For You still
-   refetches on `feed.new`. Studio's dashboard and queues follow topics.
-4. **Local store** (done). The device's store (SQLite on native,
-   IndexedDB on web) keeps pages, lists, activities, the cursor, the
-   viewer, menus and catalogs; pages fall back to it when una-rs can't be
-   reached; reactions, saves, reposts, comments and posts go through the
-   pending queue with idempotency keys; wiped on sign-out and when the
-   viewer changes.
-5. **Scale** (done). The Valkey transport, rounds that gather changes and
-   wait their turn, smaller socket buffers, and `load/fanout`, a load test
-   with thousands of sockets, run on macOS and on Linux
-   (`load/results.md`).
 
 ## Open questions
 

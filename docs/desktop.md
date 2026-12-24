@@ -1,15 +1,18 @@
-# The desktop app (stage 5.5, first slice)
+# The desktop app
 
-2 December 2026. A Tauri 2 app, in `desktop/`, that shows a una-rs server's
-own web app (the Solid bundle of `web/`) with the sync core running natively:
-una-sync-core over una-sync-sqlite on a real file in the app's data
-directory, in place of the wasm core on OPFS. Everything stages 5.1 to 5.4
-do works in it the same way, because it is the same code: the stream through
-one worker, the store's lists, documents and views, the outbox (with "may not
-have been sent" and void), opening offline, and wiping on sign-out and on an
-account switch. The app adds a tray with the unread count, the dock's badge,
-system notifications and `una-rs:` links. Swift and Kotlin are later slices
-("For Swift and Kotlin", below).
+A Tauri 2 app, in `desktop/`, that shows a una-rs server's own web app (the
+Solid bundle of `web/`) with the sync core running natively: una-sync-core
+over una-sync-sqlite on a real file in the app's data directory, in place of
+the wasm core on OPFS. Everything the web app does offline
+([web-offline.md](web-offline.md)) works in it the same way, because it is
+the same code: the stream through one worker, the store's lists, documents
+and views, the outbox (with "may not have been sent" and void), opening
+offline, and wiping on sign-out and on an account switch. The app adds a
+tray with the unread count, the dock's badge, system notifications and
+`una-rs:` links. The iOS and Android apps are apps of their own
+([ios/README.md](../ios/README.md),
+[android/README.md](../android/README.md)); what they share with this one is
+under ["For Swift and Kotlin"](#for-swift-and-kotlin).
 
 ## Trying it
 
@@ -18,7 +21,7 @@ Docker's Postgres as for the rest of una-rs. On macOS 14 or later (the web
 view's data store per run needs 14; the app itself builds wherever Tauri 2
 does, but only macOS has been run).
 
-1. Build the web app and the sync core on this branch, as for the browser:
+1. Build the web app and the sync core, as for the browser:
 
    ```bash
    export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH
@@ -26,9 +29,9 @@ does, but only macOS has been run).
    ```
 
 2. A server that serves that build. The desktop app is the server's pages,
-   so the server must serve a `web/dist` built from this branch: an older
-   build works in the app too (checked with main's), but its worker runs
-   the wasm core on OPFS in WebKit, not the native one. Either:
+   so the server must serve the `web/dist` you built: a build from before
+   the native store works in the app too, but its worker runs the wasm core
+   on OPFS in WebKit, not the native one. Either:
 
    - your own una-rs (the one on `http://localhost:8093`), started again
      with `UNA_WEB__DIR=<this checkout>/web/dist` in its environment, which
@@ -78,11 +81,11 @@ does, but only macOS has been run).
    link); open any "…" menu on a card (the system's menu); try the Go menu
    and ⌘1 to ⌘3. In a browser, the pane is there too in a window 1360 px
    wide or more (`http://localhost:8093/` on your own una-rs, after
-   building `web/` from this branch).
+   building `web/`).
 
 A bundled `una-rs.app` (unsigned) is `cargo tauri build` with Tauri's CLI 2
-installed (`cargo install tauri-cli --version '^2' --locked`); no bundle was
-built for this slice.
+installed (`cargo install tauri-cli --version '^2' --locked`). CI builds the
+release binary, not a bundle.
 
 ## Where it lives
 
@@ -94,11 +97,14 @@ built for this slice.
 - `desktop/drive.mjs` and `desktop/serve-e2e.sh`: the automated run;
 - `desktop/icons.py`: placeholder icons (a blue square with a ring).
 
-So `cargo test --workspace`, clippy, `cargo deny` and CI never build Tauri
-or need the system's web view libraries (WebKitGTK on Linux), and CI's time
-is unchanged. The part that is shared, the store's calls by name over SQLite
-files, is a workspace crate, `crates/una-sync-host`, which they do cover.
-Nothing in CI builds or tests `desktop/` yet ("What is left").
+So the server's `cargo test --workspace`, clippy and `cargo deny` never
+build Tauri or need the system's web view libraries (WebKitGTK on Linux).
+The part that is shared, the store's calls by name over SQLite files, is a
+workspace crate, `crates/una-sync-host`, which they do cover. The app has a
+workflow of its own, `.github/workflows/desktop.yml`, on macOS: formatting,
+clippy, the unit and IPC tests, `cargo deny` and a release build, when
+`desktop/` or the sync core's crates change. The driven run isn't in CI
+("What is left").
 
 ## Reaching a server (decided here, to confirm)
 
@@ -112,8 +118,7 @@ Nothing in CI builds or tests `desktop/` yet ("What is left").
   (`crates/una-identity/src/viewer.rs`), and the web app speaks the web
   session (`api.ts`'s CSRF header from `una_csrf`). A bearer token in the
   keychain would need the app to serve the bundle and send every request
-  itself with the token; `api.ts` is in the first load, whose budget has
-  four bytes left. Not in this slice.
+  itself with the token, and `api.ts` is in the first load. It isn't built.
 - **Offline at launch works as in a browser.** The spike (`target/spike`,
   not kept) found Tauri's web view on macOS 27 runs the server's service
   worker, OPFS, Web Locks, `BroadcastChannel`, module workers and view
@@ -139,8 +144,8 @@ The alternative, the app serving the bundle and Rust forwarding `/api` with
 a keychain token, is what UNA's own desktop app does (its
 `src-tauri/src/api.rs`). It gives a session the web view
 never sees, at the cost of a second way for the web app to reach its
-server, the shell's first answers, and the socket from Rust. It is the
-question below.
+server, the shell's first answers, and the socket from Rust. Whether to
+take it is open ("What is left").
 
 ## What runs natively
 
@@ -192,7 +197,7 @@ once, or the app's native core, whose calls answer later:
   sweep at a worker's start lists and removes every other account's, and
   the offline page's check asks `sync_has`. OPFS is swept too, for a store
   a fallback worker left.
-- **A server's build from before this stage** knows nothing of the app: its
+- **A web build from before the native store** knows nothing of the app: its
   worker runs the wasm core on OPFS in WebKit, as in Safari. **A page of
   another origin** in the window (none should be: the window opens the
   server) would start its worker native, be refused, and keep a socket per
@@ -221,11 +226,11 @@ once, or the app's native core, whose calls answer later:
   the window is as in a browser (a provider's sign-in page works), and only
   the server's origin can call the app.
 
-Not in this slice: the updater and signing (both need keys and a release
+Not built: the updater and signing (both need keys and a release
 channel), the keychain (see above), starting at login, the window's
 remembered size, and notifications that open what they're about (Tauri's
-desktop notifications report no click on macOS). More windows came in 5.6,
-below.
+desktop notifications report no click on macOS). Windows for single items
+are below.
 
 ## The desktop layout (stage 5.6)
 
@@ -310,7 +315,7 @@ of the route, and a capability of their own for secondary windows. Its
 windows hold a session in Rust; here a window is a page of the same web
 view store, so it shares the session and the store with no new code.
 
-### The menu bar and the keys
+### The menu bar and keys
 
 One command table, `web/src/desktop/commands.json`, is read by Rust at
 build time (`include_str!`, `desktop/src-tauri/src/menu.rs`) and by the
@@ -405,7 +410,7 @@ browser too.
 | The commands through Tauri's IPC | `desktop/src-tauri` tests (19, `cargo test` there; mock runtime, the app's real access control) | the server's pages open, call, list and remove a store; other origins, the same host on another scheme or port, and the app's own page can't, though that page may ask which server it is; the server's pages can't call the app's other commands; server addresses, links, words, the badges' rises; 5.6: the main window opens an item's window (a path checked, the same path reusing its window), an item window reads and replies and is refused removing a store, opening a window and the server's commands, another origin is refused windows and menus; the command table (unique ids, valid menus and accelerators, the page's script), a pop-up menu's entries, ids and point, item paths and labels |
 | The seam in TypeScript | `web/scripts/test-desktop.mjs` (10, in `npm test`) | the page relays calls one at a time in order whatever order the app answers in, and closes a store a worker left; the outbox's sender sends each write once and in order over a store that answers at once and one that answers late, with kicks racing; offline, nothing is tried and the tabs hear the outbox first; wiping and the offline check go through the app; 5.6: which addresses the pane shows and how its address is written, which open in a window of their own, keys read against the table (⌘ against Ctrl, a Russian layout), the table's shape |
 | The app itself | `desktop/drive.mjs` (31 checks, run by hand; 4 with `WEB_DIR` and `EXPECT=wasm`) | below |
-| The browser | the whole browser check, `web/scripts/e2e-server.sh` | the web app in Chrome is as it was (see "The browser check's runs") |
+| The browser | the whole browser check, `web/scripts/e2e-server.sh` | the web app, which this app shows, works in Chrome, the pane's transitions included |
 
 **The automated run** drives the real app (a debug build) against a una
 serve of its own, through a debug-only hook (`src/drive.rs`: with
@@ -453,9 +458,9 @@ reading them). In the app's own web view:
   menu bar command (Go → Notifications) reaches the page and the page runs
   it; ⌘Enter on a focused row opens its window again, and another account
   signing in closes it;
-- against main's build of the web app (`WEB_DIR`, `EXPECT=wasm`): the
-  worker runs the wasm core on OPFS in WebKit, as the app does against a
-  server that hasn't this stage.
+- against a web app's build from before the native store (`WEB_DIR`,
+  `EXPECT=wasm`): the worker runs the wasm core on OPFS in WebKit, as the
+  app does against an older server.
 
 ```bash
 cargo build -p una && (cd web && npm run build) && scripts/build-sync-core.sh
@@ -467,19 +472,8 @@ The web app has to be built before the sync core: `npm run build` empties
 `web/dist`, and the worker the core's script puts there goes with it (a run
 built the other way round has no worker, and its first sync check fails).
 
-Results: all 18 checks before the hidden window's passed in one run; that
-check passed in two later runs, one of which then failed the inbox's text
-(the row shows the conversation's newest message, the hidden one: the
-check was wrong and is fixed). Those runs, and two more, were cut short when
-another session's browser check took port 8480 while this one's server was
-down, so no single run of all 19 has passed. Against main's build, 4 of 4.
-
-Stage 5.6, on port 8880: 31 of 31 in each of two runs in a row (19 of
-the first slice's, 12 new). Runs before them found the drive's own faults, each fixed: a web build
-made after the sync core's (no worker, so no store: the order above), the
-offline inbox's newest message (now the one sent to both windows), and the
-main window left on the sign-in page, whose page doesn't route (it now
-loads the inbox again, which is also the handover's full load).
+On 3 December 2026 all 31 checks passed in each of two runs in a row. The 4
+against an older web build passed the day before.
 
 ### What is not proven
 
@@ -516,46 +510,20 @@ loads the inbox again, which is also the handover's full load).
 - **The handover, a crash of the page, the back-forward cache** in WebKit:
   the browser check's, in Chrome.
 
-### The browser check's runs
-
-The whole run on this branch's final build passed 816 checks, every
-scenario through sync, offline, outbox, store and transitions included, and
-then stopped in settings' last part, linking a provider whose address
-differs (`settings-vouch-more` not there in time). Settings alone then
-passed all 67. Another session on this Mac was running its own browser
-check on the same ports (8480 to 8482) at the time, which is the likeliest
-cause and not a proven one: a second whole run met that session's server
-on 8480 at its start and couldn't run. No whole run passed from start to
-end.
-
-Stage 5.6, on ports 8780 to 8782 with fresh builds of the server, the web
-app and the sync core: 851 of 851 from start to end, the pane's seven
-transition checks among them.
-
 ## Budgets
 
-Nothing added to the first load or the takeover: the native seam is in
+Nothing is added to the first load or the takeover: the native seam is in
 chunks members load after the first paint (`app/shared.ts` in the realtime
-chunk, `app/local.ts`) and in the worker. The entry chunk is built from the
-same modules; what moved is what it carries of other chunks: their hashed
-names, the minified name of an export it reads from `local`'s chunk, and the
-order of two preload indices (compared against main's build with the hashes
-taken out). The takeover is 51,196 B as sent (51,195 on main; budget
-51,200). The sync worker's chunk is 406.6 KB of 420 (406.1 on main): its
-script 6.3 KB, the store's calls awaited and the relay.
+chunk, `app/local.ts`) and in the worker. The desktop layer is a chunk of its
+own (`boot`, 5.6 KB compressed on 3 December 2026), loaded after the first
+paint only in the app or a window 1360 px wide; the realtime chunk grew by
+0.3 KB (its hook), the menu's by 0.5 KB (`NativeMenu`) and the member page's
+by 70 B (the names it hands the pane).
 
-Stage 5.6 adds nothing to them either, measured in bytes against a build of
-the branch before it: first load 44,904 B (44,907 before), takeover 51,441
-(51,446), first view 51,557 (51,560); the entry chunk's code is the same,
-only the hashed names it carries differ. The desktop layer is a chunk of its
-own (`boot`, 5.6 KB compressed), loaded after the first paint only in the
-app or a window 1360 px wide; the realtime chunk grew by 0.3 KB (its hook),
-the menu's by 0.5 KB (`NativeMenu`), the member page's by 70 B (the names
-it hands the pane). The service worker is 15 B larger (the chunk list it
-keeps). A first build that imported the member page's parts into the pane
-split that chunk in three and added 603 B to the takeover; taking them
-from the page's chunk at run time, and `ui/menu.tsx` holding the native
-menu's hook rather than a module of its own, left the graph as it was.
+The pane takes the member page's parts from that page's chunk at run time,
+and `ui/menu.tsx` holds the native menu's hook itself rather than in a module
+of its own. A build that imported the parts into the pane split the member
+page's chunk in three and added 603 B to the takeover.
 
 ## Limits
 
@@ -567,8 +535,8 @@ menu's hook rather than a module of its own, left the graph as it was.
   under a millisecond here): a page drawn from the store reads its kit in
   eleven calls. Fine at this size; a `kit` call in the host would make it
   one.
-- **A server's build older than this branch** runs the wasm core in the app
-  (WebKit has OPFS), not the native one.
+- **A server whose web build is from before the native store** runs the wasm
+  core in the app (WebKit has OPFS), not the native one.
 - **Notifications say how many, not what.**
 - **A link to another site in the same window** (not a new one) leaves the
   person there, with no address bar and no Back but the page's own.
@@ -581,13 +549,11 @@ menu's hook rather than a module of its own, left the graph as it was.
 
 ## What is left
 
-- **The question below**: the app serving the bundle, with a keychain
-  token (system-browser external sign-in via `open_in_browser` and
-  `una-rs://auth/callback` deep links are in place).
-- **CI**: macOS `Desktop` workflow (`.github/workflows/desktop.yml`) now runs
-  `cargo fmt`, `clippy`, unit/IPC capability tests, `cargo deny`
-  (`desktop/src-tauri/deny.toml`), and release build; the live driven run is
-  left.
+- **Whether the app should serve the bundle itself**, with a keychain token
+  ("Reaching a server"). System-browser external sign-in via
+  `open_in_browser` and `una-rs://auth/callback` deep links are in place.
+- **CI for the driven run**: the workflow runs everything else ("Where it
+  lives").
 - **The updater, signing and notarisation**, a real icon, starting at login.
 - **Notifications with their words**: the web app's renderer, in the page,
   told by the app (an event) when to speak.
@@ -596,19 +562,19 @@ menu's hook rather than a module of its own, left the graph as it was.
 
 ## For Swift and Kotlin
 
-What they can take from this slice:
+The iOS and Android apps ([ios/README.md](../ios/README.md),
+[android/README.md](../android/README.md)) have no web view. What they and
+this app have in common:
 
-- **The store**: `una-sync-ffi` already has the core's calls through UniFFI
-  (`keep_view`, `view`, `about` on writes, `void`); `una-sync-host` is the
-  same calls by name for a host that relays them (one directory per
-  account, a store opened per screen's owner, closed when a page goes).
-- **The worker's logic is TypeScript**: the socket, the hub's union of
-  holds, the outbox's sender (who it sends as, the retries, a hold during a
-  profile switch) and the catch-up. A native app without a web view needs
-  them natively. The choice for then: write them once in Rust beside the
-  core (`una-sync-host` grows a socket and a sender, and Swift and Kotlin
-  get them through UniFFI; the web keeps its worker, or runs that Rust in
-  wasm), or once per platform. The first is review.md's "A shared client
-  core in Rust".
+- **The store**: `una-sync-ffi` has the core's calls through UniFFI
+  (`keep_view`, `view`, `about` on writes, `void`), which each app's build
+  script turns into a library for it; `una-sync-host` is the same calls by
+  name for a host that relays them (one directory per account, a store
+  opened per screen's owner, closed when a page goes).
+- **The logic around the store is written per platform.** In the web app and
+  so in this one, the socket, the hub's union of holds, the outbox's sender
+  (who it sends as, the retries, a hold during a profile switch) and the
+  catch-up are the worker's TypeScript. The iOS and Android apps have a
+  socket (`RealtimeClient`) and a sender (`OutboxPumper`) of their own.
 - **Sign-in**: a native app has a bearer session (`client: "native"`), kept
-  in the keychain, and `GET /me` as the web app asks it.
+  on the device by its `TokenStore`, and `GET /me` as the web app asks it.

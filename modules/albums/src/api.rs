@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_files::{AlbumPlacement, FileItem};
@@ -412,13 +412,7 @@ async fn delete_album(
     )
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
-    sqlx::query!(
-        "UPDATE content SET state = 'deleted', updated_at = now()
-         WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
-        id.get(),
-    )
-    .execute(&mut *tx)
-    .await?;
+    crate::delete_items(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -454,6 +448,16 @@ async fn add_items(
     sqlx::query!("SELECT id FROM albums WHERE id = $1 FOR UPDATE", id.get())
         .fetch_one(&mut *tx)
         .await?;
+    // Then its shared row, as an edit does: an album taken down since it was
+    // read takes its new photos along.
+    let moderation = sqlx::query_scalar!(
+        r#"SELECT moderation AS "moderation: Moderation" FROM content
+           WHERE id = $1 AND state <> 'deleted' FOR NO KEY UPDATE"#,
+        id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("content"))?;
     let used = sqlx::query!(
         r#"SELECT count(*) AS "n!", COALESCE(max(f.album_position) + 1, 0) AS "next!"
            FROM file_items f JOIN content c ON c.id = f.id
@@ -467,7 +471,7 @@ async fn add_items(
         album_id: id,
         audience: item.audience,
         context_id: item.context_id,
-        moderation: item.moderation,
+        moderation,
         comments_enabled: item.comments_enabled,
         first_position: used.next,
     };

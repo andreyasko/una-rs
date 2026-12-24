@@ -1,34 +1,36 @@
 # API versioning and deprecation
 
-What a client of una-rs can rely on, and how the API changes. Parts marked
-**Today** describe what the server does at 0.5b. Parts marked **Proposed**
-are the policy to adopt; the server doesn't implement them yet, and the last
-section lists the code they need.
+What a client of una-rs can rely on, and how the API changes. This describes
+the server at 0.6, and most of it is held by checks ("What the policy needs in
+code"). Parts marked **Proposed** aren't decided or aren't built.
 
 Until 1.0 the API may break in any release; breaks are recorded in
-[api-changelog.md](api-changelog.md). The promises below hold from 1.0.
+[api-changelog.md](api-changelog.md), and CI refuses one that isn't. The
+promises below hold from 1.0.
 
 ## What is versioned
 
-**Today.** Three things carry a version, and they aren't tied together:
+Three things carry a version, and they aren't tied together:
 
 - **The path prefix**, `/api/v1`. Every route and the WebSocket are under
   it. `openapi.json` names it once, in `servers`.
 - **The server's version**, `0.n.m`: the workspace version, git tags
-  `v0.2.0` to `v0.4.0`, `info.version` in `openapi.json`, and `version` in
+  `v0.2.0` to `v0.6.0`, `info.version` in `openapi.json`, and `version` in
   `GET /system/info`.
 - **Each module's version**, in `GET /system/info`. They all follow the
   workspace today.
 
-**Proposed.** The path prefix is the contract's version: it changes only for
-a breaking change. The server's version is semver and says which additions
-a server has. A client checks the prefix to know it can talk to a server,
-and the discovery endpoint to know what that server offers.
+The path prefix is the contract's version: it changes only for a breaking
+change. The server's version is semver and says which additions a server
+has. A client checks the prefix to know it can talk to a server, and the
+discovery endpoint to know what that server offers.
 
 ## What `/api/v1` promises
 
-**Proposed.** Within `/api/v1`, changes are additive. A client written
-against one release keeps working against every later one.
+Within `/api/v1`, changes are additive. A client written against one release
+keeps working against every later one. `api/breaking.mjs` compares the document
+with the last release's in CI, and a break it finds needs a **Breaking** entry
+in the changelog that names it.
 
 These are not breaking, and may arrive in any release:
 
@@ -45,7 +47,7 @@ These are not breaking, and may arrive in any release:
 - A change to anything the document calls opaque: cursors, ids' internal
   order, `version` strings, `ETag` values, tokens.
 
-These are breaking, and need `/api/v2` or the deprecation path below:
+These are breaking, and from 1.0 need `/api/v2` or the deprecation path below:
 
 - Removing or renaming a route, field, parameter, enum value, problem code,
   frame type or topic.
@@ -91,16 +93,20 @@ The promise only holds for clients that are written to tolerate additions.
 
 ### Strict request bodies
 
-**Today, and the rule.** Most request bodies ignore a field they don't
-know. Some refuse it with `422 invalid_body`, and the document marks each
-of those with `additionalProperties: false` and says so in its description:
+Most request bodies ignore a field they don't know. Some refuse it with
+`422 invalid_body`, and the document marks each of those with
+`additionalProperties: false`:
 
 - `SyncRequest` (`POST /sync`);
 - `NewConversation`, `ConversationChanges`, `ConversationMembersAdd`,
   `ConversationRead`, `NewMessage` and `MessageEdit` (the messages routes);
 - `BlockDesign` and its `Frame`, inside the admin's page layout writes, and
   a block's `params`, which are checked against the block type's own
-  schema.
+  schema;
+- `NewField`, `FieldUpdate` and their `FieldRules`, `NewList`,
+  `LabelsUpdate`, `NewListValue` and `ListOrder` (the admin's profile fields
+  and lists);
+- `ElevationRequest` (`POST /me/elevations`).
 
 They stay strict. Dropping the check now would not help the case that
 matters: a server released before the change still refuses, so a newer
@@ -123,8 +129,8 @@ fields, `hello` included, although it carries the same fields as
 
 ## Deprecating a route or a field
 
-**Proposed.** Nothing is removed from `/api/v1` without these steps, in
-this order:
+From 1.0, nothing is removed from `/api/v1` without these steps, in this
+order:
 
 1. **The document.** The operation, parameter or property gets
    `deprecated: true`, and its description says what to use instead and
@@ -138,15 +144,17 @@ this order:
      date in the past means deprecated now.
    - `Sunset: <HTTP-date>` (RFC 8594): the date after which it may stop
      working.
-   - `Link: <https://.../docs/api-changelog#...>; rel="deprecation"`, and
-     `rel="sunset"` when a separate page explains the removal.
+   - `Link: <https://.../docs/api-changelog#...>; rel="deprecation"`.
+     **Proposed:** `rel="sunset"` too, when a separate page explains the
+     removal.
 
    A deprecated field or parameter can't be flagged per field by a header.
    It is flagged in the document and the changelog only, unless every use
    of the operation is affected.
 4. **Notice.** At least **six months** between the release that deprecates
-   and the date in `Sunset`, and never less than two minor releases. A
-   security problem can shorten this; the changelog says why.
+   and the date in `Sunset`. A security problem can shorten this; the
+   changelog says why. **Proposed:** never less than two minor releases
+   either.
 5. **Removal.** The first release after the sunset date makes the route
    answer `410 Gone` with the problem code `gone`, for at least one more
    release, then removes it. The date does nothing by itself: a server
@@ -160,12 +168,12 @@ A value of an enum, a problem code, a frame type or a topic is deprecated
 the same way, without headers: marked in the document it lives in
 (`openapi.json` or `realtime.asyncapi.yaml`) and in the changelog.
 
-**Today.** The server can do steps 1, 3 and 5 since 0.5e (see "What the
-policy needs in code", items 1 to 3). The six months of step 4 are held by
-two checks: a guardrail measures them between the marker's own two dates,
-and `api/release.mjs` refuses a `deprecated` date earlier than the release
-that first carries the marker. No operation is marked deprecated yet, and the one route removed
-so far (`POST /posts/{id}/moderation`, in 0.3) went without notice.
+The server does steps 1, 3 and 5 from one marker on the route (see "What the
+policy needs in code"). The six months of step 4 are held by two checks: a
+guardrail measures them between the marker's own two dates, and
+`api/release.mjs` refuses a `deprecated` date earlier than the release that
+first carries the marker. No operation is marked deprecated yet. One route,
+`POST /posts/{id}/moderation`, was removed in 0.3 without notice.
 
 ## When `/api/v2` is cut
 
@@ -194,8 +202,6 @@ una-rs `/api/v2`.
 
 ## Realtime frames
 
-**Today.**
-
 - The WebSocket lives under the REST prefix, at `/api/v1/realtime`. That
   prefix is the only version it has.
 - There is no version in the handshake and no subprotocol
@@ -205,7 +211,8 @@ una-rs `/api/v2`.
   `type` and `data`, with the version the connection uses (the lower of
   the client's and the server's). That frame is always sent, even when
   nothing changed. A version the server no longer speaks is answered with
-  `error` (`unsupported_protocol`) and the close code `4400` (0.5e).
+  `error` (`unsupported_protocol`) and the close code `4400`. Only `0` is
+  that low.
 - Client frames are read leniently: unknown fields are ignored, so a client
   can already send `hello` with an extra field and nothing happens. An
   unknown frame `type` is answered with `error` (`invalid_message`) and the
@@ -214,10 +221,10 @@ una-rs `/api/v2`.
   published as `RealtimeErrorCode` in the AsyncAPI document; they are not
   problem codes.
 - A server closing a connection on purpose sends a close code a client can
-  act on (0.5e): `4401` session ended (signed out or expired, so the
+  act on: `4401` session ended (signed out or expired, so the
   handshake would answer `401`: ask `/me`), `4403` profile changed (reconnect at once), `4400` after
   `unsupported_protocol` (don't reconnect), `1011` when the session couldn't
-  be read twice in a row (reconnect with backoff). Since 0.6: `1012` when
+  be read twice in a row (reconnect with backoff), `1012` when
   the server is stopping (reconnect with backoff) and `1013` when the
   profile has as many connections on that server as one profile may
   (reconnect slowly). A server holding as many connections as it takes
@@ -230,30 +237,24 @@ una-rs `/api/v2`.
   the server can't use is answered with `reset`, not an error, when it is
   for another profile; a malformed one is an `error` frame with
   `invalid_input`.
-
-**Proposed.**
-
 - The frames follow the same additive rule as REST, and the lists above
-  already include them. `docs/realtime.asyncapi.yaml` is the contract.
-- The protocol's version is the path prefix. A breaking change to the
-  frames ships under a new prefix (`/api/v2/realtime`), like any other.
-- `protocol` in `hello` (done, see above) lets the frames change inside
-  one prefix when both sides know how, without a second socket route.
-- The discovery endpoint states the realtime protocol versions a server
-  speaks and the topics and hint types its enabled modules send.
+  include them. `docs/realtime.asyncapi.yaml` is the contract.
+- `protocol` in `hello` lets the frames change inside one prefix when both
+  sides know how, without a second socket route. A breaking change that can't
+  be made so ships under a new prefix, like any other.
+- The discovery endpoint states the protocol versions a server speaks.
+  **Proposed:** the topics and hint types its enabled modules send too.
 - Hint names are namespaced by module (`messages.created`), as job kinds
   and permissions are. Three names predate the rule: `notification`,
-  `notifications_read` and `feed.new` (sent by `timeline`). Under this
-  policy they stay as they are in `/api/v1`; renaming them means sending
-  both names for a deprecation period.
-- A server that shuts down closes its sockets with `1012` (reconnect with
-  backoff). Done in 0.6.
+  `notifications_read` and `feed.new` (sent by `timeline`). They stay as they
+  are in `/api/v1`; renaming them means sending both names for a deprecation
+  period.
 
 ## Discovery
 
-**Today.** `GET /system/info` answers the server's version and the
+`GET /system/info` answers the server's version and the
 modules with their versions and whether each is enabled. Guests may call
-it. `GET /system/discovery` (0.5e) is the document a client reads before
+it. `GET /system/discovery` is the document a client reads before
 anything else. It is open to guests and answers an `ETag` like every
 `GET`, so asking again with `If-None-Match` costs a `304`; it is not given
 a `max-age`, because `min_client` and the enabled modules change while the
@@ -272,124 +273,80 @@ to ask. It answers:
 
 ## What the policy needs in code
 
-Items 1 to 10 were done in 0.5e, each except for what it lists under "Not
-done". Item 11 is written down but not fixed, and item 12 is open.
+What holds each part:
 
-1. **`gone` problem code.** *Done in 0.5e*: `gone` is in
-   `una_api::PROBLEM_CODES`, and `una_kernel::http::gone(MethodFilter)` is
-   what a removed route is mounted as, with `OpenApiRouter::route` next to
-   the module's documented routes, so it answers `410` and is out of the
-   document.
-2. **Deprecation headers.** *Done in 0.5e*: the marker is the operation
-   extension `x-una-deprecation` in the route's `#[utoipa::path]`
+1. **The deprecation marker** is the operation extension `x-una-deprecation`
+   in the route's `#[utoipa::path]`
    (`extensions(("x-una-deprecation" = json!({ "deprecated": "2026-11-13",
    "sunset": "2027-06-01", "link": "https://..." })))`), read as
-   `una_kernel::http::Deprecation`. `una_api::spec` sets `deprecated: true`,
-   a line in the description and the three headers on every response from
-   it; `una_api::layers::with_deprecations` sends `Deprecation`, `Sunset`
-   and `Link` from the same document, so the two can't disagree. It is
-   the outermost layer, so answers the middleware makes (a timeout, a
-   panic, a refused origin) carry them too.
-   `Registrar::routes` refuses a malformed marker at startup. Rust's
-   `#[deprecated]` on a handler is not the way: it carries no dates. Not
-   done: `rel="sunset"`, and a way to announce a deprecated field.
-3. **A guardrail.** *Done in 0.5e*:
-   `deprecated_operations_have_dates_and_six_months_notice` in
-   `bin/una/tests/guardrails.rs` fails for an operation that is
-   `deprecated` without the marker or the reverse, and for a sunset less
-   than six months after the marker's `deprecated` date unless
-   `SHORT_NOTICE` says why. Both dates are the marker's own, so this test
-   alone would pass a marker dated in the past; `api/release.mjs` (item 5)
-   ties `deprecated` to the release.
-   Not done: "never less than two minor releases", which can't be read
-   from the document and which the release check (item 5) doesn't read
-   either.
-4. **A breaking-change check in CI.** *Done in 0.5e*: `api/breaking.mjs`
-   (`npm run breaking` in `api/`, the `breaking` job of
-   `.github/workflows/api.yml`) compares `openapi.json` with the one at the
-   last `v*` tag and fails on a removed operation, parameter, field, enum
-   value, union member or success status, a retyped field, a field of an
-   answer made nullable or optional, a new required request field or
-   parameter, a request enum that was open and is closed, a lenient
-   request body made strict, and a route guests may no longer call, unless
-   a `- **Breaking` bullet above the last release's heading in
-   `docs/api-changelog.md` names it in backticks after `Allows:`
-   (`` `METHOD /path` ``, `` `operationId` ``, `` `Schema.field` `` or
-   `` `Schema` ``). A route under another version prefix is another route.
-   It reads the
-   document only: a change of behaviour, of a failure's status or `code`,
-   of a default or of a limit is not seen and is still the author's to
-   record. [api-clients.md](api-clients.md) says how it reads the
-   document's older styles.
-5. **The changelog as part of a release.** *Done in 0.5e*:
-   `api/release.mjs` fails when `info.version` in `openapi.json` isn't the
-   workspace version, when `docs/api-changelog.md` has no
-   `## X.Y.Z (D Month YYYY)` heading for the workspace version, when
-   entries are left under `## Unreleased` once the version is ahead of the
-   last tag, or when a pushed tag isn't `v` plus that version. It also
-   fails when an `x-una-deprecation` that the last release didn't carry
-   has a `deprecated` date before the date in that heading, and when one
-   it did carry has a changed `deprecated` date or an earlier `sunset`, so
-   the notice counts from a release and can't be shortened afterwards. It
-   runs on
-   pull requests (`api.yml`) and on a tag push
-   (`.github/workflows/release.yml`). Not done: "never less than two minor
-   releases" between a deprecation and its sunset, which nothing checks.
-   *`info.version`: done in 0.5e.* It is
-   the workspace version already (utoipa takes it from the crate), which
-   was not raised after the `v0.4.0` tag. `documents_carry_the_workspace_version`
-   in `bin/una/src/main.rs` fails when `openapi.json` or
-   `docs/realtime.asyncapi.yaml` says another version, so raising
-   `version` in the root `Cargo.toml` is the one step, followed by
-   regenerating `openapi.json` and editing the AsyncAPI file's `version`.
-6. **Discovery.** *Done in 0.5e*: `GET /system/discovery` in `una-api`
-   next to `/system/info`, with `api`, `server`, `modules`, `realtime` and
-   `min_client`. The limits are `una-realtime`'s constants, now public
-   (`MAX_MESSAGE`, `MAX_HOLDS`, `MAX_TOPICS`, `LIST_LIMIT`, `MAX_CURSOR`,
-   `PING_EVERY`, `PROTOCOL`); the module hands them to the kernel as
-   `una_kernel::RealtimeInfo`, so `una-api` doesn't depend on it.
-   `ping_seconds` is `[realtime] check_seconds` when the server sets it,
-   the interval its sockets really use.
-   `min_client` is the `clients` settings group. Not done: the topics and
-   hint types the enabled modules send, which no registry lists yet.
-7. **Lenient request bodies, or a rule.** *Done in 0.5e, as a rule*:
-   "Strict request bodies" above. The seven strict bodies keep
-   `deny_unknown_fields` and say so in their descriptions in the document;
+   `una_kernel::http::Deprecation`. `una_api::spec` sets `deprecated: true`, a
+   line in the description and the three headers on every response from it;
+   `una_api::layers::with_deprecations` sends `Deprecation`, `Sunset` and
+   `Link` from the same document, so the two can't disagree. It is the
+   outermost layer, so answers the middleware makes (a timeout, a panic, a
+   refused origin) carry them too. `Registrar::routes` refuses a malformed
+   marker at startup. Rust's `#[deprecated]` on a handler is not the way: it
+   carries no dates.
+2. **The notice.** `deprecated_operations_have_dates_and_six_months_notice` in
+   `bin/una/tests/guardrails.rs` fails for an operation that is `deprecated`
+   without the marker or the reverse, and for a sunset less than six months
+   after the marker's `deprecated` date unless `SHORT_NOTICE` says why.
+3. **A removed route** is mounted as `una_kernel::http::gone(MethodFilter)`,
+   with `OpenApiRouter::route` next to the module's documented routes, so it
+   answers `410` with the code `gone` and is out of the document.
+4. **Breaking changes.** `api/breaking.mjs` (`npm run breaking` in `api/`, the
+   `breaking` job of `.github/workflows/api.yml`) compares `openapi.json` with
+   the one at the last `v*` tag, and fails for a break the changelog doesn't
+   name in backticks after `Allows:`. [api-clients.md](api-clients.md), "The
+   comparison with the last release", lists what it finds. It reads the
+   document only: a change of behaviour, of a failure's status or `code`, of a
+   default or of a limit is not seen and is the author's to record.
+5. **Releases.** `api/release.mjs` holds the versions, the changelog's heading
+   and the dates of deprecations together
+   ([api-clients.md](api-clients.md), "The release check"). It runs on pull
+   requests and on a tag push (`.github/workflows/release.yml`).
+   `documents_carry_the_workspace_version` in `bin/una/src/main.rs` fails when
+   `openapi.json` or `docs/realtime.asyncapi.yaml` says another version than
+   the workspace.
+6. **Discovery** is `GET /system/discovery` in `una-api`. The realtime limits
+   are `una-realtime`'s constants, which the module hands to the kernel as
+   `una_kernel::RealtimeInfo`. `min_client` is the `clients` settings group.
+7. **Strict bodies** keep `deny_unknown_fields`.
    `bodies_refuse_fields_they_do_not_know` in
-   `modules/messages/tests/messages.rs` holds the `422`. Not done: the
-   descriptions of `BlockDesign` and `Frame`, which are strict and don't
-   say so, and a guardrail that makes a new strict body a listed decision.
-8. **Realtime `protocol`.** *Done in 0.5e*: `hello` reads the optional
-   `protocol`; the first `sync` frame after it, now always sent, says the
-   version the connection uses; a version below `una_realtime::PROTOCOL_MIN`
-   is answered `unsupported_protocol` and closed with `4400`. Only `0` is
-   that low today.
-9. **Realtime error codes.** *Done in 0.5e*, as realtime's own list:
-   `una_realtime::ERROR_CODES` (`invalid_message`, `unavailable`,
-   `unsupported_protocol`), published as `RealtimeErrorCode` in
-   `docs/realtime.asyncapi.yaml`. No problem document carries them, so
-   they stay out of `PROBLEM_CODES`. `realtime_codes_are_published` in
-   `bin/una/src/main.rs` fails when the document and the list differ.
-10. **Close codes.** *Done in 0.5e*: `4401` when the session ended, `4403`
-    when its profile changed, `1011` after two failed session checks
-    (`una_realtime::CLOSE_CODES`, published as `RealtimeCloseCode`).
-    *Done in 0.6*: `1012` on shutdown, sent to every open socket when the
-    server is told to stop, and `1013` for a profile's connection past
-    `[realtime] max_connections_per_profile`.
-11. **Generated clients.** *Recorded in 0.5e, not fixed*: what each
-    generated client does with an extra field, an unknown enum value, an
-    unknown union member and an unknown problem code is in
-    [api-clients.md](api-clients.md), "Values a client wasn't built with".
-    TypeScript decodes all of them and has `Open<T>` for the types; Swift
-    and Kotlin as generated fail to decode an unknown enum value, a new
-    problem code included. Not done: for Swift, opening the enums and
-    dropping `additionalProperties: false` from schemas only answers use
-    (translations in `api/prepare.mjs`); for Kotlin, `enumUnknownDefaultCase`
-    in `api/kotlin.sh` and the app's `Json` settings; and the test that
-    feeds each client such an answer. The test needs each client's
-    toolchain to run and fails until the Swift and Kotlin changes land, so
-    the three belong in one change. A union member a client doesn't know
-    stays the app's to skip: neither generator can open a union.
-12. **Tag v0.1.0.** *Not done*: the tags are `v0.2.0` to `v0.4.0`. What is
-    left is one command, `git tag v0.1.0 b632dab30`, if the record should
-    be complete; the changelog names that commit as the baseline.
+   `modules/messages/tests/messages.rs` holds the `422` for the messages
+   bodies and `POST /sync`.
+8. **Realtime codes.** `una_realtime::ERROR_CODES` and `CLOSE_CODES` are
+   published in `docs/realtime.asyncapi.yaml` as `RealtimeErrorCode` and
+   `RealtimeCloseCode`. `realtime_codes_are_published` in
+   `bin/una/src/main.rs` fails when the document and the lists differ.
+
+Not done:
+
+- A check for "never less than two minor releases" between a deprecation and
+  its sunset, `rel="sunset"`, and a way to announce a deprecated field.
+- The topics and hint types the enabled modules send, in discovery. No
+  registry lists them yet.
+- A line in the descriptions of the strict bodies outside messages and sync
+  saying that they are strict, and a guardrail that makes a new strict body a
+  listed decision.
+- Swift and Kotlin clients, as generated, that decode an enum value or a
+  problem code they weren't built with: [api-clients.md](api-clients.md),
+  "Values a client wasn't built with".
+
+## Making a release
+
+1. Raise `version` in the root `Cargo.toml`, regenerate `openapi.json`
+   (`cargo run -p una -- openapi --out openapi.json`) and set the same
+   `version` in `docs/realtime.asyncapi.yaml`. Commit with it the lockfiles
+   that carry the version, `Cargo.lock`, `examples/site/Cargo.lock` and
+   `desktop/src-tauri/Cargo.lock`, which CI builds with `--locked` (a cargo
+   command without it, run in each, rewrites them), and the client's version
+   (`yarn workspace una-rs-client generate` from `neo/`).
+2. Rename `## Unreleased` in `docs/api-changelog.md` to
+   `## X.Y.Z (D Month YYYY)`.
+3. Once that is on main, tag it `vX.Y.Z`.
+4. Run `scripts/make-upgrade-fixture.sh vX.Y.Z` and commit the
+   `fixtures/upgrade/vX.Y.Z.sql.gz` it writes: a small database as that
+   release makes it, which CI's `upgrade` job restores and migrates to the
+   current code (`scripts/ci-upgrade-check.sh`). The script says what it
+   needs.

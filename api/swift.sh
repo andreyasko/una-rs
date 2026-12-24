@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # How many schemas the generator may skip. It compiles a client without
 # them, so a build that passes says nothing about a skipped schema. Reading
-# openapi.json as it is, it skips 397: every nullable property (docs/
+# openapi.json as it is, it skips every nullable property (docs/
 # api-clients.md, finding S1); prepare.mjs rewrites those for it first.
 # The run fails if the count differs.
 SKIPPED=0

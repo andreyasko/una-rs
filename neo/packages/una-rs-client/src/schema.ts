@@ -12516,7 +12516,7 @@ export interface components {
             /**
              * Format: date-time
              * @description Until when; `null` for good. A subscription's is its paid period's
-             *     end.
+             *     end; one whose last charge failed, the end of what is held.
              */
             until: string | null;
             /** @description A subscription renews it at `until`. */

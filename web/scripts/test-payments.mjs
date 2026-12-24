@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
-import { ASK_AGAIN_MS, byRole, endsNow, orderState, safeCheckout } from '../src/payments/model.ts';
+import { ASK_AGAIN_MS, byRole, chargedNothing, endsNow, orderState, safeCheckout, startsLater, statusWord } from '../src/payments/model.ts';
 import { orderPath, paymentsAt, ROLES_PATH } from '../src/payments/routes.ts';
 
 let passed = 0;
@@ -58,7 +58,7 @@ test("offers by role, in una-rs's order; prices from the shortest term to for go
     assert.deepEqual(roles[0].offers.map((o) => o.id), ['5', '6', '4', '2', '7', '1']);
 });
 
-const order = (more = {}) => ({ id: '1', status: 'paid', amount: 999, refunded_amount: 0, recurring: false, starts_at: null, ...more });
+const order = (more = {}) => ({ id: '1', status: 'paid', amount: 999, refunded_amount: 0, recurring: false, trial_days: 0, starts_at: null, ...more });
 const term = (more = {}) => ({ role: 'gold', starts_at: at(-1), ends_at: at(29), waits: false, ended_at: null, ...more });
 const idle = { now: false, cancelled: false };
 const state = (o, gave = {}, asking = idle) => orderState(order(o), { term: null, sub: null, ...gave }, asking, NOW);
@@ -74,6 +74,7 @@ test('what an order has come to', () => {
     assert.equal(state({}, { term: term({ waits: true, starts_at: at(20), ends_at: at(50) }) }), 'waits');
     assert.equal(state({ recurring: true, starts_at: at(20) }), 'later');
     assert.equal(state({ recurring: true, starts_at: at(20) }, { sub: { status: 'trialing' } }), 'later');
+    assert.equal(state({ recurring: true, starts_at: at(20) }, { sub: { status: 'trialing', cancel_at_period_end: true } }), 'stopped', 'another role was bought, and it never starts');
     assert.equal(state({ recurring: true, starts_at: at(-2) }, { sub: { status: 'active' } }), 'paid', 'it started, and a renewal gave the role');
     assert.equal(state({}), 'undelivered', 'paid, and nothing given');
     assert.equal(state({}, { term: term({ ended_at: at(-2) }) }), 'ended', 'replaced');
@@ -88,6 +89,24 @@ test('what an order has come to', () => {
     assert.equal(state({ recurring: true, starts_at: at(20) }, { sub: { status: 'ended' } }), 'ended', 'cancelled before it started');
     assert.equal(state({ refunded_amount: 999 }, { term: term({ ended_at: at(0) }) }), 'refunded');
     assert.equal(state({ refunded_amount: 100 }, { term: term() }), 'paid', 'a part given back leaves the role');
+});
+test('an order that charged nothing is no paid one, and has nothing to refund', () => {
+    const word = (o) => statusWord(order(o));
+    assert.ok(chargedNothing(order({ recurring: true, trial_days: 14 })));
+    assert.ok(chargedNothing(order({ recurring: true, starts_at: at(20) })), 'charged first later');
+    assert.ok(chargedNothing(order({ recurring: true, starts_at: at(-20) })), 'and its charges since are other orders');
+    assert.ok(!chargedNothing(order({ recurring: true })), 'a renewal, or a first charge at once');
+    assert.ok(!chargedNothing(order({})));
+    assert.equal(word({}), 'paid');
+    assert.equal(word({ recurring: true, trial_days: 14 }), 'free');
+    assert.equal(word({ recurring: true, trial_days: 14, status: 'pending' }), 'pending');
+    assert.equal(word({ refunded_amount: 999 }), 'refunded');
+    assert.equal(word({ refunded_amount: 100 }), 'paid');
+});
+test('a subscription starts later until its first charge', () => {
+    assert.ok(startsLater({ starts_at: at(1) }, NOW));
+    assert.ok(!startsLater({ starts_at: at(-1) }, NOW));
+    assert.ok(!startsLater({ starts_at: null }, NOW));
 });
 test('a pending order is asked about a few times, further and further apart', () => {
     assert.ok(ASK_AGAIN_MS.length >= 3 && ASK_AGAIN_MS.length <= 8);
@@ -112,18 +131,28 @@ test('every word the pages ask for is in the catalogs', () => {
     const asked = new Set(files.flatMap((s) => [...s.matchAll(/'(web\.payments\.[a-z_.]+[a-z_])'/g)].map((m) => m[1])));
     const units = ['day', 'week', 'month', 'year'];
     for (const u of units) for (const k of ['each', 'for']) asked.add(`web.payments.${k}.${u}`);
-    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'past_due', 'ended', 'undelivered', 'refunded']) {
+    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'stopped', 'past_due', 'ended', 'undelivered', 'refunded']) {
         asked.add(`web.payments.order.${s}`);
         if (s !== 'paid') asked.add(`web.payments.order.${s}.text`);
     }
     for (const b of ['starts_now', 'starts_now.recurring', 'added', 'waits', 'waits.recurring', 'replaces', 'stops', 'held', 'subscribed']) asked.add(`web.payments.buying.${b}`);
-    for (const s of ['pending', 'paid', 'expired', 'failed', 'refunded']) asked.add(`web.payments.status.${s}`);
-    for (const s of ['trialing', 'active', 'past_due', 'ending', 'ended']) asked.add(`web.payments.sub.status.${s}`);
+    for (const s of ['pending', 'paid', 'expired', 'failed', 'refunded', 'free']) asked.add(`web.payments.status.${s}`);
+    for (const s of ['trialing', 'waiting', 'active', 'past_due', 'ending', 'ended']) asked.add(`web.payments.sub.status.${s}`);
     assert.ok(asked.size > 60, String(asked.size));
     for (const l of ['en', 'ru']) {
         const words = JSON.parse(read(`../../crates/una-web/i18n/${l}.json`));
         for (const k of asked) assert.ok(words[k], `${l}: ${k}`);
         for (const k of Object.keys(words).filter((x) => x.startsWith('web.payments.'))) assert.ok(asked.has(k) || k === 'web.payments.roles.keywords', `${l}: ${k} is asked for nowhere`);
+    }
+});
+
+test('every reason una-rs gives an order for staff is worded', () => {
+    const rs = ['orders', 'subscriptions', 'jobs'].map((f) => read(`../../modules/payments/src/${f}.rs`)).join('\n');
+    const codes = new Set([...rs.matchAll(/(?:why: "|failure = ')([a-z_]+)["']/g)].map((m) => m[1]));
+    assert.ok(codes.has('mismatch') && codes.size >= 6, [...codes].join());
+    for (const l of ['en', 'ru']) {
+        const words = JSON.parse(read(`../../crates/una-web/i18n/${l}.json`));
+        for (const c of codes) assert.ok(words[`web.studio.payments.failure.${c}`], `${l}: ${c}`);
     }
 });
 

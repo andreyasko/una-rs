@@ -365,7 +365,11 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
         && session.livemode == order.live
         && amount_matches
         && session.mode.as_deref().is_none_or(|m| m == mode)
-        && (!order.recurring || session.subscription.is_some())
+        // Stripe makes the subscription when the checkout completes: one still
+        // open, or that expired, names none.
+        && (!order.recurring
+            || session.subscription.is_some()
+            || session.status.as_deref().is_some_and(|s| s != "complete"))
         && currency.as_deref() == Some(order.currency.as_str());
     if !matches {
         return if session.payment_status == "paid" {

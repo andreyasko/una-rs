@@ -101,7 +101,9 @@ with it, so nothing has to be set up in Stripe's dashboard.
   back from Stripe, records it in `payment_subscriptions` and holds the
   role until the subscription's period (or trial) ends, plus
   `payments.subscription_grace_days` (3 by default, UNA's reserve). A
-  trial's checkout charges nothing and its order is paid at 0.
+  trial's checkout charges nothing and its order is paid at 0. Stripe makes
+  the subscription when the checkout completes, so an open one that names
+  none is still being paid, never a mismatch.
 - **Renewing.** Each `invoice.paid` for a renewal is an order of its own
   (`payment_orders.invoice_ref`), delivered once. The role is held until
   the period that invoice paid for ends, plus the grace: set from the
@@ -243,7 +245,9 @@ for itself what a purchase would do:
   sells anything and the account has orders (what decides whether payments
   are shown at all), the sellable roles it holds or waits for, and for each
   price what buying it would do now (`Buying`), from when, and the free days
-  this buyer would get. It uses the rules a checkout uses.
+  this buyer would get. It uses the rules a checkout uses. After a failed
+  charge a role's `until` is the end of what is held: Stripe has moved the
+  subscription's own period on, and nobody paid for it.
 - **`getOrderTerm`** answers what one of the member's orders gave: the
   role's term, from when, until when, and whether it waits or was ended.
 
@@ -283,7 +287,12 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   settled says not to pay again. A refund Stripe never answered shows as not
   known, and the one button there goes on with that refund.
 - **Nobody is told they were or weren't charged unless it is known.** A
-  failed order says the role wasn't given and where to write.
+  failed order says the role wasn't given and where to write, and one left at
+  the provider says that nothing was charged only once the provider has said
+  so. An order that charged nothing (a trial, a later start) isn't shown as
+  paid, and Studio offers no refund of it.
+- **A refund's dialog says what becomes of the role.** A part leaves it, and
+  a part that comes to all that is left takes it back, as a full refund does.
 
 `E2E_ONLY=payments` (`web/scripts/e2e-payments.mjs`) buys, gives up,
 cancels, resumes and refunds in a browser against a stand-in for Stripe

@@ -21,7 +21,7 @@ import { Busy, Wait } from '../ui/wait';
 import { askOffered, confirmOrder, loadOrder, loadStanding, loadSubscriptions, loadTerm, selling } from './api';
 import { ASK_AGAIN_MS, orderState, type Order, type OrderTerm, type Subscription } from './model';
 import { ROLES_PATH } from './routes';
-import { amount, day, price } from './words';
+import { amount, day, price, withWords } from './words';
 
 type Gave = { term: OrderTerm['term']; sub: Subscription | null };
 const NOTHING: Gave = { term: null, sub: null };
@@ -30,6 +30,8 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
     const [order, setOrder] = createSignal<Order | null>(null);
     const [gave, setGave] = createSignal<Gave>(NOTHING);
     const [asking, setAsking] = createSignal(false);
+    /** The provider has said how the order stands: before that, nobody is told that nothing was charged. */
+    const [answered, setAnswered] = createSignal(false);
     const [failure, setFailure] = createSignal<unknown>(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
@@ -54,6 +56,7 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         try {
             const o = await confirmOrder(props.id);
             if (gone) return;
+            setAnswered(true);
             const wait = o.status === 'pending' ? tries[0] : undefined;
             if (o.status === 'paid') {
                 void loadMe().catch(() => {});
@@ -73,7 +76,7 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         setFailure(null);
         try {
             void askOffered(props.me.account.id);
-            const o = await loadOrder(props.id);
+            const o = await withWords(loadOrder(props.id));
             if (gone) return;
             if (o.status === 'pending') setAsking(true);
             await show(o);
@@ -84,7 +87,7 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
     };
     queueMicrotask(() => void load());
 
-    const state = () => orderState(order()!, gave(), { now: asking(), cancelled: props.cancelled });
+    const state = () => orderState(order()!, gave(), { now: asking(), cancelled: props.cancelled && answered() });
     const heading = () => (order() ? t(`web.payments.order.${state()}`, { role: order()!.title }) : t('web.payments.order.title'));
     useTitle(heading);
     /** What the state means for them, with its day or its money. */
@@ -93,6 +96,7 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         const { term, sub } = gave();
         const s = state();
         if (s === 'paid') {
+            if (sub?.status === 'trialing' && sub.cancel_at_period_end) return t('web.payments.order.paid.trial_ends', { date: day(sub.trial_end) });
             if (sub?.status === 'trialing') return t('web.payments.order.paid.trial', { date: day(sub.trial_end), price: amount(sub.amount, sub.currency) });
             if (sub && !sub.cancel_at_period_end) return t('web.payments.order.paid.renews', { date: day(sub.current_period_end), price: amount(sub.amount, sub.currency) });
             const until = sub?.current_period_end ?? term?.ends_at;

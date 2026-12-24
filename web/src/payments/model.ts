@@ -39,11 +39,12 @@ const compare = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
  * - `left`: the buyer came back without paying; `pending`: asked enough, not settled;
  * - `expired`, `failed`: closed with nothing paid, or the payment didn't go through;
  * - `paid`: the role is theirs; `waits`: it starts when another ends; `later`: a subscription charged first later;
+ * - `stopped`: such a subscription stopped before that charge, so it never starts;
  * - `past_due`: its subscription's last charge failed, and is tried again;
  * - `ended`: what it gave is over; `undelivered`: paid, and nothing given (staff must settle it);
  * - `refunded`: all of it was given back.
  */
-export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'past_due' | 'ended' | 'undelivered' | 'refunded';
+export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'stopped' | 'past_due' | 'ended' | 'undelivered' | 'refunded';
 
 export function orderState(order: Order, gave: { term: OrderTerm['term']; sub: Subscription | null }, asking: { now: boolean; cancelled: boolean }, now = Date.now()): OrderState {
     if (order.status === 'pending') return asking.now ? 'checking' : asking.cancelled ? 'left' : 'pending';
@@ -55,10 +56,20 @@ export function orderState(order: Order, gave: { term: OrderTerm['term']; sub: S
     if (sub?.status === 'ended') return 'ended';
     if (sub?.status === 'past_due') return 'past_due';
     // One that started since gave the role with its renewals, which are orders of their own.
-    if (!term) return sub && sub.status !== 'trialing' ? 'paid' : 'later';
+    if (!term) return sub && sub.status !== 'trialing' ? 'paid' : sub?.cancel_at_period_end ? 'stopped' : 'later';
     if (term.ended_at || (term.ends_at && !order.recurring && Date.parse(term.ends_at) <= now)) return 'ended';
     return term.waits ? 'waits' : 'paid';
 }
+
+/**
+ * Whether an order's checkout charged nothing: a subscription's with free
+ * days, or whose first charge is later. Each charge that follows is an order
+ * of its own, so this one has no payment to give back.
+ */
+export const chargedNothing = (o: Pick<Order, 'recurring' | 'trial_days' | 'starts_at'>): boolean => o.recurring && (o.trial_days > 0 || !!o.starts_at);
+
+/** An order's status as lists say it: a paid one given back in full is refunded, and one that charged nothing isn't "paid". */
+export const statusWord = (o: Order): Order['status'] | 'refunded' | 'free' => (o.status !== 'paid' ? o.status : o.refunded_amount >= o.amount ? 'refunded' : chargedNothing(o) ? 'free' : 'paid');
 
 /** How long after each answer an order still pending is asked about again; then the person asks. */
 export const ASK_AGAIN_MS: readonly number[] = [1500, 2500, 4000, 6000, 10000];
@@ -73,5 +84,8 @@ export function safeCheckout(url: string): string | null {
     }
 }
 
+/** Whether a subscription's first charge is still ahead, when the role it waits for ends. */
+export const startsLater = (s: Pick<Subscription, 'starts_at'>, now = Date.now()): boolean => !!s.starts_at && Date.parse(s.starts_at) > now;
+
 /** Whether cancelling ends a subscription at once: nothing has been paid for yet (its trial, or it starts later). */
-export const endsNow = (s: Subscription, now = Date.now()): boolean => s.status === 'trialing' || (!!s.starts_at && Date.parse(s.starts_at) > now);
+export const endsNow = (s: Subscription, now = Date.now()): boolean => s.status === 'trialing' || startsLater(s, now);

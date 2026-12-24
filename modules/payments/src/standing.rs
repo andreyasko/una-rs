@@ -44,7 +44,7 @@ pub struct RoleStanding {
     /// When it starts, for one that waits; `null` for one held now.
     pub starts_at: Option<DateTime<Utc>>,
     /// Until when; `null` for good. A subscription's is its paid period's
-    /// end.
+    /// end; one whose last charge failed, the end of what is held.
     pub until: Option<DateTime<Utc>>,
     /// A subscription renews it at `until`.
     pub renews: bool,
@@ -331,7 +331,8 @@ async fn facts(conn: &mut PgConnection, buyer: &Buyer) -> Result<Facts> {
 }
 
 /// The sellable roles the buyer holds now, then the ones that wait: queued
-/// terms, and subscriptions whose first charge is still to come.
+/// terms, and subscriptions whose first charge is still to come. A failed
+/// charge's period is one the provider moved on to and nobody paid for.
 async fn held_and_waiting(
     conn: &mut PgConnection,
     acl: &Acl,
@@ -340,8 +341,9 @@ async fn held_and_waiting(
     let mut roles = sqlx::query_as!(
         RoleStanding,
         r#"SELECT r.key AS "role!", r.title AS "title!", NULL::timestamptz AS starts_at,
-                  CASE WHEN h.for_good THEN NULL ELSE COALESCE(s.current_period_end, h.until) END
-                      AS until,
+                  CASE WHEN h.for_good THEN NULL
+                       WHEN s.status = 'past_due' THEN h.until
+                       ELSE COALESCE(s.current_period_end, h.until) END AS until,
                   NOT h.for_good AND COALESCE(NOT s.cancel_at_period_end, false) AS "renews!"
            FROM (SELECT role, bool_or(expires_at IS NULL) AS for_good, max(expires_at) AS until
                  FROM (SELECT role, expires_at FROM profile_roles WHERE profile_id = $1
@@ -351,7 +353,7 @@ async fn held_and_waiting(
                  GROUP BY role) h
            JOIN roles r ON r.key = h.role
            LEFT JOIN LATERAL (
-               SELECT current_period_end, cancel_at_period_end FROM payment_subscriptions
+               SELECT status, current_period_end, cancel_at_period_end FROM payment_subscriptions
                WHERE profile_id = $1 AND item_kind = $3 AND item_group = h.role
                  AND status <> 'ended' AND (starts_at IS NULL OR starts_at <= now())
                ORDER BY id DESC LIMIT 1) s ON true
@@ -376,7 +378,7 @@ async fn held_and_waiting(
                  SELECT item_group, starts_at, NULL, true
                  FROM payment_subscriptions
                  WHERE profile_id = $1 AND item_kind = $2 AND status <> 'ended'
-                   AND starts_at > now()) w
+                   AND NOT cancel_at_period_end AND starts_at > now()) w
            JOIN roles r ON r.key = w.role
            ORDER BY w.starts_at, w.role"#,
         buyer.profile.get(),

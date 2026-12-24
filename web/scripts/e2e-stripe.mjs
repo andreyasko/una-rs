@@ -15,7 +15,7 @@ const now = () => Math.floor(Date.now() / 1000);
 /** Listens on `port`; answers the fake, whose `lost` and `down` say how refunds are answered and what it holds. */
 export async function standInStripe(port) {
     const base = `http://127.0.0.1:${port}`;
-    const fake = { base, sessions: new Map(), subscriptions: new Map(), invoices: new Map(), refunds: new Map(), keys: new Map(), /** Make refunds, then answer 503, as if the answer was lost, and don't say which were made. */ lost: false, pay, tell, close: () => server.close() };
+    const fake = { base, sessions: new Map(), subscriptions: new Map(), invoices: new Map(), refunds: new Map(), keys: new Map(), /** Make refunds, then answer 503, as if the answer was lost, and don't say which were made. */ lost: false, /** Answer every call 503, as if it couldn't be reached. */ down: false, pay, renew, tell, close: () => server.close() };
     const missing = [404, { error: { type: 'invalid_request_error', code: 'resource_missing' } }];
     const unit = { day: 1, week: 7, month: 30, year: 365 };
     const list = (data) => [200, { object: 'list', data }];
@@ -89,6 +89,18 @@ export async function standInStripe(port) {
         });
         Object.assign(s, { payment_status: free ? 'no_payment_required' : 'paid', subscription: sub, invoice, ...(free ? { amount_total: 0 } : {}) });
     }
+    /** A subscription's next period begins and is charged, told of to una-rs at `site`; one whose charge fails moves on to the period too, unpaid. */
+    async function renew(site, id, { failed = false } = {}) {
+        const s = fake.subscriptions.get(id);
+        const { form } = [...fake.sessions.values()].find((x) => x.subscription === id);
+        const [item] = s.items.data;
+        item.current_period_end = Math.max(item.current_period_end, now()) + unit[form['line_items[0][price_data][recurring][interval]']] * Number(form['line_items[0][price_data][recurring][interval_count]']) * DAY;
+        const first = fake.invoices.get(s.latest_invoice);
+        const invoice = `in_test_${fake.invoices.size + 1}`;
+        fake.invoices.set(invoice, { ...first, id: invoice, status: failed ? 'open' : 'paid', amount_paid: failed ? 0 : Number(form['line_items[0][price_data][unit_amount]']), billing_reason: 'subscription_cycle', payment_intent: failed ? null : `pi_${invoice}` });
+        Object.assign(s, { status: failed ? 'past_due' : 'active', trial_end: null, latest_invoice: invoice });
+        await tell(site, failed ? 'invoice.payment_failed' : 'invoice.paid', fake.invoices.get(invoice));
+    }
     function refund(form, key) {
         let made = fake.keys.get(key);
         if (!made) {
@@ -148,6 +160,7 @@ export async function standInStripe(port) {
         }
         let body = '';
         for await (const chunk of req) body += chunk;
+        if (fake.down) return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":{"type":"api_error"}}');
         const [status, json] = req.headers.authorization === `Bearer ${STAND_IN_KEY}` ? answer(req.method, url.pathname, url.searchParams, Object.fromEntries(new URLSearchParams(body)), req.headers['idempotency-key']) : [401, { error: { type: 'invalid_request_error' } }];
         res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
     });

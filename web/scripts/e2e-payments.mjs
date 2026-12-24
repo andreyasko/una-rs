@@ -13,6 +13,8 @@
 //   fails is told by mail and in the app, and the order the mail opens says so;
 // - Studio's orders: by status and by buyer, a part given back, then a refund whose answer is lost shown as not known
 //   and finished, which refunds once, and Wanda's page says so;
+// - Eda leaves a subscription at its checkout, with the provider silent too; tries a role for free and buys another;
+//   meets a price switched off; a renewal of Mira's that fails; and what Studio says of an order that charged nothing;
 // - 320 px, right to left, dark and Russian; nothing of it moves the page as it loads.
 //
 // No account of its own. Sign-ins, at most: Wanda four times and the owner three, Mira and Eda once each; the owner's and
@@ -352,10 +354,18 @@ export async function paymentChecks(t) {
 
     // Her next charge fails at the provider, which says so; then it goes through.
     const [remote] = [...stripe.subscriptions.values()];
+    /** Asked of una-rs until it says so: a promise given to `until` would always be true. */
+    const herSubscriptionIs = async (status) => {
+        for (let i = 0; i < 100; i++) {
+            if ((await api('GET', '/payments/subscriptions', undefined, member.token)).items[0].status === status) return true;
+            await sleep(100);
+        }
+        return false;
+    };
     const becomes = async (status) => {
         remote.status = status;
         await stripe.tell(BASE, 'customer.subscription.updated', remote);
-        return until(`fetch('/api/v1/payments/subscriptions').then((r) => r.json()).then((p) => p.items[0].status === ${JSON.stringify(status)})`, 10000);
+        return herSubscriptionIs(status);
     };
     const failedCharge = await becomes('past_due');
     const firstOrder = (await api('GET', '/payments/orders', undefined, member.token)).items.at(-1).id;
@@ -456,6 +466,13 @@ export async function paymentChecks(t) {
     await has('[data-ui="refund-form"]');
     await pick('[data-ui="refund-form"] [data-ui="refund-how"]', 'part');
     await has('[data-ui="refund-form"] input[name=amount]');
+    // Nothing is filled in for staff, and what comes to all that is left is said to take the role back.
+    const refundSays = () => text('.ui-dialog-description');
+    const partSays = [await js(`${q('[data-ui="refund-form"] input[name=amount]')}.value`), await refundSays()];
+    await into('[data-ui="refund-form"] input[name=amount]', '25');
+    await sleep(100);
+    partSays.push(await refundSays());
+    check(s, 'a part to refund starts empty and leaves the role; one that comes to everything says that the role goes too', partSays[0] === '' && partSays[1] === words['web.studio.payments.refund_part_about'] && partSays[2] === words['web.studio.payments.refund_all_about'], partSays);
     await into('[data-ui="refund-form"] input[name=amount]', '30');
     await key('Enter');
     await has('[data-ui="refund-form"] .field-error');
@@ -518,6 +535,104 @@ export async function paymentChecks(t) {
     const setting = [await text(REMIND), await js(`${q(`${REMIND} input`)}?.value`)];
     await shot('studio-settings-payments-1280-light');
     check(s, "Studio's settings have when reminders of a charge go out, in words", !!setting[0]?.includes('Days a reminder comes before a charge') && setting[1] === '7', setting);
+    // ---------- Eda: checkouts left, silent and free ----------
+    await as(editor);
+    await go('/payments/roles');
+    await has(offer(monthly.id));
+    // A real double click, as a hand makes it.
+    const at = await js(`(() => { const r = ${q(`${offer(monthly.id)} [data-ui="payment-buy"]`)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const checkouts = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/payments/checkout')).length;
+    const before2 = checkouts();
+    for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+    await atCheckout('left');
+    const leftSub = await state('left');
+    const leftId = await js(`${ui('payment-order')}.dataset.order`);
+    const leftStatus = (await api('GET', `/payments/orders/${leftId}`, undefined, editor.token)).status;
+    check(s, 'a double click opens one checkout; a subscription left at it stays open, not failed, and says nothing was charged', checkouts() - before2 === 1 && leftSub && leftStatus === 'pending', { checkouts: checkouts() - before2, leftSub, leftStatus });
+    stripe.down = true;
+    await go(`/payments/orders/${leftId}?cancelled=1`);
+    const unsure = [await state('pending', 30000), await orderText(), !!(await text('[data-ui="payment-problem"]'))];
+    stripe.down = false;
+    check(s, 'with the provider silent, one who left is never told that nothing was charged', unsure[0] && unsure[1] === words['web.payments.order.pending.text'] && unsure[2], unsure);
+
+    await go('/payments/roles');
+    await has(offer(makerMonthly.id));
+    await clickOn(`${offer(makerMonthly.id)} [data-ui="payment-buy"]`);
+    await atCheckout('paid');
+    await state('paid');
+    const trialId = await js(`${ui('payment-order')}.dataset.order`);
+    const trialSub = (await api('GET', '/payments/subscriptions', undefined, editor.token)).items[0];
+    const trialSays = [await orderText()];
+    // A term of another role stops the trial's renewal, and the order must not go on promising a charge.
+    await go('/payments/roles');
+    await has(offer(quarter.id));
+    await clickOn(`${offer(quarter.id)} [data-ui="payment-buy"]`);
+    await atCheckout('paid');
+    await state('waits');
+    // Stopped by a job, a moment after the payment.
+    for (let i = 0; i < 100 && !(await api('GET', '/payments/subscriptions', undefined, editor.token)).items[0].cancel_at_period_end; i++) await sleep(100);
+    await go(`/payments/orders/${trialId}`);
+    await state('paid');
+    trialSays.push(await orderText());
+    await go('/settings/payments');
+    const trialRow = `[data-ui="payment-order-row"][data-order="${trialId}"]`;
+    await has(trialRow);
+    trialSays.push(await js(`${q(trialRow)}.dataset.status`));
+    check(s, 'a free trial says what it will charge, and once another role stopped it, that it charges nothing; its order is no paid one', trialSays[0].includes('€7.00') && trialSays[1] === fill('web.payments.order.paid.trial_ends', { date: day(trialSub.trial_end) }) && trialSays[2] === 'free', trialSays);
+
+    // A price switched off while she looks: the row goes, the words stay and take the focus.
+    await go('/payments/roles');
+    await has(offer(quarter.id));
+    await confirmed(admin);
+    await api('PATCH', `/admin/role-prices/${quarter.id}`, { active: false }, admin.token);
+    await clickOn(`${offer(quarter.id)} [data-ui="payment-buy"]`);
+    await until(`!${q(offer(quarter.id))}`, 8000);
+    await until(`document.activeElement?.dataset.ui === 'payment-problem'`, 3000);
+    const goneSays = [await text('[data-ui="payment-problem"]'), await js(`document.activeElement?.dataset.ui`)];
+    await shot('roles-price-off-1280-light');
+    check(s, 'a price switched off meanwhile is refused in words that outlive its row', goneSays[0] === words['problem.price_off'] && goneSays[1] === 'payment-problem', goneSays);
+
+    // The lists come late, past the wait a navigation holds for: nothing drawn moves.
+    const restore = alone('Fetch.requestPaused', (p) => setTimeout(() => void send('Fetch.continueRequest', { requestId: p.requestId }), 1500));
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/payments/*' }] });
+    await go('/settings/payments');
+    await has('[data-ui="payment-order-row"]', 15000);
+    await sleep(400);
+    const late = await js('window.__shifts');
+    await send('Fetch.disable');
+    restore();
+    check(s, 'on a slow connection the subscriptions and the orders come together, and push nothing down', late.reduce((sum, x) => sum + x.value, 0) < 0.005, late);
+
+    // Mira's renewal fails after the provider moved its period on: the days she reads are the ones she paid for.
+    await as(member);
+    const paidUntil = (await standing(member)).roles.find((r) => r.role === patron).until;
+    await stripe.renew(BASE, remote.id, { failed: true });
+    await herSubscriptionIs('past_due');
+    const moved = (await api('GET', '/payments/subscriptions', undefined, member.token)).items[0].current_period_end;
+    const unpaidUntil = (await standing(member)).roles.find((r) => r.role === patron).until;
+    await go('/settings/payments');
+    await has(`${row} [data-ui="payment-cancel"]`);
+    await clickOn(`${row} [data-ui="payment-cancel"]`);
+    await has('[data-ui="confirm-ok"]');
+    const unpaidAsk = await text('.ui-dialog-description');
+    await shot('settings-cancel-past-due-1280-light');
+    await key('Escape');
+    check(s, 'past due, nothing she reads promises her the role for a period nobody paid for', Date.parse(moved) - Date.parse(paidUntil) > 20 * 86_400_000 && Math.abs(Date.parse(unpaidUntil) - Date.parse(paidUntil)) < 5 * 86_400_000 && unpaidAsk === fill('web.payments.cancel_ask.past_due', { role: 'Patron' }), { paidUntil, moved, unpaidUntil, unpaidAsk });
+
+    await as(admin);
+    await go(`/studio/payments/${trialId}`);
+    const free = [await text('[data-ui="order-free"]'), await js(`!!${ui('refund')}`)];
+    check(s, 'an order that charged nothing says so in Studio and offers no refund', free[0] === words['web.studio.payments.nothing_charged'] && !free[1], free);
+    await viewport(390, 844);
+    await go('/studio/roles');
+    await until(PRICES, 8000);
+    await js(`${PRICES}.click()`);
+    await has('[data-price]');
+    const reach = await js(`[...document.querySelectorAll('[data-price] button')].every((b) => { const r = b.getBoundingClientRect(); const c = b.closest('tr').getBoundingClientRect(); return r.left >= c.left && r.right <= c.right; })`);
+    await shot('studio-prices-390-light');
+    await viewport(1280, 800);
+    check(s, "on a phone, a price's buttons are in its card", reach, reach);
+
     // What this group put on sale goes off it, for the scenarios after it.
     await confirmed(admin);
     for (const p of await priceList()) await api('PATCH', `/admin/role-prices/${p.id}`, { active: false }, admin.token);

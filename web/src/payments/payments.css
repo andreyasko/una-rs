@@ -19,7 +19,7 @@
 .pay-price { font-weight: 600; color: var(--fg); }
 
 /* The state's words keep room for two lines, so an answer that comes while it is read moves little. */
-.pay-state { display: grid; gap: var(--space-1); align-content: start; min-block-size: 6.5rem; }
+.pay-state { display: grid; gap: var(--space-1); align-content: start; min-block-size: 6.5rem; margin-block-end: var(--space-3); }
 .pay-order .actions { margin-block-start: 0; }
 .pay-facts dd { display: block; min-inline-size: 0; overflow-wrap: anywhere; }
 @media (max-width: 420px) {

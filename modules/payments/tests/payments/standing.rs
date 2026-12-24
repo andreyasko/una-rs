@@ -223,6 +223,66 @@ async fn a_subscription_tries_waits_and_renews_as_foretold(pool: PgPool) {
     assert_eq!(soon["trial_days"], 7);
 }
 
+/// The provider moves a subscription's period on when it starts to charge
+/// for it, paid or not, and only the time that was paid for is held.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_unpaid_period_isnt_shown_as_held(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let ana = app.member("ana").await;
+    let (_, session) = checkout(&app, &ana, premium).await;
+    let sub = subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    let paid_until = held(&app, ana.profile_id, "premium")
+        .await
+        .unwrap()
+        .unwrap();
+
+    let next = (Utc::now() + chrono::TimeDelta::days(60)).timestamp();
+    fake.lock().unwrap().subscriptions.get_mut(&sub).unwrap()["items"]["data"][0]["current_period_end"] =
+        json!(next);
+    subscription_event(&app, &fake, "evt_2", &sub, "past_due").await;
+    let listed = subscriptions(&app, &ana).await["items"][0].clone();
+    assert_eq!(listed["status"], "past_due", "{listed}");
+    assert_eq!(at(&listed["current_period_end"]).timestamp(), next);
+    let all = standing(&app, &ana).await;
+    let until = at(&role(&all, "premium")["until"]);
+    assert!(near(until, paid_until), "{until} for {paid_until}");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_subscription_stopped_before_it_starts_isnt_awaited(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    gold(&app).await;
+    let boss = admin(&app).await;
+    let month_of = price(&app, &boss, "premium", month()).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let gold = price(&app, &boss, "gold", month()).await;
+    let ana = app.member("ana").await;
+    buy(&app, &fake, &ana, month_of, "evt_1").await;
+    subscribed(&app, &fake, &ana, premium, "evt_2").await;
+    let waits = |all: &Value| {
+        let roles = all["roles"].as_array().unwrap().clone();
+        roles
+            .iter()
+            .filter(|r| r["role"] == "premium" && !r["starts_at"].is_null())
+            .count()
+    };
+    assert_eq!(waits(&standing(&app, &ana).await), 1);
+
+    // Another role bought meanwhile stops it, and it never starts.
+    buy(&app, &fake, &ana, gold, "evt_3").await;
+    app.sync().await;
+    let listed = subscriptions(&app, &ana).await["items"][0].clone();
+    assert_eq!(listed["cancel_at_period_end"], true, "{listed}");
+    let all = standing(&app, &ana).await;
+    assert_eq!(waits(&all), 0, "{all}");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_standing_is_the_viewers_own(pool: PgPool) {
     let (fake, base) = stripe().await;

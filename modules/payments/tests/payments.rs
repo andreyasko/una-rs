@@ -1279,6 +1279,35 @@ async fn a_subscription_renews_each_period_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_subscription_left_at_its_checkout_can_still_be_paid_for(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, premium).await;
+
+    // Back from the provider's page: Stripe makes the subscription only when
+    // the checkout completes, so an open one that names none is still open.
+    let asked = app
+        .post(
+            &format!("/api/v1/payments/orders/{id}/confirm"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
+    assert_eq!(asked.body["status"], "pending", "{}", asked.body);
+
+    // They go on with it in the tab still open, and what they paid for comes.
+    subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(order(&app, &ana, id).await["status"], "paid");
+    assert!(held(&app, ana.profile_id, "premium").await.is_some());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn cancelling_ends_with_the_paid_period_and_resuming_undoes_it(pool: PgPool) {
     let (fake, base) = stripe().await;
     let app = app(&pool, Some(&base)).await;

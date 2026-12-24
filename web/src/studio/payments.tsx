@@ -15,13 +15,13 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { catalog, has, t } from '../app/i18n';
-import { plain } from '../app/money';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { useLocation } from '../app/router';
 import { people, SEARCH_MIN_LENGTH } from '../app/search';
 import { send } from '../app/send';
-import { amount, price } from '../payments/words';
+import { chargedNothing, statusWord } from '../payments/model';
+import { amount, price, withWords } from '../payments/words';
 import { AsyncCombobox } from '../ui/combobox';
 import { ChoiceControl } from '../ui/form-controls';
 import { Busy } from '../ui/wait';
@@ -53,10 +53,10 @@ const left = (a: AdminOrder) => a.order.amount - a.order.refunded_amount;
 
 function StatusPill(props: { order: AdminOrder }): JSX.Element {
     const o = () => props.order.order;
-    const status = () => (o().status === 'paid' && left(props.order) <= 0 ? 'refunded' : o().status);
+    const status = () => statusWord(o());
     return (
         <span class="chips">
-            <span class={`u-pill ${status() === 'paid' ? 'ok' : status() === 'pending' ? 'accent' : ''}`} data-ui="order-status">
+            <span class={`u-pill ${status() === 'paid' ? 'ok' : status() === 'pending' || status() === 'free' ? 'accent' : ''}`} data-ui="order-status">
                 {t(`web.payments.status.${status()}`)}
             </span>
             <Show when={!props.order.live}>
@@ -92,7 +92,7 @@ function Orders(): JSX.Element {
             if (f.status) q.set('status', f.status);
             if (f.profile) q.set('profile_id', f.profile);
             if (more && next()) q.set('cursor', next()!);
-            const page = await get<Schemas['Page_AdminOrder']>(`/admin/payment-orders?${q}`);
+            const page = await withWords(get<Schemas['Page_AdminOrder']>(`/admin/payment-orders?${q}`));
             if (mine !== seq) return;
             setItems(more ? [...(items() ?? []), ...page.items] : page.items);
             setNext(page.next_cursor ?? null);
@@ -230,9 +230,11 @@ const REASONS: Schemas['RefundReason'][] = ['requested_by_customer', 'duplicate'
 
 function OneOrder(props: { id: string }): JSX.Element {
     const path = `/admin/payment-orders/${encodeURIComponent(props.id)}`;
-    const order = load(() => get<AdminOrder>(path));
+    const order = load(() => withWords(get<AdminOrder>(path)));
     const [asking, setAsking] = createSignal(false);
     const [part, setPart] = createSignal(false);
+    /** The part as typed so far: one that comes to all that is left takes the role back too, and the dialog says so. */
+    const [typed, setTyped] = createSignal('');
     const [reason, setReason] = createSignal('');
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -241,11 +243,12 @@ function OneOrder(props: { id: string }): JSX.Element {
     const opening = createMemo(() => order.data()?.refunds.find((r) => r.status === 'opening') ?? null);
     const refundable = () => {
         const a = order.data();
-        return !!a && a.order.status === 'paid' && left(a) > 0 && may(me(), 'refundPaymentOrder');
+        return !!a && a.order.status === 'paid' && left(a) > 0 && !chargedNothing(a.order) && may(me(), 'refundPaymentOrder');
     };
     const close = () => {
         setAsking(false);
         setPart(false);
+        setTyped('');
         setReason('');
         setError(null);
         setLocal(null);
@@ -270,6 +273,7 @@ function OneOrder(props: { id: string }): JSX.Element {
             setBusy(false);
         }
     };
+    const leaves = (a: AdminOrder) => part() && readAmount(typed(), a.order.currency).amount !== left(a);
     const submit = (form: FormData) => {
         const a = order.data()!;
         setLocal(null);
@@ -334,6 +338,11 @@ function OneOrder(props: { id: string }): JSX.Element {
                                     </div>
                                 )}
                             </Show>
+                            <Show when={a().order.status === 'paid' && chargedNothing(a().order)}>
+                                <p class="muted" data-ui="order-free">
+                                    {t('web.studio.payments.nothing_charged')}
+                                </p>
+                            </Show>
                             <Show when={!asking()}>
                                 <ProblemNote error={error()} ui="refund-problem" />
                             </Show>
@@ -377,7 +386,7 @@ function OneOrder(props: { id: string }): JSX.Element {
                         <FormDialog
                             open={asking()}
                             title={t('web.studio.payments.refund_named', { what: a().order.title, name: buyer(a()) })}
-                            description={t(part() ? 'web.studio.payments.refund_part_about' : a().order.recurring ? 'web.studio.payments.refund_all_about.subscription' : 'web.studio.payments.refund_all_about')}
+                            description={t(leaves(a()) ? 'web.studio.payments.refund_part_about' : a().order.recurring ? 'web.studio.payments.refund_all_about.subscription' : 'web.studio.payments.refund_all_about')}
                             submit={t('web.studio.payments.refund')}
                             danger
                             busy={busy()}
@@ -397,11 +406,11 @@ function OneOrder(props: { id: string }): JSX.Element {
                                     { value: 'part', label: t('web.studio.payments.how_much.part') },
                                 ]}
                                 value={part() ? 'part' : 'all'}
-                                onChange={(v) => setPart(v === 'part')}
+                                onChange={(v) => (setPart(v === 'part'), setTyped(''))}
                             />
                             <Show when={part()}>
-                                <div onInput={() => setLocal(null)}>
-                                    <TextField name="amount" label={`${t('web.studio.prices.amount')}, ${a().order.currency}`} value={plain(left(a()), a().order.currency)} inputmode="decimal" error={local() ?? fieldText(error(), 'amount')} />
+                                <div onInput={(e: InputEvent) => (setLocal(null), setTyped((e.target as HTMLInputElement).value))}>
+                                    <TextField name="amount" label={`${t('web.studio.prices.amount')}, ${a().order.currency}`} inputmode="decimal" error={local() ?? fieldText(error(), 'amount')} />
                                 </div>
                             </Show>
                             <ChoiceControl

@@ -17,7 +17,7 @@ import { Failed } from '../settings/parts';
 import { Wait } from '../ui/wait';
 import { loadOffers, loadStanding, startCheckout } from './api';
 import { byRole, safeCheckout, type Offer, type PriceStanding, type RoleOffers, type RoleStanding, type Standing } from './model';
-import { day, price } from './words';
+import { day, price, withWords } from './words';
 
 /** Refusals after which what the page says is out of date. */
 const STALE = new Set(['price_off', 'role_held', 'subscribed', 'role_not_for_sale', 'not_found']);
@@ -32,7 +32,7 @@ export function RolesPage(props: { me: Me }): JSX.Element {
     const load = async () => {
         setFailure(null);
         try {
-            const [offers, standing] = await Promise.all([loadOffers(), loadStanding(props.me.account.id)]);
+            const [offers, standing] = await withWords(Promise.all([loadOffers(), loadStanding(props.me.account.id)]));
             setShown({ roles: byRole(offers), standing });
         } catch (e) {
             setFailure(e);
@@ -47,6 +47,11 @@ export function RolesPage(props: { me: Me }): JSX.Element {
     };
     window.addEventListener('pageshow', back);
     onCleanup(() => window.removeEventListener('pageshow', back));
+    /** Why a price was refused, once it is off the page with its row: said over the others instead. */
+    const lost = () => {
+        const r = refused();
+        return r && !shown()?.roles.some((g) => g.offers.some((o) => o.id === r.offer)) ? r.words : '';
+    };
     const allowed = () => props.me.permissions.includes('payments.buy');
 
     const buy = async (offer: Offer) => {
@@ -81,7 +86,7 @@ export function RolesPage(props: { me: Me }): JSX.Element {
             }
         >
             {(s) => (
-                <Show when={s().standing.selling && s().roles.length} fallback={<NotFound />}>
+                <Show when={(s().standing.selling && s().roles.length) || lost()} fallback={<NotFound />}>
                     <div class="page narrow" data-ui="payment-roles">
                         <header class="pay-head">
                             <h1 tabindex="-1">{t('web.payments.roles.title')}</h1>
@@ -94,6 +99,13 @@ export function RolesPage(props: { me: Me }): JSX.Element {
                                 </p>
                             </Show>
                         </header>
+                        <Show when={lost()}>
+                            {(words) => (
+                                <p class="form-error" role="alert" tabindex="-1" data-ui="payment-problem" ref={(el: HTMLElement) => requestAnimationFrame(() => el.focus())}>
+                                    {words()}
+                                </p>
+                            )}
+                        </Show>
                         <Show when={!allowed()}>
                             <p class="pay-note" data-ui="payments-refused">
                                 {t(props.me.profiles.length ? 'web.payments.not_allowed' : 'problem.profile_required')}

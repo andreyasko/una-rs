@@ -52389,7 +52389,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Until when; `null` for good. A subscription's is its paid period's\nend."
+            "description": "Until when; `null` for good. A subscription's is its paid period's\nend; one whose last charge failed, the end of what is held."
           },
           "renews": {
             "type": "boolean",

@@ -16,7 +16,7 @@ import { decimals, typed } from '../app/money';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { send } from '../app/send';
-import { price as priceWords } from '../payments/words';
+import { price as priceWords, withWords } from '../payments/words';
 import { ChoiceControl } from '../ui/form-controls';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
@@ -41,7 +41,7 @@ export function readAmount(raw: string, currency: string): { amount: number; err
 }
 
 export function RolePrices(): JSX.Element {
-    const prices = load(() => get<Price[]>('/admin/role-prices'));
+    const prices = load(() => withWords(get<Price[]>('/admin/role-prices')));
     const roles = load(() => get<Role[]>('/admin/roles'));
     // Whether any of them is sold here at all: with no provider, una-rs offers none.
     const offers = load(() => get<Schemas['RoleOffer'][]>('/payments/role-prices'));

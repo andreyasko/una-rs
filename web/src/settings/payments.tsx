@@ -13,9 +13,9 @@ import type { Me } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { cancelSubscription, loadOrders, loadSubscriptions, resumeSubscription, selling } from '../payments/api';
-import { endsNow, type Order, type Subscription } from '../payments/model';
+import { endsNow, startsLater, statusWord, type Order, type Subscription } from '../payments/model';
 import { orderPath, ROLES_PATH } from '../payments/routes';
-import { amount, day, price } from '../payments/words';
+import { amount, day, price, withWords } from '../payments/words';
 import { Wait } from '../ui/wait';
 import { Failed } from './parts';
 import '../payments/payments.css';
@@ -24,16 +24,27 @@ const Confirm = lazy(() => import('../groups/confirm').then((m) => ({ default: m
 
 export function PaymentsSection(props: { me: Me }): JSX.Element {
     const whose = (id: string | null | undefined) => (props.me.profiles.length > 1 ? (props.me.profiles.find((p) => p.id === id)?.display_name ?? null) : null);
+    const subscriptions = paged(loadSubscriptions);
+    const orders = paged(loadOrders);
+    const [come, setCome] = createSignal(false);
+    queueMicrotask(() => void withWords(Promise.all([subscriptions.more(), orders.more()])).then(() => setCome(true)));
     return (
         <div class="settings-body" data-ui="settings-payments">
-            <Subscriptions whose={whose} />
-            <Orders whose={whose} />
-            <Show when={selling(props.me.account.id)}>
-                <p>
-                    <a class="button" href={ROLES_PATH} data-ui="payments-roles">
-                        {t('web.payments.see_roles')}
-                    </a>
-                </p>
+            {/* All at once: nothing moves down as what is over it comes. */}
+            <Show when={come()} fallback={<Wait part />}>
+                <Listed ui="payment-subscriptions" title={t('web.payments.subscriptions')} none={t('web.payments.subscriptions.none')} list={subscriptions}>
+                    {(s) => <SubscriptionRow sub={s()} whose={whose(s().profile_id)} onChanged={subscriptions.put} />}
+                </Listed>
+                <Listed ui="payment-orders" title={t('web.payments.orders')} none={t('web.payments.orders.none')} list={orders}>
+                    {(o) => <OrderRow order={o()} whose={whose(o().profile_id)} />}
+                </Listed>
+                <Show when={selling(props.me.account.id)}>
+                    <p>
+                        <a class="button" href={ROLES_PATH} data-ui="payments-roles">
+                            {t('web.payments.see_roles')}
+                        </a>
+                    </p>
+                </Show>
             </Show>
         </div>
     );
@@ -61,7 +72,6 @@ function paged<T extends { id: string }>(ask: (cursor: string | null) => Promise
         }
     };
     const put = (row: T) => setRows((rows() ?? []).map((r) => (r.id === row.id ? row : r)));
-    queueMicrotask(() => void more());
     return { rows, next, failure, busy, more, put };
 }
 
@@ -102,23 +112,25 @@ function Listed<T extends { id: string }>(props: { ui: string; title: string; no
     );
 }
 
-function Subscriptions(props: { whose: (id: string | null | undefined) => string | null }): JSX.Element {
-    const list = paged(loadSubscriptions);
-    return (
-        <Listed ui="payment-subscriptions" title={t('web.payments.subscriptions')} none={t('web.payments.subscriptions.none')} list={list}>
-            {(s) => <SubscriptionRow sub={s()} whose={props.whose(s().profile_id)} onChanged={list.put} />}
-        </Listed>
-    );
-}
-
 /** What is next for a subscription: its end, its first charge or its next one. */
 function nextWords(s: Subscription): string {
     if (s.status === 'ended') return t('web.payments.sub.ended', { date: day(s.ended_at) });
-    if (s.starts_at && Date.parse(s.starts_at) > Date.now()) return t('web.payments.sub.starts', { date: day(s.starts_at), price: amount(s.amount, s.currency) });
+    if (startsLater(s) && s.cancel_at_period_end) return t('web.payments.sub.stopped');
+    if (startsLater(s)) return t('web.payments.sub.starts', { date: day(s.starts_at), price: amount(s.amount, s.currency) });
+    // The provider has moved its period on, unpaid: its end isn't the day the role is held until.
+    if (s.status === 'past_due' && s.cancel_at_period_end) return t('web.payments.sub.past_due.ends');
     if (s.cancel_at_period_end) return t('web.payments.sub.ends', { date: day(s.current_period_end) });
     if (s.status === 'past_due') return t('web.payments.sub.past_due');
     if (s.status === 'trialing') return t('web.payments.sub.trial', { date: day(s.trial_end), price: amount(s.amount, s.currency) });
     return t('web.payments.sub.next', { date: day(s.current_period_end), price: amount(s.amount, s.currency) });
+}
+
+/** What cancelling does: at once where nothing was paid, else at the paid period's end, whose day isn't known here once a charge failed. */
+function cancelWords(s: Subscription): string {
+    const role = s.title;
+    if (endsNow(s)) return t(s.starts_at ? 'web.payments.cancel_ask.unstarted' : 'web.payments.cancel_ask.trial', { role });
+    if (s.status === 'past_due') return t('web.payments.cancel_ask.past_due', { role });
+    return t('web.payments.cancel_ask.until', { role, date: day(s.current_period_end) });
 }
 
 function SubscriptionRow(props: { sub: Subscription; whose: string | null; onChanged: (s: Subscription) => void }): JSX.Element {
@@ -132,7 +144,13 @@ function SubscriptionRow(props: { sub: Subscription; whose: string | null; onCha
         props.onChanged(now);
         setSaid(nextWords(now));
         // The button pressed is another now, or none: focus stays in the row.
-        queueMicrotask(() => (row?.querySelector<HTMLElement>('button') ?? row)?.focus());
+        queueMicrotask(focusRow);
+    };
+    const focusRow = () => (row?.querySelector<HTMLElement>('button') ?? row)?.focus();
+    /** The dialog gives focus back to the button that opened it, which cancelling may have taken away. */
+    const closed = () => {
+        setAsked(null);
+        requestAnimationFrame(() => row?.isConnected && !row.contains(document.activeElement) && focusRow());
     };
     const resume = async () => {
         if (busy()) return;
@@ -146,7 +164,7 @@ function SubscriptionRow(props: { sub: Subscription; whose: string | null; onCha
             setBusy(false);
         }
     };
-    const pill = () => (s().status === 'ended' ? '' : s().cancel_at_period_end ? 'ending' : s().status);
+    const pill = () => (s().status === 'ended' ? '' : s().cancel_at_period_end ? 'ending' : startsLater(s()) ? 'waiting' : s().status);
     return (
         <li class="pay-row" ref={(el: HTMLLIElement) => (row = el)} tabindex="-1" data-ui="payment-subscription" data-subscription={s().id} data-status={s().status} data-ending={s().cancel_at_period_end ? 'true' : 'false'}>
             <div class="pay-row-line">
@@ -188,13 +206,13 @@ function SubscriptionRow(props: { sub: Subscription; whose: string | null; onCha
                 <Loading>
                     <Confirm
                         title={t('web.payments.cancel_ask', { role: s().title })}
-                        text={endsNow(s()) ? t(s().starts_at ? 'web.payments.cancel_ask.unstarted' : 'web.payments.cancel_ask.trial', { role: s().title }) : t('web.payments.cancel_ask.until', { role: s().title, date: day(s().current_period_end) })}
+                        text={cancelWords(s())}
                         confirm={t('web.payments.cancel')}
                         keep={t('web.payments.keep')}
                         danger
                         opener={asked()}
                         onConfirm={async () => changed(await cancelSubscription(s().id))}
-                        onClosed={() => setAsked(null)}
+                        onClosed={closed}
                     />
                 </Loading>
             </Show>
@@ -202,29 +220,19 @@ function SubscriptionRow(props: { sub: Subscription; whose: string | null; onCha
     );
 }
 
-function Orders(props: { whose: (id: string | null | undefined) => string | null }): JSX.Element {
-    const list = paged(loadOrders);
-    return (
-        <Listed ui="payment-orders" title={t('web.payments.orders')} none={t('web.payments.orders.none')} list={list}>
-            {(o) => <OrderRow order={o()} whose={props.whose(o().profile_id)} />}
-        </Listed>
-    );
-}
-
 function OrderRow(props: { order: Order; whose: string | null }): JSX.Element {
     const o = () => props.order;
-    const full = () => o().refunded_amount >= o().amount;
-    const status = () => (o().status === 'paid' && full() ? 'refunded' : o().status);
+    const status = () => statusWord(o());
     return (
         <li class="pay-row" data-ui="payment-order-row" data-order={o().id} data-status={status()}>
             <div class="pay-row-line">
                 <div class="pay-row-words">
                     <p class="pay-row-title">
                         <a href={orderPath(o().id)}>{o().title}</a>
-                        <span class={`u-pill ${status() === 'paid' ? 'ok' : status() === 'pending' ? 'accent' : ''}`}>{t(`web.payments.status.${status()}`)}</span>
+                        <span class={`u-pill ${status() === 'paid' ? 'ok' : status() === 'pending' || status() === 'free' ? 'accent' : ''}`}>{t(`web.payments.status.${status()}`)}</span>
                     </p>
                     <p>{price({ ...o(), period: o().period ?? null })}</p>
-                    <Show when={o().refunded_amount && !full()}>
+                    <Show when={o().refunded_amount && status() !== 'refunded'}>
                         <p class="small" data-ui="payment-refunded">
                             {t('web.payments.partly_refunded', { amount: amount(o().refunded_amount, o().currency) })}
                         </p>

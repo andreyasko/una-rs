@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.role AS \"role!\", r.title AS \"title!\", w.starts_at, w.until,\n                  w.renews AS \"renews!\"\n           FROM (SELECT role, min(starts_at) AS starts_at,\n                        CASE WHEN bool_or(ends_at IS NULL) THEN NULL ELSE max(ends_at) END AS until,\n                        false AS renews\n                 FROM role_terms\n                 WHERE profile_id = $1 AND queued AND ended_at IS NULL\n                 GROUP BY role\n                 UNION ALL\n                 SELECT item_group, starts_at, NULL, true\n                 FROM payment_subscriptions\n                 WHERE profile_id = $1 AND item_kind = $2 AND status <> 'ended'\n                   AND starts_at > now()) w\n           JOIN roles r ON r.key = w.role\n           ORDER BY w.starts_at, w.role",
+  "query": "SELECT w.role AS \"role!\", r.title AS \"title!\", w.starts_at, w.until,\n                  w.renews AS \"renews!\"\n           FROM (SELECT role, min(starts_at) AS starts_at,\n                        CASE WHEN bool_or(ends_at IS NULL) THEN NULL ELSE max(ends_at) END AS until,\n                        false AS renews\n                 FROM role_terms\n                 WHERE profile_id = $1 AND queued AND ended_at IS NULL\n                 GROUP BY role\n                 UNION ALL\n                 SELECT item_group, starts_at, NULL, true\n                 FROM payment_subscriptions\n                 WHERE profile_id = $1 AND item_kind = $2 AND status <> 'ended'\n                   AND NOT cancel_at_period_end AND starts_at > now()) w\n           JOIN roles r ON r.key = w.role\n           ORDER BY w.starts_at, w.role",
   "describe": {
     "columns": [
       {
@@ -53,5 +53,5 @@
       null
     ]
   },
-  "hash": "ff7c0e1fb9e9137e9ed521c37aaed4116fccc0de06e37556532fe55300165151"
+  "hash": "452e2285b317d25f7f327835bf14451d454a52e9e85d0426f242ed96c509636c"
 }

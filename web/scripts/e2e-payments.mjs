@@ -362,7 +362,8 @@ export async function paymentChecks(t) {
     await clickOn(`[data-ui="orders-table"] [data-order="${paidId}"] [data-ui="orders-buyer"]`);
     await until(`document.querySelectorAll('[data-ui="orders-table"] [data-order]').length === 4`, 5000);
     const hers = await js(`[...document.querySelectorAll('[data-ui="orders-buyer"]')].map((b) => b.textContent.trim())`);
-    check(s, 'orders in Studio: every member’s, by status, and by buyer from a row', all === 5 && pendingOnly === 'pending ?status=pending' && hers.length === 4 && hers.every((n) => n === writer.name), { all, pendingOnly, hers });
+    const counted = await text('[data-ui="orders-count"]');
+    check(s, 'orders in Studio: every member’s, by status, and by buyer from a row', all === 5 && pendingOnly === 'pending ?status=pending' && hers.length === 4 && hers.every((n) => n === writer.name) && counted.includes(fill('web.studio.payments.only_buyer', { name: writer.name })), { all, pendingOnly, hers, counted });
     await shot('studio-orders-1280-light');
     await clickOn(`[data-ui="orders-table"] [data-order="${paidId}"] a`);
     await has(`[data-ui="admin-order"][data-order="${paidId}"]`);

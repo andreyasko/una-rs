@@ -1,11 +1,39 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", order_id AS \"order_id: Id\", amount, currency, status, reason,\n                  by_account AS \"by_account: Id\", created_at\n           FROM payment_refunds WHERE order_id = ANY($1) ORDER BY order_id, id",
+  "query": "SELECT o.id AS \"order_id: Id\", p.display_name AS \"buyer_name?\",\n                  p.handle::text AS \"buyer_handle?\",\n                  r.id AS \"refund?: Id\", r.amount AS \"amount?\", r.currency AS \"currency?\",\n                  r.status AS \"status?\", r.reason, r.by_account AS \"by_account: Id\",\n                  r.created_at AS \"created_at?\"\n           FROM payment_orders o\n           LEFT JOIN profiles p ON p.id = o.profile_id\n           LEFT JOIN payment_refunds r ON r.order_id = o.id\n           WHERE o.id = ANY($1) ORDER BY o.id, r.id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
+        "name": "order_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "buyer_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "buyer_handle?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "refund?: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -15,19 +43,8 @@
         }
       },
       {
-        "ordinal": 1,
-        "name": "order_id: Id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "payment_refunds",
-            "name": "order_id"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
-        "name": "amount",
+        "ordinal": 4,
+        "name": "amount?",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -37,8 +54,8 @@
         }
       },
       {
-        "ordinal": 3,
-        "name": "currency",
+        "ordinal": 5,
+        "name": "currency?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,8 +65,8 @@
         }
       },
       {
-        "ordinal": 4,
-        "name": "status",
+        "ordinal": 6,
+        "name": "status?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,7 +76,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "reason",
         "type_info": "Text",
         "origin": {
@@ -70,7 +87,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "by_account: Id",
         "type_info": "Int8",
         "origin": {
@@ -81,8 +98,8 @@
         }
       },
       {
-        "ordinal": 7,
-        "name": "created_at",
+        "ordinal": 9,
+        "name": "created_at?",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -100,6 +117,8 @@
     "nullable": [
       false,
       false,
+      null,
+      false,
       false,
       false,
       false,
@@ -108,5 +127,5 @@
       false
     ]
   },
-  "hash": "e447df4ab5b24dca6805b2948e4da57edc0441b9c667ddf0e79c8c36e1f00cea"
+  "hash": "74f5b7a1efa7f76ee99ac01fc649ee371fb3c608ef550475939eaf3bd2efbafe"
 }

@@ -1366,12 +1366,12 @@ if (group('admin')) {
     const restored = await js(`${ui('combobox-input')}.value`);
     check(s, 'combobox: Escape closes the list and puts back the chosen name', restored === second, restored);
 
-    // Tabs: the two kinds of roles.
+    // Tabs: the two kinds of roles, and the prices of the first.
     await go('/studio/roles');
     await until(`document.querySelector('[role=tab]') && ${ui('roles-table')}`, 8000);
     const tabs = await js(`[...document.querySelectorAll('[role=tab]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected'))`);
     const list = await js(`document.querySelector('[role=tablist]')?.getAttribute('aria-label')`);
-    check(s, 'the roles tabs are a named tablist with the first selected', tabs.length === 2 && tabs[0].endsWith(':true') && list === words['web.studio.area.roles'], { list, tabs });
+    check(s, 'the roles tabs are a named tablist with the first selected', tabs.length === 3 && tabs[0].endsWith(':true') && list === words['web.studio.area.roles'], { list, tabs });
     await js(`document.querySelector('[role=tab][aria-selected=true]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-selected')]`);
@@ -1381,8 +1381,8 @@ if (group('admin')) {
     const home = await js(`document.activeElement.textContent`);
     await key('ArrowLeft');
     const wrap = await js(`document.activeElement.textContent`);
-    const [memberTab, studioTab] = [words['web.studio.roles.member'], words['web.studio.roles.studio']];
-    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === studioTab && right[1] === 'true' && end === studioTab && home === memberTab && wrap === studioTab, { right, end, home, wrap });
+    const [memberTab, studioTab, pricesTab] = [words['web.studio.roles.member'], words['web.studio.roles.studio'], words['web.studio.prices.tab']];
+    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === studioTab && right[1] === 'true' && end === pricesTab && home === memberTab && wrap === pricesTab, { right, end, home, wrap });
     await key('Home');
     await until(`${ui('roles-table')}`, 5000);
     await key('Tab');
@@ -1470,7 +1470,7 @@ if (group('studio-areas')) {
     await go('/studio');
     const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
     const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
-    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 12, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 13, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
     await shot('studio-home-1280-light');
     await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
     await key('Enter');
@@ -2694,7 +2694,7 @@ if (group('studio-tools')) {
     const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+    check(s, "Studio loads as its own OS shell chunk with the owner's thirteen apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 13 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
     // Custom Launcher categories + accessible app-to-category placement + cleanup.
     await clickOn('[data-ui="launcher-customize"]');
     await until(`${ui('new-category')}`, 5000);

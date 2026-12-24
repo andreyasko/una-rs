@@ -110,26 +110,37 @@ function Orders(): JSX.Element {
         void fetchPage(f, false);
     };
     queueMicrotask(() => void fetchPage(filters(), false));
+    /** The buyer field is made anew when the filter is set elsewhere, so it never names someone else. */
+    const [fresh, setFresh] = createSignal(1);
+    /** Whose orders these are, for a list opened by its address or from a row. */
+    const only = () => {
+        const name = filters().profile && items()?.find((a) => a.order.profile_id === filters().profile)?.buyer_name;
+        return name ? t('web.studio.payments.only_buyer', { name }) : '';
+    };
     return (
         <>
             <section class="card">
                 <div class="filters" role="search" data-ui="orders-filter">
                     <div class="grow">
-                        <AsyncCombobox
-                            label={t('web.studio.payments.buyer')}
-                            placeholder={t('web.studio.accounts.placeholder')}
-                            load={people}
-                            minLength={SEARCH_MIN_LENGTH}
-                            onChange={(o) => change({ profile: o?.value ?? '' })}
-                            text={{
-                                loading: t('web.search.loading'),
-                                failed: t('web.search.failed'),
-                                count: (n) => t('web.search.people', { count: n }),
-                                empty: (q) => t('web.search.empty', { query: q }),
-                                prompt: t('web.search.prompt'),
-                                show: t('web.search.show'),
-                            }}
-                        />
+                        <Show when={fresh()} keyed>
+                            {(_made) => (
+                                <AsyncCombobox
+                                    label={t('web.studio.payments.buyer')}
+                                    placeholder={t('web.studio.accounts.placeholder')}
+                                    load={people}
+                                    minLength={SEARCH_MIN_LENGTH}
+                                    onChange={(o) => change({ profile: o?.value ?? '' })}
+                                    text={{
+                                        loading: t('web.search.loading'),
+                                        failed: t('web.search.failed'),
+                                        count: (n) => t('web.search.people', { count: n }),
+                                        empty: (q) => t('web.search.empty', { query: q }),
+                                        prompt: t('web.search.prompt'),
+                                        show: t('web.search.show'),
+                                    }}
+                                />
+                            )}
+                        </Show>
                     </div>
                     <ChoiceControl
                         id="orders-status"
@@ -142,9 +153,9 @@ function Orders(): JSX.Element {
                     />
                 </div>
                 <p class="muted" role="status" data-ui="orders-count">
-                    {items() ? t('web.studio.payments.shown', { count: items()!.length }) : ''}{' '}
+                    {[items() ? t('web.studio.payments.shown', { count: items()!.length }) : '', only()].filter(Boolean).join(' · ')}{' '}
                     <Show when={filters().profile || filters().status}>
-                        <button type="button" class="button link" data-ui="orders-reset" onClick={() => change({ status: '', profile: '' })}>
+                        <button type="button" class="button link" data-ui="orders-reset" onClick={() => (setFresh(fresh() + 1), change({ status: '', profile: '' }))}>
                             {t('web.studio.audit.reset')}
                         </button>
                     </Show>
@@ -180,7 +191,7 @@ function Orders(): JSX.Element {
                                                     </th>
                                                     <td data-label={t('web.studio.payments.buyer')}>
                                                         <Show when={a().order.profile_id && a().buyer_name} fallback={<span class="muted">{buyer(a())}</span>}>
-                                                            <button type="button" class="button link" data-ui="orders-buyer" title={t('web.studio.payments.only_buyer', { name: buyer(a()) })} onClick={() => change({ profile: a().order.profile_id! })}>
+                                                            <button type="button" class="button link" data-ui="orders-buyer" title={t('web.studio.payments.only_buyer', { name: buyer(a()) })} onClick={() => (setFresh(fresh() + 1), change({ profile: a().order.profile_id! }))}>
                                                                 {buyer(a())}
                                                             </button>
                                                         </Show>

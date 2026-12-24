@@ -149,52 +149,51 @@ impl Validate for NewOrderRefund {
 }
 
 /// Studio's view of orders `ids` (rows loaded), their buyers' names and
-/// their refunds read in one query each.
+/// their refunds read in one query.
 pub(crate) async fn admin_views(
     conn: &mut PgConnection,
     rows: &[OrderRow],
 ) -> Result<Vec<AdminOrder>> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
-    let refunds = sqlx::query!(
-        r#"SELECT id AS "id: Id", order_id AS "order_id: Id", amount, currency, status, reason,
-                  by_account AS "by_account: Id", created_at
-           FROM payment_refunds WHERE order_id = ANY($1) ORDER BY order_id, id"#,
+    // A row for each refund of each order, and one with no refund for an
+    // order that has none.
+    let found = sqlx::query!(
+        r#"SELECT o.id AS "order_id: Id", p.display_name AS "buyer_name?",
+                  p.handle::text AS "buyer_handle?",
+                  r.id AS "refund?: Id", r.amount AS "amount?", r.currency AS "currency?",
+                  r.status AS "status?", r.reason, r.by_account AS "by_account: Id",
+                  r.created_at AS "created_at?"
+           FROM payment_orders o
+           LEFT JOIN profiles p ON p.id = o.profile_id
+           LEFT JOIN payment_refunds r ON r.order_id = o.id
+           WHERE o.id = ANY($1) ORDER BY o.id, r.id"#,
         &ids,
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let profiles: Vec<i64> = rows
-        .iter()
-        .filter_map(|r| r.profile_id.map(Id::get))
-        .collect();
-    let buyers = sqlx::query!(
-        r#"SELECT id AS "id: Id", display_name, handle FROM profiles WHERE id = ANY($1)"#,
-        &profiles,
     )
     .fetch_all(conn)
     .await?;
     rows.iter()
         .map(|row| {
-            let buyer = buyers.iter().find(|b| Some(b.id) == row.profile_id);
+            let mine = || found.iter().filter(|r| r.order_id == row.id);
+            let buyer = mine().next();
             Ok(AdminOrder {
                 order: row.view()?,
                 account_id: row.account_id,
-                buyer_name: buyer.map(|b| b.display_name.clone()),
-                buyer_handle: buyer.and_then(|b| b.handle.clone()),
+                buyer_name: buyer.and_then(|b| b.buyer_name.clone()),
+                buyer_handle: buyer.and_then(|b| b.buyer_handle.clone()),
                 live: row.live,
                 failure: row.failure.clone(),
-                refunds: refunds
-                    .iter()
-                    .filter(|r| r.order_id == row.id)
-                    .map(|r| Refund {
-                        id: r.id,
-                        order_id: r.order_id,
-                        amount: r.amount,
-                        currency: r.currency.clone(),
-                        status: RefundStatus::parse(&r.status),
-                        reason: r.reason.as_deref().and_then(RefundReason::parse),
-                        by_account: r.by_account,
-                        created_at: r.created_at,
+                refunds: mine()
+                    .filter_map(|r| {
+                        Some(Refund {
+                            id: r.refund?,
+                            order_id: row.id,
+                            amount: r.amount?,
+                            currency: r.currency.clone()?,
+                            status: RefundStatus::parse(r.status.as_deref()?),
+                            reason: r.reason.as_deref().and_then(RefundReason::parse),
+                            by_account: r.by_account,
+                            created_at: r.created_at?,
+                        })
                     })
                     .collect(),
             })

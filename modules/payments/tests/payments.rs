@@ -2173,7 +2173,7 @@ async fn members_list_their_orders_and_studio_lists_all(pool: PgPool) {
     let (name, handle): (String, Option<String>) =
         sqlx::query_as("SELECT display_name, handle::text FROM profiles WHERE id = $1")
             .bind(ben.profile_id.get())
-            .fetch_one(app.db())
+            .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(paid.body["items"][0]["buyer_name"], json!(name));

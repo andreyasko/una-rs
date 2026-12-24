@@ -226,6 +226,7 @@ fn jobs(r: &mut Registrar<'_>) {
         "erase_profile",
         |state: AppState,
          e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+            defaults::forget(&state, e.event.profile_id).await?;
             if e.event.erases_marks() {
                 erase::queue(&state, e.event.profile_id, e.event.delete_content).await?;
             }

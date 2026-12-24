@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_runs r SET input = '', output = '', tool_calls = '[]', error = NULL\n         WHERE thread_id = ANY($1)\n         AND NOT EXISTS (SELECT 1 FROM agent_approvals WHERE run_id = r.id AND status = 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ded5d4ce0dd3462ca10de104b22ba5fa0559c58a76f2f2d9237c1f913c8bbf6"
+}

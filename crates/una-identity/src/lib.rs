@@ -18,6 +18,7 @@ mod crypto;
 pub mod dashboard;
 pub mod deletion;
 pub mod devices;
+mod erase;
 pub mod events;
 pub mod export;
 pub mod external;
@@ -47,6 +48,7 @@ pub use api::{
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};
 pub use devices::{PushDevice, SessionDevices, SessionDevicesSource};
+pub use erase::retired_handles;
 pub use external::{ExternalProviders, SignInSettings};
 pub use fields::{
     FEW_CANDIDATES, FieldAudience, FieldFilter, FieldInput, FieldValue, FieldsForm, FieldsSave,
@@ -121,6 +123,7 @@ impl Module for IdentityModule {
         declare_permissions(r);
         r.job::<PruneSessions>();
         r.cron("identity.prune_sessions", "0 5 4 * * *", PruneSessions);
+        erase::register(r);
         r.routes(api::routes());
         api::layout(r);
         r.translations("en", include_str!("../i18n/en.json"));

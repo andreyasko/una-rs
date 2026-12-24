@@ -476,7 +476,9 @@ enum RunOutcome<'a> {
     Failed(&'a str),
 }
 
-/// Ends the run that was waiting for the decision.
+/// Ends the run that was waiting for the decision. A chat's run without its
+/// chat was erased with the account it was for (`erase.rs`), so what the tool
+/// answered since isn't kept.
 async fn finish_run(
     tx: &mut sqlx::PgConnection,
     run: Id,
@@ -488,7 +490,9 @@ async fn finish_run(
     };
     sqlx::query!(
         "UPDATE agent_runs
-         SET status = $2::text::agent_run_status, output = $3, error = $4, finished_at = now()
+         SET status = $2::text::agent_run_status, finished_at = now(),
+             output = CASE WHEN trigger = 'chat' AND thread_id IS NULL THEN '' ELSE $3 END,
+             error = CASE WHEN trigger = 'chat' AND thread_id IS NULL THEN NULL ELSE $4 END
          WHERE id = $1",
         run.get(),
         status,

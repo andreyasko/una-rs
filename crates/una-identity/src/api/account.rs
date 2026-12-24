@@ -892,9 +892,12 @@ pub struct DeleteAccountRequest {
 /// both ways, friendships, friend requests, the mutes and blocks they made,
 /// group memberships but an owner's), and so does what they marked:
 /// reactions, votes, poll votes, favorites, reactions to and saves of
-/// messages, with the counts they added to. What its profiles wrote stays
-/// unless `delete_content` asks for it to go too; the groups it made stay,
-/// with their owners. The site's last administrator can't
+/// messages, with the counts they added to. So do its chats with agents,
+/// the notifications it received, its preferences and roles, and its
+/// address on invitations. What its profiles wrote stays
+/// unless `delete_content` asks for it to go too, under a profile with no
+/// handle or about text and a name that says it was deleted; the groups it
+/// made stay, with their owners. The site's last administrator can't
 /// delete theirs, nor its last permanent one (an active account holding
 /// `admin` with no end date) while the others' roles have end dates, and
 /// the same goes for Studio's owners; the other owners are emailed when an

@@ -17,6 +17,8 @@
 //!   what the source returns and sends matches the document.
 //! - [`kept_cards_have_triggers`] and [`foreign_keys_are_indexed`]: the
 //!   database has the triggers and indexes those rules need.
+//! - [`erasure_is_declared`]: every column that refers to an account or a
+//!   profile says what becomes of it when that is deleted.
 //! - [`role_names_are_not_checked`]: checks ask for a permission, never
 //!   for a role by name.
 //! - [`permission_defaults_are_not_read`]: nothing reads who holds a
@@ -31,7 +33,7 @@
 //!
 //! Each check panics with everything it found wrong, as an assertion does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -3141,4 +3143,305 @@ mod tests {
         );
         assert_eq!(codes, ["seat_taken", "slug_taken", "gone_for_good"]);
     }
+}
+
+/// What becomes of a row that refers to an account or a profile once that
+/// is deleted. The accounts' and profiles' rows stay, so no `ON DELETE` of a
+/// foreign key to them does it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Erasure {
+    /// Goes, or loses what it says of the person: by which subscriber, job
+    /// or trigger.
+    By(&'static str),
+    /// Goes with its age: by which cron.
+    Expires(&'static str),
+    /// Stays: why it may.
+    Kept(&'static str),
+}
+
+use Erasure::{By, Expires, Kept};
+
+const STAFF: Erasure = Kept("who among staff did it, by id: the profile it leads to has no words");
+const OTHERS: Erasure = Kept("another member's own row about them, by id");
+const CONTENT: Erasure =
+    By("social.erase_profile when its owner asked for that; otherwise what they wrote stays");
+const MARKS: Erasure = By("social.erase_profile");
+const TIES: Erasure = By("graph.forget_profile");
+const DELETION: Erasure = By("the deletion itself, and identity.forget_profile for earlier ones");
+const ORDERS: Erasure = Kept("the record of a payment");
+const AUDIT: Erasure = Expires("acl.prune_audit");
+
+/// Every column of the platform's tables that refers to an account or a
+/// profile, and how erasure treats it: [`erasure_is_declared`].
+pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
+    ("account_roles.account_id", By("identity.forget_profile")),
+    ("account_roles.granted_by", STAFF),
+    (
+        "account_storage.account_id",
+        Kept("a count of bytes, true while its files are kept"),
+    ),
+    (
+        "account_studio_roles.account_id",
+        By("identity.forget_profile"),
+    ),
+    ("account_studio_roles.granted_by", STAFF),
+    ("activities.actor_id", CONTENT),
+    (
+        "activities.context_id",
+        Kept("a group's or profile's feed, whose items' authors decide"),
+    ),
+    ("activities.owner_id", CONTENT),
+    ("admin_audit.account_id", AUDIT),
+    ("admin_audit.profile_id", AUDIT),
+    ("admin_audit.subject_account_id", AUDIT),
+    ("admin_audit.subject_profile_id", AUDIT),
+    ("agent_approvals.decided_by", STAFF),
+    ("agent_rules.created_by", STAFF),
+    ("agent_threads.account_id", By("agents.erase_account")),
+    (
+        "agents.profile_id",
+        Kept("the site's agent, which staff made"),
+    ),
+    ("app_packs.created_by", STAFF),
+    ("app_packs.installed_by", STAFF),
+    ("auth_tokens.account_id", Expires("identity.prune_sessions")),
+    ("blocks.blocked_id", OTHERS),
+    ("blocks.blocker_id", TIES),
+    ("config_revisions.created_by", STAFF),
+    ("config_revisions.published_by", STAFF),
+    ("content.author_id", CONTENT),
+    ("content.context_id", Kept("others' items in it")),
+    ("content_defaults.profile_id", By("social.erase_profile")),
+    ("content_mentions.profile_id", OTHERS),
+    ("content_picks.profile_id", OTHERS),
+    (
+        "conversation_members.profile_id",
+        Kept("the others' conversation"),
+    ),
+    (
+        "conversation_typing.profile_id",
+        Kept("when they last typed, with their membership of the conversation"),
+    ),
+    ("conversations.created_by", Kept("the others' conversation")),
+    (
+        "conversations.direct_high",
+        Kept("the other's conversation"),
+    ),
+    ("conversations.direct_low", Kept("the other's conversation")),
+    (
+        "conversations.group_id",
+        Kept("a group's, which outlives the account that made it"),
+    ),
+    ("declared_signals.created_by", STAFF),
+    (
+        "discussion_reads.profile_id",
+        By("discussions.forget_profile"),
+    ),
+    (
+        "discussion_subscriptions.profile_id",
+        By("discussions.forget_profile"),
+    ),
+    ("discussions.last_reply_by", CONTENT),
+    ("discussions.resolved_by", STAFF),
+    (
+        "dismissed_profiles.dismissed_id",
+        By("identity.forget_profile"),
+    ),
+    (
+        "dismissed_profiles.profile_id",
+        By("identity.forget_profile"),
+    ),
+    (
+        "elevations.account_id",
+        Kept("staff's access, part of the audit log's record"),
+    ),
+    (
+        "elevations.profile_id",
+        Kept("staff's access, part of the audit log's record"),
+    ),
+    (
+        "event_attendees.profile_id",
+        Kept("who came to another's event; not erased yet"),
+    ),
+    ("export_deleted.account_id", By("export.forget_account")),
+    ("exports.account_id", By("export.forget_account")),
+    (
+        "external_flows.account_id",
+        Expires("identity.prune_sessions"),
+    ),
+    (
+        "external_identities.account_id",
+        By("a trigger on accounts"),
+    ),
+    ("favorites.profile_id", MARKS),
+    ("feed_inbox.actor_id", Expires("timeline.trim_inboxes")),
+    ("feed_inbox.profile_id", Expires("timeline.trim_inboxes")),
+    ("field_unique_values.profile_id", DELETION),
+    ("follows.followee_id", TIES),
+    ("follows.follower_id", TIES),
+    ("friend_requests.from_id", TIES),
+    ("friend_requests.to_id", TIES),
+    ("friendships.a_id", TIES),
+    ("friendships.b_id", TIES),
+    ("group_invite_links.created_by", STAFF),
+    ("group_members.invited_by", OTHERS),
+    ("group_members.profile_id", By("groups.forget_member")),
+    (
+        "groups.id",
+        Kept("a group, which outlives the account that made it"),
+    ),
+    ("idempotency_keys.profile_id", By("a trigger on accounts")),
+    (
+        "import_picks.profiles",
+        Kept("others' audiences, until the import is over"),
+    ),
+    ("invite_requests.handled_by", STAFF),
+    (
+        "invites.inviter_id",
+        By("invites.forget_sent, the address; the link goes on letting people in"),
+    ),
+    (
+        "invites.joined_account_id",
+        By("invites.forget_joined, the address; the inviter's row stays"),
+    ),
+    (
+        "layout_saved_views.profile_id",
+        By("layout.forget_saved_views"),
+    ),
+    (
+        "media.account_id",
+        Kept("the files of what they wrote, which goes with it"),
+    ),
+    (
+        "media.owner_id",
+        Kept("the files of what they wrote, which goes with it"),
+    ),
+    ("message_mentions.profile_id", OTHERS),
+    ("message_reactions.profile_id", By("messages.erase_profile")),
+    ("message_saves.profile_id", By("messages.erase_profile")),
+    (
+        "messages.author_id",
+        By("messages.erase_profile when its owner asked for that; otherwise the others keep them"),
+    ),
+    ("mutes.muted_id", OTHERS),
+    ("mutes.muter_id", TIES),
+    (
+        "notification_deliveries.recipient_id",
+        Expires("notify.prune_deliveries"),
+    ),
+    ("notification_prefs.profile_id", By("notify.forget_profile")),
+    ("notifications.actor_id", OTHERS),
+    ("notifications.recipient_id", By("notify.forget_profile")),
+    ("payment_orders.account_id", ORDERS),
+    ("payment_orders.payee_id", ORDERS),
+    ("payment_orders.profile_id", ORDERS),
+    ("payment_subscriptions.account_id", ORDERS),
+    ("payment_subscriptions.profile_id", ORDERS),
+    ("permission_usage.account_id", By("identity.forget_profile")),
+    ("poll_votes.profile_id", MARKS),
+    (
+        "post_revisions.editor_id",
+        Kept("a revision of an item, which goes with the item"),
+    ),
+    ("profile_field_values.profile_id", DELETION),
+    ("profile_roles.account_id", By("identity.forget_profile")),
+    ("profile_roles.granted_by", STAFF),
+    ("profile_roles.profile_id", By("identity.forget_profile")),
+    (
+        "profile_stats.profile_id",
+        By("graph.forget_profile, which zeroes them"),
+    ),
+    // Its tabs, words of its owner's.
+    ("profile_tabs.profile_id", By("layout.forget_profile")),
+    (
+        "profiles.account_id",
+        By("identity.forget_profile, its words; the row is what the rest leads to"),
+    ),
+    ("push_devices.account_id", By("a trigger on sessions")),
+    ("reactions.profile_id", MARKS),
+    ("recovery_codes.account_id", DELETION),
+    ("reports.handled_by", STAFF),
+    (
+        "reports.reporter_id",
+        Kept("moderators' record of a report"),
+    ),
+    ("role_prices.created_by", STAFF),
+    ("role_terms.profile_id", ORDERS),
+    ("sessions.account_id", Expires("identity.prune_sessions")),
+    (
+        "sessions.active_profile_id",
+        Expires("identity.prune_sessions"),
+    ),
+    (
+        "spam_fingerprints.author_id",
+        Expires("social.prune_spam_fingerprints"),
+    ),
+    (
+        "spam_log.account_id",
+        Expires("social.prune_spam_fingerprints"),
+    ),
+    ("studio_bookmarks.account_id", By("admin.forget_bookmarks")),
+    ("totp_credentials.account_id", DELETION),
+    (
+        "type_items.ref_slot_1",
+        Kept("another's item that names them, by id"),
+    ),
+    ("type_manifests.created_by", STAFF),
+    ("type_manifests.published_by", STAFF),
+    ("view_marks.viewer", Expires("social.prune_view_marks")),
+    ("votes.profile_id", MARKS),
+];
+
+/// Accounts and profiles are marked deleted and never removed, so a foreign
+/// key's `ON DELETE` to one never runs, and a new table that keeps something
+/// of a person would keep it for good. Every column of `pool`'s database
+/// that refers to an account or a profile, by a foreign key or by its name,
+/// is in [`PLATFORM_ERASURE`] or, for a site's own tables, in `declared`
+/// (`table.column` and how erasure treats it).
+pub async fn erasure_is_declared(pool: &PgPool, declared: &[(&str, Erasure)]) {
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT t.relname || '.' || a.attname
+         FROM pg_class t
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE t.relnamespace = 'public'::regnamespace AND t.relkind IN ('r', 'p')
+           AND NOT t.relispartition
+           AND (EXISTS (SELECT 1 FROM pg_constraint c
+                        WHERE c.conrelid = t.oid AND c.contype = 'f' AND a.attnum = ANY(c.conkey)
+                          AND c.confrelid IN ('accounts'::regclass, 'profiles'::regclass))
+                OR (a.atttypid IN ('bigint'::regtype, 'bigint[]'::regtype, 'text'::regtype)
+                    AND a.attname ~ '(^|_)(account|profile|author|actor|member|viewer|recipient|user|person)(s|_ids?)?$'))
+         ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let known: HashMap<&str, Erasure> = PLATFORM_ERASURE.iter().chain(declared).copied().collect();
+    for (key, how) in &known {
+        let (By(why) | Expires(why) | Kept(why)) = how;
+        assert!(
+            !why.is_empty(),
+            "{key} needs a word on how erasure treats it"
+        );
+    }
+    let missing: Vec<&String> = columns
+        .iter()
+        .filter(|c| !known.contains_key(c.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these columns refer to an account or a profile, which are never removed when they are deleted, \
+         so nothing removes these rows: erase them on `identity.profile_deleted` or \
+         `identity.account_deleted` (docs/access-model.md) and say so, or why they stay, in `PLATFORM_ERASURE`:\n{missing:?}"
+    );
+    // One whose table is gone needs no entry; nor does a renamed column.
+    let tables: HashSet<&str> = columns.iter().filter_map(|c| c.split('.').next()).collect();
+    let stale: Vec<&str> = known
+        .keys()
+        .copied()
+        .filter(|k| {
+            k.split('.').next().is_some_and(|t| tables.contains(t))
+                && !columns.iter().any(|c| c == k)
+        })
+        .collect();
+    assert!(stale.is_empty(), "no such columns any more: {stale:?}");
 }

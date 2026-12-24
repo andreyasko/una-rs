@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h AS \"h!\" FROM UNNEST($1::text[]) AS h\n           WHERE EXISTS (SELECT 1 FROM retired_handles r WHERE r.hash = identity_handle_hash(h))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "h!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3197966399b5474cb8f3487d514b6dfbcdbf92396173b392de1507aca93369d3"
+}

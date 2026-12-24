@@ -19,10 +19,11 @@ use una_acl::{Acl, Grant, Record, Subject};
 use una_core::validate::Checks;
 use una_core::{Error, Id, Result, Validate};
 use una_identity::Viewer;
+use una_identity::events::AccountDeleted;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, SettingsGroupInfo,
-    is_studio, roles,
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup,
+    SettingsGroupInfo, is_studio, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -181,6 +182,12 @@ impl Module for AdminModule {
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
+        r.on(
+            "forget_bookmarks",
+            |state: AppState, e: Envelope<AccountDeleted>| async move {
+                studio::forget_bookmarks(&state, e.event.account_id).await
+            },
+        );
         r.job::<role_admin::RemindExpiring>();
         r.cron(
             "admin.remind_role_expiry",

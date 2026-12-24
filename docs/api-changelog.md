@@ -1831,6 +1831,17 @@ before, and by reading the commits between them.
   once.
 - Fixed: friends made by an invitation follow each other and are in both
   friend counts.
+- Changed: a deleted profile, alone or with its account, no longer answers
+  what it was called where it is still named, as the author of what it wrote:
+  `handle` is `null`, `about` is empty and `display_name` says that it was
+  deleted, in the site's language. Its handle stays refused to others (`409
+  handle_taken`), and its conversations, notifications to others and comments
+  show the same name.
+- Changed: `deleteAccount` also erases the account's agent chats, the
+  notifications it received, its preferences, saved views and roles, and
+  takes its address off invitations and requests for one. `Invite.email` is
+  `null` once the account with that address, or the one that joined by the
+  invitation, is deleted.
 - Fixed: deleting an account also ends its open links (a password reset, a
   confirmation) and removes its recovery codes.
 

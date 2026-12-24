@@ -105,13 +105,17 @@ pub(crate) async fn create_profile(
     };
 
     let mut tx = state.db().rw().begin().await?;
-    // Serializes concurrent creations by one account, so the limit holds.
-    sqlx::query!(
-        "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
+    // Serializes concurrent creations by one account, so the limit holds,
+    // and with the account's deletion, which must leave no profile behind.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT status = 'deleted' AS "gone!" FROM accounts WHERE id = $1 FOR UPDATE"#,
         viewer.account_id.get()
     )
     .fetch_one(&mut *tx)
     .await?;
+    if gone {
+        return Err(Error::not_found("account").into());
+    }
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM profiles
            WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
@@ -410,6 +414,18 @@ pub(crate) async fn update_profile(
         }
         other => other?,
     };
+    // The update waited for a deletion under way, whose erasure may be over
+    // by now: words written after it would stay.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted') AS "gone!"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
+        id.get(),
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if gone {
+        return Err(Error::not_found("profile").into());
+    }
     // After the profile's row is updated, which holds concurrent edits of
     // the same profile back until this one commits.
     fields.save(&mut tx, id).await?;
@@ -439,8 +455,10 @@ pub struct DeleteProfileQuery {
 /// and for good (there is no grace period): it is gone from the site, its
 /// page and from `/me`, and no session can act as it; one that did acts as
 /// another of the account's profiles. Its fields go and the unique values
-/// they held are free for others; the roles granted to it go; its handle
-/// stays taken, as a deleted account's does. Its ties go in the
+/// they held are free for others; the roles granted to it go. Its name,
+/// handle and about text go in the background: what it wrote is shown
+/// under a name that says it was deleted, and nobody can take its handle,
+/// as a deleted account's. Its ties go in the
 /// background, the others' counts with them: follows both ways,
 /// friendships, friend requests either way, the mutes and blocks it made,
 /// its group memberships. Its conversations stay, and so does what it

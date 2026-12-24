@@ -471,9 +471,9 @@ Settings' server slice S2 (docs/web-member-settings.md, gaps 8 to 12). Six migra
 
 - `20261124000805` adds a trigger on `media`: an upload whose item is deleted for good (the foreign key's `SET NULL`) expires at once, and `media.prune_uploads` deletes it with its stored files within a quarter of an hour. Uploads orphaned before it (by groups deleted earlier) keep no expiry and are left as they are: an upload with neither item nor expiry is also a profile's picture or a message's, which nothing tells apart from them.
 
-A profile its owner deleted is `deleted` in `profiles`, as a group being deleted is, and stays so, its handle taken: what it wrote stays under it unless it was erased. An account deleted after this release also leaves profiles it deleted before as `deleted`, not `suspended`.
+A profile its owner deleted is `deleted` in `profiles`, as a group being deleted is, and stays so, its handle refused to others: what it wrote stays under it unless it was erased. An account deleted after this release also leaves profiles it deleted before as `deleted`, not `suspended`.
 
-**A change of behaviour for account deletion.** Deleting an account kept its profiles' follows, friendships, requests, mutes, blocks and memberships, so others' counts went on including them. From this release every profile that goes, alone or with its account, has them dropped (`graph.forget_profile`, `groups.forget_member`), the others' counts with them, and an account's deletion also erases what its profiles marked: reactions, votes, poll votes, favorites, reactions to and saves of messages. Accounts deleted before keep theirs; nothing goes back over them.
+**A change of behaviour for account deletion.** Deleting an account kept its profiles' follows, friendships, requests, mutes, blocks and memberships, so others' counts went on including them. From this release every profile that goes, alone or with its account, has them dropped (`graph.forget_profile`, `groups.forget_member`), the others' counts with them, and an account's deletion also erases what its profiles marked: reactions, votes, poll votes, favorites, reactions to and saves of messages. Accounts deleted before kept theirs until `identity.erase_earlier` ("what is left of a deleted account", below).
 
 Erasing what a profile marked and wrote runs as the jobs `social.erase_profile` and `messages.erase_profile`, a minute at a time, each queueing the rest; on a site with workers they need nothing else.
 
@@ -489,6 +489,19 @@ What to look at before upgrading:
 - **Room for the archives.** A build writes its zip to `work_dir` (the system's temporary directory by default) before storing it, as large as the member's uploads up to `max_files_mb`, and keeps the stored copy under `exports/` in media's storage for `keep_days`. A site whose `/tmp` is small, or in memory, sets `work_dir`.
 - **A heavy job.** `export.build` runs as video transcodes do, within `worker.heavy_concurrency`; a site with no worker builds none (the member's export stays "being prepared" and is marked failed after a day).
 - **The web app** offers it on Your data; NEO doesn't yet. Nothing changes for an account until it asks.
+
+## From 0.6: what is left of a deleted account
+
+Deleting an account or a profile left its name, handle and about text on its profile's row, and rows of its own in several tables. From this release they are erased (docs/access-model.md, "What is left of someone who deletes their account"). Six migrations, none of which needs anything done:
+
+- `20261224000135` adds `erased_at` to `accounts` and `profiles` (no default: no rewrite), the table `retired_handles`, and triggers on both. It holds back writes to `accounts` and `profiles` for that moment.
+- `20261224000136` to `20261224000140` build an index each on `accounts`, `profiles`, `invites` and `invite_requests`, concurrently; a build that died is dropped and built again as "When a concurrent build fails" says.
+
+**Accounts and profiles deleted before are erased too, and it can't be undone.** `identity.erase_earlier` starts within the hour after the upgrade, a hundred at a time, and publishes `identity.profile_deleted` for each profile again, so every module's clean-up runs for them: their names, handles, about texts, agent chats, notifications, preferences and roles go, and for accounts so do the follows, friendships, memberships, reactions and votes that a deletion before 0.7 left. What they wrote stays. A site that has to look something up in them does it before upgrading.
+
+- **A module outside this repository** that subscribes to `identity.profile_deleted` hears of those profiles as well, and must stand hearing of one twice, as any subscriber. One that keeps rows by account can subscribe to `identity.account_deleted`. Its own columns that refer to a person are declared to `guardrails::erasure_is_declared` (docs/modules-outside-the-tree.md).
+- **The name a deleted profile is shown under** is the message `identity.deleted_profile` in the site's language. It is written on the row as it is erased: reword it in Studio before upgrading if "Deleted profile" isn't what the site wants to say.
+- **An address of an account deleted before** through una-rs is no longer known, so requests for an invitation that name it can't be matched and stay; only the request behind the invitation it joined by goes.
 
 ## From 0.6: idempotency keys per account
 

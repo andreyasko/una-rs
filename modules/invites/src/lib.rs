@@ -13,6 +13,7 @@
 //!   inviter is notified either way.
 
 mod api;
+mod erase;
 pub mod events;
 
 use std::sync::Arc;
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use una_core::{Error, FieldError, Id, Result};
+use una_identity::events::{AccountDeleted, ProfileDeleted};
 use una_identity::{SignupAttempt, SignupCheck, SignupChecks};
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ListParams, Manifest, Module,
@@ -88,24 +90,7 @@ impl Module for InvitesModule {
             quota: None,
             sensitive: false,
         });
-        r.on(
-            "befriend_inviter",
-            |state: AppState, e: Envelope<InviteAccepted>| async move {
-                befriend(&state, e.event).await
-            },
-        );
-        r.on(
-            "tell_inviter",
-            |state: AppState, e: Envelope<InviteAccepted>| async move {
-                let Some(inviter) = e.event.inviter_id else {
-                    return Ok(());
-                };
-                let group = format!("invites.joined:{}", e.event.profile_id);
-                let note =
-                    una_notify::Note::new(inviter, "invites.joined", e.event.profile_id, group);
-                una_notify::deliver(&state, e.id, note).await
-            },
-        );
+        subscribers(r);
         r.form(FormSpec::new::<api::NewInvite>(
             "invites.invite",
             "Invite someone by email, or make a link to share.",
@@ -147,6 +132,39 @@ impl Module for InvitesModule {
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
     }
+}
+
+/// What follows from someone joining, and from someone going.
+fn subscribers(r: &mut Registrar<'_>) {
+    r.on(
+        "befriend_inviter",
+        |state: AppState, e: Envelope<InviteAccepted>| async move {
+            befriend(&state, e.event).await
+        },
+    );
+    r.on(
+        "tell_inviter",
+        |state: AppState, e: Envelope<InviteAccepted>| async move {
+            let Some(inviter) = e.event.inviter_id else {
+                return Ok(());
+            };
+            let group = format!("invites.joined:{}", e.event.profile_id);
+            let note = una_notify::Note::new(inviter, "invites.joined", e.event.profile_id, group);
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+    r.on(
+        "forget_sent",
+        |state: AppState, e: Envelope<ProfileDeleted>| async move {
+            erase::forget_sent(&state, e.event.profile_id).await
+        },
+    );
+    r.on(
+        "forget_joined",
+        |state: AppState, e: Envelope<AccountDeleted>| async move {
+            erase::forget_joined(&state, e.event.account_id).await
+        },
+    );
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

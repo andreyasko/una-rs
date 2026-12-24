@@ -34,6 +34,10 @@ before, and by reading the commits between them.
 - Changed: `createCheckout` answers `409 subscribed` for any price of a
   role the profile has a live subscription to, a one-off term too; before,
   only a second subscription was refused.
+- New: `HeaderBreadcrumb.icon`, the Lucide name of a place's icon in
+  `ResolvedPage.up`: the one its page's header has, or its category's
+  (`folder` for a discussions category with none set). `null` for a group, a
+  post's category and in `ResolvedPageHeader.breadcrumbs`.
 - Changed: `decideAgentApproval` runs an approved tool that uses the admin API
   with the permissions of whoever approved it, not the agent's, so
   `config_propose`, `type_publish` and `pack_install` work once approved. The

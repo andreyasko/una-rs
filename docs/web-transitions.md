@@ -30,6 +30,8 @@ the end, and they are kept as it grows (the user's decision of 27 November
   at all under reduced motion; focus lands where it did without it.
 - A change that breaks one fixes the change, not the check. One left out
   (as removing a row is, under "The patterns") is written here with why.
+- Dragging a window's splitter (the sidebar's edge, a page's columns) has
+  none: what is dragged follows the pointer, which is its motion already.
 
 ## The job
 

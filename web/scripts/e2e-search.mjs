@@ -6,7 +6,7 @@
 // members only), with one word of this run's own in each.
 //
 // No accounts of its own (una-rs takes ten sign-ups an hour from one address, and the run is at that), and no
-// sign-in: the browser's session is whoever the run left in it (the owner, in the whole run), named `me`. The
+// sign-in: the browser's session is the owner's, named `me`. The
 // guest's part clears the cookies and puts them back.
 
 export async function searchChecks(t) {

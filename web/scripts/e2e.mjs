@@ -2769,10 +2769,11 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="revision-new"]');
     await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
     await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
-    await typeText('Smoke invite-only toggle');
-    await pick('[data-ui="revision-draft-switch"]', 'invite_only_signup');
+    await typeText('Smoke uploads toggle');
+    await pick('[data-ui="revision-draft-switch"]', 'uploads_enabled');
+    await pick('[data-ui="revision-draft-enabled"]', 'false');
     await clickOn('[data-ui="revision-create-dialog-submit"]');
-    const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('invite_only_signup') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
@@ -3415,13 +3416,16 @@ if (group('new-build')) {
     // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
     let mine = true;
     let deployed = false;
+    // What asks whether this page's build is gone waits here while `probes` is a list.
+    let probes = null;
     const asked = [];
     on('Fetch.requestPaused', (p) => {
         if (!mine) return;
         const file = p.request.url.split('?')[0].split('/').pop();
         asked.push(`${p.request.method} ${file}`);
-        if (deployed && ([PALETTE_CHUNK, RESOLVED_CHUNK].includes(file) || (file === ENTRY && p.request.method === 'HEAD')))
-            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        const gone = () => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        if (deployed && file === ENTRY && p.request.method === 'HEAD') probes ? probes.push(gone) : gone();
+        else if (deployed && [PALETTE_CHUNK, RESOLVED_CHUNK].includes(file)) gone();
         else void send('Fetch.continueRequest', { requestId: p.requestId });
     });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -3464,7 +3468,12 @@ if (group('new-build')) {
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
     const triesFrom = asked.length;
+    // The pointer over the link already asks for the chunk: were its 404 looked into before the press, the page would be
+    // known stale and the browser would follow the link, as above. The answer waits for the press.
+    probes = [];
     await clickOn(LINK);
+    probes.splice(0).forEach((answer) => answer());
+    probes = null;
     const routeNote = await until(`${ui('new-build')}`, 6000);
     await sleep(4000);
     const route = await js(`[location.pathname, !!${ui('new-build')}, !!document.querySelector('main .public-page')]`);

@@ -129,11 +129,13 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
         Some(first) => target_rules(state, Id::from_raw(first.target_id)).await?,
         None => (None, false),
     };
+    let acl = state.ext::<Acl>();
     let moderator = ctx.signed_in
-        && state.ext::<Acl>().allows(
+        && acl.allows(
             &RoleSet::from_names(ctx.roles.iter().cloned()),
             permissions::MODERATE,
         );
+    let editable = !acl.is_off(permissions::COMMENT);
     let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
     Ok(rows
         .into_iter()
@@ -159,7 +161,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
                 marks.viewer(
                     Id::from_raw(r.id),
                     open && r.depth < max_depth,
-                    own,
+                    own && editable,
                     own || item_owner || moderator,
                 )
             },
@@ -504,11 +506,13 @@ impl Validate for EditComment {
 )]
 async fn edit_comment(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Valid(body): Valid<EditComment>,
 ) -> ApiResult<Json<Comment>> {
+    acl.check_on(permissions::COMMENT)?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment = crate::visible_item(&state, &ctx, id).await?;
     if comment.kind != "comment"

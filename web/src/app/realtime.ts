@@ -273,8 +273,10 @@ function deliver(text: string): Frame | null {
         const m = me();
         if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
     }
-    // Hot Mode: a site configuration revision published or rolled back; reload branding and navigation live.
+    // Hot Mode: a site configuration revision published or rolled back; reload branding and navigation live, and what
+    // the account may do, which a feature switch changes.
     if (frame.type === 'config.changed') {
+        if (me()) void loadMe().catch(() => {});
         void loadBranding()
             .then(() => {
                 const b = branding();

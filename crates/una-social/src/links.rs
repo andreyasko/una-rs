@@ -731,7 +731,8 @@ async fn preview(
     viewer: Viewer,
     Valid(url): Valid<PreviewRequest>,
 ) -> ApiResult<Json<LinkPreview>> {
-    acl.check(&viewer.roles, permissions::REACT)?;
+    // Held, not switched on: a preview is for writing, not a reaction.
+    acl.check_held(&viewer.roles, permissions::REACT)?;
     let existing = sqlx::query!(
         r#"SELECT id AS "id: Id", state AS "state: LinkPreviewState", fetched_at FROM link_previews WHERE url = $1"#,
         url

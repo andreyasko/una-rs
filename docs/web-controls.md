@@ -319,15 +319,14 @@ title. A new kind of context (spaces) takes it as it is.
   `web/src/member/scroll.ts`): Back to a page left partway past its cover
   finds the header as it was. Its place at the top is never animated when
   there is a cover: the header would measure itself on the way.
-- **On a card** a group's cover, and an event's, has the shape it was
-  uploaded in (`.own-shape`, `web/src/blocks/blocks.css`), from its `width`
-  and `height` (`Group.cover_size`, `Media`), so its room is there before the
-  picture is. It is bounded: never taller than 4:3 nor wider than 4:1, with
-  what is past that cropped. With no cover, or one still being processed or
-  that couldn't be, the room is 16:9, what most covers are, with the group's
-  own picture or its first letter in it. Cards stand three to a row, as posts
-  and events do. A phone's rows have the group's picture, not its cover:
-  48 px is a face's room. Followed, the card's cover becomes the header's.
+- **On a card** a group's cover, and an event's, fills a 16:9 room, as every
+  kind's picture does, whatever shape it was uploaded in: what doesn't fit is
+  cropped evenly, and a grid's cards line up. With no cover, or one still
+  being processed or that couldn't be (`Group.cover_size` is `null`), a
+  group's room has its own picture or its first letter in it. Cards stand
+  three to a row, as posts and events do. A phone's rows have the group's
+  picture, not its cover: 48 px is a face's room. Followed, the card's cover
+  becomes the header's.
 - **The code.** `Subject` (`web/src/blocks/subject.tsx`) is what a page gives
   `PageHeader`; `profiles/header.tsx`, `groups/header.tsx` and
   `member/item.tsx`'s `eventSubject` build it for members, and `plainSubject`

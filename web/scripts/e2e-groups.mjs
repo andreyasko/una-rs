@@ -83,7 +83,7 @@ export async function groupChecks(t) {
     const inviting = await make({ display_name: `Invited circle ${tag}`, join_policy: 'invite', visibility: 'closed' });
     await api('POST', `/groups/${inviting.id}/invitations`, { profile_id: ids.joiner }, owner.token);
     const article = await api('POST', '/posts', { title: `An article of the circle ${tag}`, body_html: '<p>Read with us.</p>', context_id: open.id }, owner.token);
-    // A cover wider than most and an event's taller: each card keeps its picture's own shape.
+    // A cover wider than most and an event's taller: each card fills the same 16:9 room.
     const pictured = async (width, height) => {
         const form = new FormData();
         form.append('file', new Blob([png(width, height, [30, 120, 140])], { type: 'image/png' }), 'cover.png');
@@ -117,16 +117,16 @@ export async function groupChecks(t) {
     const searched = asked(/\/layout\/resolve/, mark).map((r) => new URLSearchParams(new URL(r.url).searchParams.get('path')?.split('?')[1] ?? '').get('q')).filter(Boolean);
     const names = await js(`[...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent)`);
     check(s, 'a search asks once typing pauses, and shows what it finds; the address keeps it', searched.join() === 'circle' && names.every((n) => n.includes(tag)), { searched, names });
-    // Covers: the room is the picture's own shape before the picture is there, and what most covers are without one.
-    const shape = (card) => js(`(() => { const c = document.querySelector('${card}'), w = c?.querySelector('.own-shape'), i = w?.querySelector('img[width]'), r = w?.getBoundingClientRect(); return r && { ratio: Math.round((r.width / r.height) * 100) / 100, wide: Math.round(r.width), image: i?.currentSrc || i?.src || null, drawn: !!i?.offsetParent, monogram: !!w.querySelector('.profile-card-monogram')?.offsetParent }; })()`);
+    // Covers: the room is 16:9 whatever shape was uploaded, filled by the picture, and the same without one.
+    const shape = (card) => js(`(() => { const c = document.querySelector('${card}'), w = c?.querySelector('.group-cover, .content-card-media'), i = w?.querySelector('img:not(.profile-card-face)'), r = w?.getBoundingClientRect(); return r && { ratio: Math.round((r.width / r.height) * 100) / 100, wide: Math.round(r.width), image: i?.currentSrc || i?.src || null, drawn: !!i?.offsetParent, filled: !!i && i.offsetWidth === w.clientWidth && i.offsetHeight === w.clientHeight && getComputedStyle(i).objectFit === 'cover', monogram: !!w.querySelector('.profile-card-monogram')?.offsetParent }; })()`);
     const groupCard = (id) => `[data-ui="group-card"][data-id="${id}"]`;
     const covers = { wide: await shape(groupCard(open.id)), none: await shape(groupCard(asking.id)) };
-    check(s, 'a group’s card has its cover in the shape it was uploaded in, and 16:9 with its first letter without one', Math.abs(covers.wide?.ratio - 640 / 240) < 0.03 && covers.wide.drawn && !covers.wide.monogram && Math.abs(covers.none?.ratio - 16 / 9) < 0.03 && covers.none.monogram && !covers.none.image, covers);
+    check(s, 'a group’s card is 16:9, filled by a cover of another shape, and as tall with its first letter without one', Math.abs(covers.wide?.ratio - 16 / 9) < 0.03 && covers.wide.filled && covers.wide.drawn && !covers.wide.monogram && Math.abs(covers.none?.ratio - 16 / 9) < 0.03 && covers.none.monogram && !covers.none.image, covers);
     const heldImages = [];
     const restore = alone('Fetch.requestPaused', (p) => void heldImages.push(p.requestId));
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/images/*' }] });
     await go('/groups?q=circle');
-    await until(`${q(`${groupCard(open.id)} .own-shape`)}`, 8000);
+    await until(`${q(`${groupCard(open.id)} .group-cover`)}`, 8000);
     await sleep(300);
     const room = await shape(groupCard(open.id));
     for (const requestId of heldImages) await send('Fetch.continueRequest', { requestId });
@@ -141,10 +141,10 @@ export async function groupChecks(t) {
     await go('/events');
     await until(q(`.content-card[data-id="${meeting.id}"]`), 8000);
     const eventCard = await shape(`.content-card[data-id="${meeting.id}"]`);
-    check(s, 'an event’s card has its cover’s own shape too', Math.abs(eventCard?.ratio - 1.5) < 0.03, eventCard);
+    check(s, 'an event’s card is 16:9 and filled too', Math.abs(eventCard?.ratio - 16 / 9) < 0.03 && eventCard.filled, eventCard);
     await viewport(390, 844);
     await sleep(200);
-    const thumb = await js(`(() => { const w = document.querySelector('.content-card[data-id="${meeting.id}"] .own-shape'), i = w.querySelector('img').getBoundingClientRect(), r = w.getBoundingClientRect(); return { room: [Math.round(r.width), Math.round(r.height)], image: [Math.round(i.width), Math.round(i.height)] }; })()`);
+    const thumb = await js(`(() => { const w = document.querySelector('.content-card[data-id="${meeting.id}"] .content-card-media'), i = w.querySelector('img').getBoundingClientRect(), r = w.getBoundingClientRect(); return { room: [Math.round(r.width), Math.round(r.height)], image: [Math.round(i.width), Math.round(i.height)] }; })()`);
     check(s, 'and fills its square in a phone’s row', thumb.room.join() === '56,56' && thumb.image.join() === '56,56', thumb);
     await viewport(1280, 800);
     await go('/groups?q=circle');

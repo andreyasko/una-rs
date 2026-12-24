@@ -104,7 +104,7 @@ export function GroupBrowser(props: BlockProps): JSX.Element {
     );
 }
 
-/** A group as an Archetype 2 card: its cover in its own shape, name, member count + visibility, standing pill or stacked action buttons. */
+/** A group as an Archetype 2 card: its 16:9 cover, name, member count + visibility, standing pill or stacked action buttons. */
 export function GroupCard(props: { group: Group; row: Group; onSettled: (action: string, after: After, answer: unknown) => void }): JSX.Element {
     const g = () => props.group;
     return (

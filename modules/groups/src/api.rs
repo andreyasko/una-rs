@@ -89,9 +89,9 @@ pub struct Group {
     pub avatar: Option<ImagePath>,
     /// Wide banner, if set (`setProfileCover`).
     pub cover: Option<ImagePath>,
-    /// How large the cover was uploaded, so its room can be kept in its own
-    /// shape before it loads. `null` without one, and while there is no
-    /// picture to show: the upload is still being processed, or couldn't be.
+    /// How large the cover was uploaded. `null` without one, and while there
+    /// is no picture to show: the upload is still being processed, or
+    /// couldn't be.
     pub cover_size: Option<CoverSize>,
     pub visibility: Visibility,
     pub join_policy: JoinPolicy,

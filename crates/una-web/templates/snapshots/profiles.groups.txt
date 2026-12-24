@@ -4,8 +4,8 @@
   <ul class="group-cards profile-grid">
     <li>
       <article class="profile-card u-card" data-id="601">
-        <a aria-hidden="true" class="own-shape profile-card-media u-media-well" href="/groups/601" tabindex="-1">
-          <img alt="" class="profile-card-cover" height="900" loading="lazy" src="/api/v1/images/6012?size=medium" width="1600">
+        <a aria-hidden="true" class="group-cover profile-card-media u-media-well" href="/groups/601" tabindex="-1">
+          <img alt="" class="profile-card-cover" loading="lazy" src="/api/v1/images/6012?size=medium">
           <img alt="" class="profile-card-face" loading="lazy" src="/api/v1/images/6011?size=medium">
         <div class="profile-card-body">
           <a class="name" href="/groups/601">
@@ -14,7 +14,7 @@
             "12"
     <li>
       <article class="profile-card u-card" data-id="602">
-        <a aria-hidden="true" class="own-shape profile-card-media u-media-well" href="/groups/602" tabindex="-1">
+        <a aria-hidden="true" class="group-cover profile-card-media u-media-well" href="/groups/602" tabindex="-1">
           <span class="profile-card-monogram">
             "R"
         <div class="profile-card-body">

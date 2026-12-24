@@ -43497,7 +43497,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CoverSize",
-                "description": "How large the cover was uploaded, so its room can be kept in its own\nshape before it loads. `null` without one, and while there is no\npicture to show: the upload is still being processed, or couldn't be."
+                "description": "How large the cover was uploaded. `null` without one, and while there\nis no picture to show: the upload is still being processed, or\ncouldn't be."
               },
               {
                 "type": "null"

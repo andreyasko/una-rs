@@ -10,7 +10,6 @@ const EVENT: CardOf<Schemas['Page_Event']['items'][number]> = {
     class: 'event',
     kind: () => 'event',
     picture: (e) => e.cover,
-    own: true,
     glyph: () => 'cal',
     text: (e) => e.summary,
     meta: (e) => (

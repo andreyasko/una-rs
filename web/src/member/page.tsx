@@ -486,6 +486,8 @@ function Answered(props: { me: Me }): JSX.Element {
         const other = !held.page || shape(page) !== shape(held.page);
         if (other && !editor()) return draw({ path: held.path, page }, mine, undefined, done);
         behind = other ? { path: held.path, page } : null;
+        // A block reads its newest answer by its place: a page whose blocks moved has it once it is drawn.
+        if (held.page && !sameSlots(held.page, page)) return done?.();
         setLatest(page);
         for (const cell of page.cells) {
             for (const b of cell.blocks as Block[]) {

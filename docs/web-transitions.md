@@ -412,7 +412,11 @@ not because the viewer did something on the page, so it is drawn at once.
   draw rather than with the address.
 - **An in-page swap** the viewer caused (a dialog, a pane, a list's own
   change) calls `swap(update, 'same', plan)`; the update is the draw, with
-  what it needs already loaded.
+  what it needs already loaded. Two don't: "Place your cover"
+  (`compose/crop-dialog.tsx`) opens and closes with the dialogs' own
+  animation, and a page that changed elsewhere while its profile or its
+  settings were edited (`catchUp` in `member/page.tsx`) is drawn from the
+  newer copy with none, since the viewer only closed the editor.
 - **Persistent navigators (`data-vt-nav`)**: add `data-vt-nav` (with optional `data-vt-indicator="pill" | "line" | "top-line" | "chip" | "none"`) to any navigator whose links switch peer sections. `transition.ts` measures whether the navigator's items sit horizontally (`x`) or vertically (`y`) at the current breakpoint, marks that specific navigator with `data-vt-active` for the duration of the transition so only its surrounding chrome stays pinned (never an unrelated nav on the page), slides the swapped content along the matching axis, and `indicator.ts` glides the active item indicator in sync (snapping without travel on mount, resize, or reduced motion). In-page `<Tabs>` (`ui/tabs.tsx`) use the same sliding underline and horizontal panel reveal.
 - **A row that shows a person or a group**: `data-vt-row` on the row, with
   the picture (`.face`, `.avatar`, `.group-mark`) and the link with their

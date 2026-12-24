@@ -122,7 +122,7 @@ export async function listFlow({ api, js, until, check, send, sleep, clickOn, vi
     // ---------- An event from a feed: its header comes whole, not over the feed's copy, which lacks its cover and its day ----------
     const meeting = await api('POST', '/events', { title: 'A meeting to open from the feed', body_html: '<p>Its body.</p>', starts_at: '2027-03-01T18:00:00Z', timezone: 'UTC' }, me.token);
     const card = `[data-ui="feed-card"][data-item="${meeting.id}"]`;
-    for (let i = 0; i < 20 && !(await api('GET', '/feed', undefined, me.token)).items?.some((a) => a.object?.id === meeting.id); i++) await sleep(250);
+    for (let i = 0; i < 20 && !(await api('GET', '/feeds/home', undefined, me.token)).items?.some((a) => a.object?.id === meeting.id); i++) await sleep(250);
     await h.ready('/feed', `${card} a.when`);
     await slowly();
     await js(`window.__slow = 150; window.__heads = []; (function look() { const h = document.querySelector('.page-head[data-subject="event"] h1'); if (h) window.__heads.push(h.textContent.trim()); if (document.querySelector('[data-pending]')) window.__heads.push('room'); window.__look = requestAnimationFrame(look); })()`);

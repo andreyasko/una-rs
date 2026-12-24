@@ -400,6 +400,11 @@ export async function profileChecks(t) {
     await key('Escape');
     await until(`!${ui('cover-crop-stage')}`, 4000);
     check(s, 'given up, with Cancel or Escape, nothing is sent and focus is back on the button that chooses one', canceled.sent === 0 && !canceled.cover && canceled.focus === 'profile-cover-pick' && writes(from).length === 0 && !(await coverNow()) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-cover-pick', canceled);
+    // An SVG isn't drawn into a picture: it goes as it is, and is refused at the field.
+    await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9"/></svg>'], 'cover.svg', { type: 'image/svg+xml' }));
+        const input = ${q('[data-ui="profile-cover-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    const noSvg = await until(`${ui('profile-editor')}.querySelector('[role="alert"]')?.textContent.trim()`, 8000);
+    check(s, 'an SVG is refused in words, with no frame to place it in', !!noSvg && !(await js(`!!${ui('cover-crop-stage')}`)) && !(await coverNow()), noSvg);
     // By keyboard alone: zoomed in and out, moved to its lower end, and applied.
     await chooseCover();
     await key('+');
@@ -464,15 +469,18 @@ export async function profileChecks(t) {
     check(s, 'Back to a page left partway past its cover leaves the header full, whatever the other page’s was; left further down, it grows as the cover comes back, not only at the very top', [partway, fromCompact].every((p) => !p.compact && p.cover && Math.abs(p.y - 100) <= 1) && under.compact && !grown.compact && grown.y > 0, { partway, fromCompact, under, grown });
     // Back between two tabs of the page draws no page: the header goes on answering the scroll at once.
     await js(`scrollTo(0, 0)`);
+    // Full again first: pressed while the header grows, the tab would move from under the pointer.
+    await until(`scrollY === 0 && !${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(400);
     await clickOn('[data-ui="profile-sections"] a[data-section="about"]');
-    await until(`location.pathname.endsWith('/about')`, 6000);
+    const wentAbout = await until(`location.pathname.endsWith('/about')`, 6000);
     await sleep(500);
-    await js(`history.back()`);
+    if (wentAbout) await js(`history.back()`);
     await until(`location.pathname === '/people/${readerId}'`, 6000);
     await sleep(400);
     await js(`scrollTo(0, 900)`);
     const answered = await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 800);
-    check(s, 'after Back between a profile’s tabs, the header turns compact as the page is scrolled, not seconds later', answered, await placed());
+    check(s, 'after Back between a profile’s tabs, the header turns compact as the page is scrolled, not seconds later', wentAbout && answered, { wentAbout, ...(await placed()) });
     await api('DELETE', `/profiles/${readerId}/cover`, undefined, reader.token);
     await js(`scrollTo(0, 0)`);
 

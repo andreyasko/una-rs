@@ -249,7 +249,7 @@ pub(crate) async fn forget(state: &AppState, profile: Id) -> Result<()> {
 
 /// Takes the avatar and cover off profiles that are gone: their rows name
 /// them no more, and each upload expires unless something else shows it.
-pub async fn forget_pictures(conn: &mut PgConnection, profiles: &[Id]) -> Result<()> {
+async fn forget_pictures(conn: &mut PgConnection, profiles: &[Id]) -> Result<()> {
     let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
     let shown = sqlx::query_as!(
         Pictures,

@@ -1663,12 +1663,11 @@ async fn held_pictures(
     pool: &sqlx::PgPool,
     profiles: &[i64],
 ) -> anyhow::Result<HashMap<Id, HeldPictures>> {
+    let gone = crate::people::gone(pool, profiles).await?;
     Ok(sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.account_id AS "account: Id",
-                  p.avatar_media_id AS "avatar: Id", p.cover_media_id AS "cover: Id",
-                  (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted')) AS "deleted!"
-           FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = ANY($1)"#,
+                  p.avatar_media_id AS "avatar: Id", p.cover_media_id AS "cover: Id"
+           FROM profiles p WHERE p.id = ANY($1)"#,
         profiles,
     )
     .fetch_all(pool)
@@ -1679,7 +1678,7 @@ async fn held_pictures(
             account: r.account,
             avatar: r.avatar,
             cover: r.cover,
-            deleted: r.deleted,
+            deleted: gone.contains(&r.id),
         };
         (r.id, pictures)
     })
@@ -2225,23 +2224,6 @@ pub(crate) async fn remove_dropped(import: &mut Import<'_>) -> anyhow::Result<()
             forget(import, &keys).await?;
         }
     }
-    dropped_accounts_pictures(import).await
-}
-
-/// An account a full run deletes, as UNA no longer has it, takes the
-/// pictures its member set in una-rs too: what UNA had is cleared by then,
-/// and no event is published for the rest to follow.
-async fn dropped_accounts_pictures(import: &Import<'_>) -> anyhow::Result<()> {
-    let mut tx = import.state.db().rw().begin().await?;
-    let gone = sqlx::query_scalar!(
-        r#"SELECT p.id AS "id: Id" FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE a.status = 'deleted' AND p.kind <> 'group'
-             AND (p.avatar_media_id IS NOT NULL OR p.cover_media_id IS NOT NULL)"#,
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    una_media::forget_pictures(&mut tx, &gone).await?;
-    tx.commit().await?;
     Ok(())
 }
 

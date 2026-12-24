@@ -46,7 +46,6 @@ use utoipa::ToSchema;
 pub use api::Media;
 pub use branding::{Branding, BrandingSettings, Slot as BrandingSlot};
 pub use process::thumbnail;
-pub use profile_images::forget_pictures;
 
 pub const UPLOAD: &str = "media.upload";
 

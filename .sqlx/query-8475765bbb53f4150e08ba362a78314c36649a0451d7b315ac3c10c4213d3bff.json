@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account: Id\",\n                  p.avatar_media_id AS \"avatar: Id\", p.cover_media_id AS \"cover: Id\",\n                  (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted')) AS \"deleted!\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = ANY($1)",
+  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account: Id\",\n                  p.avatar_media_id AS \"avatar: Id\", p.cover_media_id AS \"cover: Id\"\n           FROM profiles p WHERE p.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -46,12 +46,6 @@
             "name": "cover_media_id"
           }
         }
-      },
-      {
-        "ordinal": 4,
-        "name": "deleted!",
-        "type_info": "Bool",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -63,9 +57,8 @@
       false,
       false,
       true,
-      true,
-      null
+      true
     ]
   },
-  "hash": "91f2c537c17666e552062c6d8fef7578ef67b8c15f3c3b803c9d63f23692a284"
+  "hash": "8475765bbb53f4150e08ba362a78314c36649a0451d7b315ac3c10c4213d3bff"
 }

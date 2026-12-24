@@ -659,11 +659,21 @@ How A5 built it (22 November):
   item's stored document (`content_docs`) names its author by id, so what
   the profile wrote shows no picture from the next read. A deleted profile
   takes no new picture either: staff get `404`, and the importer skips one
-  that is deleted, or whose account is (`deleted_in_una_rs`). An account a
-  full import deletes, as UNA no longer has it, publishes no event; the
-  same run takes its profiles' pictures off. Profiles deleted before this
-  had theirs let go by a migration (docs/upgrade.md, "pictures of deleted
-  profiles").
+  that is deleted, or whose account is (`deleted_in_una_rs`). Profiles
+  deleted before this had theirs let go by a migration (docs/upgrade.md,
+  "pictures of deleted profiles").
+- **Imports keep deletions (24 December).** A profile deleted here on its
+  own stays deleted on every later import, and nothing its deletion took is
+  brought for it again (`people::gone` in the importer is the one test of
+  it). An account a full import deletes, as UNA no longer has it, loses what
+  one deleted by its member does: both go through
+  `una_identity::deletion::erase_accounts_in`, which takes the email, the
+  password, the second factor and the sessions, hides the profiles, erases
+  their fields and publishes `identity.profile_deleted` for each, in the
+  caller's transaction. Who may go is the caller's to check: `POST
+  /me/delete` refuses the last admin and last owner, and the importer keeps
+  them. The importer deletes no content of the account's
+  (`parity/EXPECTED_DIFFS.md`, "Deleted in una-rs").
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or

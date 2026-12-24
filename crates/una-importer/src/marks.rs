@@ -1517,6 +1517,8 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
 /// What a batch reads before it decides about its marks.
 struct Known {
     deleted: HashSet<Id>,
+    /// The marks' profiles deleted here.
+    left: HashSet<Id>,
     blocked: HashSet<(Id, Id)>,
     records: HashMap<i64, (Written, bool)>,
     gone: HashSet<(i64, i64)>,
@@ -1524,6 +1526,15 @@ struct Known {
     /// this batch makes them.
     read: HashMap<(Id, Id), Held>,
     here: HashMap<(Id, Id), Held>,
+}
+
+impl Known {
+    /// Whether a mark is one that a deleted profile's deletion takes: what
+    /// it marked, and its ties both ways. A mute is the muter's alone
+    /// (`on`): others' of the profile stay.
+    fn taken_with_a_profile(&self, kind: Kind, mark: &Mark) -> bool {
+        self.left.contains(&mark.on) || (kind != Kind::Mute && self.left.contains(&mark.by))
+    }
 }
 
 /// What a batch decided about its marks, and what it is to write.
@@ -1555,19 +1566,20 @@ async fn known(import: &Import<'_>, source: &Source, marks: &[Mark]) -> anyhow::
     } else {
         HashSet::new()
     };
+    let mut people: Vec<i64> = marks
+        .iter()
+        .flat_map(|m| [m.on.get(), m.by.get()])
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    let left = crate::people::gone(pool, &people).await?;
     // Nor is a tie between two of whom one blocks the other here.
     let mut blocked: HashSet<(Id, Id)> = HashSet::new();
     if kind.between_people() {
-        let mut profiles: Vec<i64> = marks
-            .iter()
-            .flat_map(|m| [m.on.get(), m.by.get()])
-            .collect();
-        profiles.sort_unstable();
-        profiles.dedup();
         for row in sqlx::query!(
             r#"SELECT blocker_id AS "a: Id", blocked_id AS "b: Id" FROM blocks
                WHERE blocker_id = ANY($1) AND blocked_id = ANY($1)"#,
-            &profiles,
+            &people,
         )
         .fetch_all(pool)
         .await?
@@ -1599,6 +1611,7 @@ async fn known(import: &Import<'_>, source: &Source, marks: &[Mark]) -> anyhow::
     }
     Ok(Known {
         deleted,
+        left,
         blocked,
         records,
         gone,
@@ -1640,6 +1653,11 @@ fn decide_mark(
         remembered.is_some_and(|(w, _)| known.gone.contains(&(w.source, w.track))),
         known.here.get(&pair),
     );
+    // A profile deleted here marks nothing more, and nobody ties
+    // themselves to it.
+    if step == Step::Write && known.taken_with_a_profile(kind, mark) {
+        return Outcome::Skipped("deleted_in_una_rs");
+    }
     let mut now = Written::of(source.code, mark.track, mark.at);
     if matches!(step, Step::Write | Step::Adopt) {
         // It takes the place of another row of UNA's that this run

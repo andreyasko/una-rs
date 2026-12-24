@@ -916,7 +916,6 @@ pub struct DeleteAccountRequest {
 )]
 pub(crate) async fn delete_account(
     State(state): State<AppState>,
-    Ext(profile_fields): Ext<crate::fields::ProfileFields>,
     viewer: Viewer,
     Json(request): Json<DeleteAccountRequest>,
 ) -> ApiResult<Response> {
@@ -930,60 +929,8 @@ pub(crate) async fn delete_account(
     .await?;
     let mut tx = state.db().rw().begin().await?;
     leave_staff(&mut tx, &state, account.id).await?;
-    // Marking it deleted also drops its links to sign-in providers and the
-    // answers kept under its writes' `Idempotency-Key`s (triggers, so every
-    // path that deletes an account does).
-    sqlx::query!(
-        "UPDATE accounts SET status = 'deleted', password_hash = NULL, email_verified_at = NULL,
-             email = ('deleted-' || id || '@deleted.invalid')::citext,
-             pending_email = NULL, pending_email_until = NULL, updated_at = now()
-         WHERE id = $1",
-        account.id.get(),
-    )
-    .execute(&mut *tx)
-    .await?;
-    let suspended = sqlx::query_scalar!(
-        // A group outlives the account that created it; its owner is a member.
-        r#"UPDATE profiles SET status = 'suspended', updated_at = now()
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'
-           RETURNING id AS "id: Id""#,
-        account.id.get(),
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    // What the profiles said about the person goes with the account, and
-    // the unique values they held are free for others.
-    profile_fields.forget(&mut tx, &suspended).await?;
-    // Other modules hear of each profile that goes: its ties go, what it
-    // marked goes, and what it wrote when asked to; also for profiles
-    // deleted before, which were the account's too.
-    let earlier = sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status = 'deleted'"#,
-        account.id.get(),
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    for profile in suspended.iter().chain(&earlier) {
-        una_kernel::publish(
-            &mut tx,
-            state.ids(),
-            &crate::events::ProfileDeleted {
-                profile_id: *profile,
-                account_id: account.id,
-                delete_content: request.delete_content,
-                account_deleted: true,
-            },
-        )
+    crate::deletion::erase_accounts_in(&mut tx, &state, &[account.id], request.delete_content)
         .await?;
-    }
-    sqlx::query!(
-        "DELETE FROM totp_credentials WHERE account_id = $1",
-        account.id.get()
-    )
-    .execute(&mut *tx)
-    .await?;
-    service::revoke_sessions(&mut tx, account.id, None).await?;
     tx.commit().await?;
     crate::forget_sessions(&state, account.id);
     let mut response = StatusCode::NO_CONTENT.into_response();

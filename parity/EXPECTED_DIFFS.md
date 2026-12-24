@@ -60,6 +60,27 @@ state, nor a text someone changed. Marks on what was deleted here
 (reactions, votes, favorites, reports) aren't brought, and are counted
 `deleted_in_una_rs` too.
 
+A profile deleted in una-rs on its own (`DELETE /profiles/{id}`) stays
+deleted, incremental or `--full`: nothing UNA says of it is written
+(`deleted_here`), and one UNA no longer has isn't suspended instead. What
+its deletion took isn't brought again, nor what UNA gained since: its field
+values, follows, friendships and requests either way, the mutes it made,
+its memberships and bans in groups, its levels, its reactions, votes,
+favorites and poll votes, its reactions to messages and saved ones, and its
+pictures. Each is counted `deleted_in_una_rs`. The same goes for the
+profiles of an account deleted here, and of one a full run deleted.
+
+An account UNA no longer has is deleted by a full run as `POST /me/delete`
+deletes one, by the same code: its email, password, second factor, links to
+sign-in providers and sessions go, its profiles are suspended with their
+field values erased, and `identity.profile_deleted` is published for each,
+so their ties, marks and pictures go too. What they wrote stays
+(`delete_content` is false), as UNA's own deletion of it comes with its
+items. A group the account made stays with its owner, as after `POST
+/me/delete`. Neither the member nor the site's owners are mailed. Should
+UNA have the account again, it stays deleted here. The site's last admin
+and last owner aren't deleted (`last_admin_kept`, `last_owner_kept`).
+
 ## Not imported
 
 Photos, videos, files and albums come with their files when `--files`

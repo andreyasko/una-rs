@@ -211,6 +211,12 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
         };
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
+        let voters: Vec<i64> = rows
+            .iter()
+            .filter_map(|r| import.id(Entity::Profile, int(r, "author_id")))
+            .map(Id::get)
+            .collect();
+        let gone = crate::people::gone(&mut *tx, &voters).await?;
         for row in &rows {
             let option = import.id(Entity::PollOption, keyed(source, int(row, "object_id")));
             let voter = import.id(Entity::Profile, int(row, "author_id"));
@@ -218,6 +224,10 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
                 import.report.skip("poll_vote", "no_option_or_voter");
                 continue;
             };
+            if gone.contains(&voter) {
+                import.report.skip("poll_vote", "deleted_in_una_rs");
+                continue;
+            }
             // One vote per voter and poll, as una-rs counts them.
             let added = sqlx::query!(
                 "INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)

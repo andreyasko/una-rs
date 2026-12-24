@@ -36,12 +36,23 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(feature, unfeature))
 }
 
-/// The acting profile, allowed to interact, and the visible item.
+/// The acting profile, allowed to react and vote, and the visible item.
 async fn interacting(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Id, ViewerCtx)> {
-    let actor = viewer.require_profile()?;
+    viewer.require_profile()?;
     state
         .ext::<Acl>()
         .check(&viewer.roles, permissions::REACT)?;
+    marking(state, viewer, id).await
+}
+
+/// The acting profile, allowed to mark an item for itself, and the visible
+/// item: a favorite is private, so it's no part of the reactions a site may
+/// switch off.
+async fn marking(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Id, ViewerCtx)> {
+    let actor = viewer.require_profile()?;
+    state
+        .ext::<Acl>()
+        .check_held(&viewer.roles, permissions::REACT)?;
     let ctx = ViewerCtx::load(state, &MaybeViewer(Some(viewer.clone()))).await?;
     item_to_take_part(state, &ctx, id).await?;
     Ok((actor, ctx))
@@ -515,7 +526,7 @@ async fn favorite(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let (actor, _) = interacting(&state, &viewer, id).await?;
+    let (actor, _) = marking(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     let added = sqlx::query!(
         "INSERT INTO favorites (profile_id, content_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",

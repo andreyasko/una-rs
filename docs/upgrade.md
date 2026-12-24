@@ -543,3 +543,34 @@ A server on 0.6 didn't start with two such routes either: the router panicked, w
 **Before deploying,** run the new binary's `routes` (`una routes`, or the site's own binary's). It needs neither a database nor `una.toml`, prints the routes when the list passes, and otherwise prints the error and exits with 1, so a site's CI can run it. Don't take a successful `migrate` for that check: it reads only the modules' migrations, so it applies them and the servers then refuse to start. `serve --migrate` checks the list first and applies nothing when it refuses.
 
 **Declare what a module of the site's own reads,** with `r.requires::<T>()` in its `register`, for each `T` it reads with `Ext<T>` or `state.ext::<T>()` (docs/modules-outside-the-tree.md, "Extensions it reads"). A read that isn't declared is not found at startup: when nothing registers `T`, the request that reads it is still answered with a 500.
+
+## From 0.6: feature switches are enforced
+
+The feature switches in Studio's settings were told to clients only. Now the
+server holds to them: while comments, reactions, uploads or reports are off,
+every write of them answers `403 feature_off`, for staff too, from the first
+request after the upgrade. Reading, taking back one's own and moderating go
+on. Uploads off stops the site's own pictures as well: turn it on to change
+the logo. Check that what is off is meant to be off before upgrading:
+
+```sql
+SELECT value FROM settings WHERE key = 'feature_switches';
+```
+
+Two switches of that group enforced nothing and are gone from it. If the
+query shows either as `true`, the server says so in its log as it starts, and
+ignores it:
+
+- `invite_only_signup`: **sign-up is open**, as it was. To take only people
+  with an invitation, turn on "Invitation only" in Studio's Invitations
+  settings (`invite_only` of the group `invites`).
+- `member_agents_enabled`: who may chat with the site's agents is the
+  permission `agents.chat` of each role, and the agents module turned off
+  takes agents away from everyone.
+
+Saving the feature switches drops the old values. Sending either as `true` to
+`updateSettings` or in a configuration revision answers `422` with the field's
+code `moved`; a draft revision that turns one on has to be made again, and
+rolling back an older revision leaves them out. `GET /configuration/client`
+still has both, and they now say what holds: whether an account needs an
+invitation, and whether the agents module is on and agents aren't stopped.

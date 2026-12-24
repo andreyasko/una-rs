@@ -15,6 +15,20 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: what a site switches off in `ClientConfiguration.features` is
+  refused by the server, with the new code `feature_off` (403), for everyone:
+  comments (`createComment`, `editComment`), reactions (`react`, `vote`,
+  `votePoll`, `reactToMessage`), uploads (`upload`) and reports
+  (`report`, `reportSubject`). Reading, taking back one's own
+  reaction, vote or comment, favorites and moderation go on. `Me.permissions`
+  and the offered row actions leave out what is off, and `can_react`,
+  `can_comment`, a comment's `can_edit`, a poll's `can_vote` and a form's
+  `allowed` are `false` for it.
+- Changed: `ClientFeatures.invite_only_signup` is whether an account needs an
+  invitation (the `invites` settings' `invite_only`), and
+  `member_agents_enabled` whether the agents module is on and agents aren't
+  stopped. The settings group `feature_switches` no longer has either: `true`
+  for one is `422` with the field's code `moved`.
 - New: `HeaderBreadcrumb.icon`, the Lucide name of a place's icon in
   `ResolvedPage.up`: the one its page's header has, or its category's
   (`folder` for a discussions category with none set). `null` for a group, a

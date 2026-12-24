@@ -27,6 +27,7 @@ import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { arrival, navigate } from '../app/router';
+import { can } from '../app/session';
 import * as api from './api';
 import { sectionPath, type Section } from './routes';
 import { groupMay, joined, left, sections, standing, type Group } from './model';
@@ -249,7 +250,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                         {t('web.groups.leave')}
                     </button>
                 </Show>
-                <Show when={!(g().viewer?.status === 'active' && g().viewer?.role === 'owner')}>
+                <Show when={can('social.report') && !(g().viewer?.status === 'active' && g().viewer?.role === 'owner')}>
                     <button
                         type="button"
                         class="button"

@@ -40,7 +40,7 @@ This page says what is built and what is left. How una-rs works is in [architect
 | **Web client** | The Solid 2 app in `web/` that una-rs serves: Studio, guests' pages rendered by the server, the member app, offline | Built ([web-frame.md](web-frame.md), [web-public.md](web-public.md), [web-member.md](web-member.md), [web-offline.md](web-offline.md)). Pages it doesn't answer yet go to NEO web, or say they aren't here. |
 | **Sign-in providers** | Signing in with OpenID Connect and OAuth providers | In progress: O1 to O4 are built; Apple, native apps and the import of linked accounts aren't ([sign-in-providers.md](sign-in-providers.md)) |
 | **Native and desktop apps** | `desktop/`, `ios/`, `android/` | Early |
-| **Deploy** | Images, health checks, migrations as a release step, and a staging run on Linux before the first site moves | In part: the server's image is built from the `Dockerfile` and not published ([operations.md](operations.md#the-image)) |
+| **Deploy** | Images, health checks, migrations as a release step, and a staging run on Linux before the first site moves | In part: the server's image is built from the `Dockerfile`, and a release's tag will publish it ([operations.md](operations.md#the-image)) |
 
 The web app was planned on Solid Router. It has a small router of its own (`web/src/app/router.tsx`) since, for what a first visit downloads.
 
@@ -52,10 +52,10 @@ una-rs is itself an OAuth 2 provider for public clients (authorization code with
 
 ## Cutover
 
-How a UNA site moves, once its import has been rehearsed ([parity/README.md](../parity/README.md)):
+How a UNA site moves, once its import has been rehearsed ([parity/README.md](../parity/README.md)). [cutover.md](cutover.md) is the runbook, with the way back and a rehearsal script:
 
 1. freeze writes on PHP;
-2. run the final import, which brings over what changed since the last;
+2. run the final import with `--full`, which brings over what changed since the last and removes what was deleted;
 3. read its report, which accounts for every row;
 4. point the site at una-rs, with its clients and Studio;
 5. keep the PHP database read-only, to go back to.

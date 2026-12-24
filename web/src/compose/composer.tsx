@@ -41,7 +41,7 @@ import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { needsNetwork } from '../app/online';
 import { queue, send, type First } from '../app/send';
-import { activeProfile, me } from '../app/session';
+import { activeProfile, can, me } from '../app/session';
 import { swap, tag } from '../app/transition';
 import { Avatar } from '../frame/frame';
 import { Icon } from '../frame/icon';
@@ -644,9 +644,11 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                                     e.currentTarget.value = '';
                                 }}
                             />
-                            <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA || needsNetwork() ? 'true' : undefined} title={needsNetwork()} onClick={() => attachments().length < MAX_MEDIA && !needsNetwork() && picker?.click()}>
-                                {t('web.compose.attach')}
-                            </button>
+                            <Show when={can('media.upload')}>
+                                <button type="button" class="button small" data-ui="compose-attach" aria-disabled={attachments().length >= MAX_MEDIA || needsNetwork() ? 'true' : undefined} title={needsNetwork()} onClick={() => attachments().length < MAX_MEDIA && !needsNetwork() && picker?.click()}>
+                                    {t('web.compose.attach')}
+                                </button>
+                            </Show>
                             <button type="button" class="button small" data-ui="compose-poll-toggle" aria-pressed={poll() ? 'true' : 'false'} onClick={togglePoll}>
                                 {t('web.compose.poll')}
                             </button>

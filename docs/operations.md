@@ -2,7 +2,7 @@
 
 ## The image
 
-The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on every pull request, starts it against a database and pushes nothing; no registry holds it yet.
+The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on `main` (and on a pull request labelled `full-ci`), starts it against a database and pushes nothing. A release's tag publishes it as `ghcr.io/<owner>/una-rs:<version>`, with provenance ([api-versioning.md](api-versioning.md#making-a-release)); no release has been published that way yet, 0.6.0 and earlier included.
 
 ```bash
 docker build \
@@ -280,7 +280,7 @@ If a failover loses a write older than the margin, a process can be working unde
 Two cases are outside what a table in the database can prevent:
 
 - **Two servers accepting writes for one site** (an old primary that wasn't fenced off). Processes connected to each hold claims in each.
-- **Restoring a backup under running processes.** Stop every `una` process before a restore or a point-in-time recovery, and start them after it.
+- **Restoring a backup under running processes.** Stop every `una` process before a restore or a point-in-time recovery, and start them after it. `scripts/backup.sh` and `scripts/restore.sh` make a backup and restore one ([cutover.md](cutover.md#backing-up)).
 
 Don't edit or truncate `node_claims` while processes run. To see who holds what:
 

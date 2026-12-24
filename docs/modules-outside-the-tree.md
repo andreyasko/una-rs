@@ -6,7 +6,8 @@ dependencies, its own module crates, and a binary that lists una-rs's
 standard modules and then its own. [examples/site](../examples/site) is
 one, laid out as a client repository is, and the `site` job in
 `.github/workflows/ci.yml` builds, lints and tests it on every change to
-una-rs, so a change that would break a site fails there.
+una-rs, so a change that would break a site fails there. It also writes a
+new site with `una new site` and compiles that against the same checkout.
 
 Two commands write one:
 

@@ -700,12 +700,12 @@ fn scripted_preset(
                 id: "script_cfg_1".into(),
                 name: "config_propose".into(),
                 input: Some(json!({
-                    "title": "Agent proposed invite-only signup",
+                    "title": "Agent proposed pausing comments",
                     "summary": "Proposed by governed agent for operator approval",
                     "operations": [{
                         "kind": "set_setting",
                         "group": "feature_switches",
-                        "value_json": "{\"invite_only_signup\":true}"
+                        "value_json": "{\"comments_enabled\":false}"
                     }]
                 })),
                 raw: String::new(),

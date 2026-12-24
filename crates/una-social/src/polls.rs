@@ -240,7 +240,7 @@ pub fn may_vote(state: &AppState, ctx: &ViewerCtx) -> bool {
 /// What the viewer may do with every poll on a page, read once for it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PollRights {
-    /// Signed in as a profile and holding `social.react`.
+    /// Signed in as a profile and allowed `social.react`.
     pub may_vote: bool,
     /// Holds `social.view_hidden_results`: sees counts a poll hides.
     pub view_hidden_results: bool,

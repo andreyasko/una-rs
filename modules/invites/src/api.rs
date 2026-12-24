@@ -312,7 +312,7 @@ async fn check_invite(
     Ok(Json(InviteCheck {
         valid: found.is_some(),
         email: found.and_then(|(_, email)| email),
-        invite_only: state.settings().get::<InvitesSettings>().invite_only,
+        invite_only: crate::invite_only(&state),
     }))
 }
 

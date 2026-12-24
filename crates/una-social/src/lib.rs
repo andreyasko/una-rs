@@ -31,6 +31,7 @@ use std::sync::{Arc, RwLock};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use una_acl::Switch;
 use una_core::{FieldError, Id, Result};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, Job, Manifest, Module,
@@ -140,6 +141,10 @@ fn extensions(r: &mut Registrar<'_>) {
         },
     );
     r.install(|state: AppState| async move {
+        let acl = state.ext::<una_acl::Acl>();
+        acl.switched(permissions::COMMENT, Switch::Comments);
+        acl.switched(permissions::REACT, Switch::Reactions);
+        acl.switched(permissions::REPORT, Switch::Reports);
         state
             .ext::<una_identity::SignupChecks>()
             .install(Arc::new(spam::SpamSignupCheck));

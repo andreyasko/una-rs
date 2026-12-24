@@ -37,6 +37,7 @@ import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import type { Where } from '../app/router';
+import { can } from '../app/session';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
@@ -203,7 +204,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             if (!r.blocking) list.push({ kind: 'action', value: r.muting ? 'unmute' : 'mute', label: t(r.muting ? 'web.profile.unmute' : 'web.profile.mute') });
             if (r.friends) list.push({ kind: 'action', value: 'unfriend', label: t('web.profile.unfriend'), destructive: true });
             list.push({ kind: 'action', value: r.blocking ? 'unblock' : 'block', label: t(r.blocking ? 'web.profile.unblock' : 'web.profile.block'), destructive: !r.blocking });
-            list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
+            if (can('social.report')) list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
         }
         if (mayFeature()) list.push({ kind: 'action', value: 'feature', label: t(profile().featured ? 'web.profile.unfeature' : 'web.profile.feature') });
         return list;

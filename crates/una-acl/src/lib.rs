@@ -17,6 +17,9 @@
 //!
 //! Studio permissions (`studio.*`) are apart: member roles never hold them,
 //! `admin` included, and Studio roles of accounts do ([`Acl::studio_permissions`]).
+//!
+//! What a site switches off for everyone ([`FeatureSwitches`]) is refused
+//! by the same checks, of the permissions under the switch.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -34,11 +37,13 @@ use utoipa::ToSchema;
 pub mod audit;
 pub mod elevation;
 mod studio;
+mod switches;
 pub mod terms;
 
 pub use audit::{AuditSettings, PruneAudit, Record, Subject};
 pub use elevation::{Elevation, ElevationSettings, Reader};
 pub use studio::*;
+pub use switches::{FeatureSwitches, Switch};
 pub use terms::{
     PeriodUnit, Prolonged, Term, check_sellable, hold_profile_role_until_in,
     prolong_profile_role_in,
@@ -60,7 +65,7 @@ impl Module for AclModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|state: AppState| async move {
-            let acl = Acl::new(state.permissions());
+            let acl = Acl::new(state.permissions()).with_settings(state.settings().clone());
             acl.reload(state.db()).await?;
             Ok(acl)
         });
@@ -71,6 +76,7 @@ impl Module for AclModule {
         r.cron("acl.prune_usage", "0 23 4 * * *", PruneUsage);
         r.settings::<AuditSettings>();
         r.settings::<ElevationSettings>();
+        r.settings::<FeatureSwitches>();
         r.job::<PruneAudit>();
         // The audit log's retention, daily.
         r.cron("acl.prune_audit", "0 41 4 * * *", PruneAudit);
@@ -270,6 +276,7 @@ pub struct Acl {
     limits: ArcSwap<HashMap<String, StorageLimits>>,
     /// What each Studio role other than `owner` holds.
     studio: ArcSwap<HashMap<String, BTreeSet<String>>>,
+    switched: switches::Switched,
 }
 
 impl Acl {
@@ -297,6 +304,7 @@ impl Acl {
             overrides: ArcSwap::default(),
             limits: ArcSwap::default(),
             studio: ArcSwap::default(),
+            switched: switches::Switched::default(),
         }
     }
 
@@ -356,7 +364,9 @@ impl Acl {
 
     /// The most generous grant any of `roles` has: `None` if none allows
     /// it, `Some(None)` if unlimited, `Some(Some(quota))` if capped. Member
-    /// roles hold no Studio permission ([`Acl::studio_permissions`]).
+    /// roles hold no Studio permission ([`Acl::studio_permissions`]). What
+    /// is granted, whether or not the site has it switched off
+    /// ([`Acl::allows`]).
     pub fn grant(&self, roles: &RoleSet, permission: &str) -> Option<Option<Quota>> {
         if roles.contains(roles::SUSPENDED) || is_studio(permission) {
             return None;
@@ -400,16 +410,17 @@ impl Acl {
             .unwrap_or_default()
     }
 
+    /// Whether `roles` may use `permission` now: they hold it, and the site
+    /// hasn't switched off what it allows.
     pub fn allows(&self, roles: &RoleSet, permission: &str) -> bool {
-        self.grant(roles, permission).is_some()
+        self.holds(roles, permission) && !self.is_off(permission)
     }
 
+    /// [`Acl::allows`] as a check: `403 permission_denied` (or the
+    /// standing's own code), else `403 feature_off` while it's switched off.
     pub fn check(&self, roles: &RoleSet, permission: &str) -> Result<()> {
-        if self.allows(roles, permission) {
-            Ok(())
-        } else {
-            Err(denied(roles))
-        }
+        self.check_held(roles, permission)?;
+        self.check_on(permission)
     }
 
     /// Checks the permission and, if it carries a quota, counts one use
@@ -424,10 +435,12 @@ impl Acl {
         roles: &RoleSet,
         permission: &str,
     ) -> Result<()> {
-        let quota = match self.grant(roles, permission) {
-            None => return Err(denied(roles)),
-            Some(None) => return Ok(()),
-            Some(Some(quota)) => quota,
+        let Some(grant) = self.grant(roles, permission) else {
+            return Err(denied(roles));
+        };
+        self.check_on(permission)?;
+        let Some(quota) = grant else {
+            return Ok(());
         };
         let period = f64::from(quota.period_secs);
         // A lifetime cap counts in one window that never ends.
@@ -463,7 +476,10 @@ impl Acl {
         roles: &RoleSet,
         permission: &str,
     ) -> Result<Usage> {
-        let quota = match self.grant(roles, permission) {
+        let grant = self
+            .grant(roles, permission)
+            .filter(|_| !self.is_off(permission));
+        let quota = match grant {
             None => {
                 return Ok(Usage {
                     allowed: false,
@@ -566,7 +582,7 @@ impl Acl {
         overrides
     }
 
-    /// Every declared member permission `roles` hold, sorted.
+    /// Every declared member permission `roles` may use now, sorted.
     pub fn allowed(&self, roles: &RoleSet) -> BTreeSet<&'static str> {
         self.specs
             .keys()

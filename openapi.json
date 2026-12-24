@@ -39068,7 +39068,7 @@
       },
       "ClientFeatures": {
         "type": "object",
-        "description": "Site-wide bounded feature switches exposed to web, desktop and native clients\nvia `GET /configuration/client` and refreshed live on `config.changed`.",
+        "description": "Site-wide bounded feature switches exposed to web, desktop and native clients\nvia `GET /configuration/client` and refreshed live on `config.changed`.\nEach says what the server holds to now.",
         "required": [
           "comments_enabled",
           "reactions_enabled",
@@ -39079,22 +39079,28 @@
         ],
         "properties": {
           "comments_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether members may comment; `false`: writes answer `feature_off`."
           },
           "reactions_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether members may react and vote; `false`: writes answer\n`feature_off`."
           },
           "uploads_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether members may upload; `false`: `POST /uploads` answers\n`feature_off`."
           },
           "reports_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether members may report; `false`: writes answer `feature_off`."
           },
           "member_agents_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the site's agents answer members now: the agents module is\non and nobody has stopped it."
           },
           "invite_only_signup": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether an account needs an invitation: the `invites` settings'\n`invite_only`."
           }
         }
       },
@@ -40170,7 +40176,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "example": "Enable invite-only sign-up"
+            "example": "Pause comments"
           },
           "summary": {
             "type": "string"
@@ -49715,6 +49721,7 @@
           "external_signup_off",
           "external_state_invalid",
           "external_token_invalid",
+          "feature_off",
           "field_limit",
           "field_list_in_use",
           "field_list_limit",
@@ -61349,7 +61356,7 @@
           },
           "value_json": {
             "type": "string",
-            "example": "{\"invite_only_signup\":true}"
+            "example": "{\"comments_enabled\":false}"
           },
           "kind": {
             "type": "string",

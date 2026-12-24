@@ -29,6 +29,10 @@ before, and by reading the commits between them.
   `member_agents_enabled` whether the agents module is on and agents aren't
   stopped. The settings group `feature_switches` no longer has either: `true`
   for one is `422` with the field's code `moved`.
+- New: `HeaderBreadcrumb.icon`, the Lucide name of a place's icon in
+  `ResolvedPage.up`: the one its page's header has, or its category's
+  (`folder` for a discussions category with none set). `null` for a group, a
+  post's category and in `ResolvedPageHeader.breadcrumbs`.
 - Changed: `decideAgentApproval` runs an approved tool that uses the admin API
   with the permissions of whoever approved it, not the agent's, so
   `config_propose`, `type_publish` and `pack_install` work once approved. The

@@ -1,6 +1,6 @@
 /**
  * The `una_rs_up` element: an item's way back (docs/list-navigation.md in una-rs). The places the
- * item is in come from the server (`ResolvedPage.up`, nearest last), so every client draws the same.
+ * item is in come from the server (`ResolvedPage.up`, nearest last), each with its icon, so every client draws the same.
  *
  * On a native screen pushed onto a tab's stack the header's own back button and the swipe go back, and
  * the bar shows the places alone. A place that is the page right under the item (the list whose page
@@ -19,6 +19,7 @@ import { useRouter } from 'app/lib/hooks/router';
 import { useScreenBelow } from 'app/lib/una-rs/screen-below';
 import { useListAddress } from 'app/lib/una-rs/list-address';
 import type { Schema } from 'app/lib/una-rs/client';
+import { lucide } from 'app/lib/una-rs/icons';
 import Link from 'app/ui/atoms/link';
 import { Icon } from 'app/ui/atoms/icon';
 
@@ -41,9 +42,12 @@ export default function RsUpBar({ data }: { data: { up?: Crumb[] } }) {
     const nearest = up[up.length - 1]?.path ?? '/';
     const web = Platform.OS === 'web';
     const name = (c: Crumb) => (
-        <Text className="text-sm font-medium text-muted-foreground" numberOfLines={1}>
-            {c.label || (c.label_key ? t(c.label_key) : '')}
-        </Text>
+        <Row className="items-center gap-2 min-w-0">
+            {!!c.icon && <Icon icon={lucide(c.icon)} size={16} className="text-muted-foreground" />}
+            <Text className="shrink text-sm font-medium text-muted-foreground" numberOfLines={1}>
+                {c.label || (c.label_key ? t(c.label_key) : '')}
+            </Text>
+        </Row>
     );
     const back = () => {
         if (web) {

@@ -3,9 +3,9 @@
  * /layout/navigation`), in the slot the frame asks for:
  *
  * - `rail`: the rail menu's items beside the page, icons and labels, with
- *   their counts and the current one marked; a button or a press on its
- *   edge folds it to icons, and a drag on its edge sets its width
- *   (rail-edge.tsx), which this browser remembers. Tablets and Studio get the icons alone:
+ *   their counts and the current one marked; a press on its edge folds it
+ *   to icons, and a drag on it sets its width (rail-edge.tsx), which this
+ *   browser remembers. Tablets and Studio get the icons alone:
  *   Studio's own rail of areas sits beside it, so the app's sections stay
  *   one press away there and keep their meaning (docs/web-frame.md).
  * - `bar`: phones. The bar menu's first `bar_items` items and More, a sheet
@@ -121,7 +121,7 @@ export const RAIL_TABS = { 'data-variant': 'capsule', 'data-orientation': 'verti
 
 /**
  * The sidebar: the site at its head (`head`), the menu as vertical capsule tabs, and at its foot the tools the frame
- * hands it (`tools`: search, display, notifications, the account) above the fold's row. Its head and tools are given
+ * hands it (`tools`: search, Create, notifications, the account). Its head and tools are given
  * only where the sidebar stands in for the top bar; Studio keeps its bar, and the rail beside it is the menu alone.
  */
 function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
@@ -137,23 +137,11 @@ function Rail(props: { head?: JSX.Element; tools?: JSX.Element }): JSX.Element {
             <div class="u-tabs rail-items" data-vt-indicator-host="" {...RAIL_TABS}>
                 <For each={items()}>{(link) => <Item link={link} tooltip={iconOnly()} tab />}</For>
             </div>
-            <div class="u-tabs rail-foot" {...RAIL_TABS}>
-                {props.tools}
-                <button
-                    type="button"
-                    class="u-tab nav-item rail-toggle"
-                    data-ui="rail-toggle"
-                    aria-controls="rail"
-                    aria-expanded={folded() ? 'false' : 'true'}
-                    title={folded() ? t('web.nav.expand') : undefined}
-                    onClick={() => fold(!folded())}
-                >
-                    <span class="nav-icon">
-                        <Icon name={folded() ? 'panel-left-open' : 'panel-left-close'} />
-                    </span>
-                    <span class="nav-label">{t(folded() ? 'web.nav.expand' : 'web.nav.collapse')}</span>
-                </button>
-            </div>
+            <Show when={props.tools}>
+                <div class="u-tabs rail-foot" {...RAIL_TABS}>
+                    {props.tools}
+                </div>
+            </Show>
             {edgeCode.mod()?.Edge({ t, folded, fold, remember })}
         </nav>
     );

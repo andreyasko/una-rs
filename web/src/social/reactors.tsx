@@ -97,7 +97,11 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
             initialFocus='[role="tab"][aria-selected="true"]'
             finalFocus={props.opener}
             onOpenChange={setOpen}
-            onSettled={(o) => (o ? tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus() : props.onClosed())}
+            onSettled={(o) => {
+                if (!o) props.onClosed();
+                // Someone quicker than the sheet's opening is among the people already ("Show more" pressed): focus stays there.
+                else if (!panel?.contains(document.activeElement)) tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+            }}
         >
             <div class="reactors" data-ui="reactors" data-id={props.id}>
                 <div class="reactors-tabs" role="tablist" aria-label={t('web.reactors.title')} ref={(el: HTMLDivElement) => (tablist = el)} onKeyDown={onKey}>

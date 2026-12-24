@@ -26,6 +26,7 @@ jobs:
   changelog:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
@@ -52,6 +53,7 @@ jobs:
   ci-passed:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -74,6 +76,7 @@ jobs:
   # `image` job has already run it against a database at this commit.
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -111,6 +114,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [changelog, ci-passed, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # One at a time, so that two tags pushed together agree on `latest`.
     concurrency:
       group: release-publish

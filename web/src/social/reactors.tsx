@@ -97,28 +97,33 @@ export function Reactors(props: { id: string; total: number; counts: Record<stri
             initialFocus='[role="tab"][aria-selected="true"]'
             finalFocus={props.opener}
             onOpenChange={setOpen}
-            onSettled={(o) => (o ? tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus() : props.onClosed())}
+            onSettled={(o) => {
+                if (!o) props.onClosed();
+                // Someone quicker than the sheet's opening is among the people already ("Show more" pressed): focus stays there.
+                else if (!panel?.contains(document.activeElement)) tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+            }}
         >
             <div class="reactors" data-ui="reactors" data-id={props.id}>
                 <div class="reactors-tabs" role="tablist" aria-label={t('web.reactors.title')} ref={(el: HTMLDivElement) => (tablist = el)} onKeyDown={onKey}>
-                    <For each={tabs()}>
+                    {/* By kind: the counts may come once the sheet is open, and a tab drawn anew would lose the focus it has. */}
+                    <For each={tabs()} keyed={(tab) => tab.kind ?? ''}>
                         {(tab) => (
                             <button
                                 type="button"
                                 role="tab"
-                                id={tabId(tab.kind)}
+                                id={tabId(tab().kind)}
                                 class="button ghost small"
                                 data-ui="reactors-tab"
-                                data-kind={tab.kind ?? ''}
-                                aria-selected={at() === tab.kind ? 'true' : 'false'}
+                                data-kind={tab().kind ?? ''}
+                                aria-selected={at() === tab().kind ? 'true' : 'false'}
                                 aria-controls={`reactors-${props.id}-panel`}
-                                tabindex={at() === tab.kind ? 0 : -1}
-                                aria-label={tabName(tab)}
-                                onClick={() => choose(tab.kind, false)}
+                                tabindex={at() === tab().kind ? 0 : -1}
+                                aria-label={tabName(tab())}
+                                onClick={() => choose(tab().kind, false)}
                             >
-                                <span aria-hidden="true">{tab.kind === null ? t('web.reactors.all_short') : glyph(tab.kind)}</span>
+                                <span aria-hidden="true">{tab().kind === null ? t('web.reactors.all_short') : glyph(tab().kind ?? '')}</span>
                                 <span class="social-count" aria-hidden="true">
-                                    {tab.count}
+                                    {tab().count}
                                 </span>
                             </button>
                         )}

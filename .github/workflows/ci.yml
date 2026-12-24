@@ -9,22 +9,26 @@ name: CI
 # - `build-una` compiles `una` once and checks `openapi.json`; `sync-core` builds
 #   and conformance-tests `una-sync-wasm` once. Downstream web, E2E and embedded
 #   jobs reuse those artifacts instead of recompiling.
-# - PRs touching web/server run a fast Chrome CDP smoke check (`E2E_ONLY=smoke`);
-#   `main` / `full-ci` run the full 800-assertion browser suite and Docker image.
-# - `ci-gate` always runs so branch protection has one always-reporting check.
+# - `web-e2e` runs the whole browser suite in shards, on every PR that touches the
+#   web app or the server it drives as on `main`. There is no shorter smoke run
+#   beside it: that ran a part of the same scenarios on the same build.
+# - `main` / `full-ci` also build and start the Docker image.
+# - `ci-gate` always runs, so branch protection has one check that always reports,
+#   "CI Gate": it fails when any lane failed, timed out or was cancelled.
 on:
   push:
     branches: [main]
   pull_request:
-    # `labeled`: the `full-ci` label runs the full E2E and image jobs on a PR.
+    # `labeled`: the `full-ci` label runs every lane and the image job on a PR.
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
-# A newer push to the same pull request makes the older run useless; runs
-# on main all finish, so each merge has its result.
+# A newer push to the same pull request makes the older run useless. On main each
+# run has a group of its own, so each merge has its result: in a shared group
+# only one run waits, and a second merge would cancel it.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 # The repository is public: jobs read the code and nothing more, whoever
 # opened the pull request. A job that needs more says so itself.
@@ -40,6 +44,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       rust: ${{ steps.classify.outputs.rust }}
       site: ${{ steps.classify.outputs.site }}
@@ -66,6 +71,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:18-alpine
@@ -126,6 +132,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,6 +149,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.deny == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,6 +161,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -180,6 +189,7 @@ jobs:
     needs: [changes, build-una]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:18-alpine
@@ -212,6 +222,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:18-alpine
@@ -267,6 +278,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -314,6 +326,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: examples/site
@@ -336,6 +349,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: examples/site
@@ -421,6 +435,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.sync_core == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -486,6 +501,7 @@ jobs:
     needs: [changes, sync-core]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
@@ -528,6 +544,7 @@ jobs:
     needs: [changes, web-app]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -544,68 +561,20 @@ jobs:
       - name: Build with the app embedded
         run: cargo build --locked -p una --features embed-web
 
-  # Fast Chrome CDP browser smoke check on every PR touching web/server,
-  # reusing the prebuilt una binary and web-dist artifact (~1-2 min).
-  web-e2e-smoke:
-    needs: [changes, build-una, web-app]
-    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.full != 'true'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: una
-          POSTGRES_PASSWORD: una
-          POSTGRES_DB: una
-        ports: ["5432:5432"]
-        options: >-
-          --shm-size=512m
-          --health-cmd "pg_isready -U una -d una"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Configure Postgres
-        run: scripts/ci-postgres.sh "${{ job.services.postgres.id }}"
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: una-bin
-          path: target/debug
-      - name: Restore executable bit on una
-        run: chmod +x target/debug/una
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: web
-      - name: Browser smoke check
-        working-directory: web
-        env:
-          CHROME: /usr/bin/google-chrome
-          # 5432 as the other jobs have it: 55432, the compose port, is one Linux hands to outgoing connections.
-          PG_ADMIN_URL: postgres://una:una@localhost:5432/postgres
-          E2E_ONLY: smoke
-        run: scripts/e2e-server.sh --json e2e-smoke-results.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: web-e2e-smoke-results
-          path: web/e2e-smoke-results.json
-          retention-days: 7
-
-  # Full 800-assertion Chrome CDP suite on main, full-ci label, or manual runs,
-  # reusing the prebuilt una binary and web-dist artifact.
+  # The whole browser suite, before a merge as after it: each shard has a server
+  # and a database of its own and reuses the prebuilt una binary and web-dist.
+  # web/scripts/e2e-shards.mjs says which scenarios a shard has, and its --check
+  # (scripts/test-ci-scripts.sh) fails for one in no shard or in two, and when
+  # this list isn't its own.
   web-e2e:
     needs: [changes, build-una, web-app]
-    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.web == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [studio, site, content, offline, store]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:18-alpine
@@ -641,9 +610,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: web
-      - name: Browser check (full)
+      - name: Browser check
         working-directory: web
         env:
+          E2E_SHARD: ${{ matrix.shard }}
           CHROME: /usr/bin/google-chrome
           # 5432 as the other jobs have it: 55432, the compose port, is one Linux hands to outgoing connections.
           PG_ADMIN_URL: postgres://una:una@localhost:5432/postgres
@@ -651,7 +621,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: web-e2e-results
+          name: web-e2e-results-${{ matrix.shard }}
           path: web/e2e-results.json
           retention-days: 7
 
@@ -660,6 +630,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.image == 'true' && needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18-alpine
@@ -740,6 +711,7 @@ jobs:
     name: CI Gate
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       - changes
       - lint-static
@@ -754,16 +726,16 @@ jobs:
       - sync-core
       - web-app
       - web-embedded
-      - web-e2e-smoke
       - web-e2e
       - image
     steps:
       - name: Check all lane results
         env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Lane results: $RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            echo "::error::One or more CI jobs failed or were cancelled."
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          bad=$(jq -r '[to_entries[] | select(.value.result | IN("success", "skipped") | not) | .key] | join(", ")' <<< "$NEEDS")
+          if [ -n "$bad" ]; then
+            echo "::error::Failed or cancelled: $bad"
             exit 1
           fi

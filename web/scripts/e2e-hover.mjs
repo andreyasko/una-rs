@@ -1,7 +1,6 @@
 // The hover highlight every menu and tab bar shares (web/src/app/glider.ts; docs/web-controls.md, "One highlight follows
-// the pointer"), under a real pointer. Run by scripts/e2e.mjs in whoever's session the browser has; `E2E_ONLY=hover` runs
-// it alone, and `E2E_ONLY=smoke` with the rest of what every pull request runs: this highlight was lost twice to
-// changes to what a press looks like. It makes nothing and changes nothing on the site.
+// the pointer"), under a real pointer. Run by scripts/e2e.mjs in the owner's session; `E2E_ONLY=hover` runs it alone.
+// This highlight was lost twice to changes to what a press looks like. It makes nothing and changes nothing on the site.
 //
 // `look` samples every frame, so a flash shorter than a check's own steps still counts.
 
@@ -84,7 +83,9 @@ export async function hoverChecks({ js, until, go, check, send, sleep, key, clic
         // Slow enough that a page cleared before its next one can be drawn shows as frames without the rows.
         await send('Emulation.setCPUThrottlingRate', { rate: 4 });
         await send('Page.reload');
-        for (let i = 0; i < 60; i++) {
+        // The pointer moves over the row until it is lit, on a busy machine too, and then rests: what comes after must keep it lit.
+        const lit = () => js(`!!window.__stays?.lit.some((o) => o > 0)`).catch(() => false);
+        for (let i = 0; i < 60 || (i < 400 && !(await lit())); i++) {
             await mouse(x + (i % 2), y);
             await sleep(25);
         }

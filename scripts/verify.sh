@@ -17,7 +17,7 @@
 #   openapi     una openapi --out openapi.json && git diff --exit-code openapi.json
 #   upgrade     scripts/ci-upgrade-check.sh (U1 prior-release migration gate)
 #   web         typecheck, vite build, sync-core, check-build, npm test, budget
-#   e2e         web/scripts/e2e-server.sh (smoke by default; full with --full-e2e)
+#   e2e         web/scripts/e2e-server.sh (E2E_ONLY=smoke by default; all of it with --full-e2e, as CI runs it in shards)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

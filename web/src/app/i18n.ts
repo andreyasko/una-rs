@@ -54,6 +54,9 @@ export function t(key: string, args?: Args): string {
 /** Whether the catalog has `key`. */
 export const has = (key: string) => catalog()?.messages[key] !== undefined;
 
+/** What una-rs calls something: the words an admin gave it, else its catalog entry's. */
+export const nameOf = (words: string, key?: string | null) => words || (key && has(key) ? t(key) : key) || '';
+
 const loading = new Map<string, Promise<MessageCatalog>>();
 function fetchCatalog(locale: string, signal?: AbortSignal): Promise<MessageCatalog> {
     let p = loading.get(locale);

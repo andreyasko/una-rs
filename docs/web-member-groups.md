@@ -173,7 +173,9 @@ names none) and has Join.
 | B. A screen of the app's own | Designed as a whole | Studio's page for groups would mean nothing to members |
 
 A card offers Join or Ask to join by the group's policy, and shows the
-viewer's role in groups they are in (by `GET /me/groups`, asked once).
+viewer's role in groups they are in (by `GET /me/groups`, asked once). Search, the tabs and Create a group are the
+page's header's since 24 December 2026, as in every section
+(docs/list-navigation.md, "One header").
 Since slice M1 the way in is the card's row actions: what the `group_row`
 menu Studio composes offers on it, as `GET /groups` answers each group's
 `actions` (Join, Ask to join, a request to withdraw by pressing Requested

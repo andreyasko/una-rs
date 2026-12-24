@@ -45,15 +45,7 @@
 .group-landing h1 { margin: 0; overflow-wrap: anywhere; }
 .group-landing p { margin: 0; }
 
-/* The list of groups: header card (search + tabs) pinned while only the list card below swaps. */
-.group-browser { display: grid; gap: var(--space-4); min-inline-size: 0; }
-.group-browser-head, .group-browser-body { display: grid; gap: var(--space-3); min-inline-size: 0; }
-:root[data-vt~='section'] .group-browser:has([data-ui='group-list-tabs'][data-vt-active]) > .group-browser-head { view-transition-name: vt-groups-head; }
-::view-transition-group(vt-groups-head), ::view-transition-new(vt-groups-head) { animation: none; }
-::view-transition-old(vt-groups-head) { display: none; }
-.group-browser-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.group-search { flex: 1; min-inline-size: min(100%, 14rem); }
-.group-search .ui-input { inline-size: 100%; }
+/* A group's card, in the list of groups and in search. */
 .group-card-about { margin: 2px 0 0; color: var(--muted); font-size: var(--text-xs); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .group-standing { justify-self: start; }
 @media (max-width: 640px) {

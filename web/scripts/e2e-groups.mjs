@@ -79,14 +79,16 @@ export async function groupChecks(t) {
     // Finding groups.
     let mark = sent.length;
     await go('/groups');
-    const browser = await until(`${ui('group-browser')}?.querySelector('[data-ui="group-card"]')`, 8000);
-    check(s, "/groups is the member app's: a list to find groups, the member's own, and a way to create one", browser && (await js(`!${ui('not-here-yet')}`)) && (await js(`${ui('group-create')}?.getAttribute('href')`)) === '/groups/new', await js(`document.title`));
+    const browser = await until(`${ui('group-list')}?.querySelector('[data-ui="group-card"]')`, 8000);
+    check(s, "/groups is the member app's: a list to find groups, the member's own, and a way to create one", browser && (await js(`!${ui('not-here-yet')}`)) && (await js(`!!document.querySelector('.page-head [data-ui="page-header-action"][href="/groups/new"]')`)), await js(`document.title`));
     check(s, "and its first page came with the page: nothing asked of /groups for it", asked(/\/api\/v1\/groups\?/, mark).length === 0, asked(/\/api\/v1\/groups\?/, mark).map((r) => r.url));
     mark = sent.length;
-    await typeInto('[data-ui="group-search"]', 'circle');
+    await clickOn('[data-ui="page-header-search"]');
+    await until(ui('list-search-field'), 4000);
+    await typeInto('[data-ui="list-search-field"]', 'circle');
     await until(`location.search === '?q=circle'`, 4000);
     await until(`[...document.querySelectorAll('[data-ui="group-card"]')].length === 3`, 6000);
-    const searched = asked(/\/api\/v1\/groups\?/, mark).map((r) => new URL(r.url).searchParams.get('q'));
+    const searched = asked(/\/layout\/resolve/, mark).map((r) => new URLSearchParams(new URL(r.url).searchParams.get('path')?.split('?')[1] ?? '').get('q')).filter(Boolean);
     const names = await js(`[...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent)`);
     check(s, 'a search asks once typing pauses, and shows what it finds; the address keeps it', searched.join() === 'circle' && names.every((n) => n.includes(tag)), { searched, names });
     // A card's way in is its row's action (the `group_row` menu, docs/web-frame.md, "Row actions").
@@ -104,17 +106,23 @@ export async function groupChecks(t) {
     await until(`${q(cardAction(asking.id))}?.dataset.state === 'ask'`, 4000);
     await sleep(400);
     check(s, 'and pressed again, by keyboard, the request is withdrawn', (await cardJoin(asking.id)) === words['row_action.groups.join.ask'] && !(await asJoiner(asking.id)).viewer, (await asJoiner(asking.id)).viewer);
-    // Yours: the section's tab in the header (the browser's own tabs stand in only where the section has none).
-    await clickOn(':is([data-ui="page-tab"][href="/groups?show=mine"], [data-ui="group-list-tabs"] a[data-show="mine"])');
+    // Yours: the section's tab in the header. It keeps the words, and searches the member's own by them.
+    const yours = '[data-ui="page-tab"][href^="/groups?show=mine"]';
+    await clickOn(yours);
+    await until(`location.search === '?show=mine&q=circle' && ${ui('group-list')}?.dataset.show !== 'all'`, 4000);
+    await sleep(300);
+    const mineFound = await js(`({ field: ${ui('list-search-field')}?.value, cards: [...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent), said: ${ui('group-list-status')}?.textContent })`);
+    check(s, 'Your groups keeps the words, finds the member’s own by them and says so, not how many the site has', mineFound.field === 'circle' && mineFound.cards.every((n) => n.toLowerCase().includes('circle')) && !!mineFound.said, mineFound);
+    await clickOn('[data-ui="list-search-clear"]');
     await until(`location.search === '?show=mine'`, 4000);
     // After the notifications' scenario the member owns a group of its; without it, none.
     const theirs = (await api('GET', '/me/groups', undefined, joiner.token)).map((g) => g.id);
-    await until(theirs.length ? `document.querySelectorAll('[data-ui="group-card"] [data-ui="group-card-standing"]').length === ${theirs.length}` : ui('group-list-empty'), 6000);
+    await until(theirs.length ? `document.querySelectorAll('[data-ui="group-card"] [data-ui="group-card-standing"]').length === ${theirs.length}` : ui('list-empty'), 6000);
     const shownMine = await js(`[...document.querySelectorAll('[data-ui="group-card"]')].map((c) => [c.dataset.id, c.querySelector('[data-ui="group-card-standing"]')?.dataset.status])`);
     check(
         s,
         '"Your groups" lists the groups the member is in, each with their role, and says so when there are none',
-        theirs.length ? shownMine.map((x) => x[0]).join() === theirs.join() && shownMine.every((x) => x[1] === 'active') : (await textOf('[data-ui="group-list-empty"]')) === words['web.groups.list.mine_empty'],
+        theirs.length ? shownMine.map((x) => x[0]).join() === theirs.join() && shownMine.every((x) => x[1] === 'active') : (await textOf('[data-ui="list-empty"]')) === words['web.groups.list.mine_empty'],
         { theirs, shownMine },
     );
 

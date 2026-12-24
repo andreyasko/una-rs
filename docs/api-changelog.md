@@ -15,6 +15,14 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `listPeople` and `listEvents` take `q` (2 to 200 characters, `422
+  invalid_input` otherwise): people whose name holds the words or whose handle
+  starts with them, featured or not, in the list's own order; events by the
+  words other content is found by, upcoming or past. `events.list`,
+  `groups.list` and `identity.people` are lists a page's `?q=` may search
+  (`ResolvedBlock.searchable`), and a searchable list says which of its
+  section's tabs hold it (`section_views`) whether or not the address may
+  change it otherwise.
 - Changed: what a site switches off in `ClientConfiguration.features` is
   refused by the server, with the new code `feature_off` (403), for everyone:
   comments (`createComment`, `editComment`), reactions (`react`, `vote`,

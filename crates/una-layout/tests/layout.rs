@@ -4153,14 +4153,39 @@ async fn a_pages_words_search_its_list(pool: PgPool) {
         ("/videos", "videos.list"),
         ("/files", "files.list"),
         ("/albums", "albums.list"),
+        ("/events", "events.list"),
+        ("/events/past", "events.list"),
+        ("/groups", "groups.list"),
+        ("/groups/featured", "groups.list"),
+        ("/people", "identity.people"),
+        ("/people/featured", "identity.people"),
     ] {
         let b = list(&format!("{path}%3Fq%3Dkay%2520ak"), kind).await;
         assert_eq!(b["searchable"], true, "{kind}");
         assert!(b["endpoint"].as_str().unwrap().contains("q=kay+ak"), "{b}");
         // The words are no part of what a view of it is.
-        let address = b["address"].as_array().unwrap();
-        assert!(!address.contains(&json!("q")), "{b}");
+        let address = b["address"].as_array();
+        assert!(!address.is_some_and(|a| a.contains(&json!("q"))), "{b}");
         assert!(b["preset"]["q"].is_null(), "{b}");
+        // A section's tabs are its list's too, so they keep the words.
+        let tabs = b["section_views"].as_array().unwrap();
+        assert!(tabs.iter().any(|v| v["path"] == path), "{b}");
+    }
+    // Every section's page is as wide, whatever it lists.
+    for path in [
+        "/discussions",
+        "/posts",
+        "/photos",
+        "/videos",
+        "/files",
+        "/albums",
+        "/events",
+        "/groups",
+        "/people",
+    ] {
+        let page = resolve(&app, &Auth::None, path).await.body;
+        let wide = page["layout"] != "single" || page["design"]["width"] == "wide";
+        assert!(wide, "{path}: {} {}", page["layout"], page["design"]);
     }
     // With a tab's own view and what the address changes in it.
     let both = endpoint("/discussions/popular%3Fq%3Dkayak%26sort%3Drecent").await;

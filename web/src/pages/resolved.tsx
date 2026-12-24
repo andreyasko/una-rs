@@ -15,7 +15,7 @@ import { fromServer, useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
-import { has, t } from '../app/i18n';
+import { nameOf, t } from '../app/i18n';
 import { me } from '../app/session';
 import { Activity } from '../blocks/activity';
 import { Album } from '../blocks/album';
@@ -30,8 +30,10 @@ import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
 import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
+import { pageWidth } from '../app/page-width';
 import { PageHeader } from '../member/page-header';
-import { hasViews, withCategory, type ViewsBlock } from '../lists/views';
+import { restore } from '../member/scroll';
+import { hostedList, withCategory, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
 // Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
@@ -82,6 +84,7 @@ function Layout(): JSX.Element {
                 // Back on it before another's answer came (a search typed and cleared): that one is dropped.
                 turn++;
                 setErr(null);
+                restore();
                 return;
             }
             const mine = ++turn;
@@ -89,6 +92,7 @@ function Layout(): JSX.Element {
             if (embedded) {
                 setErr(null);
                 setShown(embedded);
+                restore();
                 return;
             }
             const cur = shown();
@@ -105,6 +109,7 @@ function Layout(): JSX.Element {
                 (p) => {
                     if (mine !== turn) return;
                     setShown(p);
+                    restore();
                 },
                 (e: unknown) => {
                     if (mine !== turn) return;
@@ -172,21 +177,13 @@ const headingBlock = (page: ResolvedPage) => {
     return shown.some((b) => OWN_HEADING.has(BLOCKS[b.kind])) ? undefined : (shown.find((b) => words(b.title, b.title_key)) ?? shown[0]);
 };
 
-/** Resolve explicit or automatic container width (`auto` picks by effective column layout). */
-function resolveWidth(design: Schemas['PageDesign'] | undefined, layout: string): 'narrow' | 'standard' | 'wide' | 'full' {
-    const w = (design as { width?: string } | undefined)?.width;
-    if (w === 'narrow' || w === 'standard' || w === 'wide' || w === 'full') return w;
-    // Columns beside the content take the wide page: a list keeps its room next to them.
-    return layout === 'single' ? 'narrow' : 'wide';
-}
-
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
     // server's <title> do (meta.rs); a page about something, by it.
     const location = useLocation();
     const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
-    const name = () => props.page.title || (props.page.title_key && has(props.page.title_key) ? t(props.page.title_key) : props.page.title_key) || '';
+    const name = () => nameOf(props.page.title, props.page.title_key);
     useTitle(() => (front() ? welcome() : heading(props.page) || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
     const Splash = BLOCKS[SPLASH];
     const top = createMemo(() => (props.page.header?.title_visible ? undefined : headingBlock(props.page)));
@@ -212,15 +209,13 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
         if (props.page.layout === 'three_columns' && sideBlocks().length) return 'sidebar_right';
         return 'single';
     };
-    const width = () => resolveWidth(props.page.design, effectiveLayout());
-    const fullMain = () => effectiveLayout() === 'single';
 
-    // The page's list that shows as views (lists/views.tsx): the header draws its Display menu.
+    // The page's list the header is about: its Display menu (lists/views.tsx) and its Search are there.
     // A list a guest may not read as its address asks (`?filter=unread`) still shows its views, so Reset takes it back.
-    const hostedOf = () => mainBlocks().find((b) => 'address' in b && hasViews({ kind: b.kind, address: b.address }));
+    const hostedOf = () => hostedList(mainBlocks(), props.page.header?.search_scope);
     const viewsList = (): ViewsBlock | undefined => {
         const b = hostedOf();
-        return b && 'address' in b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data } : undefined;
+        return b ? { kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data } : undefined;
     };
     const header = createMemo(() => (!props.page.splash ? (props.page.header ?? null) : null), {
         equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -231,7 +226,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
         <div
             class="page layout-page public-page"
             data-layout={effectiveLayout()}
-            data-width={width()}
+            data-width={pageWidth(props.page.design, effectiveLayout())}
             data-sticky={sticky()}
             data-pad-hidden={padHidden()}
             data-gap-hidden={gapHidden()}
@@ -246,22 +241,22 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
                     <>
                         <Show when={effectiveLayout() === 'three_columns' && leftBlocks().length}>
                             <aside class="layout-left">
-                                <For each={leftBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                                <For each={leftBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} compact />}</For>
                             </aside>
                         </Show>
                         <div class="layout-main">
                             <For each={effectiveLayout() === 'single' ? props.page.cells.flatMap((c) => c.blocks) : mainBlocks()}>
-                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} full={fullMain()} hosted={!!header() && b === hostedOf()} />}
+                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} hosted={!!header() && b === hostedOf()} />}
                             </For>
                         </div>
                         <Show when={(effectiveLayout() === 'sidebar_left' || effectiveLayout() === 'sidebar_right') && sideBlocks().length}>
                             <aside class="layout-side">
-                                <For each={sideBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                                <For each={sideBlocks()}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} compact />}</For>
                             </aside>
                         </Show>
                         <Show when={effectiveLayout() === 'three_columns' && (rightBlocks().length || cellBlocks((n) => n === 'side').length)}>
                             <aside class="layout-right">
-                                <For each={cellBlocks((n) => n === 'right' || n === 'side')}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} full={false} compact />}</For>
+                                <For each={cellBlocks((n) => n === 'right' || n === 'side')}>{(b) => <Shown block={b} top={b === top() ? name() : undefined} compact />}</For>
                             </aside>
                         </Show>
                     </>
@@ -280,20 +275,13 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
 /** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
-function Shown(props: { block: ResolvedBlock; top?: string; full?: boolean; compact?: boolean; hosted?: boolean }): JSX.Element {
+function Shown(props: { block: ResolvedBlock; top?: string; compact?: boolean; hosted?: boolean }): JSX.Element {
     const location = useLocation();
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
-    const design = 'design' in props.block ? props.block.design : undefined;
-    const endpoint = 'endpoint' in props.block ? props.block.endpoint : undefined;
-    const target = 'target' in props.block ? props.block.target : undefined;
-    const address = 'address' in props.block ? props.block.address : undefined;
-    const preset = 'preset' in props.block ? props.block.preset : undefined;
-    const views = 'section_views' in props.block ? props.block.section_views : undefined;
-    const searchable = 'searchable' in props.block && props.block.searchable;
-    const hosted = !!props.hosted;
-    if (Component) return <Component block={{ kind: props.block.kind, title: title(), data: props.block.data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted, full: props.full ?? true, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    const { kind, data, design, endpoint, target, address, preset, section_views: views, searchable } = props.block;
+    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

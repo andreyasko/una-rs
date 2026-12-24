@@ -397,7 +397,7 @@ export async function memberApp(ctx) {
         const wide = {};
         for (const path of ['/', '/updates', `/feed-posts/${pictures.object.id}`, `/feed-posts/${poll.object.id}`, `/people/${authorProfile}`, `/events/${event.id}`, '/people']) {
             await go(path);
-            await until(`${ui('feed-card')} || ${ui('item-view')} || ${ui('people')} || ${ui('not-here-yet')}`, 8000);
+            await until(`${ui('feed-card')} || ${ui('item-view')} || ${ui('people-list')} || ${ui('not-here-yet')}`, 8000);
             await sleep(200);
             wide[path.replace(/\d{6,}/, '…')] = await sideways();
         }

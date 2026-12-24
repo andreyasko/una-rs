@@ -8,7 +8,9 @@ use sqlx::QueryBuilder;
 use una_acl::Acl;
 use una_content::{ViewerCtx, push_visible};
 use una_core::validate::Checks;
-use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
+use una_core::{
+    Error, FieldError, Id, Page, PageRequest, Result, Validate, escape_like, search_words,
+};
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
@@ -577,19 +579,7 @@ async fn discover(
         limit: query.limit,
     };
     let after: Option<DiscoverCursor> = request.after()?;
-    let q = match query.q.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(q) if (2..=200).contains(&q.chars().count()) => Some(
-            q.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_"),
-        ),
-        Some(_) => {
-            return Err(
-                Error::invalid("q", "invalid_length", "Search for 2 to 200 characters.").into(),
-            );
-        }
-    };
+    let q = search_words(query.q.as_deref())?.map(|q| escape_like(&q));
     let ids: Vec<(Id, i32)> = sqlx::query!(
         r#"SELECT g.id AS "id: Id", g.member_count FROM groups g JOIN profiles p ON p.id = g.id
            WHERE g.visibility <> 'secret' AND p.status = 'active'

@@ -28,9 +28,10 @@ export function withWords(search: string, q: string): string {
 /**
  * `q`, the address's words, and `path`, the page's path; `size`, the header's buttons'; `focus`, whether the reader
  * opened it (rather than an address with words in it); `open` keeps it while they type, whatever the address has;
+ * `quiet`, where the list shown isn't `list` and says itself what was found;
  * `close` puts the button back, and focus on it when the reader closed the field by it.
  */
-export function ListSearch(props: { q: string; path: string; list: ViewsBlock; size: 'small' | 'mini'; focus: boolean; open: () => void; close: (refocus: boolean) => void }): JSX.Element {
+export function ListSearch(props: { q: string; path: string; list: ViewsBlock; size: 'small' | 'mini'; focus: boolean; quiet?: boolean; open: () => void; close: (refocus: boolean) => void }): JSX.Element {
     const id = createUniqueId();
     let input: HTMLInputElement | undefined;
     let form: HTMLFormElement | undefined;
@@ -75,7 +76,7 @@ export function ListSearch(props: { q: string; path: string; list: ViewsBlock; s
     /** What the search found, for a screen reader, once the list answers for the words in the address. */
     const said = createMemo(() => {
         const page = props.list.data as { items?: unknown[]; next_cursor?: string | null } | null | undefined;
-        if (!props.q || wordsOf(props.list) !== clean(props.q) || !page?.items) return '';
+        if (props.quiet || !props.q || wordsOf(props.list) !== clean(props.q) || !page?.items) return '';
         const count = page.items.length;
         return count ? t(page.next_cursor ? 'web.lists.search.found_over' : 'web.lists.search.found', { count }) : t('web.search.none_here', { query: clean(props.q) });
     });

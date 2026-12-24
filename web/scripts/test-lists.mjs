@@ -43,7 +43,7 @@ registerHooks({
         if (!url.endsWith('controls.tsx')) return next(url, context);
         // Its button isn't pressed here: what it calls is read from outside.
         const was = readFileSync(fileURLToPath(url), 'utf8');
-        const src = was.replace('return { items, count, busy, More };', 'return { items, count, busy, More, load, failed };');
+        const src = was.replace('return { items, count, next, busy, More };', 'return { items, count, next, busy, More, load, failed };');
         assert.notEqual(src, was, 'useMore answers what this test reads');
         const { code } = transform(src, { filename: fileURLToPath(url), generate: 'ssr' });
         return { format: 'module', source: stripTypeScriptTypes(code), shortCircuit: true };

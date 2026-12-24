@@ -273,8 +273,8 @@ test('no markup is set from the API, and nothing asks on a timer', () => {
         assert.ok(!/setInterval/.test(text), `${file} has an interval`);
     }
 });
-test('the guests’ blocks come through the registry only, so their chunk stays whole', () => {
-    for (const [file, text] of sources) for (const m of text.matchAll(/from '\.\.\/blocks\/([^']+)'/g)) assert.equal(m[1], 'registry', `${file} imports blocks/${m[1]}`);
+test('the guests’ blocks come through the registry only, so their chunk stays whole; what every block shares is in parts', () => {
+    for (const [file, text] of sources) for (const m of text.matchAll(/from '\.\.\/blocks\/([^']+)'/g)) assert.ok(['registry', 'parts'].includes(m[1]), `${file} imports blocks/${m[1]}`);
 });
 
 if (process.exitCode) console.error('test-profiles: failed');

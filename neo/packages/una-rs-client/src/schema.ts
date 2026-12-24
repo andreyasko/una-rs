@@ -5647,7 +5647,7 @@ export interface paths {
         /**
          * Active people (person profiles): everyone, newest first, or only the
          *     featured ones, most recently featured first, either of them only those
-         *     whose fields meet `where`. People the viewer blocked, or who blocked
+         *     whose fields meet `where` and whose name or handle has `q`. People the viewer blocked, or who blocked
          *     them, are left out.
          * @description A guest is shown only profiles that are `public` (`visible_to`); anyone
          *     signed in, all but the `private` ones, by name and picture
@@ -13268,7 +13268,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13340,7 +13341,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13412,7 +13414,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13484,7 +13487,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13556,7 +13560,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13628,7 +13633,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13700,7 +13706,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13772,7 +13779,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13844,7 +13852,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13916,7 +13925,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -13988,7 +13998,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14060,7 +14071,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14132,7 +14144,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14204,7 +14217,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14276,7 +14290,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14348,7 +14363,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14420,7 +14436,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14492,7 +14509,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14564,7 +14582,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14636,7 +14655,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14708,7 +14728,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14780,7 +14801,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14852,7 +14874,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14924,7 +14947,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -14996,7 +15020,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15068,7 +15093,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15140,7 +15166,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15212,7 +15239,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15284,7 +15312,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15356,7 +15385,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15428,7 +15458,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15500,7 +15531,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15572,7 +15604,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15644,7 +15677,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15716,7 +15750,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15788,7 +15823,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15860,7 +15896,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -15932,7 +15969,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16004,7 +16042,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16076,7 +16115,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16148,7 +16188,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16220,7 +16261,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16292,7 +16334,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -16364,7 +16407,8 @@ export interface components {
             /**
              * @description The section's views of this list: each tab whose page holds the same
              *     list, with what that list sets of the params in `address`. A list
-             *     changed until it is one of them is that view, at its path. (Not
+             *     changed until it is one of them is that view, at its path, and one
+             *     searched keeps its words from one to another. (Not
              *     `views`: a held page's version leaves every `views` out, as a count.)
              */
             section_views?: components["schemas"]["SectionView"][];
@@ -28370,6 +28414,11 @@ export interface operations {
                 context?: components["schemas"]["Id"];
                 /** @description Only featured events. */
                 featured?: boolean;
+                /**
+                 * @description Only events with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -34371,6 +34420,11 @@ export interface operations {
                  *     signed in.
                  */
                 where?: string[];
+                /**
+                 * @description Only people whose name holds these words or whose handle starts with
+                 *     them: 2 to 200 characters (`invalid_length` otherwise).
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };

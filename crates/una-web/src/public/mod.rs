@@ -356,7 +356,7 @@ fn frame_layout(
         "standard" => "standard",
         "wide" => "wide",
         "full" => "full",
-        // As the app has it (web/src/pages/resolved.tsx): columns take the wide page.
+        // As the app has it (web/src/app/page-width.ts): columns take the wide page.
         _ if layout == "single" => "narrow",
         _ => "wide",
     };
@@ -455,20 +455,32 @@ const VIEW_KINDS: &[&str] = &[
     "albums.list",
 ];
 
-/// The list whose views the page's header shows: the main column's first
-/// list of a kind with views whose address the page may change, on a page
-/// with a header. As the app picks it (web/src/pages/resolved.tsx).
+/// Whether the list has a Display menu: a kind with views, whose address the
+/// page may change.
+fn has_views(block: &Value) -> bool {
+    VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
+        && block["address"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// The list the page's header is about, of its main column's: the one its
+/// Search narrows (the header's own kind), else the first with a Display
+/// menu. As the app picks it (`hostedList` in web/src/lists/views.tsx).
 fn hosted_list(resolved: &Value) -> Option<&Value> {
-    resolved.get("header").filter(|h| h.is_object())?;
-    resolved["cells"]
+    let header = resolved.get("header").filter(|h| h.is_object())?;
+    let sought = header["search_scope"].as_str().map(|scope| match scope {
+        "people" => "identity.people".to_owned(),
+        kind => format!("{kind}.list"),
+    });
+    let lists: Vec<_> = resolved["cells"]
         .as_array()?
         .iter()
         .filter(|cell| !matches!(cell["name"].as_str(), Some("side" | "left" | "right")))
         .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
-        .find(|block| {
-            VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
-                && block["address"].as_array().is_some_and(|a| !a.is_empty())
-        })
+        .collect();
+    let searched =
+        |block: &Value| block["searchable"] == true && block["kind"].as_str() == sought.as_deref();
+    let first = |wanted: &dyn Fn(&Value) -> bool| lists.iter().copied().find(|b| wanted(b));
+    first(&searched).or_else(|| first(&has_views))
 }
 
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
@@ -549,60 +561,72 @@ fn header_view(
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),
-        views: hosted_list(resolved).is_some(),
+        views: hosted_list(resolved).is_some_and(has_views),
     })
 }
 
+/// The section's tabs and the buttons beside its title, as the app draws
+/// them (web/src/member/page-header.tsx). Its More menu needs the app, so the
+/// actions it would hold aren't on a page for guests until the app is in.
 fn header_tabs_and_actions(
     words: &Renderer,
     h: &Value,
     path: &str,
 ) -> (Vec<HeaderTabView>, Vec<HeaderActionView>) {
-    fn clean(p: &str) -> &str {
-        p.trim_end_matches('/')
-    }
-    let tabs = h["tabs"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|item| {
-                    let (href, external) = menu_href(&item["target"])?;
-                    let target_path = href.split('?').next().unwrap_or(&href);
-                    Some(HeaderTabView {
-                        label: words.menu_label(item),
-                        current: clean(path) == clean(target_path),
-                        href,
-                        external,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let max_visible = h["actions_max_visible"].as_u64().unwrap_or(3) as usize;
-    let mut actions = Vec::new();
-    if let Some(items) = h["actions"].as_array() {
-        for item in items.iter().take(max_visible) {
-            let emphasis = item["emphasis"].as_str().unwrap_or("default");
-            if emphasis == "overflow" {
-                continue;
-            }
-            let Some((href, external)) = menu_href(&item["target"]) else {
-                continue;
-            };
-            actions.push(HeaderActionView {
+    let icon = |item: &Value| item["icon"].as_str().map(str::to_owned);
+    let items = |key: &str| h[key].as_array().into_iter().flatten();
+    let tabs = items("tabs")
+        .filter_map(|item| {
+            let (href, external) = menu_href(&item["target"])?;
+            Some(HeaderTabView {
                 label: words.menu_label(item),
+                icon: icon(item),
+                // A tab with a query is a page's filter, which a page rendered here never has.
+                current: path.trim_end_matches('/') == href.trim_end_matches('/'),
+                href,
+                external,
+            })
+        })
+        .collect();
+    let links: Vec<HeaderActionView> = items("actions")
+        .filter_map(|item| {
+            let (href, external) = menu_href(&item["target"])?;
+            let emphasis = item["emphasis"].as_str().unwrap_or("default");
+            Some(HeaderActionView {
+                label: words.menu_label(item),
+                icon: icon(item),
                 href,
                 class: match emphasis {
                     "primary" => "button primary small",
                     "icon" => "button small icon",
                     _ => "button small",
                 },
-                icon_only: emphasis == "icon",
+                emphasis: emphasis.to_owned(),
                 external,
-            });
-        }
-    }
-    (tabs, actions)
+            })
+        })
+        .collect();
+    (
+        tabs,
+        shown_actions(
+            links,
+            h["actions_max_visible"].as_u64().unwrap_or(3) as usize,
+        ),
+    )
+}
+
+/// The actions outside the header's More menu, as the app's
+/// `partitionHeaderActions` has them: at most `max`, the primary ones first
+/// to be kept and last in the row.
+fn shown_actions(links: Vec<HeaderActionView>, max: usize) -> Vec<HeaderActionView> {
+    let (mut primary, mut rest): (Vec<_>, Vec<_>) = links
+        .into_iter()
+        .filter(|a| a.emphasis != "overflow")
+        .partition(|a| a.emphasis == "primary");
+    primary.truncate(max);
+    rest.truncate(max - primary.len());
+    rest.append(&mut primary);
+    rest
 }
 
 fn menu_href(target: &Value) -> Option<(String, bool)> {
@@ -1051,13 +1075,13 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains(r#"<a class="page-head-crumb" href="/posts"><svg class="icon" "#)
+            html.contains(r#"<li class="page-head-crumb"><a href="/posts"><svg class="icon" "#)
                 && html.contains("</svg><span>&lt;page.posts&gt;</span></a>"),
             "{html}"
         );
         assert!(
             html.contains(
-                r#"<a class="page-head-crumb" href="/posts?category=7"><span>Guides</span></a>"#
+                r#"<li class="page-head-crumb"><a href="/posts?category=7"><span>Guides</span></a></li>"#
             ),
             "{html}"
         );
@@ -1065,7 +1089,7 @@ mod tests {
         let html =
             header(serde_json::json!({ "up": [{ "label": "Club", "path": null }] })).unwrap();
         assert!(
-            html.contains(r#"<a class="page-head-crumb" href="/"><span>Club</span></a>"#),
+            html.contains(r#"<li class="page-head-crumb"><a href="/"><span>Club</span></a></li>"#),
             "{html}"
         );
     }
@@ -1118,6 +1142,97 @@ mod tests {
         let said: Vec<_> = tabs.iter().map(|t| t.label.as_str()).collect();
         assert_eq!(said, ["Популярные", "Hot", "Old"]);
         assert_eq!(actions[0].label, "Популярные");
+    }
+
+    /// The header for guests is the app's: an icon on a tab and a button that have one, in the app's drawing; the tab
+    /// the page is, not one that filters it; the buttons the app keeps out of its More menu; a page of a section named
+    /// under it.
+    #[test]
+    fn the_header_is_about_the_list_it_searches_else_the_first_with_views() {
+        let people = json!({ "kind": "identity.people", "searchable": true, "address": ["q"] });
+        let posts = json!({ "kind": "posts.list", "searchable": true, "address": ["sort"] });
+        let page = |scope: Option<&str>| {
+            json!({ "header": { "search_scope": scope },
+                "cells": [{ "name": "main", "blocks": [people, { "kind": "layout.text" }, posts] }] })
+        };
+        for (scope, kind) in [
+            (Some("people"), "identity.people"),
+            (Some("posts"), "posts.list"),
+            (Some("events"), "posts.list"),
+            (None, "posts.list"),
+        ] {
+            assert_eq!(
+                hosted_list(&page(scope)).unwrap()["kind"],
+                kind,
+                "{scope:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_header_for_guests_is_drawn_as_the_app_draws_it() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| Some(key.to_owned())),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let link = |label: &str, path: &str, icon: Option<&str>, emphasis: Option<&str>| json!({ "label": label, "icon": icon, "emphasis": emphasis, "target": { "type": "route", "path": path } });
+        let resolved = json!({ "cells": [], "header": {
+            "title": "Groups", "title_visible": true, "icon": "users", "search_scope": "groups",
+            "tabs": [
+                link("All", "/groups", None, None), link("Yours", "/groups?show=mine", None, None),
+                link("Hot", "/groups/hot", Some("flame"), None),
+            ],
+            "actions": [
+                link("More", "/a", None, Some("overflow")), link("New", "/groups/new", Some("users-round"), Some("primary")),
+                link("Rules", "/rules", Some("shield"), Some("icon")), link("Map", "/map", None, None), link("Spare", "/b", None, None),
+            ],
+        } });
+        let view = header_view(&words, &resolved, &Value::Null, "/groups").unwrap();
+        let shown: Vec<_> = view.actions.iter().map(|a| a.label.as_str()).collect();
+        assert_eq!(shown, ["Rules", "Map", "New"]);
+        let current: Vec<_> = view
+            .tabs
+            .iter()
+            .filter(|t| t.current)
+            .map(|t| t.label.as_str())
+            .collect();
+        assert_eq!(current, ["All"]);
+        let html = words.page_header(&view).unwrap();
+        let drawn = |icon: &str| {
+            let icons: Value = serde_json::from_str(include_str!("icons.json")).unwrap();
+            format!("{}</svg>", icons["icons"][icon].as_str().unwrap())
+        };
+        assert!(
+            html.contains(&format!("{}<span>Hot</span>", drawn("flame"))),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!(
+                r#"{}<span class="page-head-label">New</span>"#,
+                drawn("users-round")
+            )),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"class="button small icon" aria-label="Rules""#),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!(r#"{}</a>"#, drawn("shield"))),
+            "{html}"
+        );
+
+        let resolved = json!({ "cells": [], "header": { "title": "Featured", "title_visible": true, "breadcrumbs": [
+            { "label": "Groups", "path": "/groups" }, { "label": "Featured", "path": null },
+        ] } });
+        let html = header_view(&words, &resolved, &Value::Null, "/groups/featured")
+            .map(|view| words.page_header(&view).unwrap())
+            .unwrap();
+        assert!(
+            html.contains(r#"<li class="page-head-crumb"><a href="/groups"><span>Groups</span></a></li><li class="page-head-crumb"><h1 class="page-head-title">Featured</h1></li>"#),
+            "{html}"
+        );
     }
 
     #[test]

@@ -1,0 +1,3 @@
+{#- The places a page is in, nearest last, the twin of web/src/member/crumbs.tsx: an item's way back, or a section's
+    page under it, which `titled` makes the last one the page's title. -#}
+<ol class="page-head-crumbs">{% for c in places if c.label %}<li class="page-head-crumb">{% if titled and loop.last %}<h1 class="page-head-title">{{ c.label }}</h1>{% else %}<a href="{{ c.path or "/" }}">{% if c.icon %}{{ icon(c.icon, "folder") }}{% endif %}<span>{{ c.label }}</span></a>{% endif %}</li>{% endfor %}</ol>

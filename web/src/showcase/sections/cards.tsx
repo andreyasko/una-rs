@@ -36,7 +36,6 @@ function CardsDemo(): JSX.Element {
                     block={{
                         kind: 'posts.list',
                         title: 'Recent posts',
-                        full: true,
                         data: { items: POSTS, next_cursor: null },
                     }}
                 />

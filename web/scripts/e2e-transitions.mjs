@@ -756,8 +756,9 @@ export async function transitionChecks(ctx) {
         // and its icon's box the buttons' height at both sizes with the glyph 8 px inside (36 · 28 full, 28 · 20 compact),
         // its background and line across the content column, the list under it not moved, and every size changing
         // with a transition. A tab keeps it compact, though the next page opens at the top, and keeps it where it was: at
-        // the top, not the page's padding lower, with the list under it where a full header's would be. The reader
-        // pushing up there makes it full again, and the next tab keeps that (member/head-stick.ts).
+        // the top, not the page's padding lower, with the list right under it from its first frame, as far as under a full
+        // one and no further. Back puts the last page back where it was left, with the room it had. The reader pushing up
+        // at the top makes the header full again, and the next tab keeps that (member/head-stick.ts).
         const headAt = async () => js(`(() => {
             const h = document.querySelector('[data-ui="page-header"]');
             const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
@@ -772,6 +773,7 @@ export async function transitionChecks(ctx) {
                 scrollY: Math.round(scrollY),
                 top: Math.round(box.top),
                 y: Math.round(document.querySelector('.layout-main').getBoundingClientRect().top + scrollY),
+                gap: Math.round(document.querySelector('.layout-main').getBoundingClientRect().top - box.bottom),
                 size: h.querySelector('.u-tabs').dataset.size,
                 variant: h.querySelector('.u-tabs').dataset.variant,
                 tab: tall(h.querySelector('.u-tab')),
@@ -819,22 +821,93 @@ export async function transitionChecks(ctx) {
             ['block-size', 'inline-size', 'padding', 'font-size'].every((p) => down.moves.button.includes(p)) && ['block-size', 'padding', 'font-size'].every((p) => down.moves.tab.includes(p)) && ['font-size', 'line-height'].every((p) => down.moves.title.includes(p)),
             down.moves,
         );
+        // The list's distance under the header in every frame the page is at its top, read once the frame is drawn.
+        await js(`(() => {
+            const gaps = (window.__gaps = new Set());
+            const { port1, port2 } = new MessageChannel();
+            port1.onmessage = () => scrollY === 0 && gaps.add(Math.round(document.querySelector('.layout-main').getBoundingClientRect().top - document.querySelector('[data-ui="page-header"]').getBoundingClientRect().bottom));
+            const each = () => window.__gaps === gaps && (port2.postMessage(0), requestAnimationFrame(each));
+            each();
+            // Where the page is as the tab is pressed: clickOn scrolls before it presses.
+            document.addEventListener('pointerdown', () => (window.__left = Math.round(scrollY)), { capture: true, once: true });
+        })()`);
+        const onTab = (path) => until(`location.pathname === '${path}' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '${path}'`, 8000);
         await clickOn('[data-ui="page-tab"][href="/discussions"]');
-        await until(`location.pathname === '/discussions' && document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') === '/discussions'`, 8000);
+        await onTab('/discussions');
         await sleep(700);
+        const gaps = await js(`(() => { const seen = [...window.__gaps]; window.__gaps = null; return seen; })()`);
         const switched = await headAt();
+        const pressedAt = await js(`window.__left`);
+        await js(`history.back()`);
+        await onTab('/discussions/popular');
+        await sleep(700);
+        const returned = await headAt();
+        await js(`history.forward()`);
+        await onTab('/discussions');
+        await sleep(700);
+        const forwarded = await headAt();
         await wheel(-300);
         const pushed = await headAt();
+        // Back from there, where the header is full: the list is where it was left in every frame it is drawn in, not only
+        // once the header has settled. Its place in the window, from the frame the tab's page is drawn in.
+        await js(`(() => {
+            const seen = (window.__places = []);
+            const { port1, port2 } = new MessageChannel();
+            port1.onmessage = () => {
+                if (document.querySelector('[data-ui="page-tab"][aria-current="page"]')?.getAttribute('href') !== '/discussions/popular') return;
+                const at = Math.round(document.querySelector('.layout-main').getBoundingClientRect().top);
+                if (seen.at(-1) !== at) seen.push(at);
+            };
+            const each = () => window.__places === seen && (port2.postMessage(0), requestAnimationFrame(each));
+            each();
+        })()`);
+        await js(`history.back()`);
+        await onTab('/discussions/popular');
+        await sleep(700);
+        const heldAt = await js(`(() => { const seen = window.__places; window.__places = null; return seen; })()`);
+        const fromFull = await headAt();
+        check(
+            S,
+            'Back from a tab whose header is full puts the compact header and the list back at once, where they were in every frame',
+            !pushed.compact && fromFull.compact && fromFull.scrollY === pressedAt && fromFull.y === down.y && heldAt.length === 1 && heldAt[0] === down.y - pressedAt,
+            { heldAt, left: [pressedAt, down.y], fromFull: [fromFull.scrollY, fromFull.y, fromFull.compact] },
+        );
+        await js(`history.forward()`);
+        await onTab('/discussions');
+        await sleep(700);
+        await wheel(-300);
         await clickOn('[data-ui="page-tab"][href="/discussions/popular"]');
         await until(`location.pathname === '/discussions/popular'`, 8000);
         await sleep(700);
         const afterNext = await headAt();
+        // The page moved with no `scroll` said yet as a tab is pressed, as when the header has just changed its size:
+        // Back is to where it was then.
+        await js(`window.scrollTo(0, 500)`);
+        await sleep(700);
+        await js(`(window.scrollTo(0, 507), document.querySelector('[data-ui="page-tab"][href="/discussions"]').click())`);
+        await onTab('/discussions');
+        await sleep(700);
+        await js(`history.back()`);
+        await onTab('/discussions/popular');
+        await sleep(700);
+        const unsaid = await js(`Math.round(scrollY)`);
+        check(S, 'Back puts the page where it was as the tab was pressed, not where its last scroll event said', unsaid === 507, { pressed: 507, said: 500, back: unsaid });
+        // At its top with the header full, as the checks after this one take it.
+        await js(`window.scrollTo(0, 0)`);
+        await sleep(300);
+        await wheel(-300);
         await js(`document.getElementById('e2e-head-pad')?.remove()`);
         check(
             S,
-            "a tab keeps the header compact, at the top though its page opens at the top, the list where it was; pushing up there makes it full again, and the next tab keeps it full",
-            switched.compact && switched.scrollY === 0 && switched.top === 0 && switched.y === rest.y && switched.size === 'sm' && !pushed.compact && pushed.top === rest.top && pushed.y === rest.y && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
-            { switched, pushed, afterNext },
+            "a tab keeps the header compact, at the top though its page opens at the top, the list right under it from the first frame; pushing up there makes it full again, and the next tab keeps it full",
+            switched.compact && switched.scrollY === 0 && switched.top === 0 && switched.gap === rest.gap && gaps.length === 1 && gaps[0] === rest.gap && switched.size === 'sm' && !pushed.compact && pushed.top === rest.top && pushed.y === rest.y && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
+            { gaps, rest: rest.gap, switched, pushed, afterNext },
+        );
+        check(
+            S,
+            'Back from the tab puts the list where it was left under the compact header, and Forward puts the tab right under it again',
+            pressedAt > 0 && returned.compact && returned.scrollY === pressedAt && returned.y === down.y && forwarded.compact && forwarded.scrollY === 0 && forwarded.gap === rest.gap,
+            { left: [pressedAt, down.y], returned: [returned.scrollY, returned.y, returned.compact], forwarded: [forwarded.scrollY, forwarded.gap, forwarded.compact] },
         );
 
         // A tab whose page this tab doesn't hold yet: until it comes the last tab's list stays, and nothing of it shows as
@@ -1075,30 +1148,7 @@ export async function transitionChecks(ctx) {
             await sleep(1300);
             const alone1 = await js(`({ same: window.__field === ${field}, focused: document.activeElement === ${field}, found: !!document.querySelector('[data-ui="list-empty"][data-searched]'), away: document.querySelector('[href^="https://help.example.com"]')?.getAttribute('href') })`);
             check(S, "a section with no tabs of its own stays while its list is searched, and a tab to another site isn't given the words", alone1.same && alone1.focused && alone1.found && alone1.away === 'https://help.example.com/guide', alone1);
-            // The groups' own box, on a page Studio put elsewhere: its words ask for no page, and the page stays.
-            await ready('/files', '.rail a[href="/albums"]');
-            await js(`(async () => {
-                const was = window.fetch;
-                window.__asked = 0;
-                window.fetch = async (...a) => {
-                    const url = String(a[0]?.url ?? a[0]);
-                    if (!url.includes('/layout/resolve') || !decodeURIComponent(url).includes('/albums')) return was(...a);
-                    window.__asked++;
-                    const page = await (await was(url.replace(encodeURIComponent('/albums'), encodeURIComponent('/groups')))).json();
-                    return new Response(JSON.stringify({ ...page, uri: '/albums', header: null }), { headers: { 'content-type': 'application/json' } });
-                };
-            })()`);
-            await js(`document.querySelector('.rail a[href="/albums"]').click()`);
-            const boxed = await until(`location.pathname === '/albums' && document.querySelector('[data-ui="group-search"]')`, 8000);
-            const askedBefore = await js(`(window.__box = document.querySelector('[data-ui="group-search"]'), window.__box?.focus(), window.__asked)`);
-            await send('Input.insertText', { text: 'zz' });
-            await until(`location.search.includes('q=zz')`, 4000);
-            await sleep(700);
-            const box = await js(`({ asked: window.__asked, same: window.__box === document.querySelector('[data-ui="group-search"]'), focused: document.activeElement === window.__box, at: location.pathname + location.search })`);
-            check(S, "the groups' own search box on another page asks for no page again and stays as it is typed in", !!boxed && box.asked === askedBefore && box.same && box.focused && box.at === '/albums?q=zz', { boxed, askedBefore, box });
-            await ready('/groups', '[data-ui="page-header-search"]');
-            const linked = await js(`${ui('page-header-search')}.getAttribute('href')`);
-            check(S, "a shared address opens the list searched, its words in the field, and a list that can't be searched keeps the link to the search page", shared.value === word && !shared.focused && shared.titles.length === whole.titles.length && linked?.startsWith('/search?kind='), { shared, linked });
+            check(S, 'a shared address opens the list searched, its words in the field', shared.value === word && !shared.focused && shared.titles.length === whole.titles.length, shared);
             for (const { id } of found) await api('DELETE', `/discussions/${id}`, undefined, me.token);
             await ready(`/discussions?category=${picked}`, '.categories-nav .categories-item');
         }
@@ -1410,7 +1460,7 @@ export async function transitionChecks(ctx) {
         // the categories' list does. The guests' HTML has them too.
         const inside = (svg) => `${svg}?.innerHTML.replace(/ class="[^"]*"/g, '')`;
         const drawn = `(() => {
-            const at = [...document.querySelectorAll('[data-ui="item-up"] .up-crumb > a')].map((a) => {
+            const at = [...document.querySelectorAll('[data-ui="item-up"] .page-head-crumb > a')].map((a) => {
                 const icon = a.querySelector(':scope > svg'), name = a.querySelector(':scope > span'), i = icon?.getBoundingClientRect(), n = name.getBoundingClientRect();
                 return { name: name.textContent, drawn: ${inside('icon')} ?? null, size: i ? Math.round(i.width) : 0, apart: i ? Math.round(n.left - i.right) : null, level: !!i && Math.abs(i.top + i.height / 2 - (n.top + n.height / 2)) <= 1 };
             });
@@ -1418,7 +1468,7 @@ export async function transitionChecks(ctx) {
         })()`;
         await until(drawn, 4000);
         const places = await js(drawn);
-        const guestPlaces = (await fetch(API.replace(/\/api\/v1$/, '') + `/discussions/${talk.id}`, { headers: { accept: 'text/html' } }).then((r) => r.text())).match(/<a class="page-head-crumb"[^>]*><svg/g)?.length;
+        const guestPlaces = (await fetch(API.replace(/\/api\/v1$/, '') + `/discussions/${talk.id}`, { headers: { accept: 'text/html' } }).then((r) => r.text())).match(/<li class="page-head-crumb"><a [^>]*><svg/g)?.length;
         check(
             S,
             'each place in an item’s way back has its icon before its name, the section’s as the sidebar’s, as large as Back’s, in the guests’ HTML too',

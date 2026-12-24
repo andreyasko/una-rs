@@ -13,12 +13,6 @@ import { contentPath } from './model';
 const id = encodeURIComponent;
 
 export const group = (g: string) => get<Group>(`/groups/${id(g)}`);
-export const browse = (q: string, cursor: string | null) => {
-    const p = new URLSearchParams({ limit: '20' });
-    if (q) p.set('q', q);
-    if (cursor) p.set('cursor', cursor);
-    return get<Schemas['Page_Group']>(`/groups?${p.toString()}`);
-};
 export const mine = () => get<Group[]>('/me/groups');
 export const members = (g: string, status: MemberStatus, cursor: string | null) =>
     get<Schemas['Page_Member']>(`/groups/${id(g)}/members?status=${status}&limit=20${cursor ? `&cursor=${id(cursor)}` : ''}`);

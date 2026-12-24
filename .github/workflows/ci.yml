@@ -414,6 +414,20 @@ jobs:
         run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked --force
       - name: Query data is current
         run: scripts/sqlx-prepare.sh --check
+      # What `una new site` writes, on this checkout in place of the release's
+      # tag. The example's lockfile keeps it to versions already built here.
+      - name: A new site compiles
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/examples/site/target
+        run: |
+          cargo run --quiet --locked -p site -- new site "$RUNNER_TEMP/new-site" \
+            --una-path "$GITHUB_WORKSPACE" --with-module bookmarks
+          cp Cargo.lock "$RUNNER_TEMP/new-site/"
+          cd "$RUNNER_TEMP/new-site"
+          scripts/sqlx-prepare.sh
+          # Its own .env has to say that builds read .sqlx/.
+          cp .env.example .env
+          env -u SQLX_OFFLINE cargo clippy --workspace --all-targets -- -D warnings
 
   # Build and conformance-test the WASM sync core ONCE; upload sync.js +
   # sync_bg.wasm so web-app injects them without installing Rust/clang/binaryen.

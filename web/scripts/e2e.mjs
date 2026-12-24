@@ -3413,13 +3413,16 @@ if (group('new-build')) {
     // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
     let mine = true;
     let deployed = false;
+    // What asks whether this page's build is gone waits here while `probes` is a list.
+    let probes = null;
     const asked = [];
     on('Fetch.requestPaused', (p) => {
         if (!mine) return;
         const file = p.request.url.split('?')[0].split('/').pop();
         asked.push(`${p.request.method} ${file}`);
-        if (deployed && ([PALETTE_CHUNK, RESOLVED_CHUNK].includes(file) || (file === ENTRY && p.request.method === 'HEAD')))
-            void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        const gone = () => void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 404, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: '' });
+        if (deployed && file === ENTRY && p.request.method === 'HEAD') probes ? probes.push(gone) : gone();
+        else if (deployed && [PALETTE_CHUNK, RESOLVED_CHUNK].includes(file)) gone();
         else void send('Fetch.continueRequest', { requestId: p.requestId });
     });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -3462,7 +3465,12 @@ if (group('new-build')) {
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
     deployed = true;
     const triesFrom = asked.length;
+    // The pointer over the link already asks for the chunk: were its 404 looked into before the press, the page would be
+    // known stale and the browser would follow the link, as above. The answer waits for the press.
+    probes = [];
     await clickOn(LINK);
+    probes.splice(0).forEach((answer) => answer());
+    probes = null;
     const routeNote = await until(`${ui('new-build')}`, 6000);
     await sleep(4000);
     const route = await js(`[location.pathname, !!${ui('new-build')}, !!document.querySelector('main .public-page')]`);

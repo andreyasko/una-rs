@@ -279,3 +279,81 @@ async fn websocket_pushes_only_the_profiles_own_events(pool: PgPool) {
     shutdown.cancel();
     while tasks.join_next().await.is_some() {}
 }
+
+async fn told(pool: &PgPool, member: &Member) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM notifications WHERE recipient_id = $1")
+        .bind(member.profile_id.get())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Deletes the member's account, and erases what notifications kept of it.
+async fn erase(app: &TestApp, member: &Member) {
+    app.confirm(member).await;
+    let deleted = app.post("/api/v1/me/delete", &member.auth, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// The channels of a fan-out are read before its first row is written, and
+/// a recipient may be gone by its turn.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_recipient_deleted_during_a_fan_out_is_told_nothing(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.kernel.run_pending().await.unwrap();
+    // Holds the write back once the channels are read.
+    let event = app.state().new_id().unwrap();
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO notification_deliveries (event_id, recipient_id) VALUES ($1, $2)")
+        .bind(event.get())
+        .bind(ana.profile_id.get())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let mut note = una_notify::Note::from_site(ana.profile_id, "graph.followed", "late".into());
+    note.data = json!({});
+    let mut writing = std::pin::pin!(una_notify::deliver(app.state(), event, note));
+    let wait = Duration::from_secs(1);
+    assert!(tokio::time::timeout(wait, &mut writing).await.is_err());
+
+    erase(&app, &ana).await;
+    held.rollback().await.unwrap();
+    writing.await.unwrap();
+    assert_eq!(told(&pool, &ana).await, 0);
+}
+
+/// One whose writing began before the profile went: what erases its
+/// notifications waits for it, and takes it too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_notification_under_way_as_its_profile_goes_is_erased(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.kernel.run_pending().await.unwrap();
+    // Jobs run at once on a server; here one that waits for the same row
+    // would hold back the one this is about.
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+        .bind("event:identity.profile_deleted:identity.forget_profile")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut writing = pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO notifications (id, recipient_id, kind, group_key, last_event)
+         VALUES ($1, $1, 'graph.followed', 'late', 1)",
+    )
+    .bind(ana.profile_id.get())
+    .execute(&mut *writing)
+    .await
+    .unwrap();
+
+    let mut erasing = std::pin::pin!(erase(&app, &ana));
+    let wait = Duration::from_secs(3);
+    let waits = tokio::time::timeout(wait, &mut erasing).await.is_err();
+    writing.commit().await.unwrap();
+    if waits {
+        erasing.await;
+    }
+    assert_eq!(told(&pool, &ana).await, 0);
+}

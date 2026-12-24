@@ -4,16 +4,17 @@
 //! to sign in and back; NEO's older addresses lead to where their jobs
 //! went, once, with a `301`. Each only where the app answers the address it
 //! leads to for members (`[web] member_routes`), which by default lists
-//! every section (stages 4k and 4l) and `/confirm`.
+//! every section (stages 4k and 4l) and `/confirm`. Payments' addresses
+//! (docs/payments.md, "The pages") are a member's alone too.
 
-/// Settings' own paths: `/settings` and everything under it, and
-/// `/confirm`.
+/// A member's own paths: `/settings`, `/payments` and everything under
+/// them, and `/confirm`.
 fn a_members(path: &str) -> bool {
     let under = |root: &str| {
         path.strip_prefix(root)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     };
-    under("/settings") || path == "/confirm" || path == "/confirm/"
+    under("/settings") || under("/payments") || path == "/confirm" || path == "/confirm/"
 }
 
 /// Where NEO's settings pages lead now: the password and the sessions to
@@ -27,7 +28,7 @@ pub(crate) fn old_address(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Where a guest asking for a settings address goes: sign in, then back to
+/// Where a guest asking for one of these addresses goes: sign in, then back to
 /// it. `None` for any other path.
 pub(crate) fn sign_in_first(path: &str, query: Option<&str>) -> Option<String> {
     if !a_members(path) {

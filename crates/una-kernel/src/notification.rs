@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::AppState;
 use crate::payload::PayloadSpec;
 
 /// What a notification is about, as UNA groups its settings.
@@ -113,6 +114,8 @@ pub struct NotificationSpec {
     /// The field of `data` naming the profile (a group) the notification
     /// is about, for one about no content.
     about: Option<&'static str>,
+    /// Whether this site sends the kind; `None` when every site does.
+    sent_where: Option<fn(&AppState) -> bool>,
 }
 
 impl NotificationSpec {
@@ -126,7 +129,21 @@ impl NotificationSpec {
             group: NotificationGroup::Personal,
             defaults: [Some(true), None, None],
             about: None,
+            sent_where: None,
         }
+    }
+
+    /// For a kind that only some sites send, by their configuration: where
+    /// `sent` says no, it isn't among the settings of members or of the
+    /// site. It stays declared, so the API's document is the same for all.
+    pub fn only_where(mut self, sent: fn(&AppState) -> bool) -> Self {
+        self.sent_where = Some(sent);
+        self
+    }
+
+    /// See [`NotificationSpec::only_where`].
+    pub fn sent_here(&self, state: &AppState) -> bool {
+        self.sent_where.is_none_or(|sent| sent(state))
     }
 
     /// Says which field of `data` holds the profile (a group, say) the

@@ -2512,6 +2512,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
          gives a trial only to a profile not holding the role; and ends what a cancelled trial gave",
     ),
     (
+        "modules/payments/src/mails.rs",
+        2,
+        "a mail says until when the buyer holds the role an order gave a term of; no right is checked",
+    ),
+    (
         "modules/payments/src/lib.rs",
         1,
         "depends on the admin module, not a role",
@@ -2522,6 +2527,12 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "a profile's paid terms: whether the role a term gave is still held, whether it was held \
          for good before a term was added, and taking back from that role's hold what a refunded \
          or replaced term gave",
+    ),
+    (
+        "modules/payments/src/standing.rs",
+        2,
+        "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
+         else's; nothing is allowed by it",
     ),
 ];
 

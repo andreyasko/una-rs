@@ -5614,6 +5614,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/orders/{id}/term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The term one of the viewer's orders gave: from when, until when, and
+         *     whether it waits for another paid role to end.
+         */
+        get: operations["getOrderTerm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payments/role-prices": {
         parameters: {
             query?: never;
@@ -5626,6 +5646,27 @@ export interface paths {
          *     guests too. Empty when the site takes no payments.
          */
         get: operations["listRoleOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the acting profile stands with the roles on sale: what it holds,
+         *     what buying each price would do now, and whether there is anything of
+         *     payments to show it at all.
+         */
+        get: operations["getPaymentStanding"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7207,6 +7248,16 @@ export interface components {
         AdminOrder: {
             order: components["schemas"]["Order"];
             account_id: components["schemas"]["Id"] | null;
+            /**
+             * @description The name of the profile it was bought for; `null` once that profile
+             *     or its account is deleted.
+             */
+            buyer_name: string | null;
+            /**
+             * @description That profile's handle, without the `@`; `null` when it has none, and
+             *     with the name.
+             */
+            buyer_handle: string | null;
             /** @description Paid in the provider's live mode, not its test mode. */
             live: boolean;
             /**
@@ -7787,6 +7838,11 @@ export interface components {
             /** Format: int64 */
             skipped_conflict: number;
         };
+        /**
+         * @description What buying a price would do.
+         * @enum {string}
+         */
+        Buying: "starts_now" | "added" | "waits" | "replaces" | "held" | "subscribed";
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
             title: string | null;
@@ -10812,7 +10868,8 @@ export interface components {
             role: string;
             /**
              * Format: int64
-             * @description In the currency's minor unit, more than 0.
+             * @description In the currency's minor unit, more than 0. In a currency of three
+             *     decimals (KWD) the last must be 0.
              * @example 999
              */
             amount: number;
@@ -10940,7 +10997,7 @@ export interface components {
              */
             failed_jobs: number;
         };
-        Notification: components["schemas"]["DiscussionsReplyNotification"] | components["schemas"]["GraphBefriendedNotification"] | components["schemas"]["GraphFollowedNotification"] | components["schemas"]["GraphFriendRequestedNotification"] | components["schemas"]["GroupsApprovedNotification"] | components["schemas"]["GroupsInvitedNotification"] | components["schemas"]["GroupsJoinRequestedNotification"] | components["schemas"]["InvitesJoinedNotification"] | components["schemas"]["SocialCommentNotification"] | components["schemas"]["SocialMentionedNotification"] | components["schemas"]["SocialReactedNotification"] | components["schemas"]["SocialReplyNotification"] | components["schemas"]["TimelineRepostedNotification"];
+        Notification: components["schemas"]["DiscussionsReplyNotification"] | components["schemas"]["GraphBefriendedNotification"] | components["schemas"]["GraphFollowedNotification"] | components["schemas"]["GraphFriendRequestedNotification"] | components["schemas"]["GroupsApprovedNotification"] | components["schemas"]["GroupsInvitedNotification"] | components["schemas"]["GroupsJoinRequestedNotification"] | components["schemas"]["InvitesJoinedNotification"] | components["schemas"]["PaymentsChargeFailedNotification"] | components["schemas"]["PaymentsRenewalAheadNotification"] | components["schemas"]["SocialCommentNotification"] | components["schemas"]["SocialMentionedNotification"] | components["schemas"]["SocialReactedNotification"] | components["schemas"]["SocialReplyNotification"] | components["schemas"]["TimelineRepostedNotification"];
         /** @description A kind of notification with the site's defaults for each channel. */
         NotificationDefault: {
             kind: string;
@@ -11139,6 +11196,10 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "pending" | "paid" | "expired" | "failed";
+        /** @description The term an order gave. */
+        OrderTerm: {
+            term: components["schemas"]["RoleTerm"] | null;
+        };
         PageDefinition: {
             id: components["schemas"]["Id"];
             uri: string;
@@ -11739,6 +11800,23 @@ export interface components {
             /** Format: date-time */
             paused_at: string;
         };
+        /** @description How the viewer stands with what the site sells. */
+        PaymentStanding: {
+            /** @description The site takes payments and has a role on sale. */
+            selling: boolean;
+            /** @description The account has orders, whatever became of them. */
+            has_orders: boolean;
+            /**
+             * @description The sellable roles the acting profile holds, and the ones it bought
+             *     that start later.
+             */
+            roles: components["schemas"]["RoleStanding"][];
+            /**
+             * @description What buying each price of `listRoleOffers` would do for the acting
+             *     profile now; empty without one.
+             */
+            prices: components["schemas"]["PriceStanding"][];
+        };
         PendingItem: {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, …; approve or reject it through its module. */
@@ -11914,6 +11992,22 @@ export interface components {
         PostStatus: "draft" | "scheduled" | "published" | "hidden";
         PreviewRequest: {
             url: string;
+        };
+        PriceStanding: {
+            /** @description The price's id. */
+            id: components["schemas"]["Id"];
+            buying: components["schemas"]["Buying"];
+            /**
+             * Format: date-time
+             * @description When what is bought would start, for `added` and `waits`.
+             */
+            starts_at: string | null;
+            /**
+             * Format: int32
+             * @description The free days this buyer would get: the price's, or 0 for one who
+             *     had the role or its trial.
+             */
+            trial_days: number;
         };
         /** @description An error response body (RFC 9457). */
         Problem: {
@@ -12567,6 +12661,49 @@ export interface components {
         };
         /** @description The roles a request acts with, most specific first. */
         RoleSet: string[];
+        /** @description A sellable role the profile holds, or bought and waits for. */
+        RoleStanding: {
+            role: string;
+            title: string;
+            /**
+             * Format: date-time
+             * @description When it starts, for one that waits; `null` for one held now.
+             */
+            starts_at: string | null;
+            /**
+             * Format: date-time
+             * @description Until when; `null` for good. A subscription's is its paid period's
+             *     end; with `past_due`, the day the role is lost.
+             */
+            until: string | null;
+            /**
+             * @description A subscription gives it and goes on, charged at `until`, or tried
+             *     again before then with `past_due`.
+             */
+            renews: boolean;
+            /**
+             * @description The subscription's last charge failed and is tried again: the role
+             *     ends at `until` unless a try goes through.
+             */
+            past_due: boolean;
+        };
+        RoleTerm: {
+            role: string;
+            /** Format: date-time */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description `null` for good.
+             */
+            ends_at: string | null;
+            /** @description It hasn't started: another paid role runs until `starts_at`. */
+            waits: boolean;
+            /**
+             * Format: date-time
+             * @description When it ended before its time: refunded, replaced or cancelled.
+             */
+            ended_at: string | null;
+        };
         /** @description An action a row offers the viewer. */
         RowAction: {
             /**
@@ -16925,6 +17062,85 @@ export interface components {
             object_id: components["schemas"]["Id"] | null;
             item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
+            read: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description `data` of a `payments.charge_failed` notification. */
+        ChargeFailedNotice: {
+            subscription_id: components["schemas"]["Id"];
+            /** @description What it was sold as. */
+            title: string;
+            /**
+             * Format: int64
+             * @description What the charge was for, in the currency's minor unit.
+             */
+            amount: number;
+            /** @description ISO 4217. */
+            currency: string;
+        };
+        /** @description A charge of the recipient's subscription failed; it will be tried again. */
+        PaymentsChargeFailedNotification: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "payments.charge_failed";
+            actor: components["schemas"]["Profile"] | null;
+            /**
+             * Format: int32
+             * @description How many actors this notification stands for.
+             */
+            actors: number;
+            object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
+            data: components["schemas"]["ChargeFailedNotice"];
+            read: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description `data` of a `payments.renewal_ahead` notification. */
+        RenewalAheadNotice: {
+            subscription_id: components["schemas"]["Id"];
+            /** @description What it was sold as. */
+            title: string;
+            /**
+             * Format: int64
+             * @description What will be charged, in the currency's minor unit.
+             */
+            amount: number;
+            /** @description ISO 4217. */
+            currency: string;
+            /** Format: date-time */
+            charges_at: string;
+            /**
+             * @description It is the first charge: a free trial, or the wait for other paid
+             *     time to end, is over then.
+             */
+            first: boolean;
+        };
+        /** @description The recipient's subscription will soon be charged. */
+        PaymentsRenewalAheadNotification: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "payments.renewal_ahead";
+            actor: components["schemas"]["Profile"] | null;
+            /**
+             * Format: int32
+             * @description How many actors this notification stands for.
+             */
+            actors: number;
+            object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
+            data: components["schemas"]["RenewalAheadNotice"];
             read: boolean;
             /** Format: date-time */
             created_at: string;
@@ -34697,6 +34913,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getOrderTerm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTerm"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRoleOffers: {
         parameters: {
             query?: never;
@@ -34727,6 +34989,41 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPaymentStanding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStanding"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

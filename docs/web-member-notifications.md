@@ -164,7 +164,10 @@ to the first row it added. The heading has "Mark all as read"
 keeps focus as the last one is read) and a link to the settings. Empty, it
 says so; failed, the problem's words and Try again.
 
-**A row** is the actor's picture, a sentence and a time. The sentence is
+**A row** is the actor's picture, a sentence and a time. A notice of the
+site's own has an icon in the picture's place, at the avatar's size
+(`credit-card` for a payment's, `icon` in `logic.ts`); so has one of someone
+who is gone (`user`) and of a kind this build doesn't know (`bell`). The sentence is
 the catalog's, `web.notifications.kind.<kind>`, with `{actor}` (and
 `{title}` for a discussion's reply, `{reaction}` for a reaction, worded by
 `reaction.<kind>` when the catalog has it), the actor's name set off in

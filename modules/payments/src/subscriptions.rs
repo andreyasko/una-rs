@@ -13,7 +13,9 @@ use una_core::{Error, Id, Result};
 use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
 
+use crate::events::{ChargeFailed, ChargeFailedNotice};
 use crate::jobs::CancelSubscription;
+use crate::mails::{self, Mail};
 use crate::orders::{self, Delivery, OrderRow, Period};
 use crate::stripe::{self, Session};
 use crate::{Payments, Sellers, TrialEnded};
@@ -67,8 +69,8 @@ pub struct Subscription {
     /// start then. Until then Stripe calls it a trial, but it gives
     /// nothing free.
     pub starts_at: Option<DateTime<Utc>>,
-    /// The profile it holds the item for; `null` once that profile is
-    /// gone.
+    /// The profile it holds the item for, kept when that profile is
+    /// deleted.
     pub profile_id: Option<Id>,
     pub created_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
@@ -76,6 +78,8 @@ pub struct Subscription {
 
 pub(crate) struct SubscriptionRow {
     pub(crate) id: Id,
+    /// The checkout's.
+    pub(crate) order_id: Id,
     pub(crate) account_id: Option<Id>,
     pub(crate) profile_id: Option<Id>,
     pub(crate) item_kind: String,
@@ -95,6 +99,9 @@ pub(crate) struct SubscriptionRow {
     pub(crate) created_at: DateTime<Utc>,
     pub(crate) ended_at: Option<DateTime<Utc>>,
     pub(crate) starts_at: Option<DateTime<Utc>>,
+    /// Changes with every reading from the provider recorded here, which is
+    /// how [`lock_current`] tells that one is out of date.
+    pub(crate) updated_at: DateTime<Utc>,
 }
 
 impl SubscriptionRow {
@@ -134,10 +141,12 @@ pub(crate) async fn load(
     let row = if lock {
         sqlx::query_as!(
             SubscriptionRow,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+            r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                      profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                      current_period_end, trial_end, created_at, ended_at, starts_at
+                      current_period_end, trial_end, created_at, ended_at, starts_at,
+                      updated_at
                FROM payment_subscriptions
                WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)
                FOR UPDATE"#,
@@ -149,10 +158,12 @@ pub(crate) async fn load(
     } else {
         sqlx::query_as!(
             SubscriptionRow,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+            r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                      profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                       period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                      current_period_end, trial_end, created_at, ended_at, starts_at
+                      current_period_end, trial_end, created_at, ended_at, starts_at,
+                      updated_at
                FROM payment_subscriptions
                WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)"#,
             id,
@@ -305,33 +316,131 @@ pub(crate) async fn settle_checkout(
             )
             .execute(&mut *tx)
             .await?;
+            mails::queue(tx, state, order.account_id, Mail::Paid { order: order.id }).await?;
             cancel_later(tx, state, &remote.id).await?;
         }
     }
     Ok(())
 }
 
-/// Copies what the provider says of a subscription onto its row. An ended
-/// subscription stays ended.
-async fn apply(conn: &mut PgConnection, id: Id, remote: &stripe::Subscription) -> Result<()> {
+/// A subscription's row, locked in a transaction, and what the provider
+/// says of it, read since the row last changed.
+struct Current {
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    row: SubscriptionRow,
+    remote: stripe::Subscription,
+}
+
+/// How often a subscription that keeps changing is read again.
+const READINGS: usize = 5;
+
+/// Locks the subscription `seen` to record what the provider said of it
+/// after that: `remote`. No transaction waits for the provider, so another
+/// reading, perhaps a newer one, may have been recorded meanwhile; then the
+/// provider is asked again, since nothing says which of the two is newer.
+async fn lock_current(
+    state: &AppState,
+    mut seen: SubscriptionRow,
+    mut remote: stripe::Subscription,
+) -> Result<Current> {
+    let payments = state.ext::<Payments>();
+    let stripe = payments.stripe()?;
+    for _ in 0..READINGS {
+        let mut tx = state.db().rw().begin().await?;
+        let row = load(&mut tx, Some(seen.id), None, true)
+            .await?
+            .ok_or(Error::not_found("subscription"))?;
+        if row.updated_at == seen.updated_at {
+            return Ok(Current { tx, row, remote });
+        }
+        tx.rollback().await?;
+        remote = stripe.subscription(&row.provider_ref).await?;
+        seen = row;
+    }
+    tracing::warn!(subscription = %seen.id, "a subscription changed each time it was read");
+    Err(Error::Unavailable {
+        reason: "payment_provider_unavailable",
+    })
+}
+
+/// Copies what the provider says of a subscription onto its row `before`,
+/// which [`lock_current`] locked, and tells the buyer what that changed. An
+/// ended subscription stays ended.
+async fn apply(
+    state: &AppState,
+    tx: &mut PgConnection,
+    before: &SubscriptionRow,
+    remote: &stripe::Subscription,
+) -> Result<()> {
     let Some(status) = local_status(&remote.status) else {
         return Ok(());
     };
+    if before.status == "ended" {
+        return Ok(());
+    }
     sqlx::query!(
         "UPDATE payment_subscriptions
          SET status = $2, cancel_at_period_end = $3,
              current_period_end = COALESCE($4, current_period_end), trial_end = $5,
              updated_at = now(),
              ended_at = CASE WHEN $2 = 'ended' THEN COALESCE(ended_at, now()) END
-         WHERE id = $1 AND status <> 'ended'",
-        id.get(),
+         WHERE id = $1",
+        before.id.get(),
         status,
         remote.cancel_at_period_end,
         remote.period_end(),
         remote.trial_end(),
     )
-    .execute(conn)
+    .execute(&mut *tx)
     .await?;
+    tell(state, tx, before, status, remote).await
+}
+
+/// Tells the buyer of what just became of the subscription `before`: its
+/// charge failed (once, not for each try), it was cancelled, or it ended.
+/// One that ends when its cancellation said it would has been told of.
+async fn tell(
+    state: &AppState,
+    tx: &mut PgConnection,
+    before: &SubscriptionRow,
+    status: &str,
+    remote: &stripe::Subscription,
+) -> Result<()> {
+    let subscription = before.id;
+    if status == "ended" {
+        // Stripe may end it a moment before una-rs's clock says so.
+        let as_told = before.cancel_at_period_end
+            && before.current_period_end <= Utc::now() + TimeDelta::hours(1);
+        if !as_told {
+            let unpaid = before.status == "past_due" && !remote.ended_on_request();
+            let mail = Mail::Ended {
+                subscription,
+                unpaid,
+            };
+            mails::queue(tx, state, before.account_id, mail).await?;
+        }
+        return Ok(());
+    }
+    if remote.cancel_at_period_end && !before.cancel_at_period_end {
+        let mail = Mail::Cancelled { subscription };
+        mails::queue(tx, state, before.account_id, mail).await?;
+    }
+    if status == "past_due" && before.status != "past_due" {
+        let mail = Mail::ChargeFailed { subscription };
+        mails::queue(tx, state, before.account_id, mail).await?;
+        if let Some(profile_id) = before.profile_id {
+            let event = ChargeFailed {
+                profile_id,
+                notice: ChargeFailedNotice {
+                    subscription_id: subscription,
+                    title: before.title.clone(),
+                    amount: before.amount,
+                    currency: before.currency.clone(),
+                },
+            };
+            una_kernel::publish(tx, state.ids(), &event).await?;
+        }
+    }
     Ok(())
 }
 
@@ -350,13 +459,12 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
     let Some(reference) = invoice.subscription().map(str::to_owned) else {
         return Ok(());
     };
-    let db = state.db().rw();
-    let mut row = load(&mut *db.acquire().await?, None, Some(&reference), false).await?;
+    let mut row = seen(state, &reference).await?;
     if row.is_none() {
         // The renewal came before its checkout was settled.
         if let Some(order) = invoice.una_order().and_then(|o| o.parse::<Id>().ok()) {
             orders::settle(state, order, false).await?;
-            row = load(&mut *db.acquire().await?, None, Some(&reference), false).await?;
+            row = seen(state, &reference).await?;
         }
     }
     let Some(row) = row else {
@@ -367,14 +475,15 @@ pub(crate) async fn renew(state: &AppState, invoice: &str) -> Result<()> {
         return Ok(());
     }
     let remote = stripe.subscription(&reference).await?;
+    let Current {
+        mut tx,
+        row,
+        remote,
+    } = lock_current(state, row, remote).await?;
     let period_end = remote
         .period_end()
         .ok_or_else(|| Error::Internal(anyhow::anyhow!("a subscription without a period")))?;
-    let mut tx = db.begin().await?;
-    let Some(row) = load(&mut tx, Some(row.id), None, true).await? else {
-        return Ok(());
-    };
-    apply(&mut tx, row.id, &remote).await?;
+    apply(state, &mut tx, &row, &remote).await?;
     let known = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM payment_orders
                           WHERE provider = 'stripe' AND invoice_ref = $1) AS "known!""#,
@@ -459,17 +568,37 @@ async fn record_renewal(
 pub(crate) async fn sync(state: &AppState, reference: &str) -> Result<()> {
     let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
-    let db = state.db().rw();
-    let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? else {
+    let Some(row) = seen(state, reference).await? else {
         return Ok(());
     };
     let remote = stripe.subscription(reference).await?;
-    let mut tx = db.begin().await?;
-    apply(&mut tx, row.id, &remote).await?;
-    tx.commit().await?;
+    let mut current = lock_current(state, row, remote).await?;
+    let remote = current.remote;
+    apply(state, &mut current.tx, &current.row, &remote).await?;
+    current.tx.commit().await?;
     if let Some(invoice) = &remote.latest_invoice {
         renew(state, invoice).await?;
     }
+    Ok(())
+}
+
+/// The subscription the provider calls `reference`, as it is before the
+/// provider is asked about it.
+async fn seen(state: &AppState, reference: &str) -> Result<Option<SubscriptionRow>> {
+    let mut conn = state.db().rw().acquire().await?;
+    load(&mut conn, None, Some(reference), false).await
+}
+
+/// Records what the provider answered about `row`, loaded before it was
+/// asked.
+async fn record(
+    state: &AppState,
+    row: SubscriptionRow,
+    remote: stripe::Subscription,
+) -> Result<()> {
+    let mut current = lock_current(state, row, remote).await?;
+    apply(state, &mut current.tx, &current.row, &current.remote).await?;
+    current.tx.commit().await?;
     Ok(())
 }
 
@@ -494,15 +623,16 @@ pub(crate) async fn cancel_later(
 pub(crate) async fn cancel_now(state: &AppState, reference: &str) -> Result<()> {
     let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
+    // A duplicate has no row.
+    let row = seen(state, reference).await?;
     let mut remote = stripe.subscription(reference).await?;
     if local_status(&remote.status) != Some("ended") {
         remote = stripe.cancel_now(reference).await?;
     }
-    let db = state.db().rw();
-    if let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? {
-        apply(&mut *db.acquire().await?, row.id, &remote).await?;
+    match row {
+        Some(row) => record(state, row, remote).await,
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Makes a subscription end with its paid period: what the buyer bought
@@ -510,16 +640,16 @@ pub(crate) async fn cancel_now(state: &AppState, reference: &str) -> Result<()> 
 pub(crate) async fn stop_renewing(state: &AppState, reference: &str) -> Result<()> {
     let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
+    let row = seen(state, reference).await?;
     let remote = stripe.subscription(reference).await?;
     if remote.cancel_at_period_end || local_status(&remote.status) == Some("ended") {
         return Ok(());
     }
     let remote = stripe.cancel_at_period_end(reference, true).await?;
-    let db = state.db().rw();
-    if let Some(row) = load(&mut *db.acquire().await?, None, Some(reference), false).await? {
-        apply(&mut *db.acquire().await?, row.id, &remote).await?;
+    match row {
+        Some(row) => record(state, row, remote).await,
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// A deleted profile's subscriptions stop renewing.
@@ -578,11 +708,12 @@ pub(crate) async fn cancel(
     } else {
         stripe.cancel_at_period_end(&row.provider_ref, true).await?
     };
-    let mut tx = state.db().rw().begin().await?;
-    let row = load(&mut tx, Some(id), None, true)
-        .await?
-        .ok_or(Error::not_found("subscription"))?;
-    apply(&mut tx, row.id, &remote).await?;
+    let Current {
+        mut tx,
+        row,
+        remote,
+    } = lock_current(state, row, remote).await?;
+    apply(state, &mut tx, &row, &remote).await?;
     if trial
         && !deferred
         && let Some(holder) = row.profile_id
@@ -652,8 +783,12 @@ pub(crate) async fn resume(state: &AppState, account: Id, id: Id) -> Result<Subs
     let remote = stripe
         .cancel_at_period_end(&row.provider_ref, false)
         .await?;
-    let mut tx = state.db().rw().begin().await?;
-    apply(&mut tx, row.id, &remote).await?;
+    let Current {
+        mut tx,
+        row,
+        remote,
+    } = lock_current(state, row, remote).await?;
+    apply(state, &mut tx, &row, &remote).await?;
     let view = load(&mut tx, Some(id), None, false)
         .await?
         .ok_or(Error::not_found("subscription"))?

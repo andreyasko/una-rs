@@ -37,6 +37,28 @@ fn secret(inline: &Option<String>, path: &Option<String>, what: &str) -> anyhow:
     Ok(value.trim().to_owned())
 }
 
+/// The address of a stand-in for Stripe's API, for tests. Every call carries
+/// the secret key, so a mistyped or injected address must not get a real
+/// one: only a test key goes to it, and only on this machine.
+fn stand_in(url: &str, live: bool) -> anyhow::Result<String> {
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .and_then(|u| u.host_str().map(|h| h.trim_matches(['[', ']']).to_owned()));
+    let here = host.is_some_and(|host| {
+        host == "localhost"
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    anyhow::ensure!(
+        here && !live,
+        "payments.stripe_api_url is for tests: it takes a test key (sk_test_… or rk_test_…) and an \
+         http address on this machine (127.0.0.1, ::1 or localhost); leave it out to use Stripe"
+    );
+    Ok(url.trim_end_matches('/').to_owned())
+}
+
 pub(crate) struct Stripe {
     client: reqwest::Client,
     api: String,
@@ -84,6 +106,8 @@ pub(crate) struct Subscription {
     /// The newest invoice (`in_…`).
     pub(crate) latest_invoice: Option<String>,
     pub(crate) items: List<SubscriptionItem>,
+    #[serde(default)]
+    pub(crate) cancellation_details: Option<CancellationDetails>,
 }
 
 impl Subscription {
@@ -100,6 +124,20 @@ impl Subscription {
     pub(crate) fn trial_end(&self) -> Option<DateTime<Utc>> {
         self.trial_end.and_then(|t| DateTime::from_timestamp(t, 0))
     }
+
+    /// Whether the buyer, staff or una-rs ended it, rather than Stripe for
+    /// want of payment.
+    pub(crate) fn ended_on_request(&self) -> bool {
+        let details = self.cancellation_details.as_ref();
+        details.and_then(|d| d.reason.as_deref()) == Some("cancellation_requested")
+    }
+}
+
+/// Why Stripe says a subscription was cancelled.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct CancellationDetails {
+    /// `cancellation_requested`, `payment_failed` or `payment_disputed`.
+    pub(crate) reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -308,6 +346,10 @@ impl Stripe {
             live || key.starts_with("sk_test_") || key.starts_with("rk_test_"),
             "payments.stripe_secret_key isn't a Stripe secret key (sk_… or rk_…)"
         );
+        let api = match &config.stripe_api_url {
+            None => API.to_owned(),
+            Some(url) => stand_in(url, live)?,
+        };
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(20))
@@ -316,12 +358,7 @@ impl Stripe {
             .build()?;
         Ok(Self {
             client,
-            api: config
-                .stripe_api_url
-                .as_deref()
-                .unwrap_or(API)
-                .trim_end_matches('/')
-                .to_owned(),
+            api,
             key,
             webhook_secret,
             live,
@@ -759,6 +796,42 @@ mod tests {
             body,
             50
         ));
+    }
+
+    fn started(key: &str, api: Option<&str>) -> anyhow::Result<Stripe> {
+        Stripe::new(&PaymentsConfig {
+            stripe_secret_key: Some(key.into()),
+            stripe_webhook_secret: Some(SECRET.into()),
+            stripe_api_url: api.map(Into::into),
+            ..PaymentsConfig::default()
+        })
+    }
+
+    #[test]
+    fn a_key_goes_only_to_stripe_or_a_stand_in_on_this_machine() {
+        for key in ["sk_test_a", "rk_test_a", "sk_live_a", "rk_live_a"] {
+            assert_eq!(started(key, None).unwrap().api, API, "{key}");
+        }
+        for url in [
+            "http://127.0.0.1:12111/",
+            "http://localhost:12111",
+            "http://[::1]:12111",
+        ] {
+            assert!(started("sk_test_a", Some(url)).is_ok(), "{url}");
+            assert!(started("sk_live_a", Some(url)).is_err(), "live to {url}");
+            assert!(started("rk_live_a", Some(url)).is_err(), "live to {url}");
+        }
+        for url in [
+            "https://api.stripe.com.example.test",
+            "http://localhost.example.test",
+            "http://127.0.0.1@example.test",
+            "http://10.0.0.1",
+            "file:///tmp/stripe",
+            "stripe",
+            "",
+        ] {
+            assert!(started("sk_test_a", Some(url)).is_err(), "test to {url:?}");
+        }
     }
 
     #[test]

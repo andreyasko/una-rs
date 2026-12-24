@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.profile_id IS NOT NULL AS \"holds!\", r.expires_at AS \"until?\"\n           FROM payment_orders o\n           JOIN role_terms t ON t.order_id = o.id\n           LEFT JOIN profile_roles r ON r.profile_id = t.profile_id AND r.role = t.role\n                AND (r.expires_at IS NULL OR r.expires_at > now() + interval '1 minute')\n           WHERE o.id = $1 OR o.subscription_id = $1\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holds!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "until?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profile_roles",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "fef32f978dee2cb2e9171309056c6f7a9f8f071721356128a8559a78fa095265"
+}

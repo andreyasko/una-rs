@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_subscriptions SET reminded_for = current_period_end\n           WHERE id IN (\n               SELECT id FROM payment_subscriptions\n               WHERE status IN ('trialing', 'active') AND NOT cancel_at_period_end\n                 AND current_period_end > now()\n                 AND current_period_end <= now() + make_interval(days => $1)\n                 AND reminded_for IS DISTINCT FROM current_period_end\n                 AND CASE WHEN status = 'trialing'\n                          THEN current_period_end - created_at > interval '2 days'\n                               AND current_period_end - now() <= (current_period_end - created_at) / 2\n                          ELSE period_count >= CASE period_unit WHEN 'day' THEN 180 WHEN 'week' THEN 26\n                                                                WHEN 'month' THEN 6 ELSE 1 END\n                     END\n               ORDER BY current_period_end LIMIT $2\n               FOR UPDATE SKIP LOCKED)\n           RETURNING id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                     title, amount, currency, current_period_end, status = 'trialing' AS \"first!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "current_period_end",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "current_period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "first!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a5fceb879ee2ad1eeecbfcc3588183b9926648e7abc841759df9deb500cbc5ca"
+}

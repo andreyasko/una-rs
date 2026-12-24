@@ -15,6 +15,7 @@ use una_kernel::AppState;
 use una_kernel::http::ClientIp;
 use utoipa::ToSchema;
 
+use crate::mails::{self, Mail};
 use crate::orders::{self, Order, OrderRow};
 use crate::stripe::{self, NewRefund};
 use crate::{Payments, Refunded, Sellers, subscriptions};
@@ -106,8 +107,14 @@ pub struct Refund {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AdminOrder {
     pub order: Order,
-    /// The buyer's account; `null` once it is gone.
+    /// The buyer's account, kept when they delete it.
     pub account_id: Option<Id>,
+    /// The name of the profile it was bought for; `null` once that profile
+    /// or its account is deleted.
+    pub buyer_name: Option<String>,
+    /// That profile's handle, without the `@`; `null` when it has none, and
+    /// with the name.
+    pub buyer_handle: Option<String>,
     /// Paid in the provider's live mode, not its test mode.
     pub live: bool,
     /// Why a failed order failed, or why a paid one wasn't delivered: a
@@ -144,40 +151,54 @@ impl Validate for NewOrderRefund {
     }
 }
 
-/// Studio's view of orders `ids` (rows loaded), their refunds read in one
-/// query.
+/// Studio's view of orders `ids` (rows loaded), their buyers' names and
+/// their refunds read in one query.
 pub(crate) async fn admin_views(
     conn: &mut PgConnection,
     rows: &[OrderRow],
 ) -> Result<Vec<AdminOrder>> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id.get()).collect();
-    let refunds = sqlx::query!(
-        r#"SELECT id AS "id: Id", order_id AS "order_id: Id", amount, currency, status, reason,
-                  by_account AS "by_account: Id", created_at
-           FROM payment_refunds WHERE order_id = ANY($1) ORDER BY order_id, id"#,
+    // A row for each refund of each order, and one with no refund for an
+    // order that has none.
+    let found = sqlx::query!(
+        r#"SELECT o.id AS "order_id: Id",
+                  CASE WHEN a.id IS NOT NULL THEN p.display_name END AS buyer_name,
+                  CASE WHEN a.id IS NOT NULL THEN p.handle::text END AS buyer_handle,
+                  r.id AS "refund?: Id", r.amount AS "amount?", r.currency AS "currency?",
+                  r.status AS "status?", r.reason, r.by_account AS "by_account: Id",
+                  r.created_at AS "created_at?"
+           FROM payment_orders o
+           LEFT JOIN profiles p ON p.id = o.profile_id AND p.status <> 'deleted'
+           LEFT JOIN accounts a ON a.id = p.account_id AND a.status <> 'deleted'
+           LEFT JOIN payment_refunds r ON r.order_id = o.id
+           WHERE o.id = ANY($1) ORDER BY o.id, r.id"#,
         &ids,
     )
     .fetch_all(conn)
     .await?;
     rows.iter()
         .map(|row| {
+            let mine = || found.iter().filter(|r| r.order_id == row.id);
+            let buyer = mine().next();
             Ok(AdminOrder {
                 order: row.view()?,
                 account_id: row.account_id,
+                buyer_name: buyer.and_then(|b| b.buyer_name.clone()),
+                buyer_handle: buyer.and_then(|b| b.buyer_handle.clone()),
                 live: row.live,
                 failure: row.failure.clone(),
-                refunds: refunds
-                    .iter()
-                    .filter(|r| r.order_id == row.id)
-                    .map(|r| Refund {
-                        id: r.id,
-                        order_id: r.order_id,
-                        amount: r.amount,
-                        currency: r.currency.clone(),
-                        status: RefundStatus::parse(&r.status),
-                        reason: r.reason.as_deref().and_then(RefundReason::parse),
-                        by_account: r.by_account,
-                        created_at: r.created_at,
+                refunds: mine()
+                    .filter_map(|r| {
+                        Some(Refund {
+                            id: r.refund?,
+                            order_id: row.id,
+                            amount: r.amount?,
+                            currency: r.currency.clone()?,
+                            status: RefundStatus::parse(r.status.as_deref()?),
+                            reason: r.reason.as_deref().and_then(RefundReason::parse),
+                            by_account: r.by_account,
+                            created_at: r.created_at?,
+                        })
                     })
                     .collect(),
             })
@@ -437,7 +458,10 @@ pub(crate) async fn apply(
         tracing::error!(order = %order.id, "a refund in another currency than its order's; not applied");
         return Ok(());
     }
-    record(state, tx, order, local, remote).await?;
+    let went_through = record(state, tx, order, local, remote).await?;
+    if let Some(refund) = went_through {
+        mails::queue(tx, state, order.account_id, Mail::Refunded { refund }).await?;
+    }
     let totals = sqlx::query!(
         "UPDATE payment_orders
          SET refunded_amount = (SELECT COALESCE(sum(amount), 0)::bigint FROM payment_refunds
@@ -473,15 +497,18 @@ pub(crate) async fn apply(
 /// have been read before something newer was saved (an answer slower than
 /// the refund's event, two events at once), so a refund the provider ended
 /// stays ended, and one that went through is never on its way again.
+/// Answers the refund when this is what says it went through.
 async fn record(
     state: &AppState,
     tx: &mut PgConnection,
     order: &OrderRow,
     local: Option<Id>,
     remote: &stripe::Refund,
-) -> Result<()> {
+) -> Result<Option<Id>> {
     let status = RefundStatus::of_remote(remote.status.as_deref());
     let amount = stripe::from_stripe_amount(remote.amount, &remote.currency);
+    // The order is locked, so nothing else records a refund of it now.
+    let before = succeeded(tx, order.id).await?;
     let known = match local {
         Some(id) => {
             sqlx::query!(
@@ -533,7 +560,18 @@ async fn record(
         .execute(&mut *tx)
         .await?;
     }
-    Ok(())
+    let after = succeeded(tx, order.id).await?;
+    Ok(after.into_iter().find(|refund| !before.contains(refund)))
+}
+
+/// The refunds of `order` that went through.
+async fn succeeded(conn: &mut PgConnection, order: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM payment_refunds WHERE order_id = $1 AND status = 'succeeded'"#,
+        order.get(),
+    )
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Takes back what `order`, now refunded in full, gave, and stops its

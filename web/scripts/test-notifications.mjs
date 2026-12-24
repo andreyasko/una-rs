@@ -26,6 +26,7 @@ registerHooks({
 
 const L = await import('../src/notifications/logic.ts');
 const S = await import('../src/social/state.ts');
+const { ICONS } = await import('../src/frame/icons.gen.ts');
 const { formatMessage } = await import('../src/app/message.ts');
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const openapi = read('../../openapi.json');
@@ -53,6 +54,8 @@ const DATA = {
     'social.reply': { comment_id: '9' },
     'social.reacted': { kind: 'like' },
     'timeline.reposted': { activity_id: '3' },
+    'payments.charge_failed': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR' },
+    'payments.renewal_ahead': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR', charges_at: at(0), first: false },
 };
 /** What the API says a notification is about, as the reader may see it now: a post with a comment on it. */
 const ITEM = { id: '40', kind: 'post', path: '/posts/40', title: 'Tea in the garden', comment_id: '9', comment_parent_id: null };
@@ -97,7 +100,7 @@ expect('a discussion reply names the discussion', titled.text === `${L.NAME} rep
 // A kind a newer server sends: a plain line naming it, by its module's own name for it when the catalog has one.
 const has = (keys) => (key) => keys.includes(key);
 const unknown = L.describe(note(1, 'polls.closed'), has([L.OTHER, 'web.notifications.kind.graph.followed']));
-expect('an unknown kind is the plain line naming it, with no link', same(unknown, { key: L.OTHER, args: { kind: 'polls.closed' }, worded: {}, href: null, known: false }), unknown);
+expect('an unknown kind is the plain line naming it, with no link', same(unknown, { key: L.OTHER, args: { kind: 'polls.closed' }, worded: {}, href: null, known: false, icon: 'bell' }), unknown);
 const labelled = L.describe(note(1, 'polls.closed'), has([L.OTHER, 'polls.notification.closed.label']));
 expect('and names it by its module\'s label when the catalog has one', labelled.worded.kind === 'polls.notification.closed.label', labelled);
 const liked = sentence(note(1, 'social.reacted'), 'en');
@@ -118,6 +121,12 @@ const byUnknown = href('graph.followed', { actor: { ...actor, kind: 'robot' } })
 expect('and of a type the app doesn’t know at the old address, which una-rs redirects', byUnknown === '/profiles/77', byUnknown);
 expect('with no actor there is nowhere to lead', href('graph.followed', { actor: null }) === null, href('graph.followed', { actor: null }));
 expect('group notifications lead to the group', ['groups.invited', 'groups.join_requested', 'groups.approved'].every((k) => href(k) === '/groups/5'), href('groups.invited'));
+const PAYMENT_KINDS = ['payments.charge_failed', 'payments.renewal_ahead'];
+const site = { actor: null };
+expect("the site's own notices of a subscription lead to the reader's payments, and name what it is", PAYMENT_KINDS.every((k) => href(k, site) === '/settings/payments' && sentence(note(1, k, site), 'en').text.includes('Patron') && sentence(note(1, k, site), 'en').cut === null), PAYMENT_KINDS.map((k) => sentence(note(1, k, site), 'en').text));
+const signs = (n) => L.describe(n, all).icon;
+expect('one with no person to show has an icon instead: a payment’s, the app’s bell for a kind it doesn’t know, a person’s for one who is gone', PAYMENT_KINDS.every((k) => signs(note(1, k, site)) === 'credit-card') && signs(note(1, 'polls.closed', site)) === 'bell' && signs(note(1, 'social.comment', site)) === 'user', [...PAYMENT_KINDS, 'polls.closed', 'social.comment'].map((k) => signs(note(1, k, site))));
+expect('and each is in the app’s icon set', ['credit-card', 'bell', 'user'].every((name) => ICONS[name]), Object.keys(ICONS).length);
 const ITEM_KINDS = ['discussions.reply', 'social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'];
 expect('one about an item leads to its page as the API names it, with the comment in view', ITEM_KINDS.every((k) => href(k, { item: ITEM }) === '/posts/40#comment-9'), href('social.comment', { item: ITEM }));
 const reply = { ...ITEM, comment_id: '11', comment_parent_id: '9' };

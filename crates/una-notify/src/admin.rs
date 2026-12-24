@@ -13,7 +13,7 @@ use una_kernel::http::{ApiResult, ClientIp, Json, Valid};
 use una_kernel::{AppState, Channel, NotificationGroup};
 use utoipa::ToSchema;
 
-use crate::prefs::{check_changes, read_overrides, spec};
+use crate::prefs::{check_changes, listed, read_overrides, spec};
 
 /// A kind of notification with the site's defaults for each channel.
 #[derive(Debug, Serialize, ToSchema)]
@@ -46,9 +46,8 @@ async fn defaults<'e>(
     db: impl sqlx::PgExecutor<'e>,
 ) -> Result<Vec<NotificationDefault>> {
     let overrides = read_overrides(db).await?;
-    Ok(NotificationGroup::ALL
-        .iter()
-        .flat_map(|g| state.notifications().iter().filter(move |n| n.group == *g))
+    Ok(listed(state)
+        .into_iter()
         .map(|spec| NotificationDefault {
             kind: spec.kind.to_owned(),
             module: spec.module().to_owned(),

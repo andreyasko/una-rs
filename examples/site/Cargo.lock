@@ -4470,6 +4470,8 @@ dependencies = [
  "una-db",
  "una-identity",
  "una-kernel",
+ "una-mail",
+ "una-notify",
  "utoipa",
  "utoipa-axum",
 ]

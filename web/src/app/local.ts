@@ -183,11 +183,9 @@ const setPending = (list: string[]) => remember(WIPE, list.length ? JSON.stringi
 export async function wipeOffline(account: string | null): Promise<void> {
     dropPointer();
     // The outbox went with the store: nothing waits for a sign-in (app/outbox.ts's note).
-    try {
-        localStorage.removeItem('una.outbox');
-    } catch {
-        // Only said.
-    }
+    remember('una.outbox', null);
+    // Nor what the settings menu was drawn with (payments/api.ts).
+    remember('una.payments', null);
     const own = account && ACCOUNT.test(account) ? account : null;
     // Noted first: a tab closed before the removal finishes leaves it for the next page.
     if (own) setPending([...pending(), own]);

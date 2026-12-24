@@ -356,3 +356,17 @@
 .rev-after code { color: var(--accent); }
 
 ::view-transition-old(vt-studio-bar), ::view-transition-old(vt-studio-head), ::view-transition-old(vt-settings-nav) { display: none; }
+
+/* Prices of roles (prices.tsx) and orders (payments.tsx). */
+.price-form .field-row { align-items: start; }
+.price-form > .ui-help { margin-block: 0 var(--space-2); }
+/* Keeps its line, so nothing below moves as an amount becomes readable. */
+.price-preview { margin: 0 0 var(--space-3); min-block-size: 1.5em; font-weight: 600; }
+.studio-order { display: grid; gap: var(--space-4); }
+.studio-order p { margin: 0; }
+.studio-order-main { display: grid; gap: var(--space-3); }
+.studio-order .toolbar { align-items: center; }
+.studio-order .card-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.studio-order .details dd { overflow-wrap: anywhere; }
+.order-unknown { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--attention-soft); color: var(--attention); }
+.order-refund { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding-block: var(--space-2); }

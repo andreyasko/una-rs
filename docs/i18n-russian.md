@@ -107,6 +107,10 @@ Where English has a bare number and Russian needs a form, the Russian message ha
 | request for an invitation | запрос приглашения на сайт |
 | approved | одобрен (never «разрешение» for an approval) |
 | role, administrator, moderator | роль, администратор, модератор |
+| free trial | пробный период |
+| for good (a role, a price) | бессрочно (навсегда only for deleting) |
+| charge, payment | платёж; «платёж не прошёл» |
+| the site's staff, to a buyer | администрация сайта |
 | Terms of Service | правила пользования |
 | Privacy Policy | политика конфиденциальности |
 | session (a sign-in) | сеанс |

@@ -128,6 +128,15 @@ fn reachable(channel: Channel, recipient: &Recipient) -> bool {
     }
 }
 
+/// The kinds this site sends, in group order, as settings list them.
+pub(crate) fn listed(state: &AppState) -> Vec<&NotificationSpec> {
+    NotificationGroup::ALL
+        .iter()
+        .flat_map(|g| state.notifications().iter().filter(move |n| n.group == *g))
+        .filter(|n| n.sent_here(state))
+        .collect()
+}
+
 pub(crate) fn spec<'a>(state: &'a AppState, kind: &str) -> Option<&'a NotificationSpec> {
     state.notifications().iter().find(|n| n.kind == kind)
 }
@@ -238,13 +247,10 @@ pub struct ChannelSetting {
 }
 
 /// The rows of the settings page for `profile`: every kind in group order,
-/// each with the channels the site allows; a kind with none is left out.
+/// each with the channels the site allows; a kind with none, or that this
+/// site doesn't send, is left out.
 async fn settings_of(state: &AppState, profile: Id) -> Result<Vec<NotificationSetting>> {
     let defaults = state.ext::<AdminDefaults>();
-    let kinds: Vec<&NotificationSpec> = NotificationGroup::ALL
-        .iter()
-        .flat_map(|g| state.notifications().iter().filter(move |n| n.group == *g))
-        .collect();
     // One query for every kind: the account and the profile's choices.
     let services = state.ext::<crate::push::Pusher>().service_names();
     let account = sqlx::query!(
@@ -270,7 +276,7 @@ async fn settings_of(state: &AppState, profile: Id) -> Result<Vec<NotificationSe
     .map(|r| ((r.kind, r.channel), r.enabled))
     .collect();
     let mut out = Vec::new();
-    for spec in kinds {
+    for spec in listed(state) {
         let mut recipient = Recipient {
             email_ok: account.email_ok,
             push_ok: account.push_ok,

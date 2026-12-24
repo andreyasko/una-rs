@@ -260,8 +260,8 @@ for itself what a purchase would do:
   this buyer would get. It uses the rules a checkout uses. After a failed
   charge the role is `past_due`, and its `until` is the end of what is held,
   when it is lost unless a try goes through: Stripe has moved the
-  subscription's own period on, and nobody paid for it. `renews` stays true,
-  since the subscription goes on.
+  subscription's own period on, and nobody paid for it. `renews` still says
+  whether the subscription goes on, which it does unless it was cancelled.
 - **`getOrderTerm`** answers what one of the member's orders gave: the
   role's term, from when, until when, and whether it waits or was ended.
 

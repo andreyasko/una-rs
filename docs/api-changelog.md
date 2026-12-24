@@ -23,8 +23,8 @@ before, and by reading the commits between them.
   when, and the free days this buyer would get.
 - Added: `past_due` on the roles of `getPaymentStanding` (`RoleStanding`):
   the subscription's last charge failed, and `until` is when the role is
-  lost unless a try goes through. `renews` stays true then, so say "renews"
-  only when `past_due` is false.
+  lost unless a try goes through. `renews` may be true at the same time, so
+  say "renews" only when `past_due` is false.
 - New: `getOrderTerm` (`GET /payments/orders/{id}/term`): the role's term one
   of the viewer's orders gave, from when, until when and whether it waits for
   another paid role to end. `null` when it gave none.

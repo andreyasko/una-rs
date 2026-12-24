@@ -372,3 +372,32 @@ async fn without_a_provider_there_is_nothing_to_show(pool: PgPool) {
         json!({ "selling": false, "has_orders": false, "roles": [], "prices": [] })
     );
 }
+
+/// How `member` is notified: the kinds of payments among their settings,
+/// and among the site's defaults in Studio.
+async fn notices(app: &TestApp, member: &Member, boss: &Member) -> (usize, usize) {
+    let of = async |path: &str, auth: &Auth| {
+        let reply = app.get(path, auth).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        let kinds = reply.body.as_array().unwrap().clone();
+        assert!(!kinds.is_empty());
+        let ours = |k: &&Value| k["kind"].as_str().unwrap().starts_with("payments.");
+        kinds.iter().filter(ours).count()
+    };
+    (
+        of("/api/v1/me/notification-settings", &member.auth).await,
+        of("/api/v1/admin/notifications/defaults", &boss.auth).await,
+    )
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn notices_of_payments_are_set_only_where_they_are_taken(pool: PgPool) {
+    let (_fake, base) = stripe().await;
+    let without = app(&pool, None).await;
+    let boss = admin(&without).await;
+    let ana = without.member("ana").await;
+    assert_eq!(notices(&without, &ana, &boss).await, (0, 0));
+    // The same site, once it has a provider.
+    let with = app(&pool, Some(&base)).await;
+    assert_eq!(notices(&with, &ana, &boss).await, (2, 2));
+}

@@ -20,6 +20,8 @@
   "payments.email.charge_failed.body": "Hello,\n\n{amount} for your subscription to {item} on {site} couldn't be charged. It will be tried again on its own in the next days: check that the way you pay is still valid and has enough on it.\n\nIf it can't be charged, the subscription ends. You can then subscribe again and pay another way.\n\n{link}",
   "payments.email.cancelled.subject": "Your subscription to {item} is cancelled",
   "payments.email.cancelled.body": "Hello,\n\nYour subscription to {item} on {site} won't renew. It ends on {date}, and nothing more will be charged.\n\n{link}",
+  "payments.email.cancelled_unpaid.subject": "Your subscription to {item} is cancelled",
+  "payments.email.cancelled_unpaid.body": "Hello,\n\nYour subscription to {item} on {site} won't renew again. The last payment, {amount}, didn't go through and may still be tried; nothing else will be charged.\n\n{link}",
   "payments.email.ended.subject": "Your subscription to {item} has ended",
   "payments.email.ended.body": "Hello,\n\nYour subscription to {item} on {site} has ended. Nothing more will be charged.\n\n{link}",
   "payments.email.ended_unpaid.subject": "Your subscription to {item} has ended",

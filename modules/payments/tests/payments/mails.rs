@@ -344,3 +344,41 @@ async fn a_deleted_buyer_is_reminded_of_nothing(pool: PgPool) {
             .unwrap();
     assert_eq!(told, 0);
 }
+
+/// The provider has moved its period on, unpaid, and may still try the
+/// charge that failed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn one_cancelled_while_past_due_isnt_said_to_charge_nothing_more(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let (ana, order, sub) = subscribed(&app, &fake, &boss, "ana", json!({})).await;
+    let paid_until = held(&app, ana.profile_id, "premium").await;
+    ends_in(&app, &fake, &sub, 60 * 24, 30).await;
+    subscription_event(&app, &fake, "evt_1", &sub, "past_due").await;
+    let found = subscriptions(&app, &ana).await["items"][0].clone();
+    let id = found["id"].as_str().unwrap();
+    let uri = format!("/api/v1/payments/subscriptions/{id}/cancel");
+    let reply = app.post(&uri, &ana.auth, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["status"], "past_due", "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let mails = payment_mails(&app, "ana").await;
+    let told = mails.last().unwrap();
+    assert!(told.subject.contains("is cancelled"), "{mails:?}");
+    let unpaid: DateTime<Utc> =
+        serde_json::from_value(found["current_period_end"].clone()).unwrap();
+    assert!(!told.body.contains(&date(unpaid)), "{}", told.body);
+    assert!(!told.body.contains("nothing more"), "{}", told.body);
+    assert!(told.body.contains("may still be tried"), "{}", told.body);
+    let until = date(paid_until.unwrap().unwrap());
+    assert!(told.body.contains(&until), "{until}: {}", told.body);
+
+    // Nor does a receipt that waited say it is paid until then.
+    queue(&app, "ana", json!({ "about": "paid", "order": order })).await;
+    let mails = payment_mails(&app, "ana").await;
+    let receipt = mails.last().unwrap();
+    assert!(receipt.subject.contains("Receipt"), "{mails:?}");
+    assert!(!receipt.body.contains(&date(unpaid)), "{}", receipt.body);
+}

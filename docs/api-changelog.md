@@ -41,7 +41,11 @@ before, and by reading the commits between them.
   days before a charge they are reminded (`renewal_reminder_days`).
 - New: the notification kinds `payments.charge_failed` and
   `payments.renewal_ahead` in `Notification`. They are the site's own:
-  `actor` is `null` and `actors` is 1, so word them without a name.
+  `actor` is `null` and `actors` is 1, so word them without a name. They are
+  listed by `getNotificationSettings` and `listNotificationDefaults` only on
+  a site with a payment provider.
+- New (module API): `NotificationSpec::only_where`, for a kind only some
+  sites send, by their configuration.
 - New: a member's export has `payments.json`, their orders, subscriptions
   and refunds.
 - Changed (module API): an email with `una_mail::SendEmail.account` goes to

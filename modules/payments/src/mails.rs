@@ -339,6 +339,10 @@ async fn paid(conn: &mut PgConnection, id: Id, locale: &str) -> una_core::Result
         return Ok(Some(letter));
     }
     if let Some(row) = subscription {
+        // The period it runs in now isn't paid.
+        if row.status == "past_due" {
+            return Ok(Some(letter));
+        }
         let line = if row.status == "ended" || row.cancel_at_period_end {
             "payments.email.line.paid_until"
         } else {
@@ -473,8 +477,14 @@ async fn cancelled(
         return Ok(None);
     };
     let held = held(conn, id).await?;
-    let letter = Letter::of_subscription(&row, "payments.email.cancelled", locale)
-        .with("date", day(row.current_period_end));
+    // Its period runs on unpaid, and the charge that failed is still tried.
+    let template = if row.status == "past_due" {
+        "payments.email.cancelled_unpaid"
+    } else {
+        "payments.email.cancelled"
+    };
+    let letter =
+        Letter::of_subscription(&row, template, locale).with("date", day(row.current_period_end));
     Ok(Some(letter.held(&held)))
 }
 

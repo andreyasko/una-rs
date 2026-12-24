@@ -113,16 +113,24 @@ impl Module for PaymentsModule {
 }
 
 /// What the buyer is told in the app. Both also go out as mails that can't
-/// be switched off (`mails`), so neither offers email or push here.
+/// be switched off (`mails`), so neither offers email or push here. A site
+/// that takes no payments has nothing of them to set.
 fn notices(r: &mut Registrar<'_>) {
-    r.notification(NotificationSpec::new::<ChargeFailedNotice>(
-        "payments.charge_failed",
-        "A charge of the recipient's subscription failed; it will be tried again.",
-    ));
-    r.notification(NotificationSpec::new::<RenewalAheadNotice>(
-        "payments.renewal_ahead",
-        "The recipient's subscription will soon be charged.",
-    ));
+    let taken = |state: &AppState| state.ext::<Payments>().stripe.is_some();
+    r.notification(
+        NotificationSpec::new::<ChargeFailedNotice>(
+            "payments.charge_failed",
+            "A charge of the recipient's subscription failed; it will be tried again.",
+        )
+        .only_where(taken),
+    );
+    r.notification(
+        NotificationSpec::new::<RenewalAheadNotice>(
+            "payments.renewal_ahead",
+            "The recipient's subscription will soon be charged.",
+        )
+        .only_where(taken),
+    );
     // Each charge is a notice of its own, never one row standing for two.
     r.on(
         "tell_charge_failed",

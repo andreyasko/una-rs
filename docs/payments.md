@@ -288,7 +288,9 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   something or they have orders; otherwise `/payments/roles` and
   `/settings/payments` say there is no such page, on a server built without
   the module too. An answer that fails is said to be a failure, never that
-  there is no such page. A member who bought once
+  there is no such page. On a site without a payment provider the two
+  notices of payments aren't among the settings of notifications either,
+  members' or the site's (`NotificationSpec::only_where`). A member who bought once
   keeps the section after the site stops selling. A guest is asked to sign
   in, and comes back.
 - **Laid out as every section.** Both member pages have the shared header
@@ -323,7 +325,10 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   pages of them as there are.
 - **Pressed twice, sent once.** Refund, finishing one, and the button that
   confirms a cancellation send one request however often they are pressed
-  (`studio/dialogs.tsx`, `studio/payments.tsx`, `groups/confirm.tsx`).
+  (`studio/dialogs.tsx`, `studio/payments.tsx`, `groups/confirm.tsx`), and a
+  price's button opens one checkout. A refund none of whose answers arrived
+  is sent again under the same `Idempotency-Key` when it is pressed again
+  for the same amount and reason, so a part isn't given back twice.
 - **A refund's dialog says what becomes of the role.** A part leaves it, and
   a part that comes to all that is left takes it back, as a full refund does.
 
@@ -344,7 +349,7 @@ once, so whatever arrives twice from Stripe sends one:
 | Refund | A refund went through, in Studio or in Stripe's dashboard, full or partial: the amount, and whether the role ends, stays, or runs until another date because something else gives it too. Of a role that still waited to start it says that it won't, not that it was lost. |
 | Reminder | Before a charge that may be forgotten, below. |
 | Failed charge | A subscription becomes `past_due`: what to do, and until when the role stays. Once for each charge, not for each time Stripe tries. |
-| Cancelled | A subscription won't renew: when it ends, and until when the role stays. |
+| Cancelled | A subscription won't renew: when it ends, and until when the role stays. Of one that is past due, that the charge which failed may still be tried. |
 | Ended | A subscription ended, saying so when it was for want of payment, and not when a past-due one was replaced, refunded or cancelled. One that ends when its cancellation said it would sends no second mail. |
 
 - **When a reminder is sent.** `renewal_reminder_days` (7 by default, 0 to

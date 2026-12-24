@@ -74,7 +74,9 @@ export function Categories(props: BlockProps): JSX.Element {
                                     <CardGlyph name={categoryGlyph(c().icon)} size={20} class="categories-icon" />
                                 </span>
                             </Show>
-                            <span class="u-menu-row-label">{c().name}</span>
+                            <span class="u-menu-row-label" title={c().name}>
+                                {c().name}
+                            </span>
                             <Show when={c().count > 0}>
                                 <span class="u-count">{`${c().count}${c().count_more ? '+' : ''}`}</span>
                             </Show>

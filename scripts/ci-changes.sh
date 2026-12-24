@@ -104,8 +104,16 @@ while IFS= read -r path; do
         crates/una-web/*|crates/una-api/*|crates/una-server/*|bin/una/*|openapi.json)
             rust=true; site=true; web=true; image=true ;;
 
-        # Other Rust workspace crates, modules, migrations, sqlx caches, config/docs guarded by Rust tests.
-        crates/*|modules/*|load/fanout/*|migrations/*|.sqlx/*|una.example.toml|docs/operations.md|docs/realtime.asyncapi.yaml|scripts/sqlx-prepare.sh)
+        # No part of the server the browser suite runs against: the importer, and the tests' own kit.
+        crates/una-importer/*|crates/una-testkit/*)
+            rust=true; site=true; image=true ;;
+
+        # What the server answers with: the browser suite runs against it, so its shards run too.
+        crates/*|modules/*|migrations/*)
+            rust=true; site=true; web=true; image=true ;;
+
+        # Load tests, sqlx caches, config/docs guarded by Rust tests.
+        load/fanout/*|.sqlx/*|una.example.toml|docs/operations.md|docs/realtime.asyncapi.yaml|scripts/sqlx-prepare.sh)
             rust=true; site=true; image=true ;;
 
         # Compiled into una-server (`una docs`, `una skills sync`).

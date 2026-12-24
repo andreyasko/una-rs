@@ -5,7 +5,7 @@
  * null until it has come, and a site with no payments never shows a trace.
  */
 import { createSignal } from 'solid-js';
-import { get, type Schemas } from '../app/api';
+import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
 import type { Offer, Order, OrderTerm, Standing, Subscription } from './model';
 
@@ -14,9 +14,17 @@ let asking: { account: string; answer: Promise<unknown> } | null = null;
 
 const keep = (account: string, s: Standing) => setFlags({ account, selling: s.selling, orders: s.has_orders });
 
+/** A read on a server built without payments (404): nothing is on sale and nobody has orders. Any other failure is one. */
+const orNothing =
+    <T,>(nothing: T) =>
+    (e: unknown): T => {
+        if (e instanceof Problem && e.status === 404) return nothing;
+        throw e;
+    };
+
 /** The acting profile's standing, asked now; what it says of the site and the account is kept. */
 export const loadStanding = async (account: string): Promise<Standing> => {
-    const s = await get<Standing>('/payments/standing');
+    const s = await get<Standing>('/payments/standing').catch(orNothing<Standing>({ selling: false, has_orders: false, roles: [], prices: [] }));
     keep(account, s);
     return s;
 };
@@ -40,7 +48,7 @@ export const offered = (account: string): boolean | null => {
 };
 export const selling = (account: string): boolean => of(account)?.selling ?? false;
 
-export const loadOffers = () => get<Offer[]>('/payments/role-prices');
+export const loadOffers = () => get<Offer[]>('/payments/role-prices').catch(orNothing<Offer[]>([]));
 export const startCheckout = (offer: string) => send<Schemas['Checkout']>('POST', '/payments/checkout', { kind: 'roles.price', id: offer });
 
 const order = (id: string) => `/payments/orders/${encodeURIComponent(id)}`;

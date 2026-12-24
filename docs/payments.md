@@ -259,7 +259,9 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
 - **No trace without something to sell.** A member is offered payments (the
   settings section, the command palette's entries) only while the site sells
   something or they have orders; otherwise `/payments/roles` and
-  `/settings/payments` say there is no such page. A member who bought once
+  `/settings/payments` say there is no such page, on a server built without
+  the module too. An answer that fails is said to be a failure, never that
+  there is no such page. A member who bought once
   keeps the section after the site stops selling. A guest is asked to sign
   in, and comes back.
 - **Money** is written and read by `web/src/app/money.ts` alone, from the

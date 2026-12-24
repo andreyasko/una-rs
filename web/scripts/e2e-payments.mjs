@@ -18,7 +18,7 @@
 import { standInStripe } from './e2e-stripe.mjs';
 
 export async function paymentChecks(t) {
-    const { api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag } = t;
+    const { send, alone, api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag } = t;
     const s = 'payments';
     if (!STRIPE_PORT) {
         console.log('(no STRIPE_PORT: run scripts/e2e-server.sh; the payment checks are left out)');
@@ -56,6 +56,25 @@ export async function paymentChecks(t) {
     };
     const state = (want, ms = 15000) => until(`${ui('payment-order')}?.dataset.state === ${JSON.stringify(want)}`, ms);
     const offer = (id) => `[data-ui="payment-offer"][data-offer="${id}"]`;
+    /** Opens `path` with every read of payments answered `status`, and says whether `selector` is drawn. */
+    const answering = async (status, path, selector) => {
+        const restore = alone('Fetch.requestPaused', (p) =>
+            void send('Fetch.fulfillRequest', {
+                requestId: p.requestId,
+                responseCode: status,
+                responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }],
+                body: Buffer.from(JSON.stringify({ code: status === 404 ? 'not_found' : 'internal' })).toString('base64'),
+            }),
+        );
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/payments/*' }] });
+        try {
+            await go(path);
+            return await has(selector);
+        } finally {
+            await send('Fetch.disable');
+            restore();
+        }
+    };
     const orderText = () => text('[data-ui="payment-order"] .pay-state p');
 
     await viewport(1280, 800);
@@ -244,6 +263,10 @@ export async function paymentChecks(t) {
     const statuses = await js(`[...document.querySelectorAll('[data-ui="payment-order-row"]')].map((r) => r.dataset.status)`);
     check(s, 'her payments in settings: every order newest first with how it went, and no subscription', statuses.join() === 'paid,paid,paid,pending' && (await has('[data-ui="payment-subscriptions-none"]')), statuses);
     await shot('settings-orders-1280-light');
+    const absent = [await answering(404, '/payments/roles', '[data-ui="not-found"]'), await answering(404, '/settings/payments', '[data-ui="not-found"]')];
+    check(s, 'a server without the payments module: both addresses say there is no such page', absent.every(Boolean), absent);
+    const failing = [await answering(500, '/payments/roles', 'main [role=alert]'), await answering(500, '/settings/payments', '[data-ui="settings-payments"] [role=alert]')];
+    check(s, 'an answer that fails is said to be a failure, never that there is no such page', failing.every(Boolean), failing);
 
     // ---------- Mira subscribes, cancels and resumes ----------
     await as(member);
@@ -416,15 +439,15 @@ export async function paymentChecks(t) {
     await media();
     await viewport(1280, 800);
     check(s, 'the orders fit a phone', narrowStudio <= 0, narrowStudio);
-    const audited = (await api('GET', '/admin/audit?action=payments', undefined, admin.token)).items.map((e) => e.action);
-    check(s, 'the audit log has the prices and the refunds', ['payments.refund'].every((a) => audited.includes(a)), [...new Set(audited)]);
+    const audited = (await api('GET', '/admin/audit?action=payments', undefined, admin.token)).items.concat((await api('GET', '/admin/audit?action=role_price', undefined, admin.token)).items).map((e) => e.action);
+    check(s, 'the audit log has the prices and the refunds', ['payments.refund', 'role_price.create', 'role_price.update', 'role_price.delete'].every((a) => audited.includes(a)), [...new Set(audited)]);
 
     await as(writer);
     await go(`/payments/orders/${paidId}`);
     await state('refunded');
     const refundedWords = [await text('#pay-order-heading'), await orderText()];
-    const now = (await standing(writer)).roles.filter((r) => !r.starts_at).map((r) => r.role);
-    check(s, 'the buyer’s order says it was refunded and how much, and what it gave is gone', refundedWords[0] === words['web.payments.order.refunded'] && refundedWords[1].startsWith('€25.00'), { refundedWords, now });
+    const gave = (await api('GET', `/payments/orders/${paidId}/term`, undefined, writer.token)).term;
+    check(s, 'the buyer’s order says it was refunded and how much, and what it gave is gone', refundedWords[0] === words['web.payments.order.refunded'] && refundedWords[1].startsWith('€25.00') && !!gave?.ended_at, { refundedWords, gave });
     await shot('order-refunded-1280-light');
     await as(admin);
     // What this group put on sale goes off it, for the scenarios after it.

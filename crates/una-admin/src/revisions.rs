@@ -65,7 +65,7 @@ pub enum ConfigOperation {
     SetSetting {
         #[schema(example = "feature_switches")]
         group: String,
-        #[schema(example = "{\"invite_only_signup\":true}")]
+        #[schema(example = "{\"comments_enabled\":false}")]
         value_json: String,
     },
     /// Enable or disable an optional module.
@@ -156,7 +156,7 @@ pub struct RevisionsQuery {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateRevisionRequest {
-    #[schema(example = "Enable invite-only sign-up")]
+    #[schema(example = "Pause comments")]
     pub title: String,
     #[serde(default)]
     pub summary: String,
@@ -1105,9 +1105,11 @@ fn diff_snapshots(before: &ConfigSnapshot, after: &ConfigSnapshot) -> Vec<Config
 fn snapshot_to_operations(snapshot: &ConfigSnapshot) -> Result<Vec<ConfigOperation>> {
     let mut ops = Vec::new();
     for (group, value) in &snapshot.settings {
+        let mut value = value.clone();
+        crate::moved_switches::forget(group, &mut value);
         ops.push(ConfigOperation::SetSetting {
             group: group.clone(),
-            value_json: canonical_json_string(value),
+            value_json: canonical_json_string(&value),
         });
     }
     for (name, enabled) in &snapshot.modules {

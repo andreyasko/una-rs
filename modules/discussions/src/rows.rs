@@ -155,6 +155,7 @@ mod tests {
                 viewer,
                 own: false,
                 acting: true,
+                may_favorite: true,
                 may_report: true,
                 may_feature: false,
                 featured: false,

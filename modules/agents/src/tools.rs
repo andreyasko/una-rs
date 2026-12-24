@@ -810,7 +810,7 @@ mod tests {
             rehearse(
                 "config_propose",
                 &json!({
-                    "title": "Enable invite-only",
+                    "title": "Pause comments",
                     "operations": [{"kind": "set_setting", "group": "feature_switches", "value_json": "{}"}]
                 })
             )

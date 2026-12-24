@@ -32,6 +32,7 @@ import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { needsNetwork } from '../app/online';
 import { queue, send } from '../app/send';
+import { can } from '../app/session';
 import { CardGlyph } from '../cards/glyphs';
 import { Icon } from '../frame/icon';
 import { OnIntent } from '../frame/intent';
@@ -77,9 +78,9 @@ const tellVote = (item: string) => (now: Social) => tell({ type: 'voted', item, 
 export function ScoreView(props: {
     score: number | null;
     vote: number | null | undefined;
-    disabled?: boolean;
+    /** Why the viewer can't press this vote now, in words; undefined when they can. */
+    why?: (value: 1 | -1) => string | undefined;
     busy?: boolean;
-    title?: string;
     size?: 'compact' | 'regular';
     onVote?: (value: 1 | -1) => void;
 }): JSX.Element {
@@ -91,9 +92,9 @@ export function ScoreView(props: {
                 class={`button ghost icon ${size()} score-btn`}
                 data-ui="vote-up"
                 aria-pressed={pressed(props.vote === 1)}
-                aria-disabled={props.disabled ? 'true' : undefined}
+                aria-disabled={props.why?.(1) ? 'true' : undefined}
                 aria-busy={props.busy ? 'true' : undefined}
-                title={props.title}
+                title={props.why?.(1)}
                 aria-label={t('web.social.vote.up')}
                 onClick={() => props.onVote?.(1)}
             >
@@ -110,9 +111,9 @@ export function ScoreView(props: {
                 class={`button ghost icon ${size()} score-btn`}
                 data-ui="vote-down"
                 aria-pressed={pressed(props.vote === -1)}
-                aria-disabled={props.disabled ? 'true' : undefined}
+                aria-disabled={props.why?.(-1) ? 'true' : undefined}
                 aria-busy={props.busy ? 'true' : undefined}
-                title={props.title}
+                title={props.why?.(-1)}
                 aria-label={t('web.social.vote.down')}
                 onClick={() => props.onVote?.(-1)}
             >
@@ -122,8 +123,8 @@ export function ScoreView(props: {
     );
 }
 
-/** Why the viewer can't vote now, in words; undefined when they can. */
-const noVote = (may: boolean) => (may ? needsNetwork() : t('problem.permission_denied'));
+/** Why the viewer can't vote now, in words; undefined when they can. Taking their own vote back is always theirs. */
+const noVote = (may: boolean, own: boolean) => (may || own ? needsNetwork() : t('problem.permission_denied'));
 
 /** An item's votes on their own, for a row of a list (blocks/discussion_list.tsx). */
 export function ScoreCapsule(props: {
@@ -144,14 +145,14 @@ export function ScoreCapsule(props: {
         },
         { defer: true },
     );
-    const why = () => noVote(props.canReact !== false);
+    const why = (value: 1 | -1) => noVote(props.canReact !== false, shown().vote === value);
     const cast = (value: 1 | -1) => {
-        const words = why();
+        const words = why(value);
         if (words) return notify({ title: words });
         const next = shown().vote === value ? null : value;
         void writes.press({ what: 'vote', next: (s) => vote(s, next), write: async () => void (await api.setVote(props.id, next)), done: tellVote(props.id) });
     };
-    return <ScoreView score={shown().score} vote={shown().vote} size="compact" busy={writes.busy()} disabled={!!why()} title={why()} onVote={cast} />;
+    return <ScoreView score={shown().score} vote={shown().vote} size="compact" busy={writes.busy()} why={why} onVote={cast} />;
 }
 
 export type BarProps = {
@@ -283,9 +284,9 @@ export function ItemBar(props: BarProps): JSX.Element {
                 }
             },
         );
-    const whyNoVote = () => noVote(props.viewer.can_react);
+    const whyNoVote = (value: 1 | -1) => noVote(props.viewer.can_react, social().vote === value);
     const setVote = (value: 1 | -1) => {
-        const words = whyNoVote();
+        const words = whyNoVote(value);
         if (words) return notify({ title: words });
         const next = social().vote === value ? null : value;
         void write('vote', (s) => vote(s, next), () => api.setVote(props.id, next), tellVote(props.id));
@@ -321,7 +322,7 @@ export function ItemBar(props: BarProps): JSX.Element {
         const list: MenuEntry[] = [];
         if (props.onEdit && props.viewer.can_edit) list.push({ kind: 'action', value: 'edit', label: t('web.social.edit') });
         if (props.remove && props.viewer.can_delete) list.push({ kind: 'action', value: 'delete', label: t('web.social.delete'), destructive: true });
-        if (!props.own) list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
+        if (!props.own && can('social.report')) list.push({ kind: 'action', value: 'report', label: t('web.social.report') });
         return list;
     };
     /**
@@ -366,10 +367,11 @@ export function ItemBar(props: BarProps): JSX.Element {
 
     return (
         <div class="social-bar" role="group" aria-label={t('web.social.actions')} data-ui="item-bar" data-id={props.id} ref={(el: HTMLDivElement) => (bar = el)}>
-            <Show when={props.viewer.can_react}>
+            {/* One's own reaction is taken back also where no new one may be given: the button stays for it, with no others to choose. */}
+            <Show when={props.viewer.can_react || social().reaction !== null}>
                 <ReactButton
                     size={size()}
-                    kinds={kinds()}
+                    kinds={props.viewer.can_react ? kinds() : []}
                     ask={askKinds}
                     given={social().reaction}
                     count={social().reactions}
@@ -380,7 +382,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                 />
             </Show>
             <Show when={props.votes}>
-                <ScoreView size={props.what === 'comment' ? 'compact' : 'regular'} score={social().score} vote={social().vote} busy={busy()} disabled={!!whyNoVote()} title={whyNoVote()} onVote={setVote} />
+                <ScoreView size={props.what === 'comment' ? 'compact' : 'regular'} score={social().score} vote={social().vote} busy={busy()} why={whyNoVote} onVote={setVote} />
             </Show>
             <Show when={props.commentsHref}>
                 <a class={`button bordered pill ${size()}`} data-ui="comments-link" href={props.commentsHref} aria-label={t('web.social.comments', { count: social().comments })} title={t('web.social.comments', { count: social().comments })}>

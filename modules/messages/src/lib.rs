@@ -182,6 +182,9 @@ fn jobs(r: &mut Registrar<'_>) {
 fn install(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state
+            .ext::<una_acl::Acl>()
+            .switched(permissions::REACT, una_acl::Switch::Reactions);
+        state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::MessagesExport))?;
         if let Some(dependents) = state.try_ext::<una_groups::Dependents>() {

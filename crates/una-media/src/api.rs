@@ -457,21 +457,41 @@ async fn get_media(
     Ok(Json(to_media(&storage, row)))
 }
 
-/// Deletes one of your uploads that isn't attached to anything yet.
+/// Deletes one of your uploads that nothing uses.
+///
+/// One attached to an item, or in use as an avatar, a cover, one of the
+/// site's images or a message's file, is `404`.
 #[utoipa::path(delete, path = "/media/{id}", tag = "media", operation_id = "deleteMedia", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
 async fn delete_media(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let row = load_row(&state, id)
-        .await?
-        .filter(|r| r.account_id == viewer.account_id && r.content_id.is_none())
-        .ok_or(Error::not_found("media"))?;
-    crate::process::delete_objects(&state, &row.storage_key, &row.variants).await;
-    sqlx::query!("DELETE FROM media WHERE id = $1", id.get())
-        .execute(state.db().rw())
-        .await?;
+    let mut tx = state.db().rw().begin().await?;
+    // Locked first, in a statement of its own, so the check below sees what
+    // was taking the upload up at the same moment.
+    sqlx::query!(
+        "SELECT id FROM media WHERE id = $1 AND account_id = $2 FOR UPDATE",
+        id.get(),
+        viewer.account_id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("media"))?;
+    // One that doesn't expire was claimed, perhaps by a module `media_held`
+    // doesn't know.
+    let deleted = sqlx::query!(
+        "DELETE FROM media
+         WHERE id = $1 AND content_id IS NULL AND expires_at IS NOT NULL AND NOT media_held(id)
+         RETURNING storage_key, variants",
+        id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("media"))?;
+    // Before the commit: cut short, the row is still there to delete them by.
+    crate::process::delete_objects(&state, &deleted.storage_key, &deleted.variants).await;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

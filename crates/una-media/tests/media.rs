@@ -526,6 +526,46 @@ async fn imported_files_are_recorded_a_batch_at_a_time(pool: PgPool) {
     assert_eq!(again, versions);
 }
 
+/// What may show an upload besides an item (`media_held`), and how each lets
+/// it go. The message is [`a_message`]'s.
+const HOLDERS: [(&str, &str); 6] = [
+    (
+        "UPDATE profiles SET avatar_media_id = $1",
+        "UPDATE profiles SET avatar_media_id = NULL",
+    ),
+    (
+        "UPDATE profiles SET cover_media_id = $1",
+        "UPDATE profiles SET cover_media_id = NULL",
+    ),
+    (
+        "INSERT INTO site_images (slot, media_id) VALUES ('cover', $1)",
+        "DELETE FROM site_images",
+    ),
+    (
+        "UPDATE pages SET cover_media_id = $1 WHERE uri = '/groups'",
+        "UPDATE pages SET cover_media_id = NULL",
+    ),
+    (
+        "UPDATE page_sections SET cover_media_id = $1",
+        "UPDATE page_sections SET cover_media_id = NULL",
+    ),
+    (
+        "INSERT INTO message_media (message_id, media_id, position) VALUES (2, $1, 0)",
+        // Its own trigger lets the upload go: the helper has nothing to do.
+        "DELETE FROM message_media",
+    ),
+];
+
+/// A message, number 2, for a file to belong to.
+async fn a_message(pool: &PgPool) {
+    for sql in [
+        "INSERT INTO conversations (id, kind) VALUES (1, 'group')",
+        "INSERT INTO messages (id, conversation_id) VALUES (2, 1)",
+    ] {
+        sqlx::query(sql).execute(pool).await.unwrap();
+    }
+}
+
 /// An upload is let go of only once nothing keeps it: whatever else may hold
 /// one that isn't an item's keeps it from expiring, and so when an item it is
 /// also attached to lets it go, by an edit or with its deletion.
@@ -533,41 +573,8 @@ async fn imported_files_are_recorded_a_batch_at_a_time(pool: PgPool) {
 async fn a_picture_something_still_holds_does_not_expire(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
-    sqlx::query("INSERT INTO conversations (id, kind) VALUES (1, 'group')")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO messages (id, conversation_id) VALUES (2, 1)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    for (holds, lets_go) in [
-        (
-            "UPDATE profiles SET avatar_media_id = $1",
-            "UPDATE profiles SET avatar_media_id = NULL",
-        ),
-        (
-            "UPDATE profiles SET cover_media_id = $1",
-            "UPDATE profiles SET cover_media_id = NULL",
-        ),
-        (
-            "INSERT INTO site_images (slot, media_id) VALUES ('cover', $1)",
-            "DELETE FROM site_images",
-        ),
-        (
-            "UPDATE pages SET cover_media_id = $1 WHERE uri = '/groups'",
-            "UPDATE pages SET cover_media_id = NULL",
-        ),
-        (
-            "UPDATE page_sections SET cover_media_id = $1",
-            "UPDATE page_sections SET cover_media_id = NULL",
-        ),
-        (
-            "INSERT INTO message_media (message_id, media_id, position) VALUES (2, $1, 0)",
-            // Its own trigger lets the upload go: the helper has nothing to do.
-            "DELETE FROM message_media",
-        ),
-    ] {
+    a_message(&pool).await;
+    for (holds, lets_go) in HOLDERS {
         let upload = app.upload(&ana.auth, "a.jpg", &jpeg(10, 10)).await;
         let id: Id = serde_json::from_value(upload.body["id"].clone()).unwrap();
         sqlx::query("UPDATE media SET expires_at = NULL WHERE id = $1")
@@ -846,12 +853,7 @@ async fn a_shared_upload_let_go_twice_at_once_goes(pool: PgPool) {
         "INSERT INTO message_media (message_id, media_id, position) VALUES (2, $1, 0)";
     let app = app(&pool).await;
     let ana = app.member("ana").await;
-    for sql in [
-        "INSERT INTO conversations (id, kind) VALUES (1, 'group')",
-        "INSERT INTO messages (id, conversation_id) VALUES (2, 1)",
-    ] {
-        sqlx::query(sql).execute(&pool).await.unwrap();
-    }
+    a_message(&pool).await;
     for (hold, sql) in [
         (HOLD, "DELETE FROM message_media WHERE media_id = $1"),
         (
@@ -941,4 +943,83 @@ async fn a_deleted_profile_takes_no_picture(pool: PgPool) {
             .await
             .assert_problem(StatusCode::NOT_FOUND, "not_found");
     }
+}
+
+/// `deleteMedia` refuses an upload something still shows, and leaves its file
+/// alone; once that lets it go, its uploader may delete it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_upload_in_use_is_not_deleted(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    a_message(&pool).await;
+    // The last is kept by something this server doesn't know, as a module
+    // outside this repository keeps what it claimed: it just doesn't expire.
+    let claimed = (
+        "UPDATE media SET expires_at = NULL WHERE id = $1",
+        "UPDATE media SET expires_at = now() + interval '1 hour'",
+    );
+    for (holds, lets_go) in HOLDERS.into_iter().chain([claimed]) {
+        let up = app.upload(&ana.auth, "a.jpg", &jpeg(10, 10)).await;
+        let id = up.body["id"].as_str().unwrap().to_owned();
+        let file = up.body["url"].as_str().unwrap().to_owned();
+        let uri = format!("/api/v1/media/{id}");
+        let held = sqlx::query(holds)
+            .bind(id.parse::<i64>().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(held.rows_affected() > 0, "{holds}");
+        app.sync().await;
+        let refused = app.delete(&uri, &ana.auth).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{holds}");
+        assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::OK);
+        assert_eq!(app.raw(&file).await.0, StatusCode::OK, "{holds}");
+
+        sqlx::query(lets_go).execute(&pool).await.unwrap();
+        app.sync().await;
+        let deleted = app.delete(&uri, &ana.auth).await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{lets_go}");
+        assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::NOT_FOUND);
+        assert_eq!(app.raw(&file).await.0, StatusCode::NOT_FOUND, "{lets_go}");
+    }
+}
+
+/// An upload deleted at the moment something takes it up: the deletion waits,
+/// sees it is in use now, and leaves it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_upload_taken_up_while_it_is_deleted_stays(pool: PgPool) {
+    let app = Arc::new(app(&pool).await);
+    let ana = app.member("ana").await;
+    let up = app.upload(&ana.auth, "face.jpg", &jpeg(40, 40)).await;
+    let id = up.body["id"].as_str().unwrap().to_owned();
+    let mut taking = pool.begin().await.unwrap();
+    for sql in [
+        "SELECT 1 FROM media WHERE id = $1 FOR UPDATE",
+        "UPDATE profiles SET avatar_media_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(id.parse::<i64>().unwrap())
+            .execute(&mut *taking)
+            .await
+            .unwrap();
+    }
+    let deleting = tokio::spawn({
+        let (app, auth, uri) = (app.clone(), ana.auth.clone(), format!("/api/v1/media/{id}"));
+        async move {
+            let refused = app.delete(&uri, &auth).await;
+            assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        }
+    });
+    until_waiting(&pool, &deleting).await;
+    taking.commit().await.unwrap();
+    deleting.await.unwrap();
+    let shown: Option<i64> =
+        sqlx::query_scalar("SELECT avatar_media_id FROM profiles WHERE id = $1")
+            .bind(ana.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(shown, id.parse().ok());
+    let file = up.body["url"].as_str().unwrap();
+    assert_eq!(app.raw(file).await.0, StatusCode::OK);
 }

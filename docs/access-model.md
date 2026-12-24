@@ -671,7 +671,9 @@ How A5 built it (22 November):
   item deleted for good, a picture replaced. The database's `media_held`
   lists what else may show an upload, and is asked everywhere one is let go
   (`una_media::release_pictures`, and the triggers `message_media_released`
-  and `media_orphaned`), with the upload's row locked. A new column that
+  and `media_orphaned`), with the upload's row locked. `deleteMedia` asks it
+  too, and refuses its uploader (`404`) while anything uses the upload or a
+  module has claimed it. A new column that
   names an upload not attached to an item is added there. Sharing isn't
   refused instead: that would not keep the uploads sites already share, and
   each place that takes an upload would have to know all the others. Two

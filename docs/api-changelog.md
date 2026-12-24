@@ -58,6 +58,9 @@ before, and by reading the commits between them.
 - Fixed: a profile's `avatar` or `cover` became `null` when a message or an
   item that had the same upload attached was deleted, or was edited to no
   longer have it. It stays until the profile lets it go.
+- Fixed: `deleteMedia` deleted an upload that was in use as an avatar, a
+  cover, one of the site's images or a message's file. It is `404` until
+  nothing uses it, as one attached to an item already was.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

@@ -19,4 +19,4 @@ What helps:
 
 Try things only on an installation of your own. Don't test on someone else's site, and don't include real people's data in a report.
 
-UNA itself, the PHP product, is another project: report what you find in it to [its own repository](https://github.com/unacms/UNA).
+[UNA](https://github.com/unacms/UNA) itself, the PHP product, is another project. Report what you find in it to that project, privately, the way it asks for.

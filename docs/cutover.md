@@ -2,7 +2,7 @@
 
 How a site moves from UNA to una-rs in one go, how to go back, and how a una-rs site is backed up and restored.
 
-**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. No real site has moved by this page yet. What is marked *not rehearsed* is what to do as far as the code says, and hasn't been run.
+**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. No real site has moved by this page yet. Only what is marked *rehearsed* was run. Everything else, marked *not rehearsed* or not marked at all, is what the code and the other documents say.
 
 ## Before anything else: rehearse it on the site's own data
 
@@ -63,7 +63,7 @@ What it prints at the end is what each step took: that, on the site's own data a
    una import --full --source mysql://user:password@host:3306/una --files /path/to/una/storage
    ```
 
-3. **Read the report** (*rehearsed*). For each kind of row, those here and those left out add up to those in UNA. If fewer do, stop: open UNA again, and nothing is lost.
+3. **Read the report** (*rehearsed*). For each kind of row, those here and those left out add up to those in UNA. If they come to fewer, stop: open UNA again, and nothing is lost. They can come to more: a mark such as a like, brought by an earlier import, is still counted after its item was deleted in UNA, when UNA keeps the mark. The rehearsal script prints those and goes on.
 
 4. **Back up** ([below](#backing-up)) (*rehearsed*), before anyone writes.
 
@@ -124,7 +124,7 @@ It makes a directory `una-<time>` (*rehearsed*):
 
 ## Restoring
 
-Into an empty database and an empty directory; it overwrites nothing (*rehearsed*):
+Into an empty database and an empty directory; it refuses any other (*rehearsed*):
 
 ```bash
 UNA_DATABASE__URL=postgres://.../una_restored scripts/restore.sh \

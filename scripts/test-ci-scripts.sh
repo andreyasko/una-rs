@@ -304,7 +304,7 @@ mkdir -p "$STUBS"
 cat > "$STUBS/psql" <<'STUB'
 #!/bin/sh
 echo "$PGPASSWORD $*" >> "$PG_CALLS"
-echo 0
+echo "${PG_TABLES:-0}"
 STUB
 cat > "$STUBS/pg_dump" <<'STUB'
 #!/bin/sh
@@ -312,7 +312,8 @@ echo "$PGPASSWORD $*" >> "$PG_CALLS"
 [ -z "$PG_FAILS" ] || { echo half; exit 1; }
 echo dump
 STUB
-printf '#!/bin/sh\ncat > /dev/null\n' > "$STUBS/pg_restore"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho pg_restore >> "$PG_CALLS"\ncat > /dev/null\n' > "$STUBS/pg_restore"
 chmod +x "$STUBS"/*
 MEDIA="$TMP/site-media" BACKUPS="$TMP/backups"
 mkdir -p "$MEDIA/m"
@@ -366,6 +367,15 @@ assert_eq "restored media" "$(cat "$TMP/restored/m/1")" "picture"
 assert_eq "restore over files" "$(run_restore --from "$made" --media "$TMP/restored" | tail -n 1)" "$TMP/restored isn't empty"
 out="$(run_restore --from "$made" || true)"
 assert_eq "restore without --media" "${out##*$'\n'}" "the backup has media: say where it goes with --media"
+restores="$(grep -c pg_restore "$TMP/pg-calls")"
+assert_eq "restore into a database in use" "$(PG_TABLES=3 run_restore --from "$made" --media "$TMP/other" | tail -n 1)" \
+    "the database isn't empty: it has 3 tables"
+assert_eq "and nothing is restored" "$(grep -c pg_restore "$TMP/pg-calls")" "$restores"
+# Media in a bucket: noted, and a restore needs no directory for it.
+in_bucket="$(run_backup --out "$TMP/bucket-backups" --media-bucket una-media)" || fail "a backup with media in a bucket"
+[ ! -e "$in_bucket/media.tar" ] || fail "a bucket's media was copied"
+out="$(run_restore --from "$in_bucket")" || fail "a restore with media in a bucket: $out"
+case "$out" in *'in the bucket "una-media" and is not in this backup'*) ;; *) fail "the restore doesn't name the bucket: $out" ;; esac
 echo changed >> "$made/database.dump"
 assert_eq "restore of a damaged backup" "$(run_restore --from "$made" --media "$TMP/other" | tail -n 1)" "$made is damaged"
 

@@ -492,10 +492,10 @@ What to look at before upgrading:
 
 ## From 0.6: what is left of a deleted account
 
-Deleting an account or a profile left its name, handle and about text on its profile's row, and rows of its own in several tables. From this release they are erased (docs/access-model.md, "What is left of someone who deletes their account"). Five migrations, none of which needs anything done:
+Deleting an account or a profile left its name, handle and about text on its profile's row, and rows of its own in several tables. From this release they are erased (docs/access-model.md, "What is left of someone who deletes their account"). Six migrations, none of which needs anything done:
 
 - `20261224000135` adds `erased_at` to `accounts` and `profiles` (no default: no rewrite), the table `retired_handles`, and triggers on both. It holds back writes to `accounts` and `profiles` for that moment.
-- `20261224000136` to `20261224000139` build an index each on `accounts`, `profiles` and `invites`, concurrently; a build that died is dropped and built again as "When a concurrent build fails" says.
+- `20261224000136` to `20261224000140` build an index each on `accounts`, `profiles`, `invites` and `invite_requests`, concurrently; a build that died is dropped and built again as "When a concurrent build fails" says.
 
 **Accounts and profiles deleted before are erased too, and it can't be undone.** `identity.erase_earlier` starts within the hour after the upgrade, a hundred at a time, and publishes `identity.profile_deleted` for each profile again, so every module's clean-up runs for them: their names, handles, about texts, agent chats, notifications, preferences and roles go, and for accounts so do the follows, friendships, memberships, reactions and votes that a deletion before 0.7 left. What they wrote stays. A site that has to look something up in them does it before upgrading.
 

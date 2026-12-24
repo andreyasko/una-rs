@@ -525,7 +525,9 @@ async fn send_all_queues_a_batch_in_one_go(pool: PgPool) {
 }
 
 /// Repeated `Enqueue::debounce` calls under one key stay one row, push the
-/// quiet window forward and keep the latest payload until quiet.
+/// quiet window forward and keep the latest payload until quiet. The window
+/// is an hour, so however slowly this runs it is never over before the test
+/// ends it, by moving the job back that hour.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn debounce_coalesces_until_quiet_and_keeps_latest_payload(pool: PgPool) {
     common::create_log(&pool).await;
@@ -533,8 +535,9 @@ async fn debounce_coalesces_until_quiet_and_keeps_latest_payload(pool: PgPool) {
     let ids = kernel.state().ids();
     let mut conn = pool.acquire().await.unwrap();
 
+    let window = Duration::from_secs(3600);
     let first_id = record("v1")
-        .debounce("reindex:42", Duration::from_millis(350))
+        .debounce("reindex:42", window)
         .send(&mut conn, ids)
         .await
         .unwrap()
@@ -547,9 +550,8 @@ async fn debounce_coalesces_until_quiet_and_keeps_latest_payload(pool: PgPool) {
             .unwrap();
     assert_eq!(kernel.run_pending().await.unwrap(), 0);
 
-    tokio::time::sleep(Duration::from_millis(120)).await;
     let second_id = record("v2")
-        .debounce("reindex:42", Duration::from_millis(350))
+        .debounce("reindex:42", window)
         .send(&mut conn, ids)
         .await
         .unwrap()
@@ -568,7 +570,12 @@ async fn debounce_coalesces_until_quiet_and_keeps_latest_payload(pool: PgPool) {
     );
     assert_eq!(kernel.run_pending().await.unwrap(), 0);
 
-    tokio::time::sleep(Duration::from_millis(420)).await;
+    sqlx::query("UPDATE jobs SET run_at = run_at - make_interval(secs => $1) WHERE id = $2")
+        .bind(window.as_secs_f64())
+        .bind(first_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(kernel.run_pending().await.unwrap(), 1);
     assert_eq!(common::entries(&pool).await, ["v2"]);
     assert_eq!(job_count(&pool).await, 0);

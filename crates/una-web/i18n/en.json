@@ -592,7 +592,7 @@
     "web.studio.prices.new": "New price",
     "web.studio.prices.add": "Add price",
     "web.studio.prices.added": "Price added",
-    "web.studio.prices.none": "No prices yet. Add one, and members can buy the role.",
+    "web.studio.prices.none": "No prices yet. Members can buy a role once it has one and the site has a payment provider.",
     "web.studio.prices.unsold": "Nothing is on sale: this site has no payment provider set up yet, or the roles are turned off.",
     "web.studio.prices.price": "Price",
     "web.studio.prices.state": "Status",

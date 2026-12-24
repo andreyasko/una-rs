@@ -288,9 +288,12 @@ export async function paymentChecks(t) {
     check(s, "the roles on sale have a section's header and its 1280 px page", section.width === 1280 && JSON.stringify(rolesDrawn) === JSON.stringify(section), { section, roles: rolesDrawn });
     await viewport(1280, 800);
 
-    await clickOn(`${offer(quarter.id)} [data-ui="payment-buy"]`);
+    const checkoutsBefore = posts('/payments/checkout');
+    await js(`(() => { const b = ${q(`${offer(quarter.id)} [data-ui="payment-buy"]`)}; b.click(); b.click(); })()`);
     const total = await atCheckout('left');
     await state('left');
+    const checkoutsOpened = posts('/payments/checkout') - checkoutsBefore;
+    check(s, 'two presses of a price at once open one checkout', checkoutsOpened === 1, { checkoutsOpened });
     const leftWords = [await text('#pay-order-heading'), await orderText(), await js('location.search'), await text('[data-ui="payment-again"]')];
     check(s, 'buying goes to the provider with the price; giving up comes back to the order, which says nothing was charged and offers the roles again', total === '2500 eur' && leftWords[0] === words['web.payments.order.left'] && leftWords[1] === words['web.payments.order.left.text'] && leftWords[2] === '?cancelled=1' && !!leftWords[3], { total, leftWords });
     await shot('order-left-1280-light');
@@ -635,6 +638,26 @@ export async function paymentChecks(t) {
     check(s, 'a double click on Refund, and more until its dialog is gone, give the part back once', once.presses > 1 && once.requests === 1 && once.toasts === 1 && once.refunded === 700 && once.atProvider === 2, once);
     await until(`!document.querySelector('[role=dialog], .ui-backdrop')`, 5000);
 
+    // Another part is made, and none of una-rs's answers reach her: pressed again, it is the same refund.
+    const cut = alone('Fetch.requestPaused', (p) => void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionReset' }));
+    await clickOn('[data-ui="refund"]');
+    await has('[data-ui="refund-form"]');
+    await pick('[data-ui="refund-form"] [data-ui="refund-how"]', 'part');
+    await has('[data-ui="refund-form"] input[name=amount]');
+    await into('[data-ui="refund-form"] input[name=amount]', '1');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/refund', requestStage: 'Response' }] });
+    await key('Enter');
+    const unheard = await has('[data-ui="refund-form-error"]', 10000);
+    await send('Fetch.disable');
+    cut();
+    const saysSo = await text('[data-ui="refund-form-error"]');
+    await clickOn('[data-ui="refund-form-submit"]');
+    await until(`!${q('[data-ui="refund-form"]')} && ${q('[data-ui="order-refunds"] li:nth-child(3)')}`, 10000);
+    await sleep(300);
+    const heard = await api('GET', `/admin/payment-orders/${paidId}`, undefined, admin.token);
+    check(s, 'a part whose every answer was lost on the way is given back once, pressed again', unheard && heard.order.refunded_amount === 800 && heard.refunds.length === 3 && stripe.refunds.size === 3, { saysSo, refunded: heard.order.refunded_amount, atProvider: stripe.refunds.size });
+    await until(`!document.querySelector('[role=dialog], .ui-backdrop')`, 5000);
+
     // The provider makes the next one, and its answer is lost.
     stripe.lost = true;
     await clickOn('[data-ui="refund"]');
@@ -650,13 +673,13 @@ export async function paymentChecks(t) {
     stripe.lost = false;
     const finishes = posts('/refund');
     await js(`(() => { const b = ${ui('refund-finish')}; b.click(); b.click(); })()`);
-    await until(`!${ui('refund-unknown')} && ${q('[data-ui="order-refunds"] li:nth-child(3)[data-status="succeeded"]')}`, 10000);
+    await until(`!${ui('refund-unknown')} && ${q('[data-ui="order-refunds"] li:nth-child(4)[data-status="succeeded"]')}`, 10000);
     const finished = posts('/refund') - finishes;
     const whole = await api('GET', `/admin/payment-orders/${paidId}`, undefined, admin.token);
     check(
         s,
         'a refund whose answer is lost is shown as not known, with no other to start; asked again it is finished, once',
-        lostRefund.words?.includes('€18.00') && !lostRefund.refund && lostRefund.row?.includes(words['web.studio.payments.refund_status.opening']) && whole.order.refunded_amount === 2500 && stripe.refunds.size === 3 && finished === 1 && !(await js(`!!${ui('refund')}`)),
+        lostRefund.words?.includes('€17.00') && !lostRefund.refund && lostRefund.row?.includes(words['web.studio.payments.refund_status.opening']) && whole.order.refunded_amount === 2500 && stripe.refunds.size === 4 && finished === 1 && !(await js(`!!${ui('refund')}`)),
         { lostRefund, refunded: whole.order.refunded_amount, atProvider: stripe.refunds.size, finished },
     );
     await shot('studio-order-refunded-1280-light');

@@ -6,7 +6,7 @@
  * the order (`createCheckout`) and leaves for the provider's page, which
  * sends the buyer back to the order's own page (order.tsx).
  */
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { createSignal, flush, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem, type Me } from '../app/api';
 import { t } from '../app/i18n';
@@ -62,6 +62,8 @@ export function RolesPage(props: { me: Me }): JSX.Element {
         if (buying()) return;
         setBuying(offer.id);
         setRefused(null);
+        // One checkout, however fast its button is pressed again.
+        flush();
         try {
             const { url } = await startCheckout(offer.id);
             const to = safeCheckout(url);

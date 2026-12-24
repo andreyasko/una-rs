@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
+import { formatMessage } from '../src/app/message.ts';
 import { ASK_AGAIN_MS, byRole, chargedNothing, endsNow, orderState, safeCheckout, startsLater, statusWord } from '../src/payments/model.ts';
 import { orderPath, paymentsAt, ROLES_PATH } from '../src/payments/routes.ts';
 
@@ -144,6 +145,12 @@ test('every word the pages ask for is in the catalogs', () => {
         for (const k of asked) assert.ok(words[k], `${l}: ${k}`);
         for (const k of Object.keys(words).filter((x) => x.startsWith('web.payments.'))) assert.ok(asked.has(k) || k === 'web.payments.roles.keywords', `${l}: ${k} is asked for nowhere`);
     }
+});
+
+test('free days are worded as they are said, in Russian too', () => {
+    const said = (l, count) => formatMessage(JSON.parse(read(`../../crates/una-web/i18n/${l}.json`))['web.payments.trial'], { count }, l);
+    assert.deepEqual([1, 21].map((n) => said('en', n)), ['The first day is free.', 'The first 21 days are free.']);
+    assert.deepEqual([1, 3, 14, 21].map((n) => said('ru', n)), ['Первый день бесплатно.', 'Первые 3 дня бесплатно.', 'Первые 14 дней бесплатно.', 'Первые 21 день бесплатно.']);
 });
 
 test('every reason una-rs gives an order for staff is worded', () => {

@@ -19,7 +19,7 @@ import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
 import { useLocation } from '../app/router';
 import { people, SEARCH_MIN_LENGTH } from '../app/search';
-import { send } from '../app/send';
+import { newKey, send } from '../app/send';
 import { chargedNothing, statusWord } from '../payments/model';
 import { amount, price, withWords } from '../payments/words';
 import { AsyncCombobox } from '../ui/combobox';
@@ -258,23 +258,33 @@ function OneOrder(props: { id: string }): JSX.Element {
         setError(null);
         setLocal(null);
     };
+    /** The refund nobody heard of: sent, and no answer said whether it was made. */
+    let unheard: { minor: number; why: string | null; key: string } | null = null;
     const refund = async (minor: number, why: string | null) => {
         if (busy()) return;
         setBusy(true);
         setError(null);
         // One refund, however fast its button is pressed again.
         flush();
+        // Asked for again after no answer, it is the same one: una-rs knows it by its key.
+        const asked = unheard?.minor === minor && unheard.why === why ? unheard : { minor, why, key: newKey() };
+        unheard = asked;
         try {
-            const now = await send<AdminOrder>('POST', `${path}/refund`, { amount: minor, reason: why });
+            const now = await send<AdminOrder>('POST', `${path}/refund`, { amount: minor, reason: why }, asked.key);
+            unheard = null;
             order.set(now);
             close();
             const made = now.refunds.at(-1);
             notify({ title: t(made && made.status !== 'succeeded' ? 'web.studio.payments.refund_sent' : 'web.studio.payments.refunded', { amount: amount(minor, now.order.currency) }), kind: 'success' });
         } catch (e) {
+            if (e instanceof Problem && e.status >= 400 && e.status < 500 && e.code !== 'idempotency_in_progress') unheard = null;
             // No answer from the provider: whether it was made is on the order, not in this refusal.
             if (e instanceof Problem && (e.status === 503 || e.code === 'network')) await order.reload();
-            if (opening()) close();
-            else setError(e);
+            if (opening()) {
+                // The order has it from here on, and offers to finish it.
+                unheard = null;
+                close();
+            } else setError(e);
             focusInvalid('refund-form');
         } finally {
             setBusy(false);

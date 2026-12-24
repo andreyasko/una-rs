@@ -553,6 +553,9 @@ export async function paymentChecks(t) {
     await go('/payments/roles');
     await has(offer(monthly.id));
     await shot('roles-1280-dark');
+    await go('/settings/payments');
+    await has(row);
+    await shot('settings-1280-dark');
     await media();
     await api('PATCH', '/me', { locale: 'ru' }, member.token);
     await js(`localStorage.setItem('una.locale', 'ru')`);

@@ -20,7 +20,7 @@ import type { Crumb } from '../member/crumbs';
 import { NotFound } from '../pages/not-found';
 import { Failed } from '../settings/parts';
 import { Busy, Wait } from '../ui/wait';
-import { allSubscriptions, askOffered, confirmOrder, loadOrder, loadStanding, loadTerm, selling } from './api';
+import { askOffered, confirmOrder, loadOrder, loadStanding, loadSubscription, loadTerm, selling } from './api';
 import { ASK_AGAIN_MS, orderState, type Order, type OrderTerm, type Subscription } from './model';
 import { ROLES_PATH } from './routes';
 import { amount, day, price, withWords } from './words';
@@ -47,10 +47,9 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
 
     /** Shows `o` with what it gave, in one step: a paid order never says first that it gave nothing. */
     const show = async (o: Order) => {
-        const [term, subs] =
-            o.status === 'paid' ? await Promise.all([loadTerm(o.id), o.subscription_id ? allSubscriptions(o.subscription_id) : null]) : [null, null];
+        const [term, sub] = o.status === 'paid' ? await Promise.all([loadTerm(o.id), o.subscription_id ? loadSubscription(o.subscription_id) : null]) : [null, null];
         if (gone) return;
-        setGave({ term, sub: subs?.find((s) => s.id === o.subscription_id) ?? null });
+        setGave({ term, sub });
         setOrder(o);
     };
     /** Asks the provider, then again while it is pending; the buyer who said they gave up is asked about once. */

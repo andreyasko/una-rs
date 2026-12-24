@@ -72,16 +72,16 @@ export const confirmOrder = (id: string) => send<Order>('POST', `${order(id)}/co
 const page = (path: string, cursor: string | null, limit = 20) => `${path}?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
 export const loadOrders = (cursor: string | null) => get<Schemas['Page_Order']>(page('/payments/orders', cursor));
 export const loadSubscriptions = (cursor: string | null) => get<Schemas['Page_Subscription']>(page('/payments/subscriptions', cursor));
-/** Every subscription of the account's, however many pages of them there are; or as far as the one `wanted`. */
-export async function allSubscriptions(wanted?: string | null): Promise<Subscription[]> {
-    const all: Subscription[] = [];
+/** One of the account's subscriptions, however many pages of them come before it; null when it isn't theirs. */
+export async function loadSubscription(id: string): Promise<Subscription | null> {
     let cursor: string | null = null;
     do {
         const got: Schemas['Page_Subscription'] = await get(page('/payments/subscriptions', cursor, 100));
-        all.push(...got.items);
+        const found = got.items.find((s) => s.id === id);
+        if (found) return found;
         cursor = got.next_cursor ?? null;
-    } while (cursor && !all.some((s) => s.id === wanted));
-    return all;
+    } while (cursor);
+    return null;
 }
 export const cancelSubscription = (id: string) => send<Subscription>('POST', `/payments/subscriptions/${encodeURIComponent(id)}/cancel`);
 export const resumeSubscription = (id: string) => send<Subscription>('POST', `/payments/subscriptions/${encodeURIComponent(id)}/resume`);

@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
-import { ASK_AGAIN_MS, byRole, chargedNothing, endsNow, orderState, safeCheckout, startsLater, statusWord, unpaid } from '../src/payments/model.ts';
+import { ASK_AGAIN_MS, byRole, chargedNothing, endsNow, orderState, safeCheckout, startsLater, statusWord } from '../src/payments/model.ts';
 import { orderPath, paymentsAt, ROLES_PATH } from '../src/payments/routes.ts';
 
 let passed = 0;
@@ -118,24 +118,6 @@ test('cancelling ends at once what nothing has been paid for', () => {
     assert.ok(endsNow({ status: 'active', starts_at: at(3) }, NOW));
     assert.ok(!endsNow({ status: 'active', starts_at: null }, NOW));
     assert.ok(!endsNow({ status: 'active', starts_at: at(-3) }, NOW));
-});
-
-test('a role is one whose renewal failed when its subscription is past due, however many there are', () => {
-    const held = (more = {}) => ({ role: 'gold', title: 'Gold', starts_at: null, until: at(2), renews: true, ...more });
-    const sub = (status, end, more = {}) => ({ id: '1', status, current_period_end: at(end), starts_at: null, cancel_at_period_end: false, ...more });
-    assert.ok(unpaid(held(), [sub('past_due', 30)], NOW));
-    assert.ok(!unpaid(held(), [sub('active', 2)], NOW));
-    assert.ok(!unpaid(held(), [sub('trialing', 2)], NOW));
-    assert.ok(!unpaid(held(), [], NOW), 'nothing known of it');
-    // Two of them: the role whose end is a paid period's is that one's.
-    const two = [sub('past_due', 30), sub('active', 9)];
-    assert.ok(unpaid(held(), two, NOW));
-    assert.ok(!unpaid(held({ role: 'silver', until: at(9) }), two, NOW));
-    // Not a subscription's, or one that isn't renewed anyway.
-    assert.ok(!unpaid(held({ renews: false }), [sub('past_due', 30)], NOW));
-    assert.ok(!unpaid(held({ starts_at: at(2) }), [sub('past_due', 30)], NOW), 'one that waits has had no charge');
-    assert.ok(!unpaid(held(), [sub('past_due', 30, { cancel_at_period_end: true })], NOW));
-    assert.ok(!unpaid(held(), [sub('ended', 30)], NOW));
 });
 
 test("only an http(s) address is gone to", () => {

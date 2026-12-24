@@ -318,11 +318,9 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   checkout never opened or the payment was refused. Studio has the reason
   (`AdminOrder.failure`) and says which.
 - **Past due isn't renewing.** A role whose subscription's last charge failed
-  is "Yours until" the day it is lost, never "renews" on it. The standing has
-  no status, so the roles page reads the subscriptions of a member who holds a
-  renewed role, and takes one for past due when no paid subscription's period
-  ends on the role's day (`unpaid`, `payments/model.ts`). It and an order's
-  page read as many pages of subscriptions as there are.
+  (`past_due` in the standing) is "Yours until" the day it is lost, never
+  "renews" on it. An order's page looks for its subscription through as many
+  pages of them as there are.
 - **Pressed twice, sent once.** Refund, and every form in Studio's dialogs,
   and the button that confirms a cancellation send one request however often
   they are pressed (`studio/dialogs.tsx`, `groups/confirm.tsx`).

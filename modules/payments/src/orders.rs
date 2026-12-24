@@ -93,7 +93,7 @@ pub struct Order {
     pub trial_days: i32,
     /// The subscription it started or renewed.
     pub subscription_id: Option<Id>,
-    /// The profile it was bought for; `null` once that profile is gone.
+    /// The profile it was bought for, kept when that profile is deleted.
     pub profile_id: Option<Id>,
     pub created_at: DateTime<Utc>,
     /// When the checkout closes if unpaid.
@@ -365,11 +365,7 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
         && session.livemode == order.live
         && amount_matches
         && session.mode.as_deref().is_none_or(|m| m == mode)
-        // Stripe makes the subscription when the checkout completes: one still
-        // open, or that expired, names none.
-        && (!order.recurring
-            || session.subscription.is_some()
-            || session.status.as_deref().is_some_and(|s| s != "complete"))
+        && (!order.recurring || session.subscription.is_some() || makes_none_yet(session))
         && currency.as_deref() == Some(order.currency.as_str());
     if !matches {
         return if session.payment_status == "paid" {
@@ -398,6 +394,13 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
         },
         _ => Outcome::Open,
     }
+}
+
+/// Whether a subscription's checkout has none for a good reason: Stripe
+/// makes it when the checkout completes, so one still open, or that
+/// expired, names none. One that was paid for must name it.
+fn makes_none_yet(session: &Session) -> bool {
+    session.payment_status != "paid" && session.status.as_deref().is_some_and(|s| s != "complete")
 }
 
 /// Settles an order with what the provider says of its checkout: marks it

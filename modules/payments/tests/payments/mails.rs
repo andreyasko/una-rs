@@ -263,3 +263,84 @@ async fn a_first_charge_is_reminded_of_by_how_long_it_waits(pool: PgPool) {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("starts on"), "{told:?}");
 }
+
+/// Of a role that waited its turn the buyer had nothing to lose.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn refunding_what_never_started_doesnt_say_it_was_lost(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    gold(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let golden = price(&app, &boss, "gold", month()).await;
+    let ana = app.member("ana").await;
+    buy(&app, &fake, &ana, premium, "evt_1").await;
+    let waiting = buy(&app, &fake, &ana, golden, "evt_2").await;
+    refund(&app, &boss, waiting, json!({})).await;
+    app.sync().await;
+    let mails = payment_mails(&app, "ana").await;
+    let told = &mails.last().unwrap().body;
+    assert!(told.contains("hadn't started"), "{told}");
+    assert!(!told.contains("no longer have"), "{told}");
+
+    // The same role given otherwise is still said to be held.
+    let again = buy(&app, &fake, &ana, golden, "evt_3").await;
+    grant(&app, &boss, ana.profile_id, "gold", None).await;
+    refund(&app, &boss, again, json!({})).await;
+    app.sync().await;
+    let mails = payment_mails(&app, "ana").await;
+    let told = &mails.last().unwrap().body;
+    assert!(told.contains("hadn't started"), "{told}");
+    assert!(told.contains("You still have Gold"), "{told}");
+}
+
+/// The buyer confirmed another address while the mail waited.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_mail_that_waited_goes_to_the_address_confirmed_since(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let (ana, _, _) = subscribed(&app, &fake, &boss, "ana", json!({})).await;
+    let id = subscriptions(&app, &ana).await["items"][0]["id"].clone();
+    let uri = format!(
+        "/api/v1/payments/subscriptions/{}/cancel",
+        id.as_str().unwrap()
+    );
+    let reply = app.post(&uri, &ana.auth, json!({})).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let moved = "UPDATE accounts SET email = 'moved@example.com' WHERE id = $1";
+    sql(&app, ana.account_id, moved).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(payment_mails(&app, "ana").await.len(), 1, "the receipt");
+    let mails = payment_mails(&app, "moved").await;
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].subject.contains("is cancelled"));
+}
+
+/// The hourly reminder may come before their subscription is cancelled.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_buyer_is_reminded_of_nothing(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let trial = json!({ "trial_days": 14 });
+    let (ana, _, sub) = subscribed(&app, &fake, &boss, "ana", trial).await;
+    ends_in(&app, &fake, &sub, 6 * 24, 8).await;
+    let before = payment_mails(&app, "ana").await.len();
+    sql(
+        &app,
+        ana.account_id,
+        "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+    )
+    .await;
+    run_remind(&app).await;
+
+    assert_eq!(payment_mails(&app, "ana").await.len(), before);
+    let told: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notifications WHERE recipient_id = $1")
+            .bind(ana.profile_id.get())
+            .fetch_one(app.state().db().rw())
+            .await
+            .unwrap();
+    assert_eq!(told, 0);
+}

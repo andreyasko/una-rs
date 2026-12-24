@@ -35,7 +35,8 @@ pub(crate) enum Ended {
     Refunded,
     /// A price bought to start at once replaced it.
     Replaced,
-    /// It was due to start and its role could no longer be given.
+    /// It was due to start and its role could no longer be given, or its
+    /// profile was gone.
     Refused,
     /// A trial its buyer cancelled.
     Cancelled,
@@ -53,7 +54,8 @@ impl Ended {
 }
 
 /// Locks the profile, so that two terms for it are decided one after the
-/// other; `404 profile` for one that is gone or holds no member roles.
+/// other; `404 profile` for one that holds no member roles. A deleted one
+/// is still there, and its terms may be ended.
 pub(crate) async fn lock_profile(conn: &mut PgConnection, profile: Id) -> Result<()> {
     sqlx::query_scalar!(
         "SELECT 1 AS one FROM profiles
@@ -63,6 +65,26 @@ pub(crate) async fn lock_profile(conn: &mut PgConnection, profile: Id) -> Result
     .fetch_optional(conn)
     .await?
     .ok_or(Error::not_found("profile"))?;
+    Ok(())
+}
+
+/// [`lock_profile`] for giving something to the profile: `404 profile` also
+/// for one deleted, alone or with its account, whose roles are erased and
+/// which none may come back to.
+pub(crate) async fn lock_recipient(conn: &mut PgConnection, profile: Id) -> Result<()> {
+    lock_profile(conn, profile).await?;
+    // Read once the lock is held, which a deletion under way holds until
+    // it is over.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT p.status = 'deleted' OR a.status = 'deleted' AS "gone!"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = $1"#,
+        profile.get(),
+    )
+    .fetch_one(conn)
+    .await?;
+    if gone {
+        return Err(Error::not_found("profile"));
+    }
     Ok(())
 }
 
@@ -357,7 +379,8 @@ pub(crate) async fn stop_renewing_others(
 
 /// Starts a queued term that is due: holds its role until the term's end.
 /// One already started, ended or not yet due is left; a role that can no
-/// longer be given ends the term, for staff to refund.
+/// longer be given, or a profile deleted since, ends the term, for staff to
+/// refund.
 pub(crate) async fn start(state: &AppState, order: Id) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     let Some(profile) = sqlx::query_scalar!(
@@ -370,8 +393,13 @@ pub(crate) async fn start(state: &AppState, order: Id) -> Result<()> {
     else {
         return Ok(());
     };
-    if lock_profile(&mut tx, profile).await.is_err() {
-        return Ok(());
+    match lock_recipient(&mut tx, profile).await {
+        Err(Error::NotFound { .. }) => {
+            end(&mut tx, order, Ended::Refused).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        locked => locked?,
     }
     let Some(term) = sqlx::query_as!(
         Running,

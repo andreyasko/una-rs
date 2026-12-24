@@ -64,6 +64,13 @@ acl module, paid joins of groups); its code isn't ported.
 - **No transaction is held across a call to Stripe.** The pending order
   commits first; the session is created with the order's id as
   `Idempotency-Key`, so a retried call can't make a second one.
+- **An old reading of a subscription never replaces a newer one.** Since
+  nothing is locked while Stripe answers, a job's reading may arrive after a
+  cancellation or a renewal was recorded. The subscription's row is read
+  before Stripe is asked, and what Stripe said is recorded only if the row
+  hasn't changed since (`updated_at`); otherwise Stripe is asked again, up
+  to five times, and then the job is tried later. So a change is told of
+  once, and a charge that went through is never said to have failed.
 
 Stripe sends the buyer back to the web app's `/payments/orders/{id}`
 (`?cancelled=1` when they gave up), whose page calls `confirmOrder` and
@@ -84,6 +91,10 @@ Payments only ever add time:
   which is UNA's queued term for the same level.
 - A profile holding it for good can't buy it (`409 role_held`).
 
+A deleted profile, or one whose account is, is given nothing: an order
+paid as it went stays `undelivered`, and a term that waited its turn ends
+instead of starting (`refused`), for staff to refund.
+
 Each purchase leaves a row in `role_terms` (the order, the profile, the
 role, from and until), which is what a refund will take back: never
 what an admin granted. A delivery is audited (`payments.role_delivered`,
@@ -103,7 +114,8 @@ with it, so nothing has to be set up in Stripe's dashboard.
   `payments.subscription_grace_days` (3 by default, UNA's reserve). A
   trial's checkout charges nothing and its order is paid at 0. Stripe makes
   the subscription when the checkout completes, so an open one that names
-  none is still being paid, never a mismatch.
+  none is still being paid, never a mismatch. One that was paid for and
+  names none is (`paid_mismatch`).
 - **Renewing.** Each `invoice.paid` for a renewal is an order of its own
   (`payment_orders.invoice_ref`), delivered once. The role is held until
   the period that invoice paid for ends, plus the grace: set from the
@@ -246,13 +258,17 @@ for itself what a purchase would do:
   are shown at all), the sellable roles it holds or waits for, and for each
   price what buying it would do now (`Buying`), from when, and the free days
   this buyer would get. It uses the rules a checkout uses. After a failed
-  charge a role's `until` is the end of what is held: Stripe has moved the
-  subscription's own period on, and nobody paid for it.
+  charge the role is `past_due`, and its `until` is the end of what is held,
+  when it is lost unless a try goes through: Stripe has moved the
+  subscription's own period on, and nobody paid for it. `renews` stays true,
+  since the subscription goes on.
 - **`getOrderTerm`** answers what one of the member's orders gave: the
   role's term, from when, until when, and whether it waits or was ended.
 
 `AdminOrder` carries the buyer's name and handle, so Studio's list needs no
-request per row.
+request per row. Both are `null` from the moment the profile or its account
+is deleted; the order keeps their ids (`docs/access-model.md`, "What is left
+of someone who deletes their account").
 
 ## The pages
 
@@ -327,7 +343,7 @@ once, so whatever arrives twice from Stripe sends one:
 |---|---|
 | Receipt | An order is paid: a one-off purchase, a subscription's charge at checkout, each renewal. It has the item, the amount, the date, the order's number, and until when the role runs, from when a term that waits starts, or until when the subscription is paid. An order that was paid and gave nothing (`undelivered`, `duplicate_subscription`) says that. |
 | Trial or later start | A checkout that charged nothing: what will be charged and when. |
-| Refund | A refund went through, in Studio or in Stripe's dashboard, full or partial: the amount, and whether the role ends, stays, or runs until another date because something else gives it too. |
+| Refund | A refund went through, in Studio or in Stripe's dashboard, full or partial: the amount, and whether the role ends, stays, or runs until another date because something else gives it too. Of a role that still waited to start it says that it won't, not that it was lost. |
 | Reminder | Before a charge that may be forgotten, below. |
 | Failed charge | A subscription becomes `past_due`: what to do, and until when the role stays. Once for each charge, not for each time Stripe tries. |
 | Cancelled | A subscription won't renew: when it ends, and until when the role stays. |
@@ -344,13 +360,14 @@ once, so whatever arrives twice from Stripe sends one:
   `payment_subscriptions.reminded_for` keeps the charge last told of.
 - **They can't be switched off.** All are `system` mail, without an
   unsubscribe link, as sign-in mail is.
-- **Who gets them.** The account that bought, in its language, at its
-  verified address; never one that is suspended or deleted. A queued mail
-  holds ids only and is worded when it is sent, from the rows as they are
-  then, so one that no longer holds (a failed charge paid meanwhile, a
-  cancellation undone, a reminder of a day that has passed) isn't sent, and
-  a receipt sent after its order was refunded in full doesn't say until when
-  it runs.
+- **Who gets them.** The account that bought, in its language, at the
+  address it has confirmed when the mail is sent, which may have changed
+  while it waited; never one that is suspended or deleted. What a queued
+  mail is about is kept as ids only, and it is worded when it is sent, from
+  the rows as they are then, so one that no longer holds (a failed charge
+  paid meanwhile, a cancellation undone, a reminder of a day that has passed)
+  isn't sent, and a receipt sent after its order was refunded in full doesn't
+  say until when it runs.
 - **What isn't in them.** Nothing about how the buyer paid. A payment that
   didn't match its order (`paid_mismatch`) has no receipt: it was charged
   something else than the order says. Stripe is told nothing more of the

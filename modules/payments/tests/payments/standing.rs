@@ -249,8 +249,43 @@ async fn an_unpaid_period_isnt_shown_as_held(pool: PgPool) {
     assert_eq!(listed["status"], "past_due", "{listed}");
     assert_eq!(at(&listed["current_period_end"]).timestamp(), next);
     let all = standing(&app, &ana).await;
-    let until = at(&role(&all, "premium")["until"]);
+    let premium = role(&all, "premium");
+    let until = at(&premium["until"]);
     assert!(near(until, paid_until), "{until} for {paid_until}");
+    // The date is when it is lost, unless a try goes through.
+    assert_eq!(premium["past_due"], true, "{premium}");
+
+    let invoice = charge(&fake, &sub);
+    invoice_paid(&app, &fake, "evt_3", &invoice).await;
+    app.kernel.run_pending().await.unwrap();
+    let paid = standing(&app, &ana).await;
+    let premium = role(&paid, "premium");
+    assert_eq!(premium["past_due"], false, "{premium}");
+    assert_eq!(premium["renews"], true, "{premium}");
+}
+
+/// Held for good besides, or waiting: no failed charge ends those.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_failed_charge_says_nothing_of_a_role_it_doesnt_end(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    gold(&app).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    let gold = price(&app, &boss, "gold", month()).await;
+    let ana = app.member("ana").await;
+    let (_, session) = checkout(&app, &ana, premium).await;
+    let sub = subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    buy(&app, &fake, &ana, gold, "evt_2").await;
+    grant(&app, &boss, ana.profile_id, "premium", None).await;
+    subscription_event(&app, &fake, "evt_3", &sub, "past_due").await;
+    let all = standing(&app, &ana).await;
+    let premium = role(&all, "premium");
+    assert!(premium["until"].is_null(), "{premium}");
+    assert_eq!(premium["past_due"], false, "{premium}");
+    assert_eq!(role(&all, "gold")["past_due"], false, "{all}");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -7198,9 +7198,15 @@ export interface components {
         AdminOrder: {
             order: components["schemas"]["Order"];
             account_id: components["schemas"]["Id"] | null;
-            /** @description The name of the profile it was bought for; `null` once it is gone. */
+            /**
+             * @description The name of the profile it was bought for; `null` once that profile
+             *     or its account is deleted.
+             */
             buyer_name: string | null;
-            /** @description That profile's handle, without the `@`; `null` when it has none. */
+            /**
+             * @description That profile's handle, without the `@`; `null` when it has none, and
+             *     with the name.
+             */
             buyer_handle: string | null;
             /** @description Paid in the provider's live mode, not its test mode. */
             live: boolean;
@@ -12543,11 +12549,19 @@ export interface components {
             /**
              * Format: date-time
              * @description Until when; `null` for good. A subscription's is its paid period's
-             *     end; one whose last charge failed, the end of what is held.
+             *     end; with `past_due`, the day the role is lost.
              */
             until: string | null;
-            /** @description A subscription renews it at `until`. */
+            /**
+             * @description A subscription gives it and goes on, charged at `until`, or tried
+             *     again before then with `past_due`.
+             */
             renews: boolean;
+            /**
+             * @description The subscription's last charge failed and is tried again: the role
+             *     ends at `until` unless a try goes through.
+             */
+            past_due: boolean;
         };
         RoleTerm: {
             role: string;

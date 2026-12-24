@@ -248,6 +248,18 @@ fn day(at: DateTime<Utc>) -> String {
     at.format("%Y-%m-%d").to_string()
 }
 
+/// Whether the role an order gave a term of was still waiting for other
+/// paid time to end when the term was: the buyer never had it from this.
+async fn never_started(conn: &mut PgConnection, order: Id) -> una_core::Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM role_terms
+                          WHERE order_id = $1 AND queued AND ended_at IS NOT NULL) AS "never!""#,
+        order.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
 /// What a buyer holds of what an order or a subscription gave.
 enum Held {
     /// It gave nothing that runs for a time.
@@ -392,6 +404,14 @@ async fn refunded(
             "payments.email.line.order",
         ]);
     let held = held(conn, order.id).await?;
+    if order.refunded_at.is_some() && never_started(conn, order.id).await? {
+        let letter = letter.lines(&["payments.email.line.never_started"]);
+        // "No longer" is said of what they had.
+        return Ok(Some(match held {
+            Held::Gone => letter,
+            other => letter.held(&other),
+        }));
+    }
     Ok(Some(match (order.refunded_at, &held) {
         (_, Held::Never) => letter,
         (None, _) => letter.lines(&["payments.email.line.partial"]),

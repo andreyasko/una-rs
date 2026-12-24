@@ -21,6 +21,10 @@ before, and by reading the commits between them.
   `listRoleOffers` what buying it would do now (`Buying`: `starts_now`,
   `added`, `waits`, `replaces`, or refused as `held` or `subscribed`), from
   when, and the free days this buyer would get.
+- Added: `past_due` on the roles of `getPaymentStanding` (`RoleStanding`):
+  the subscription's last charge failed, and `until` is when the role is
+  lost unless a try goes through. `renews` stays true then, so say "renews"
+  only when `past_due` is false.
 - New: `getOrderTerm` (`GET /payments/orders/{id}/term`): the role's term one
   of the viewer's orders gave, from when, until when and whether it waits for
   another paid role to end. `null` when it gave none.
@@ -28,7 +32,9 @@ before, and by reading the commits between them.
   currency of three decimals (`422 invalid_input` on `amount`): Stripe
   would refuse every checkout at it.
 - Added: `buyer_name` and `buyer_handle` on `AdminOrder`, so that a list of
-  orders says whose each is without asking for every profile.
+  orders says whose each is without asking for every profile. Both are
+  `null` once the profile or its account is deleted; `account_id` and the
+  order's `profile_id` stay.
 - New: buyers are mailed receipts, refunds, reminders before a trial's end
   or a long period's renewal, failed charges, and the end of a subscription
   (`docs/payments.md`, "Mails"). The settings group `payments` has how many
@@ -38,6 +44,10 @@ before, and by reading the commits between them.
   `actor` is `null` and `actors` is 1, so word them without a name.
 - New: a member's export has `payments.json`, their orders, subscriptions
   and refunds.
+- Changed (module API): an email with `una_mail::SendEmail.account` goes to
+  the address that account has confirmed when it is sent, not to the `to` it
+  was queued with, and isn't sent to an account that is no longer active.
+  Leave `account` out of one about an address itself.
 - Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
   gives back money for a paid order from Studio, all that is left or an
   `amount`; refunding all of it takes back what is left of the role's term

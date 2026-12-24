@@ -3,6 +3,8 @@
 //! periods. A monthly renewal has none: it comes too often to forget, and
 //! each has its receipt.
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::{AppState, Job};
@@ -13,6 +15,9 @@ use crate::mails::{self, Mail};
 
 /// Subscriptions reminded of per transaction.
 const BATCH: i64 = 100;
+
+/// How long a run goes on; the next takes the rest.
+const BUDGET: Duration = Duration::from_mins(1);
 
 /// Reminds the buyers of subscriptions that will be charged within
 /// `renewal_reminder_days`: once for each charge, by a mail and in
@@ -31,7 +36,10 @@ impl Job for Remind {
         if days == 0 {
             return Ok(());
         }
-        while remind(&state, i32::from(days)).await? == BATCH as usize {}
+        let started = Instant::now();
+        while remind(&state, i32::from(days)).await? == BATCH as usize && started.elapsed() < BUDGET
+        {
+        }
         Ok(())
     }
 }

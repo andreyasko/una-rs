@@ -13,12 +13,17 @@ use axum::{Json, Router};
 use chrono::{DateTime, Months, Utc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio::sync::Notify;
 use una_core::Id;
 use una_kernel::Enqueue;
 use una_testkit::{Auth, Member, TestApp};
 
+#[path = "payments/gone.rs"]
+mod gone;
 #[path = "payments/mails.rs"]
 mod mails;
+#[path = "payments/stale.rs"]
+mod stale;
 #[path = "payments/standing.rs"]
 mod standing;
 
@@ -49,6 +54,15 @@ struct Fake {
     refunds_in_use: bool,
     /// Refuse to list refunds, as Stripe does a key without the right.
     refunds_unlisted: bool,
+    /// Keep the next reading of a subscription on its way.
+    held_reading: Option<Arc<Gate>>,
+}
+
+/// A reading taken from Stripe that arrives when it is let go.
+#[derive(Default)]
+struct Gate {
+    taken: Notify,
+    let_go: Notify,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -128,10 +142,18 @@ async fn read_subscription(
     State(fake): State<Shared>,
     Path(id): Path<String>,
 ) -> (StatusCode, Json<Value>) {
-    match fake.lock().unwrap().subscriptions.get(&id) {
-        Some(sub) => (StatusCode::OK, Json(sub.clone())),
-        None => missing(),
+    let (sub, held) = {
+        let mut fake = fake.lock().unwrap();
+        (
+            fake.subscriptions.get(&id).cloned(),
+            fake.held_reading.take(),
+        )
+    };
+    if let Some(gate) = held {
+        gate.taken.notify_one();
+        gate.let_go.notified().await;
     }
+    sub.map_or_else(missing, |sub| (StatusCode::OK, Json(sub)))
 }
 
 async fn update_subscription(
@@ -1305,6 +1327,43 @@ async fn a_subscription_left_at_its_checkout_can_still_be_paid_for(pool: PgPool)
     app.kernel.run_pending().await.unwrap();
     assert_eq!(order(&app, &ana, id).await["status"], "paid");
     assert!(held(&app, ana.profile_id, "premium").await.is_some());
+}
+
+/// Stripe makes the subscription before it takes the money, so a checkout
+/// paid for that names none isn't one una-rs can deliver, whatever its
+/// status says.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_checkout_paid_with_no_subscription_fails_for_staff(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price_of(&app, &boss, monthly()).await;
+    for (name, status) in [("ana", "open"), ("bob", "expired"), ("cat", "complete")] {
+        let member = app.member(name).await;
+        let (id, session) = checkout(&app, &member, premium).await;
+        pay(&fake, &session);
+        change(&fake, &session, |s| s["status"] = json!(status));
+        event(&app, name, "checkout.session.completed", &session, None).await;
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(
+            order(&app, &member, id).await["status"],
+            "failed",
+            "{status}"
+        );
+        assert_eq!(held(&app, member.profile_id, "premium").await, None);
+        let kept: (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT failure, payment_ref FROM payment_orders WHERE id = $1")
+                .bind(id.get())
+                .fetch_one(app.state().db().rw())
+                .await
+                .unwrap();
+        let payment = format!("pi_{session}");
+        assert_eq!(
+            kept,
+            (Some("paid_mismatch".into()), Some(payment)),
+            "{status}"
+        );
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

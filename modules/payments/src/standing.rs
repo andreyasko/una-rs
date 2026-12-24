@@ -44,10 +44,14 @@ pub struct RoleStanding {
     /// When it starts, for one that waits; `null` for one held now.
     pub starts_at: Option<DateTime<Utc>>,
     /// Until when; `null` for good. A subscription's is its paid period's
-    /// end; one whose last charge failed, the end of what is held.
+    /// end; with `past_due`, the day the role is lost.
     pub until: Option<DateTime<Utc>>,
-    /// A subscription renews it at `until`.
+    /// A subscription gives it and goes on, charged at `until`, or tried
+    /// again before then with `past_due`.
     pub renews: bool,
+    /// The subscription's last charge failed and is tried again: the role
+    /// ends at `until` unless a try goes through.
+    pub past_due: bool,
 }
 
 /// What buying a price would do.
@@ -344,7 +348,8 @@ async fn held_and_waiting(
                   CASE WHEN h.for_good THEN NULL
                        WHEN s.status = 'past_due' THEN h.until
                        ELSE COALESCE(s.current_period_end, h.until) END AS until,
-                  NOT h.for_good AND COALESCE(NOT s.cancel_at_period_end, false) AS "renews!"
+                  NOT h.for_good AND COALESCE(NOT s.cancel_at_period_end, false) AS "renews!",
+                  NOT h.for_good AND COALESCE(s.status = 'past_due', false) AS "past_due!"
            FROM (SELECT role, bool_or(expires_at IS NULL) AS for_good, max(expires_at) AS until
                  FROM (SELECT role, expires_at FROM profile_roles WHERE profile_id = $1
                        UNION ALL
@@ -367,7 +372,7 @@ async fn held_and_waiting(
     let waiting = sqlx::query_as!(
         RoleStanding,
         r#"SELECT w.role AS "role!", r.title AS "title!", w.starts_at, w.until,
-                  w.renews AS "renews!"
+                  w.renews AS "renews!", false AS "past_due!"
            FROM (SELECT role, min(starts_at) AS starts_at,
                         CASE WHEN bool_or(ends_at IS NULL) THEN NULL ELSE max(ends_at) END AS until,
                         false AS renews

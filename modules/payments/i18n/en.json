@@ -38,6 +38,7 @@
   "payments.email.line.undelivered": "We couldn't give you what you paid for. The site's staff see this order and can refund it.",
   "payments.email.line.partial": "This is part of what you paid: what you bought stays as it is",
   "payments.email.line.taken_back": "What this order gave you has ended",
+  "payments.email.line.never_started": "What you bought with this order hadn't started yet, and now it won't",
   "payments.email.line.gone": "You no longer have {item}",
   "payments.email.line.stays": "You still have {item}",
   "payments.email.line.stays_until": "You have {item} until {until}",

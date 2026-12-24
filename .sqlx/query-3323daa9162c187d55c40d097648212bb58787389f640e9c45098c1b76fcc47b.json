@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.role AS \"role!\", r.title AS \"title!\", w.starts_at, w.until,\n                  w.renews AS \"renews!\", false AS \"past_due!\"\n           FROM (SELECT role, min(starts_at) AS starts_at,\n                        CASE WHEN bool_or(ends_at IS NULL) THEN NULL ELSE max(ends_at) END AS until,\n                        false AS renews\n                 FROM role_terms\n                 WHERE profile_id = $1 AND queued AND ended_at IS NULL\n                 GROUP BY role\n                 UNION ALL\n                 SELECT item_group, starts_at, NULL, true\n                 FROM payment_subscriptions\n                 WHERE profile_id = $1 AND item_kind = $2 AND status <> 'ended'\n                   AND NOT cancel_at_period_end AND starts_at > now()) w\n           JOIN roles r ON r.key = w.role\n           ORDER BY w.starts_at, w.role",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "until",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "renews!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "past_due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3323daa9162c187d55c40d097648212bb58787389f640e9c45098c1b76fcc47b"
+}

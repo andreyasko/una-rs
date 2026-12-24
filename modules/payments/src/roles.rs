@@ -612,7 +612,7 @@ impl Seller for RoleSeller {
             .await?
             .ok_or(Error::not_found("price"))?;
             check_sellable(&state.ext::<Acl>(), &role)?;
-            terms::lock_profile(conn, profile).await?;
+            terms::lock_recipient(conn, profile).await?;
             let order = (sale.order, profile);
             // A subscription that starts when the paid time ends gives
             // nothing now: its first charge, a renewal, does.

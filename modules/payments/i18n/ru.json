@@ -38,6 +38,7 @@
   "payments.email.line.undelivered": "Мы не смогли выдать то, что вы оплатили. Администрация сайта видит этот заказ и может вернуть деньги.",
   "payments.email.line.partial": "Это часть оплаты: купленное остаётся у вас",
   "payments.email.line.taken_back": "То, что дал этот заказ, закончилось",
+  "payments.email.line.never_started": "То, что вы купили этим заказом, ещё не началось и уже не начнётся",
   "payments.email.line.gone": "«{item}» больше не действует",
   "payments.email.line.stays": "«{item}» остаётся у вас",
   "payments.email.line.stays_until": "«{item}» действует до {until}",

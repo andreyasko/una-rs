@@ -448,7 +448,7 @@ async fn list_subscriptions(
         r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
                   profile_id AS "profile_id: Id", item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                   period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                  current_period_end, trial_end, created_at, ended_at, starts_at
+                  current_period_end, trial_end, created_at, ended_at, starts_at, updated_at
            FROM payment_subscriptions
            WHERE account_id = $1 AND id < $2
            ORDER BY id DESC LIMIT $3"#,

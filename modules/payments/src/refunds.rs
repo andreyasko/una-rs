@@ -107,11 +107,13 @@ pub struct Refund {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AdminOrder {
     pub order: Order,
-    /// The buyer's account; `null` once it is gone.
+    /// The buyer's account, kept when they delete it.
     pub account_id: Option<Id>,
-    /// The name of the profile it was bought for; `null` once it is gone.
+    /// The name of the profile it was bought for; `null` once that profile
+    /// or its account is deleted.
     pub buyer_name: Option<String>,
-    /// That profile's handle, without the `@`; `null` when it has none.
+    /// That profile's handle, without the `@`; `null` when it has none, and
+    /// with the name.
     pub buyer_handle: Option<String>,
     /// Paid in the provider's live mode, not its test mode.
     pub live: bool,
@@ -159,13 +161,15 @@ pub(crate) async fn admin_views(
     // A row for each refund of each order, and one with no refund for an
     // order that has none.
     let found = sqlx::query!(
-        r#"SELECT o.id AS "order_id: Id", p.display_name AS "buyer_name?",
-                  p.handle::text AS "buyer_handle?",
+        r#"SELECT o.id AS "order_id: Id",
+                  CASE WHEN a.id IS NOT NULL THEN p.display_name END AS buyer_name,
+                  CASE WHEN a.id IS NOT NULL THEN p.handle::text END AS buyer_handle,
                   r.id AS "refund?: Id", r.amount AS "amount?", r.currency AS "currency?",
                   r.status AS "status?", r.reason, r.by_account AS "by_account: Id",
                   r.created_at AS "created_at?"
            FROM payment_orders o
-           LEFT JOIN profiles p ON p.id = o.profile_id
+           LEFT JOIN profiles p ON p.id = o.profile_id AND p.status <> 'deleted'
+           LEFT JOIN accounts a ON a.id = p.account_id AND a.status <> 'deleted'
            LEFT JOIN payment_refunds r ON r.order_id = o.id
            WHERE o.id = ANY($1) ORDER BY o.id, r.id"#,
         &ids,

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT o.id AS \"order_id: Id\", p.display_name AS \"buyer_name?\",\n                  p.handle::text AS \"buyer_handle?\",\n                  r.id AS \"refund?: Id\", r.amount AS \"amount?\", r.currency AS \"currency?\",\n                  r.status AS \"status?\", r.reason, r.by_account AS \"by_account: Id\",\n                  r.created_at AS \"created_at?\"\n           FROM payment_orders o\n           LEFT JOIN profiles p ON p.id = o.profile_id\n           LEFT JOIN payment_refunds r ON r.order_id = o.id\n           WHERE o.id = ANY($1) ORDER BY o.id, r.id",
+  "query": "SELECT o.id AS \"order_id: Id\",\n                  CASE WHEN a.id IS NOT NULL THEN p.display_name END AS buyer_name,\n                  CASE WHEN a.id IS NOT NULL THEN p.handle::text END AS buyer_handle,\n                  r.id AS \"refund?: Id\", r.amount AS \"amount?\", r.currency AS \"currency?\",\n                  r.status AS \"status?\", r.reason, r.by_account AS \"by_account: Id\",\n                  r.created_at AS \"created_at?\"\n           FROM payment_orders o\n           LEFT JOIN profiles p ON p.id = o.profile_id AND p.status <> 'deleted'\n           LEFT JOIN accounts a ON a.id = p.account_id AND a.status <> 'deleted'\n           LEFT JOIN payment_refunds r ON r.order_id = o.id\n           WHERE o.id = ANY($1) ORDER BY o.id, r.id",
   "describe": {
     "columns": [
       {
@@ -16,18 +16,13 @@
       },
       {
         "ordinal": 1,
-        "name": "buyer_name?",
+        "name": "buyer_name",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "profiles",
-            "name": "display_name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 2,
-        "name": "buyer_handle?",
+        "name": "buyer_handle",
         "type_info": "Text",
         "origin": "Expression"
       },
@@ -116,7 +111,7 @@
     },
     "nullable": [
       false,
-      false,
+      null,
       null,
       false,
       false,
@@ -127,5 +122,5 @@
       false
     ]
   },
-  "hash": "74f5b7a1efa7f76ee99ac01fc649ee371fb3c608ef550475939eaf3bd2efbafe"
+  "hash": "f914ff480f322bb196c0a6e3b8362a229f3482002a9bc52a86dcb6190bb0fe47"
 }

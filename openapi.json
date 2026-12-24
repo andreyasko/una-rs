@@ -22514,6 +22514,21 @@
               }
             }
           },
+          "422": {
+            "description": "`invalid_input`: `avatar_media_id` and `cover_media_id` with `unknown_media` or `not_an_image`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Unavailable"
           },
@@ -47334,6 +47349,28 @@
           },
           "about": {
             "type": "string"
+          },
+          "avatar_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Its picture: an image the account uploaded and hasn't attached to\nanything else. `setProfileAvatar` changes it later."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_media_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "Its wide banner, an upload as the picture is. `setProfileCover`\nchanges it later."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "visibility": {
             "$ref": "#/components/schemas/Visibility",

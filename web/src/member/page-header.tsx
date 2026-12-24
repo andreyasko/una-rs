@@ -232,8 +232,9 @@ export function PageHeader(props: {
         >
             <Show when={props.subject?.cover()}>
                 {(src) => (
-                    <div class="page-cover" data-ui="page-cover" aria-hidden="true">
+                    <div class="page-cover" data-ui="page-cover" aria-hidden={props.subject?.onCover ? undefined : 'true'}>
                         <img src={src()} alt="" />
+                        {props.subject?.onCover?.()}
                     </div>
                 )}
             </Show>

@@ -124,6 +124,8 @@ back with what changed and focus on Edit profile; una-rs's refusals are at
 their fields (focus on the first), the rest above the buttons. The picture
 and the cover apply at once, as NEO does (an upload is made the profile's
 as soon as it is in, or taken off with Remove), so Cancel then reads Done.
+A cover that is there has Change cover on it as well, for the profile's own
+account (`profiles/cover-button.tsx`).
 A tab followed meanwhile closes the form.
 A newer copy of the page that comes meanwhile (the profile changed elsewhere, or
 its picture here) waits until the editor is closed, which stays with what is

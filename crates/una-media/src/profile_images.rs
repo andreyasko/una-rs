@@ -9,8 +9,9 @@ use futures::TryStreamExt;
 use object_store::ObjectStoreExt;
 use object_store::path::Path as StorePath;
 use serde::Deserialize;
+use sqlx::PgConnection;
 use una_content::page_to_change;
-use una_core::{Error, Id};
+use una_core::{Error, Id, Result};
 use una_identity::{Profile, ProfileImage, Viewer, load_profile, set_profile_image};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
@@ -127,6 +128,36 @@ async fn clear_cover(
     set(&state, &viewer, ip, id, ProfileImage::Cover, None).await
 }
 
+/// Keeps an upload as a profile's or a group's picture: the account's own
+/// image that nothing else holds, or one that is a picture already. The
+/// caller sets it in the same transaction. `field` is the request's, which a
+/// refusal (`unknown_media`, `not_an_image`) names.
+pub async fn claim_picture(
+    conn: &mut PgConnection,
+    account_id: Id,
+    media_id: Id,
+    field: &'static str,
+) -> Result<()> {
+    let kind = sqlx::query_scalar!(
+        r#"UPDATE media SET expires_at = NULL
+               WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
+               RETURNING kind::text AS "kind!""#,
+        media_id.get(),
+        account_id.get(),
+    )
+    .fetch_optional(conn)
+    .await?;
+    match kind.as_deref() {
+        Some("image") => Ok(()),
+        Some(_) => Err(Error::invalid(field, "not_an_image", "Upload an image.")),
+        None => Err(Error::invalid(
+            field,
+            "unknown_media",
+            "The upload doesn't exist or is already used.",
+        )),
+    }
+}
+
 async fn set(
     state: &AppState,
     viewer: &Viewer,
@@ -149,30 +180,7 @@ async fn set(
     }
     .map(|p| p.0);
     if let Some(media_id) = media_id {
-        // The account's own unattached image, or this profile's current one.
-        let kind = sqlx::query_scalar!(
-            r#"UPDATE media SET expires_at = NULL
-               WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
-               RETURNING kind::text AS "kind!""#,
-            media_id.get(),
-            uploader.get(),
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        match kind.as_deref() {
-            None => {
-                return Err(Error::invalid(
-                    "media_id",
-                    "unknown_media",
-                    "The upload doesn't exist or is already used.",
-                )
-                .into());
-            }
-            Some("image") => {}
-            Some(_) => {
-                return Err(Error::invalid("media_id", "not_an_image", "Upload an image.").into());
-            }
-        }
+        claim_picture(&mut tx, uploader, media_id, "media_id").await?;
     }
     set_profile_image(&mut tx, state, id, image, media_id).await?;
     let which = match image {

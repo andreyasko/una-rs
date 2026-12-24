@@ -147,6 +147,12 @@ pub struct NewGroup {
     pub handle: Option<String>,
     #[serde(default)]
     pub about: String,
+    /// Its picture: an image the account uploaded and hasn't attached to
+    /// anything else. `setProfileAvatar` changes it later.
+    pub avatar_media_id: Option<Id>,
+    /// Its wide banner, an upload as the picture is. `setProfileCover`
+    /// changes it later.
+    pub cover_media_id: Option<Id>,
     #[serde(default = "public")]
     #[schema(default = "public")]
     pub visibility: Visibility,
@@ -261,7 +267,11 @@ impl Validate for NewGroup {
 /// Creates a group owned by the acting profile.
 #[utoipa::path(
     post, path = "/groups", tag = "groups", operation_id = "createGroup", request_body = NewGroup,
-    responses((status = 201, body = Group), (status = 409, description = "`handle_taken` or `group_limit`.", body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 201, body = Group),
+        (status = 409, description = "`handle_taken` or `group_limit`.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`invalid_input`: `avatar_media_id` and `cover_media_id` with `unknown_media` or `not_an_image`.", body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn create_group(
     State(state): State<AppState>,
@@ -297,14 +307,25 @@ async fn create_group(
     if owned >= i64::from(limit) {
         return Err(Error::conflict("group_limit").into());
     }
+    for (field, picture) in [
+        ("avatar_media_id", input.avatar_media_id),
+        ("cover_media_id", input.cover_media_id),
+    ] {
+        if let Some(media) = picture {
+            una_media::claim_picture(&mut tx, viewer.account_id, media, field).await?;
+        }
+    }
     let id = state.new_id()?;
     sqlx::query!(
-        "INSERT INTO profiles (id, account_id, kind, handle, display_name, about) VALUES ($1, $2, 'group', $3::text, $4, $5)",
+        "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, avatar_media_id, cover_media_id)
+         VALUES ($1, $2, 'group', $3::text, $4, $5, $6, $7)",
         id.get(),
         viewer.account_id.get(),
         handle,
         name,
         about,
+        input.avatar_media_id.map(Id::get),
+        input.cover_media_id.map(Id::get),
     )
     .execute(&mut *tx)
     .await

@@ -1,6 +1,8 @@
 {
   "dashboard.groups": "Groups",
   "form.groups.about": "Description",
+  "form.groups.avatar_media_id": "Group Picture",
+  "form.groups.cover_media_id": "Cover Picture",
   "form.groups.display_name": "Group Name",
   "form.groups.join_policy": "Who can join",
   "form.groups.join_policy.approval": "Approval required to join",

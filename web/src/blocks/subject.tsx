@@ -30,6 +30,8 @@ export type Subject = {
     standing?: () => string;
     /** The path of its cover's image, when it has one. */
     cover: () => string | null | undefined;
+    /** On the cover, for those who may change it (profiles/cover-button.tsx). Not drawn where there is no cover. */
+    onCover?: () => JSX.Element;
     lead: () => JSX.Element;
     actions?: (size: Size) => JSX.Element;
     /** Under the title's line at full size: words about it, an invitation. */

@@ -1,6 +1,8 @@
 {
   "dashboard.groups": "Группы",
   "form.groups.about": "Описание",
+  "form.groups.avatar_media_id": "Аватар группы",
+  "form.groups.cover_media_id": "Обложка",
   "form.groups.display_name": "Название группы",
   "form.groups.join_policy": "Кто может присоединиться",
   "form.groups.join_policy.approval": "После одобрения запроса",

@@ -472,9 +472,10 @@ function Answered(props: { me: Me }): JSX.Element {
     };
     /**
      * Whether the profile or the group the page is about is being edited on it: drawn anew, it would take the form and
-     * what is written in it. Its own change of a picture is one the stream answers with a newer copy, too.
+     * what is written in it, or a cover being placed or uploaded (profiles/cover-button.tsx). Its own change of a picture
+     * is one the stream answers with a newer copy, too.
      */
-    const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
+    const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"], [data-ui="cover-change"][data-changing])');
     /** What came for the page shown while it was edited, drawn once that is over (`catchUp`). */
     let behind: State | null = null;
     /** The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn. */
@@ -495,6 +496,8 @@ function Answered(props: { me: Me }): JSX.Element {
         });
         return true;
     };
+    /** A cover is no longer being changed: the page as it is by now, unless it is still being edited. */
+    const freed = (then?: () => void) => void (editor() || catchUp(then));
     /** A newer copy of the page `held` shows: drawn anew when its blocks changed, unless it is being edited, else put in place. `done` as `draw`'s. */
     const anew = (held: State, page: ResolvedPage, mine: number, done?: () => void) => {
         const other = !held.page || shape(page) !== shape(held.page);
@@ -690,7 +693,7 @@ function Answered(props: { me: Me }): JSX.Element {
                                 flush();
                                 then?.();
                             }, true)
-                        } catchUp={catchUp} />}
+                        } catchUp={catchUp} freed={freed} />}
             </Show>
         </Show>
     );
@@ -780,7 +783,7 @@ const hostsItems = (page: ResolvedPage) => blocksOf(page, false).some((b) => b.k
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void; catchUp: (then?: () => void) => boolean }): JSX.Element {
+function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void; catchUp: (then?: () => void) => boolean; freed: (then?: () => void) => void }): JSX.Element {
     /** Where the page is shown, which isn't yet the browser's address while the page is being left (`Answered`). */
     const location: Where = {
         get pathname() {
@@ -991,13 +994,13 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         if (group)
             return (
                 <Loading fallback={plain()}>
-                    <GroupHeader group={group} section={() => (tab() ? null : (groupSection() ?? 'timeline'))} refresh={props.refresh} at={location} page={currentPage} changed={props.reread} draw={drawHead} />
+                    <GroupHeader group={group} section={() => (tab() ? null : (groupSection() ?? 'timeline'))} refresh={props.refresh} at={location} page={currentPage} changed={props.reread} catchUp={props.freed} draw={drawHead} />
                 </Loading>
             );
         if (person)
             return (
                 <Loading fallback={plain()}>
-                    <ProfileHeader profile={profile()} me={props.me} refresh={props.refresh} connections={connections} at={location} page={currentPage} onProfile={setProfile} onEdit={() => setEditing(true)} changed={props.reread} draw={drawHead} />
+                    <ProfileHeader profile={profile()} me={props.me} refresh={props.refresh} connections={connections} at={location} page={currentPage} onProfile={setProfile} onEdit={() => setEditing(true)} changed={props.reread} catchUp={props.freed} draw={drawHead} />
                 </Loading>
             );
         return drawHead(eventSubject(id, shown, () => eventTabs(currentPage(), { page: eventAt(location.pathname)?.page ?? location.pathname, part: part()! })));

@@ -1571,6 +1571,86 @@ async fn upload(app: &TestApp, who: &Member) -> String {
     reply.body["id"].as_str().unwrap().to_owned()
 }
 
+/// A new group takes a picture and a cover with it: the account's own images,
+/// or nothing is made and the upload is left as it was.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_new_group_takes_its_pictures(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let unattached = async |id: &str| -> bool {
+        sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+            .bind(id.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let (face, banner) = (upload(&app, &ana).await, upload(&app, &ana).await);
+    let made = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Club", "avatar_media_id": face, "cover_media_id": banner }),
+        )
+        .await;
+    made.assert_status(StatusCode::CREATED);
+    assert_eq!(made.body["avatar"], format!("/api/v1/images/{face}"));
+    assert_eq!(made.body["cover"], format!("/api/v1/images/{banner}"));
+    let shown = app
+        .get(
+            &format!("/api/v1/groups/{}", made.body["id"].as_str().unwrap()),
+            &Auth::None,
+        )
+        .await;
+    assert_eq!(shown.assert_ok()["cover"], made.body["cover"]);
+    assert!(!unattached(&face).await && !unattached(&banner).await);
+    app.get(&format!("/api/v1/images/{banner}"), &Auth::None)
+        .await
+        .assert_ok();
+
+    // Someone else's upload, one that isn't there and one that isn't an image: each named at its field, and no group.
+    let bobs = upload(&app, &bob).await;
+    let mine = upload(&app, &ana).await;
+    let sound = app
+        .upload(
+            &ana.auth,
+            "song.mp3",
+            b"ID3\x03\x00\x00\x00\x00\x00\x00song",
+        )
+        .await;
+    sound.assert_status(StatusCode::CREATED);
+    let sound = sound.body["id"].as_str().unwrap().to_owned();
+    for (field, media, code) in [
+        ("cover_media_id", bobs.as_str(), "unknown_media"),
+        ("avatar_media_id", bobs.as_str(), "unknown_media"),
+        ("cover_media_id", "999", "unknown_media"),
+        ("cover_media_id", sound.as_str(), "not_an_image"),
+    ] {
+        let mut body = json!({ "display_name": "Refused", "avatar_media_id": mine });
+        body[field] = json!(media);
+        let refused = app.post("/api/v1/groups", &ana.auth, body).await;
+        refused.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            (
+                &refused.body["errors"][0]["field"],
+                &refused.body["errors"][0]["code"]
+            ),
+            (&json!(field), &json!(code))
+        );
+    }
+    app.post(
+        "/api/v1/groups",
+        &Auth::None,
+        json!({ "display_name": "Refused", "cover_media_id": mine }),
+    )
+    .await
+    .assert_status(StatusCode::UNAUTHORIZED);
+    let listed = app.get("/api/v1/groups", &Auth::None).await;
+    listed.assert_page_len(1);
+    for id in [&bobs, &mine, &sound] {
+        assert!(unattached(id).await);
+    }
+}
+
 /// A group's pictures are its admins', whichever of them made it, each from
 /// their own uploads; staff change them too, audited.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

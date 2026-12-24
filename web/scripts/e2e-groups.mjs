@@ -102,6 +102,11 @@ export async function groupChecks(t) {
     await signInAs(joiner);
     const yuri = await cookies();
 
+    // Not an admin: the cover is only a picture.
+    await go(`/groups/${open.id}`);
+    await until(`${q(`${header} > .page-cover img`)} && ${q(`${header} [data-ui="menu-trigger"]`)}`, 8000);
+    check(s, 'someone who may not edit a group has no button on its cover and no Edit group', !(await js(`!!${ui('cover-change')}`)) && !(await entries(header)).some((v) => v?.endsWith('/edit')));
+
     // Finding groups.
     let mark = sent.length;
     await go('/groups');
@@ -338,7 +343,7 @@ export async function groupChecks(t) {
     await until(ui('group-member-tabs'), 8000);
     const tabs = await js(`[...document.querySelectorAll('[data-ui="group-member-tabs"] a')].map((a) => a.dataset.status)`);
     check(s, "a moderator's Members has who asked, who was invited and who is banned, each a list of its own", tabs.join() === 'active,pending,invited,banned', tabs);
-    check(s, 'the owner has no Report on their own group', (await entries(header)).join() === 'share', await textOf('[data-ui="group-actions"]'));
+    check(s, 'the owner has Edit group in the menu, and no Report on their own group', (await entries(header)).join() === `/groups/${asking.id}/edit,share`, await textOf('[data-ui="group-actions"]'));
     await clickOn('[data-ui="group-member-tabs"] a[data-status="pending"]');
     await until(`${q(`[data-ui="group-member"][data-id="${ids.joiner}"] [data-ui="group-approve"]`)}`, 8000);
     check(s, 'a request has Approve and Decline on its row, named for whom', (await js(`${q('[data-ui="group-approve"]')}.getAttribute('aria-label')`)) === fill('web.groups.member.approve_who', { name: joiner.name }), await js(`location.search`));
@@ -387,6 +392,59 @@ export async function groupChecks(t) {
     await key('Escape');
     await until(`!${ui('group-invite-form')}`, 6000);
     check(s, 'Escape closes the dialog, and focus goes back to Invite', (await js(`document.activeElement?.dataset.ui`)) === 'group-invite', await focused());
+
+    // Its cover is changed on itself, by its admins: placed in the frame first; focus comes back to the button.
+    const give = async (selector, name, base64) =>
+        js(`(() => { const b = atob('${base64}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], ${JSON.stringify(name)}, { type: 'image/png' }));
+            const input = ${q(selector)}; input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const newCover = png(640, 360, [160, 60, 40]).toString('base64');
+    // Opened from the list, so that the stream answers it: a newer copy of the page comes of itself.
+    const itsCard = `[data-ui="group-list"] .name[href="/groups/${open.id}"]`;
+    await go('/groups?q=circle');
+    await until(q(itsCard), 8000);
+    await sleep(1500);
+    await clickOn(itsCard);
+    await until(`${ui('cover-change')} && ${q(`${header} > .page-cover img`)}?.complete`, 8000);
+    const coverPaths = () => js(`${q(`${header} > .page-cover img`)}?.getAttribute('src').split('?')[0] ?? null`);
+    const hadCover = await coverPaths();
+    const onIt = await js(`(() => { const c = ${q(`${header} > .page-cover`)}, b = ${ui('cover-change')}, r = c.getBoundingClientRect(), i = b.getBoundingClientRect(); return { words: b.textContent.trim(), inside: i.left >= r.left && i.right <= r.right && i.top >= r.top && i.bottom <= r.bottom, hidden: !!b.closest('[aria-hidden="true"]') }; })()`);
+    await js(`${ui('cover-change')}.focus()`);
+    await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(300);
+    // The group changed elsewhere meanwhile: the page isn't drawn anew under the frame, but once it is closed.
+    const renamed = `Open circle ${tag} again`;
+    await api('PATCH', `/groups/${open.id}`, { display_name: renamed }, owner.token);
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    const taken = await until(`!${ui('cover-crop-stage')}`, 3000);
+    const under = await js(`${q(`${header} h1`)}?.textContent`);
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    const caught = await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(renamed)}`, 6000);
+    await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
+    const gaveUp = { cover: await coverPaths(), focus: await js(`document.activeElement?.dataset.ui`) };
+    check(s, 'a group changed elsewhere while its cover is being placed leaves the frame open, and is drawn once it is closed', !taken && under !== renamed && caught, { taken, under, caught });
+    await api('PATCH', `/groups/${open.id}`, { display_name: open.display_name }, owner.token);
+    await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)} && ${ui('cover-change')}`, 6000);
+    await give('[data-ui="cover-change-file"]', 'cover.png', newCover);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(300);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    await until(`${q(`${header} > .page-cover img`)}?.getAttribute('src').split('?')[0] !== ${JSON.stringify(hadCover)} && !${ui('cover-crop-stage')} && ${ui('cover-change')}.getAttribute('aria-disabled') !== 'true'`, 12000);
+    const nowCover = (await api('GET', `/groups/${open.id}`, undefined, owner.token)).cover;
+    check(s, 'an admin changes the cover on the cover itself: given up it stays, applied it is the new one at once', onIt.words === words['web.profile.cover.change'] && onIt.inside && !onIt.hidden && gaveUp.cover === hadCover && gaveUp.focus === 'cover-change' && nowCover !== hadCover && (await coverPaths()) === nowCover, { onIt, gaveUp, hadCover, nowCover });
+    // Another of the site's pages and Back: the page this tab holds has the new one.
+    await clickOn('[data-ui="group-sections"] a[data-section="about"]');
+    await until(`location.pathname === '/groups/${open.id}/about' && ${ui('cover-change')}`, 8000);
+    await js(`history.back()`);
+    await until(`location.pathname === '/groups/${open.id}' && ${ui('cover-change')}`, 8000);
+    check(s, 'and Back to the group shows it still', (await coverPaths()) === nowCover, await coverPaths());
+
+    // Edit group, in the menu, is its Settings.
+    await menu(header, `/groups/${open.id}/edit`);
+    const editing = await until(`location.pathname === '/groups/${open.id}/edit' && ${ui('group-form')}`, 8000);
+    check(s, 'Edit group in the menu opens the group’s settings', editing, await js('location.pathname'));
 
     // Settings: a refused handle, then a change.
     await go(`/groups/${open.id}/edit`);
@@ -470,12 +528,24 @@ export async function groupChecks(t) {
     await js(`${q('[data-ui="form-field-visibility"] [role="combobox"]')}.click()`);
     await until(q('[role="option"][data-value="closed"]'), 4000);
     await js(`${q('[role="option"][data-value="closed"]')}.click()`);
+    // Its picture, and its cover, which is placed in its frame first.
+    await give('[data-ui="form-media-input"][data-field="avatar_media_id"]', 'face.png', png(200, 200, [30, 90, 160]).toString('base64'));
+    await until(`${q('[data-ui="form-field-avatar_media_id"] [data-ui="form-file"]')}?.dataset.state === 'ready'`, 10000);
+    const uncropped = await js(`!${ui('cover-crop-stage')}`);
+    await give('[data-ui="form-media-input"][data-field="cover_media_id"]', 'cover.png', newCover);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(300);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    await until(`${q('[data-ui="form-field-cover_media_id"] [data-ui="form-file"]')}?.dataset.state === 'ready' && !${ui('cover-crop-stage')}`, 10000);
     const button = await js(`${q('[data-ui="form-submit"]')}.textContent.trim()`);
     await clickOn('[data-ui="form-submit"]');
     await until(`/^\\/groups\\/\\d+$/.test(location.pathname) && ${q(header)}?.querySelector('h1')?.textContent === ${JSON.stringify(name)}`, 10000);
     const madeId = await js(`location.pathname.split('/')[2]`);
     const made = await api('GET', `/groups/${madeId}`, undefined, owner.token);
     check(s, "/groups/new is the layout's form, its button Create group; it makes a group with what the form says and opens it, its owner the member", button === 'Create group' && made.visibility === 'closed' && made.viewer?.role === 'owner' && (await js(`!!${q('[data-ui="group-sections"] a[data-section="settings"]')}`)), { button, visibility: made.visibility, role: made.viewer?.role });
+    await until(`${q(`${header} > .page-cover img`)}`, 8000);
+    const shownWith = await js(`({ cover: ${q(`${header} > .page-cover img`)}?.getAttribute('src').split('?')[0], face: ${q(`${header} .page-head-face img`)}?.getAttribute('src').split('?')[0]})`);
+    check(s, 'and the picture and the cover chosen in the form are the new group’s', uncropped && !!made.avatar && !!made.cover && shownWith.cover === made.cover && shownWith.face === made.avatar, { uncropped, shownWith, avatar: made.avatar, cover: made.cover });
     await go(`/groups/${madeId}/edit`);
     await until(ui('group-delete'), 8000);
     await clickOn('[data-ui="group-delete"]');

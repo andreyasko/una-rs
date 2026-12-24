@@ -11,8 +11,8 @@
  *   invitation is a line of its own with Accept and Decline; a ban and an
  *   invite-only group say so instead of offering a button that would fail.
  * - Invite (for those `viewer.can_invite` says may) and Group chat (for
- *   members) beside it; Share, Leave and Report in the menu after them. The
- *   owner leaves only by giving the group away, so they have no Leave.
+ *   members) beside it; Edit group (its Settings, for those who may), Share,
+ *   Leave and Report in the menu after them. The owner leaves only by giving the group away, so they have no Leave.
  *   Report, for everyone but its owner, asks with the dialog items are
  *   reported with (social/ask.tsx).
  * - Sections are links, each an address of its own; the current one is
@@ -35,6 +35,7 @@ import { can } from '../app/session';
 import { addedTabs, Lead, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import { changing } from '../profiles/added-tabs';
+import { coverButton } from '../profiles/cover-button';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { sectionPath, type Section } from './routes';
@@ -95,6 +96,8 @@ export type HeaderProps = {
     page: () => ResolvedPage;
     /** The page read again after its tabs changed. */
     changed: () => Promise<void>;
+    /** A newer copy of the page held back while its cover was being changed, drawn. */
+    catchUp: (then?: () => void) => void;
     /** Draws the page's header with this group in it. */
     draw: (subject: Subject) => JSX.Element;
 };
@@ -196,6 +199,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const entries = (compact: boolean): MenuEntry[] => [
         ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
+        ...(g().viewer?.can_edit ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
         ...(may().leave === 'leave' ? [{ kind: 'action', value: 'leave', label: t('web.groups.leave'), destructive: true } as const] : []),
         ...(!can('social.report') || (g().viewer?.status === 'active' && g().viewer?.role === 'owner') ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
@@ -208,11 +212,20 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
         else setAsking(value as Asking);
     };
 
+    const cover = coverButton({
+        of: () => g().id,
+        may: () => g().viewer?.can_edit === true,
+        onAnswer: (p) => void keepGroup({ ...g(), avatar: p.avatar, cover: p.cover }),
+        changed: props.changed,
+        catchUp: props.catchUp,
+    });
+
     const subject: Subject = {
         kind: 'group',
         id: g().id,
         standing: () => s().kind,
         cover: () => g().cover && `${g().cover}?size=large`,
+        onCover: cover.onCover,
         lead: () => (
             <Lead kind="group" name={g().display_name} picture={g().avatar}>
                 <span data-ui="group-visibility" data-visibility={g().visibility}>
@@ -302,6 +315,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     return (
         <>
             {props.draw(subject)}
+            {cover.Dialog()}
             <Show when={reporting()}>
                 <Loading>
                     <Report kind="report" what="item" id={g().id} subject={{ type: 'group', id: g().id }} opener={opener} onClosed={() => setReporting(false)} />

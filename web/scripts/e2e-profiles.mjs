@@ -429,6 +429,20 @@ export async function profileChecks(t) {
     await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
     await go(`/people/${readerId}`);
     await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+    // Changed on itself too, by whose it is.
+    const older = await coverNow();
+    await js(`(() => { const b = atob('${tall}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([a], 'cover.png', { type: 'image/png' }));
+        const input = ${q('[data-ui="cover-change-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(400);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    const swapped = await until(`!${ui('cover-crop-stage')} && ${ui('cover-change')}?.getAttribute('aria-disabled') !== 'true' && !${q('[data-ui="profile-header"] > .page-cover img')}?.src.includes(${JSON.stringify(older)})`, 12000);
+    const newer = await coverNow();
+    check(s, 'the owner changes the cover on the cover itself, and it is there at once', swapped && newer !== older && (await js(`${q('[data-ui="profile-header"] > .page-cover img')}.src.includes(${JSON.stringify(newer)})`)), { older, newer });
+    await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
+    check(s, 'and focus is back on its button, the page drawn as it is now', (await js(`document.activeElement?.dataset.ui`)) === 'cover-change', await focused());
+    await sleep(400);
     await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
     await sleep(400);
     const placed = () => js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, row: Math.round(h.querySelector('.page-head-row').getBoundingClientRect().top), under: Math.round(${q('.layout-main')}.getBoundingClientRect().top + scrollY), compact: h.hasAttribute('data-compact') }; })()`);

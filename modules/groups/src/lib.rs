@@ -457,6 +457,8 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
                 FieldHint::new("display_name", Widget::Text),
                 FieldHint::new("handle", Widget::Text),
                 FieldHint::new("about", Widget::Textarea),
+                FieldHint::new("avatar_media_id", Widget::Media),
+                FieldHint::new("cover_media_id", Widget::Media),
                 FieldHint::new("visibility", Widget::Select),
                 FieldHint::new("join_policy", Widget::Select),
                 FieldHint::new("post_policy", Widget::Select),

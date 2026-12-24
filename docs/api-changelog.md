@@ -36,6 +36,11 @@ before, and by reading the commits between them.
   and `cover_size`, the `width` and `height` the cover was uploaded with
   (`null` without one, and while there is no picture to show: a new upload is
   being processed, or couldn't be).
+- Added: `avatar_media_id` and `cover_media_id` on `createGroup`
+  (`NewGroup`), and media fields for them in the form `groups.new`: images
+  the account uploaded, the new group's from the start. `422 invalid_input`
+  names the field, with `unknown_media` or `not_an_image`; no group is made
+  then.
 - New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
   event's page with `ResolvedPage.section` naming the part, as a profile's
   sections do.

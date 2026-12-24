@@ -3,9 +3,10 @@
  * and a question before something that can't be undone (deleting a role).
  * Both are the dialog wrapper's `Prompt`: opened by the screen, not closed
  * by a stray press outside; Escape, the close icon and Cancel give up, and
- * focus goes back to the button that opened it.
+ * focus goes back to the button that opened it. A form is submitted once,
+ * however often its button is pressed, also as the dialog fades.
  */
-import { createEffect, createMemo, createUniqueId, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createUniqueId, flush, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Prompt } from '../ui/dialog';
 import { t } from '../app/i18n';
@@ -33,7 +34,10 @@ export function FormDialog(props: {
                 novalidate={props.noValidate}
                 onSubmit={(e) => {
                     e.preventDefault();
-                    if (!props.busy) props.onSubmit(new FormData(e.currentTarget));
+                    if (props.busy || !props.open) return;
+                    props.onSubmit(new FormData(e.currentTarget));
+                    // The screen is busy now: known to a press that comes before the page has drawn it.
+                    flush();
                 }}
             >
                 {props.children}

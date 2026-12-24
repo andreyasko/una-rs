@@ -11,7 +11,7 @@
  * while there is one, the order says its outcome isn't known and the only
  * button is the one that finishes it.
  */
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, flush, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { catalog, has, t } from '../app/i18n';
@@ -54,10 +54,15 @@ const left = (a: AdminOrder) => a.order.amount - a.order.refunded_amount;
 function StatusPill(props: { order: AdminOrder }): JSX.Element {
     const o = () => props.order.order;
     const status = () => statusWord(o());
+    /** Staff are told why an order failed, where una-rs says: a member's own page can't. */
+    const words = () => {
+        const why = `web.studio.payments.status.${props.order.failure}`;
+        return t(status() === 'failed' && has(why) ? why : `web.payments.status.${status()}`);
+    };
     return (
         <span class="chips">
             <span class={`u-pill ${status() === 'paid' ? 'ok' : status() === 'pending' || status() === 'free' ? 'accent' : ''}`} data-ui="order-status">
-                {t(`web.payments.status.${status()}`)}
+                {words()}
             </span>
             <Show when={!props.order.live}>
                 <span class="u-pill">{t('web.studio.payments.test')}</span>
@@ -257,6 +262,8 @@ function OneOrder(props: { id: string }): JSX.Element {
         if (busy()) return;
         setBusy(true);
         setError(null);
+        // One refund, however fast its button is pressed again.
+        flush();
         try {
             const now = await send<AdminOrder>('POST', `${path}/refund`, { amount: minor, reason: why });
             order.set(now);
@@ -301,7 +308,7 @@ function OneOrder(props: { id: string }): JSX.Element {
             <Show when={order.data()}>
                 {(a) => (
                     <div class="studio-order" data-ui="admin-order" data-order={a().order.id} data-status={a().order.status}>
-                        <p class="orders-back">
+                        <p>
                             <a href={BASE} data-ui="orders-back">
                                 {t('web.studio.payments.all')}
                             </a>

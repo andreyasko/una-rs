@@ -2,12 +2,13 @@
  * Payments (docs/payments.md, "The pages"): the roles on sale, one order,
  * and the member's payments in settings. Tokens and logical properties only.
  */
-.pay-head { display: grid; gap: var(--space-1); }
-.pay-head h1, .pay-state h1 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
-.pay-head p, .pay-state p, .pay-offer p, .pay-row p { margin: 0; overflow-wrap: anywhere; }
+.pay-state h1 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+.pay-about, .pay-state p, .pay-offer p, .pay-row p { margin: 0; overflow-wrap: anywhere; }
 .pay-note { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--attention-soft); color: var(--attention); }
 .pay-warn { color: var(--attention); }
 
+/* As many cards in a row as leave a price's words and its button on one line. */
+.pay-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: var(--space-4); align-items: start; }
 .pay-role-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .pay-role-head h2 { margin: 0; overflow-wrap: anywhere; }
 .pay-role > p { margin: var(--space-1) 0 0; }
@@ -21,11 +22,10 @@
 /* The state's words keep room for two lines, so an answer that comes while it is read moves little. */
 .pay-state { display: grid; gap: var(--space-1); align-content: start; min-block-size: 6.5rem; margin-block-end: var(--space-3); }
 .pay-order .actions { margin-block-start: 0; }
-.pay-facts dd { display: block; min-inline-size: 0; overflow-wrap: anywhere; }
-@media (max-width: 420px) {
-    .pay-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
-    .pay-facts dd { margin-block-end: var(--space-2); }
-}
+/* Each fact under its name: beside it, the side column has no room for an order's number. */
+.pay-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.pay-facts dd { display: block; min-inline-size: 0; margin-block-end: var(--space-2); overflow-wrap: anywhere; }
+.pay-facts dd:last-child { margin-block-end: 0; }
 
 .pay-row { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
 .pay-row:first-child { border-block-start: 0; }

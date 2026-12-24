@@ -87,5 +87,17 @@ export function safeCheckout(url: string): string | null {
 /** Whether a subscription's first charge is still ahead, when the role it waits for ends. */
 export const startsLater = (s: Pick<Subscription, 'starts_at'>, now = Date.now()): boolean => !!s.starts_at && Date.parse(s.starts_at) > now;
 
+/**
+ * Whether the role held is one whose last charge failed: una-rs says that it renews, and `until` is then the day it
+ * is lost, not the next charge. Of several subscriptions, `subs` being the profile's, one that is paid ends its period
+ * on the day its role says.
+ */
+export function unpaid(held: RoleStanding, subs: readonly Subscription[], now = Date.now()): boolean {
+    if (!held.renews || held.starts_at || !held.until) return false;
+    const until = Date.parse(held.until);
+    const live = subs.filter((s) => s.status !== 'ended' && !s.cancel_at_period_end && !startsLater(s, now));
+    return live.some((s) => s.status === 'past_due') && !live.some((s) => s.status !== 'past_due' && Date.parse(s.current_period_end) === until);
+}
+
 /** Whether cancelling ends a subscription at once: nothing has been paid for yet (its trial, or it starts later). */
 export const endsNow = (s: Subscription, now = Date.now()): boolean => s.status === 'trialing' || startsLater(s, now);

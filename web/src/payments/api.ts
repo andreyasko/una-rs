@@ -3,16 +3,24 @@
  * app shows its ways in by (`offered`): whether this site sells anything to
  * this member, or they have orders. Asked once for the tab and account;
  * null until it has come, and a site with no payments never shows a trace.
+ * What was answered last is kept in the browser until the account signs out
+ * (`offeredBefore`), for the settings menu to draw from at once.
  */
 import { createSignal } from 'solid-js';
 import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
+import { recall, remember } from '../app/storage';
 import type { Offer, Order, OrderTerm, Standing, Subscription } from './model';
 
 const [flags, setFlags] = createSignal<{ account: string; selling: boolean; orders: boolean } | null>(null);
 let asking: { account: string; answer: Promise<unknown> } | null = null;
 
-const keep = (account: string, s: Standing) => setFlags({ account, selling: s.selling, orders: s.has_orders });
+/** The account whose answer it is, then `:1` where payments are shown to it (app/local.ts removes it at sign-out). */
+const BEFORE = 'una.payments';
+const keep = (account: string, s: Standing) => {
+    setFlags({ account, selling: s.selling, orders: s.has_orders });
+    remember(BEFORE, `${account}:${s.selling || s.has_orders ? 1 : 0}`);
+};
 
 /** A read on a server built without payments (404): nothing is on sale and nobody has orders. Any other failure is one. */
 const orNothing =
@@ -46,6 +54,11 @@ export const offered = (account: string): boolean | null => {
     const f = of(account);
     return f && (f.selling || f.orders);
 };
+/** The same as this browser heard it last; null when it never asked for this account. */
+export const offeredBefore = (account: string): boolean | null => {
+    const [whose, shown] = (recall(BEFORE) ?? '').split(':');
+    return whose === account ? shown === '1' : null;
+};
 export const selling = (account: string): boolean => of(account)?.selling ?? false;
 
 export const loadOffers = () => get<Offer[]>('/payments/role-prices').catch(orNothing<Offer[]>([]));
@@ -56,8 +69,19 @@ export const loadOrder = (id: string) => get<Order>(order(id));
 export const loadTerm = (id: string) => get<OrderTerm>(`${order(id)}/term`).then((x) => x.term);
 export const confirmOrder = (id: string) => send<Order>('POST', `${order(id)}/confirm`);
 
-const page = (path: string, cursor: string | null) => `${path}?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+const page = (path: string, cursor: string | null, limit = 20) => `${path}?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
 export const loadOrders = (cursor: string | null) => get<Schemas['Page_Order']>(page('/payments/orders', cursor));
 export const loadSubscriptions = (cursor: string | null) => get<Schemas['Page_Subscription']>(page('/payments/subscriptions', cursor));
+/** Every subscription of the account's, however many pages of them there are; or as far as the one `wanted`. */
+export async function allSubscriptions(wanted?: string | null): Promise<Subscription[]> {
+    const all: Subscription[] = [];
+    let cursor: string | null = null;
+    do {
+        const got: Schemas['Page_Subscription'] = await get(page('/payments/subscriptions', cursor, 100));
+        all.push(...got.items);
+        cursor = got.next_cursor ?? null;
+    } while (cursor && !all.some((s) => s.id === wanted));
+    return all;
+}
 export const cancelSubscription = (id: string) => send<Subscription>('POST', `/payments/subscriptions/${encodeURIComponent(id)}/cancel`);
 export const resumeSubscription = (id: string) => send<Subscription>('POST', `/payments/subscriptions/${encodeURIComponent(id)}/resume`);

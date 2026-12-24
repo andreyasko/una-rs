@@ -275,6 +275,11 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   there is no such page. A member who bought once
   keeps the section after the site stops selling. A guest is asked to sign
   in, and comes back.
+- **Laid out as every section.** Both member pages have the shared header
+  (`PageHeader`) on the 1280 px page: the roles with their title and a way to
+  the member's payments, an order with that way back where a section has its
+  title and its details in a side column. Studio's are in its own head and
+  workspace, as every area.
 - **Money** is written and read by `web/src/app/money.ts` alone, from the
   minor unit and the code. How many decimals a currency has is a table there
   and not `Intl`'s, which gives how amounts are usually written (none for
@@ -291,6 +296,20 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   the provider says that nothing was charged only once the provider has said
   so. An order that charged nothing (a trial, a later start) isn't shown as
   paid, and Studio offers no refund of it.
+- **A status says no more than is known.** An open order is "Payment not
+  confirmed", since it may be unpaid or still settling. One that failed is
+  "Not completed" for its buyer: the member's `Order` doesn't say whether the
+  checkout never opened or the payment was refused. Studio has the reason
+  (`AdminOrder.failure`) and says which.
+- **Past due isn't renewing.** A role whose subscription's last charge failed
+  is "Yours until" the day it is lost, never "renews" on it. The standing has
+  no status, so the roles page reads the subscriptions of a member who holds a
+  renewed role, and takes one for past due when no paid subscription's period
+  ends on the role's day (`unpaid`, `payments/model.ts`). It and an order's
+  page read as many pages of subscriptions as there are.
+- **Pressed twice, sent once.** Refund, and every form in Studio's dialogs,
+  and the button that confirms a cancellation send one request however often
+  they are pressed (`studio/dialogs.tsx`, `groups/confirm.tsx`).
 - **A refund's dialog says what becomes of the role.** A part leaves it, and
   a part that comes to all that is left takes it back, as a full refund does.
 

@@ -362,7 +362,7 @@
 .price-form > .ui-help { margin-block: 0 var(--space-2); }
 /* Keeps its line, so nothing below moves as an amount becomes readable. */
 .price-preview { margin: 0 0 var(--space-3); min-block-size: 1.5em; font-weight: 600; }
-.studio-order { display: grid; gap: var(--space-3); }
+.studio-order { display: grid; gap: var(--space-4); }
 .studio-order p { margin: 0; }
 .studio-order-main { display: grid; gap: var(--space-3); }
 .studio-order .toolbar { align-items: center; }

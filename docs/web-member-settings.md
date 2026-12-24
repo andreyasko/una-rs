@@ -170,6 +170,11 @@ The section list has two groups: **Account** (Account, Sign-in and
 security, Your profiles, Your data, Payments where there are any) and **the acting profile by name**
 (Privacy, Notifications, Blocked and muted), with the profile's picture
 and, when the account has more than one, a Switch menu beside the name.
+Whether Payments is there is asked of una-rs, and nothing moves when the
+answer comes: the browser keeps the last one until the account signs out
+(`una.payments` in local storage) and draws from it at once. The first time,
+the list waits 200 ms at most, then keeps the row's room, which stays empty
+if there is nothing to link to.
 The group's heading says whose these are, so nobody changes an
 organization's privacy thinking it is their own.
 

@@ -21,6 +21,7 @@
 // Eda's with their codes.
 
 import { readFileSync } from 'node:fs';
+import { ICONS } from '../src/frame/icons.gen.ts';
 import { standInStripe } from './e2e-stripe.mjs';
 
 export async function paymentChecks(t) {
@@ -81,6 +82,41 @@ export async function paymentChecks(t) {
             restore();
         }
     };
+    /** Runs `run` with every read of payments that matches `pattern` held back `ms`. */
+    const slowly = async (ms, pattern, run) => {
+        const restore = alone('Fetch.requestPaused', (p) => setTimeout(() => void send('Fetch.continueRequest', { requestId: p.requestId }), ms));
+        await send('Fetch.enable', { patterns: [{ urlPattern: pattern }] });
+        try {
+            return await run();
+        } finally {
+            await send('Fetch.disable');
+            restore();
+        }
+    };
+    const shifted = () => js(`window.__shifts.reduce((sum, x) => sum + x.value, 0)`);
+    /**
+     * Presses a dialog's button with a real mouse, again and again as an impatient hand does, 40 ms apart: before the
+     * answer, and once more on the dialog as it fades. Says how many presses there were, and whether one met the fade.
+     */
+    const hammer = async (selector) => {
+        const at = await js(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        let faded = false;
+        for (let clickCount = 1; clickCount <= 50; clickCount++) {
+            for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+            if (faded) return { presses: clickCount, faded };
+            // The first two are a double click, whatever the dialog does.
+            if (clickCount > 1) {
+                const dialog = await js(`(() => { const d = document.querySelector('.ui-dialog'); return !d ? 'gone' : d.hasAttribute('data-ending-style') ? 'fading' : 'open'; })()`);
+                if (dialog === 'gone') return { presses: clickCount, faded };
+                faded = dialog === 'fading';
+            }
+            if (!faded) await sleep(40);
+        }
+        return { presses: 50, faded };
+    };
+    /** How many writes went to an address that ends so: one asked again after no answer is the same, by its key. */
+    const posts = (tail) => new Set(sent.filter((r) => r.method === 'POST' && r.url.endsWith(tail)).map((r) => Object.entries(r.headers).find(([h]) => h.toLowerCase() === 'idempotency-key')?.[1])).size;
+    const toasts = () => count('.ui-toast');
     const orderText = () => text('[data-ui="payment-order"] .pay-state p');
     /** The newest mail to `email` about order `id` whose words include `about`, from the server's log: its text and the path of the link in it. */
     const mailed = async (email, id, about) => {
@@ -109,6 +145,21 @@ export async function paymentChecks(t) {
     const listed = await js(`[...document.querySelectorAll('[data-ui="settings-section"]')].map((a) => a.dataset.section)`);
     await go('/settings/payments');
     const noSection = await has('[data-ui="not-found"]');
+    /** Settings opened with what payments answer held back, in a browser that knows nothing of it or what it knew: where the rows are at first and at last, and what moved. */
+    const MENU = `[...document.querySelectorAll('[data-ui="settings-section"]')].map((a) => [a.dataset.section, Math.round(a.getBoundingClientRect().top)].join(':')).join()`;
+    const menuSlowly = (forget) =>
+        slowly(2500, '*/api/v1/payments/standing', async () => {
+            await js(`${forget} && Object.keys(localStorage).filter((k) => k.startsWith('una.payments')).forEach((k) => localStorage.removeItem(k))`);
+            await go('/settings');
+            await has('[data-ui="settings-section"]');
+            const drawnAt = await js(`Math.round(performance.now())`);
+            const first = await js(MENU);
+            await sleep(3000);
+            const last = await js(MENU);
+            return { drawnAt, first, last, shifted: await shifted() };
+        });
+    const without = await menuSlowly(true);
+    check(s, 'the settings menu of who has no payments comes without waiting for that to be known, and nothing in it moves once it is', without.first === without.last && !without.last.includes('payments') && without.drawnAt < 2000 && without.shifted < 0.001, without);
     await go('/payments/roles');
     const noRoles = await has('[data-ui="not-found"]');
     check(s, 'with nothing on sale and no orders, settings lists no payments, and their addresses say there is no such page', !listed.includes('payments') && listed.length === 7 && noSection && noRoles, { listed, noSection, noRoles });
@@ -219,6 +270,24 @@ export async function paymentChecks(t) {
     );
     await shot('roles-1280-light');
 
+    // The page is as every section's: its header's parts where Discussions' are, on a page as wide (scripts/e2e-sections.mjs).
+    const drawn = () => js(`(() => {
+        const page = document.querySelector('main .page'), box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? [r.left, r.top, r.height].map(Math.round).join() : null; };
+        const h1 = document.querySelector('main h1'), style = getComputedStyle(h1);
+        return { width: Math.round(page.getBoundingClientRect().width), row: box('.page-head-row'), icon: box('.page-head-icon'), title: [Math.round(h1.getBoundingClientRect().left), style.fontSize, style.fontWeight, style.lineHeight].join(), titles: document.querySelectorAll('main h1').length };
+    })()`);
+    await viewport(1600, 900);
+    await go('/discussions');
+    await until(`document.querySelector('.page-head h1') && !document.querySelector('[data-pending]')`, 8000);
+    await sleep(250);
+    const section = await drawn();
+    await go('/payments/roles');
+    await has(offer(quarter.id));
+    await sleep(250);
+    const rolesDrawn = await drawn();
+    check(s, "the roles on sale have a section's header and its 1280 px page", section.width === 1280 && JSON.stringify(rolesDrawn) === JSON.stringify(section), { section, roles: rolesDrawn });
+    await viewport(1280, 800);
+
     await clickOn(`${offer(quarter.id)} [data-ui="payment-buy"]`);
     const total = await atCheckout('left');
     await state('left');
@@ -235,6 +304,13 @@ export async function paymentChecks(t) {
     const held = (await standing(writer)).roles.find((r) => r.role === patron);
     const paidWords = [await text('#pay-order-heading'), await orderText(), await text('[data-ui="payment-price"]')];
     check(s, 'paid, the order says the role is hers and until when, as una-rs has it', paidWords[0] === 'Patron is yours' && paidWords[1] === `Paid. You have it until ${day(held.until)}.` && paidWords[2] === '€25.00 for 3 months', { paidWords, until: held.until });
+    await viewport(1600, 900);
+    await sleep(250);
+    const orderDrawn = await drawn();
+    const upTo = await js(`[...document.querySelectorAll('.page-head [data-ui="item-up"] .page-head-crumb a')].map((a) => a.getAttribute('href')).join()`);
+    check(s, "an order's page is as wide, its way back to the payments in the header where a section has its title", orderDrawn.width === section.width && orderDrawn.row === section.row && upTo === '/settings/payments' && orderDrawn.titles === 1, { orderDrawn, upTo });
+    await viewport(1280, 800);
+    await sleep(250);
     await shot('order-paid-1280-light');
 
     await go('/payments/roles');
@@ -295,7 +371,18 @@ export async function paymentChecks(t) {
     await until(`document.querySelectorAll('[data-ui="payment-order-row"]').length === 4`, 5000);
     const statuses = await js(`[...document.querySelectorAll('[data-ui="payment-order-row"]')].map((r) => r.dataset.status)`);
     check(s, 'her payments in settings: every order newest first with how it went, and no subscription', statuses.join() === 'paid,paid,paid,pending' && (await has('[data-ui="payment-subscriptions-none"]')), statuses);
+    const pendingSays = await text('[data-ui="payment-order-row"][data-status="pending"] .u-pill');
+    check(s, 'one whose payment may still be settling is not said to be unpaid', pendingSays === 'Payment not confirmed', pendingSays);
     await shot('settings-orders-1280-light');
+    const [unknown, knew] = [await menuSlowly(true), await menuSlowly(false)];
+    check(
+        s,
+        'the settings menu of who has payments keeps the room of their link while that is asked, and has it from the start once it was known',
+        !unknown.first.includes('payments') && unknown.last.includes('payments:') && unknown.last.split(',').filter((x) => !x.startsWith('payments')).join() === unknown.first && unknown.drawnAt < 2000 && unknown.shifted < 0.001 && knew.first.includes('payments:') && knew.first === knew.last && knew.drawnAt < 2000 && knew.shifted < 0.001,
+        { unknown, knew },
+    );
+    await go('/settings/payments');
+    await has('[data-ui="payment-order-row"]');
     const absent = [await answering(404, '/payments/roles', '[data-ui="not-found"]'), await answering(404, '/settings/payments', '[data-ui="not-found"]')];
     check(s, 'a server without the payments module: both addresses say there is no such page', absent.every(Boolean), absent);
     const failing = [await answering(500, '/payments/roles', 'main [role=alert]'), await answering(500, '/settings/payments', '[data-ui="settings-payments"] [role=alert]')];
@@ -330,8 +417,13 @@ export async function paymentChecks(t) {
     const kept = await js(`[${q(row)}.dataset.ending, document.activeElement?.dataset.ui]`);
     await key('Enter');
     await has('[data-ui="prompt"]');
-    await js(`[...${ui('prompt')}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(words['web.payments.cancel'])}).click()`);
+    const cancels = posts('/cancel');
+    await sleep(300);
+    const pressed = await hammer('[data-ui="confirm-ok"]');
     await until(`${q(row)}?.dataset.ending === 'true'`, 8000);
+    await until(`!${ui('prompt')}`, 3000);
+    const cancelled = posts('/cancel') - cancels;
+    check(s, 'a double click on the button that cancels, and more until its dialog is gone, cancel once', cancelled === 1 && pressed.presses > 1, { cancelled, pressed });
     const ends = await text(`${row} [data-ui="payment-next"]`);
     await until(`document.activeElement?.dataset.ui === 'payment-resume'`, 3000);
     const focusAfter = await js(`document.activeElement?.dataset.ui`);
@@ -342,6 +434,16 @@ export async function paymentChecks(t) {
         { next, ask, kept, ends, focusAfter },
     );
     await key('Enter');
+    await until(`${q(row)}?.dataset.ending === 'false'`, 8000);
+    // Two presses before the page has drawn the first, as a script or a stuck switch makes them.
+    await clickOn(`${row} [data-ui="payment-cancel"]`);
+    await has('[data-ui="confirm-ok"]');
+    const cancelsThen = posts('/cancel');
+    await js(`(() => { const b = ${ui('confirm-ok')}; b.click(); b.click(); })()`);
+    await until(`${q(row)}?.dataset.ending === 'true' && !${ui('prompt')}`, 8000);
+    const atOnce = posts('/cancel') - cancelsThen;
+    check(s, 'two presses at once cancel once', atOnce === 1, { atOnce });
+    await clickOn(`${row} [data-ui="payment-resume"]`);
     await until(`${q(row)}?.dataset.ending === 'false'`, 8000);
     const again = [await text(`${row} [data-ui="payment-next"]`), [...stripe.subscriptions.values()][0].cancel_at_period_end];
     check(s, 'resumed from the same place, it renews again, here and at the provider', again[0] === next && again[1] === false, again);
@@ -374,6 +476,8 @@ export async function paymentChecks(t) {
     const NOTICE = '[data-ui="notification"][data-kind="payments.charge_failed"]';
     await has(NOTICE);
     const notice = await text(`${NOTICE} [data-ui="notification-words"]`);
+    const sign = await js(`(() => { const a = ${q(`${NOTICE} .avatar`)}, i = a?.querySelector('svg'), at = (e) => Math.round(e.getBoundingClientRect().width), of = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); of.innerHTML = ${JSON.stringify(ICONS['credit-card'])}; return { words: a?.textContent.trim(), icon: i?.innerHTML === of.innerHTML, size: i && at(i), slot: a && at(a) }; })()`);
+    check(s, "the site's own notice has a payment's icon where a person's picture would be, sized by its slot", sign.words === '' && sign.icon && sign.size === 16 && sign.slot === 28, sign);
     await shot('notice-charge-failed-1280-light');
     await clickOn(`${NOTICE} a`);
     const toPayments = (await has(row)) && (await js('location.pathname')) === '/settings/payments';
@@ -388,6 +492,30 @@ export async function paymentChecks(t) {
         failedCharge && notice === "A payment for Patron didn't go through" && toPayments && rowSays === words['web.payments.sub.past_due'] && warning?.text.includes('9.99 EUR') && pastDue && pastDueWords[0] === "A payment for Patron didn't go through" && pastDueWords[1] === words['web.payments.order.past_due.text'],
         { failedCharge, notice, toPayments, rowSays, warning, pastDueWords },
     );
+    await go('/payments/roles');
+    await has('[data-ui="payment-held"]');
+    const pastDueHeld = (await standing(member)).roles.find((r) => r.role === patron);
+    const pill = await js(`(() => { const p = ${ui('payment-held')}; return [p.textContent.trim(), p.classList.contains('warn')]; })()`);
+    await shot('roles-past-due-1280-light');
+    check(s, 'past due, the role she holds is said to be hers until its day, not to renew on it', pastDueHeld.renews && pill[0] === `Yours until ${day(pastDueHeld.until)}, payment failed` && pill[1], { pill, pastDueHeld });
+    // Her subscription is on the second page of them: the first has none of hers here.
+    let pages = 0;
+    const restorePages = alone('Fetch.requestPaused', (p) => {
+        const url = new URL(p.request.url);
+        pages++;
+        if (!url.searchParams.has('cursor')) return void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ items: [], next_cursor: 'later' })).toString('base64') });
+        url.searchParams.delete('cursor');
+        void send('Fetch.continueRequest', { requestId: p.requestId, url: url.href });
+    });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/payments/subscriptions?*' }] });
+    await go(warning?.path ?? '/');
+    const farBack = [await state('past_due', 5000), await js(`${ui('payment-order')}?.dataset.state`)];
+    await go('/payments/roles');
+    await has('[data-ui="payment-held"]');
+    farBack.push(await text('[data-ui="payment-held"]'), pages);
+    await send('Fetch.disable');
+    restorePages();
+    check(s, 'a subscription past the first page of them still says how its order and its role stand', farBack[0] && farBack[2] === pill[0], farBack);
     const recovered = await becomes('active');
     check(s, 'paid after all, the subscription runs on', recovered, recovered);
 
@@ -485,25 +613,46 @@ export async function paymentChecks(t) {
     check(s, 'a part is refunded: more than is left is refused in words, then 5 euros go back and the order keeps its role', tooMuch === fill('web.studio.payments.at_most', { amount: '€25.00' }) && part.order.refunded_amount === 500 && part.refunds.length === 1 && stripe.refunds.size === 1, { tooMuch, askedAgainWho, refunded: part.order.refunded_amount });
     await until(`!document.querySelector('[role=dialog], .ui-backdrop')`, 5000);
 
+    // Another part, on a double click and more presses until the dialog is gone: its fields are cleared as it closes, and
+    // a press that still counted would ask for all that is left.
+    await clickOn('[data-ui="refund"]');
+    await has('[data-ui="refund-form"]');
+    await pick('[data-ui="refund-form"] [data-ui="refund-how"]', 'part');
+    await has('[data-ui="refund-form"] input[name=amount]');
+    await into('[data-ui="refund-form"] input[name=amount]', '2');
+    await sleep(300);
+    const refundsBefore = [posts('/refund'), await toasts()];
+    const pressedRefund = await hammer('[data-ui="refund-form-submit"]');
+    await until(`!${q('[data-ui="refund-form"]')} && ${q('[data-ui="order-refunds"] li:nth-child(2)')}`, 10000);
+    await sleep(500);
+    const doubled = await api('GET', `/admin/payment-orders/${paidId}`, undefined, admin.token);
+    const once = { ...pressedRefund, requests: posts('/refund') - refundsBefore[0], toasts: (await toasts()) - refundsBefore[1], refunded: doubled.order.refunded_amount, atProvider: stripe.refunds.size };
+    check(s, 'a double click on Refund, and more until its dialog is gone, give the part back once', once.presses > 1 && once.requests === 1 && once.toasts === 1 && once.refunded === 700 && once.atProvider === 2, once);
+    await until(`!document.querySelector('[role=dialog], .ui-backdrop')`, 5000);
+
     // The provider makes the next one, and its answer is lost.
     stripe.lost = true;
     await clickOn('[data-ui="refund"]');
     await has('[data-ui="refund-form"]');
-    await js(`${q('[data-ui="refund-form"] button[type=submit]')}.focus()`);
-    await key('Enter');
+    const refundsThen = posts('/refund');
+    await js(`(() => { const b = ${q('[data-ui="refund-form"] button[type=submit]')}; b.click(); b.click(); })()`);
     await confirmIfAsked(`${ui('refund-unknown')}`);
-    const unknown = await js(`({ words: ${ui('refund-unknown')}?.textContent, refund: !!${ui('refund')}, row: ${q('[data-ui="order-refunds"] [data-status="opening"]')}?.textContent ?? null })`);
+    const bothAtOnce = posts('/refund') - refundsThen;
+    check(s, 'two presses of Refund at once ask for it once', bothAtOnce === 1, { bothAtOnce });
+    const lostRefund = await js(`({ words: ${ui('refund-unknown')}?.textContent, refund: !!${ui('refund')}, row: ${q('[data-ui="order-refunds"] [data-status="opening"]')}?.textContent ?? null })`);
     await until(`!document.querySelector('[role=dialog], .ui-backdrop')`, 5000);
     await shot('studio-refund-unknown-1280-light');
     stripe.lost = false;
-    await clickOn('[data-ui="refund-finish"]');
-    await until(`!${ui('refund-unknown')} && ${q('[data-ui="order-refunds"] li:nth-child(2)[data-status="succeeded"]')}`, 10000);
+    const finishes = posts('/refund');
+    await js(`(() => { const b = ${ui('refund-finish')}; b.click(); b.click(); })()`);
+    await until(`!${ui('refund-unknown')} && ${q('[data-ui="order-refunds"] li:nth-child(3)[data-status="succeeded"]')}`, 10000);
+    const finished = posts('/refund') - finishes;
     const whole = await api('GET', `/admin/payment-orders/${paidId}`, undefined, admin.token);
     check(
         s,
         'a refund whose answer is lost is shown as not known, with no other to start; asked again it is finished, once',
-        unknown.words?.includes('€20.00') && !unknown.refund && unknown.row?.includes(words['web.studio.payments.refund_status.opening']) && whole.order.refunded_amount === 2500 && stripe.refunds.size === 2 && !(await js(`!!${ui('refund')}`)),
-        { unknown, refunded: whole.order.refunded_amount, atProvider: stripe.refunds.size },
+        lostRefund.words?.includes('€18.00') && !lostRefund.refund && lostRefund.row?.includes(words['web.studio.payments.refund_status.opening']) && whole.order.refunded_amount === 2500 && stripe.refunds.size === 3 && finished === 1 && !(await js(`!!${ui('refund')}`)),
+        { lostRefund, refunded: whole.order.refunded_amount, atProvider: stripe.refunds.size, finished },
     );
     await shot('studio-order-refunded-1280-light');
     await viewport(390, 844);
@@ -555,6 +704,23 @@ export async function paymentChecks(t) {
     stripe.down = false;
     check(s, 'with the provider silent, one who left is never told that nothing was charged', unsure[0] && unsure[1] === words['web.payments.order.pending.text'] && unsure[2], unsure);
 
+    // Nor is one whose checkout never opened said to have failed to pay: there was no payment.
+    await go('/payments/roles');
+    await has(offer(makerMonthly.id));
+    stripe.down = true;
+    await clickOn(`${offer(makerMonthly.id)} [data-ui="payment-buy"]`);
+    await has(`${offer(makerMonthly.id)} [data-ui="payment-problem"]`, 30000);
+    stripe.down = false;
+    const unopened = (await api('GET', '/payments/orders', undefined, editor.token)).items[0];
+    await go('/settings/payments');
+    await has(`[data-order="${unopened.id}"]`);
+    const unopenedSays = [unopened.status, await text(`[data-order="${unopened.id}"] .u-pill`)];
+    await go(`/payments/orders/${unopened.id}`);
+    await state('failed');
+    unopenedSays.push(await text('#pay-order-heading'), await orderText());
+    await shot('order-failed-1280-light');
+    check(s, 'an order whose checkout never opened says that it did not go through, and nothing of a failed payment', unopenedSays[0] === 'failed' && unopenedSays[1] === 'Not completed' && unopenedSays[2] === "This order didn't go through" && unopenedSays[3] === words['web.payments.order.failed.text'], unopenedSays);
+
     await go('/payments/roles');
     await has(offer(makerMonthly.id));
     await clickOn(`${offer(makerMonthly.id)} [data-ui="payment-buy"]`);
@@ -593,14 +759,12 @@ export async function paymentChecks(t) {
     check(s, 'a price switched off meanwhile is refused in words that outlive its row', goneSays[0] === words['problem.price_off'] && goneSays[1] === 'payment-problem', goneSays);
 
     // The lists come late, past the wait a navigation holds for: nothing drawn moves.
-    const restore = alone('Fetch.requestPaused', (p) => setTimeout(() => void send('Fetch.continueRequest', { requestId: p.requestId }), 1500));
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/payments/*' }] });
-    await go('/settings/payments');
-    await has('[data-ui="payment-order-row"]', 15000);
-    await sleep(400);
-    const late = await js('window.__shifts');
-    await send('Fetch.disable');
-    restore();
+    const late = await slowly(1500, '*/api/v1/payments/*', async () => {
+        await go('/settings/payments');
+        await has('[data-ui="payment-order-row"]', 15000);
+        await sleep(400);
+        return js('window.__shifts');
+    });
     check(s, 'on a slow connection the subscriptions and the orders come together, and push nothing down', late.reduce((sum, x) => sum + x.value, 0) < 0.005, late);
 
     // Mira's renewal fails after the provider moved its period on: the days she reads are the ones she paid for.
@@ -622,6 +786,9 @@ export async function paymentChecks(t) {
     await as(admin);
     await go(`/studio/payments/${trialId}`);
     const free = [await text('[data-ui="order-free"]'), await js(`!!${ui('refund')}`)];
+    await go(`/studio/payments/${unopened.id}`);
+    const staffSee = [await has('[data-ui="order-status"]'), await text('[data-ui="order-status"]'), await js(`${ui('order-failure')}?.dataset.code`)];
+    check(s, 'and Studio, which knows why, says that its checkout never opened', staffSee[1] === 'Checkout never opened' && staffSee[2] === 'checkout_not_opened', staffSee);
     check(s, 'an order that charged nothing says so in Studio and offers no refund', free[0] === words['web.studio.payments.nothing_charged'] && !free[1], free);
     await viewport(390, 844);
     await go('/studio/roles');

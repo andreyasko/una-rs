@@ -15,16 +15,21 @@ import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { loadMe } from '../app/session';
 import { useTitle } from '../frame/title';
+import { BARE, PageHeader } from '../member/page-header';
+import type { Crumb } from '../member/crumbs';
 import { NotFound } from '../pages/not-found';
 import { Failed } from '../settings/parts';
 import { Busy, Wait } from '../ui/wait';
-import { askOffered, confirmOrder, loadOrder, loadStanding, loadSubscriptions, loadTerm, selling } from './api';
+import { allSubscriptions, askOffered, confirmOrder, loadOrder, loadStanding, loadTerm, selling } from './api';
 import { ASK_AGAIN_MS, orderState, type Order, type OrderTerm, type Subscription } from './model';
 import { ROLES_PATH } from './routes';
 import { amount, day, price, withWords } from './words';
 
 type Gave = { term: OrderTerm['term']; sub: Subscription | null };
 const NOTHING: Gave = { term: null, sub: null };
+
+/** The way back: the member's payments, whose list has this order. */
+const UP: Crumb[] = [{ label: '', label_key: 'web.payments.mine', path: '/settings/payments', icon: 'credit-card' }];
 
 export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JSX.Element {
     const [order, setOrder] = createSignal<Order | null>(null);
@@ -43,9 +48,9 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
     /** Shows `o` with what it gave, in one step: a paid order never says first that it gave nothing. */
     const show = async (o: Order) => {
         const [term, subs] =
-            o.status === 'paid' ? await Promise.all([loadTerm(o.id), o.subscription_id ? loadSubscriptions(null) : null]) : [null, null];
+            o.status === 'paid' ? await Promise.all([loadTerm(o.id), o.subscription_id ? allSubscriptions(o.subscription_id) : null]) : [null, null];
         if (gone) return;
-        setGave({ term, sub: subs?.items.find((s) => s.id === o.subscription_id) ?? null });
+        setGave({ term, sub: subs?.find((s) => s.id === o.subscription_id) ?? null });
         setOrder(o);
     };
     /** Asks the provider, then again while it is pending; the buyer who said they gave up is asked about once. */
@@ -106,6 +111,8 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         if (s === 'later') return t('web.payments.order.later.text', { date: day(o.starts_at), price: amount(o.amount, o.currency) });
         if (s === 'ended') return t('web.payments.order.ended.text', { date: day(sub?.ended_at ?? term?.ended_at ?? term?.ends_at) });
         if (s === 'refunded') return t('web.payments.order.refunded.text', { amount: amount(o.refunded_amount, o.currency) });
+        // Cancelled since: tried once more or not, it doesn't go on.
+        if (s === 'past_due' && sub?.cancel_at_period_end) return t('web.payments.sub.past_due.ends');
         return t(`web.payments.order.${s}.text`);
     };
     const open = () => order()!.status === 'pending';
@@ -115,9 +122,10 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         <Show
             when={order()}
             fallback={
-                <Show when={failure()} fallback={<Wait class="page narrow" ui="payments-wait" />}>
+                <Show when={failure()} fallback={<Wait class="page layout-page" ui="payments-wait" />}>
                     <Show when={!missing()} fallback={<NotFound />}>
-                        <div class="page narrow">
+                        <div class="page layout-page" data-layout="single" data-width="wide">
+                            <PageHeader header={BARE} up={UP} />
                             <section class="card">
                                 <Failed error={failure()} retry={load} />
                             </section>
@@ -127,57 +135,62 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
             }
         >
             {(o) => (
-                <div class="page narrow" data-ui="payment-order" data-order={o().id} data-state={state()}>
-                    <section class="card pay-order" aria-labelledby="pay-order-heading">
-                        <div class="pay-state" role="status">
-                            <h1 id="pay-order-heading" tabindex="-1">
-                                {heading()}
-                            </h1>
-                            <p>{text()}</p>
-                        </div>
-                        <Show when={failure()}>
-                            <p class="form-error" role="alert" data-ui="payment-problem">
-                                {problemText(failure())}
-                            </p>
-                        </Show>
-                        <div class="actions start">
-                            <Show when={open()}>
-                                <button type="button" class="button" data-ui="payment-check" aria-disabled={asking() ? 'true' : undefined} onClick={() => !asking() && void ask([])}>
-                                    <Show when={asking()} fallback={t('web.payments.check')}>
-                                        <Busy>{t('web.payments.checking')}</Busy>
-                                    </Show>
-                                </button>
+                <div class="page layout-page" data-layout="sidebar_right" data-width="wide" data-ui="payment-order" data-order={o().id} data-state={state()}>
+                    <PageHeader header={BARE} up={UP} />
+                    <div class="layout-main">
+                        <section class="card pay-order" aria-labelledby="pay-order-heading">
+                            <div class="pay-state" role="status">
+                                <h1 id="pay-order-heading" tabindex="-1">
+                                    {heading()}
+                                </h1>
+                                <p>{text()}</p>
+                            </div>
+                            <Show when={failure()}>
+                                <p class="form-error" role="alert" data-ui="payment-problem">
+                                    {problemText(failure())}
+                                </p>
                             </Show>
-                            <Show when={['left', 'expired', 'failed'].includes(state()) && selling(props.me.account.id)}>
-                                <a class="button primary" href={ROLES_PATH} data-ui="payment-again">
-                                    {t('web.payments.see_roles')}
-                                </a>
-                            </Show>
-                            <Show when={!open()}>
-                                <a class="button" href="/settings/payments" data-ui="payments-mine">
-                                    {t('web.payments.mine')}
-                                </a>
-                            </Show>
-                        </div>
-                    </section>
-                    <section class="card" aria-label={t('web.payments.order.title')}>
-                        <dl class="facts pay-facts">
-                            <dt>{t('web.payments.order.what')}</dt>
-                            <dd>{o().title}</dd>
-                            <dt>{t('web.payments.order.price')}</dt>
-                            <dd data-ui="payment-price">{price({ ...o(), period: o().period ?? null })}</dd>
-                            <Show when={o().refunded_amount}>
-                                <dt>{t('web.payments.order.given_back')}</dt>
-                                <dd data-ui="payment-refunded">{amount(o().refunded_amount, o().currency)}</dd>
-                            </Show>
-                            <dt>{t('web.payments.order.made')}</dt>
-                            <dd>{day(o().created_at)}</dd>
-                            <dt>{t('web.payments.order.number')}</dt>
-                            <dd>
-                                <bdi>{o().id}</bdi>
-                            </dd>
-                        </dl>
-                    </section>
+                            <div class="actions start">
+                                <Show when={open()}>
+                                    <button type="button" class="button" data-ui="payment-check" aria-disabled={asking() ? 'true' : undefined} onClick={() => !asking() && void ask([])}>
+                                        <Show when={asking()} fallback={t('web.payments.check')}>
+                                            <Busy>{t('web.payments.checking')}</Busy>
+                                        </Show>
+                                    </button>
+                                </Show>
+                                <Show when={['left', 'expired', 'failed'].includes(state()) && selling(props.me.account.id)}>
+                                    <a class="button primary" href={ROLES_PATH} data-ui="payment-again">
+                                        {t('web.payments.see_roles')}
+                                    </a>
+                                </Show>
+                                <Show when={!open()}>
+                                    <a class="button" href="/settings/payments" data-ui="payments-mine">
+                                        {t('web.payments.mine')}
+                                    </a>
+                                </Show>
+                            </div>
+                        </section>
+                    </div>
+                    <aside class="layout-side">
+                        <section class="card" aria-label={t('web.payments.order.title')}>
+                            <dl class="facts pay-facts">
+                                <dt>{t('web.payments.order.what')}</dt>
+                                <dd>{o().title}</dd>
+                                <dt>{t('web.payments.order.price')}</dt>
+                                <dd data-ui="payment-price">{price({ ...o(), period: o().period ?? null })}</dd>
+                                <Show when={o().refunded_amount}>
+                                    <dt>{t('web.payments.order.given_back')}</dt>
+                                    <dd data-ui="payment-refunded">{amount(o().refunded_amount, o().currency)}</dd>
+                                </Show>
+                                <dt>{t('web.payments.order.made')}</dt>
+                                <dd>{day(o().created_at)}</dd>
+                                <dt>{t('web.payments.order.number')}</dt>
+                                <dd>
+                                    <bdi>{o().id}</bdi>
+                                </dd>
+                            </dl>
+                        </section>
+                    </aside>
                 </div>
             )}
         </Show>

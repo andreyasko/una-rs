@@ -948,7 +948,8 @@ Two parts, by who may do them (docs/payments.md, "The pages"):
 - **Payments** (`studio/payments.tsx`, `studio.users`): every order, by
   status and buyer, and one order with its refunds. Refund asks for all that
   is left or a part, and who you are. While the provider hasn't answered, the
-  order offers only to finish that refund.
+  order offers only to finish that refund. An order that failed says why:
+  its checkout never opened, or the payment was refused.
 
 Neither moves with a transition of its own: the area's links do, as every
 Studio route.

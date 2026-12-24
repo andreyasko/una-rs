@@ -268,7 +268,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
             <Show
                 when={!payment()}
                 fallback={
-                    <Loading fallback={<Wait class="page narrow" ui="payments-wait" />}>
+                    <Loading fallback={<Wait class="page layout-page" ui="payments-wait" />}>
                         <Payments screen={payment()!} me={props.me} />
                     </Loading>
                 }

@@ -5,9 +5,11 @@
  * Escape, the close icon and Cancel give up, and focus goes back to what
  * opened it. With `typed`, the button waits until that is typed (the
  * group's name, before it is deleted). A refusal is shown in the dialog.
+ * What was confirmed is sent once, however often the button is pressed,
+ * also as the dialog fades.
  * Loaded when first asked.
  */
-import { createSignal, createUniqueId, Show } from 'solid-js';
+import { createSignal, createUniqueId, flush, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
@@ -33,8 +35,10 @@ export function Confirm(props: {
     const id = createUniqueId();
     const ready = () => !props.typed || confirmsName(typed(), props.typed.value);
     const run = async () => {
-        if (busy() || !ready()) return;
+        if (busy() || !open() || !ready()) return;
         setBusy(true);
+        // Known to a press that comes before the page has drawn this one.
+        flush();
         setError(null);
         try {
             await props.onConfirm();

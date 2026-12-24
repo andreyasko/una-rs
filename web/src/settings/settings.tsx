@@ -12,9 +12,10 @@
  * they are their own. After them, the items of the site's `settings` menu
  * that aren't the app's (a module's page), as links. A section is listed
  * where the gate answers its address, and Payments only where the site sells
- * something or the member has orders. Each section is a chunk of its own.
+ * something or the member has orders; until that is known its row's room is
+ * kept, so nothing moves. Each section is a chunk of its own.
  */
-import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, Show, Switch, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { switchProfile, ways, type Ways } from '../app/auth';
@@ -28,7 +29,7 @@ import { problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { send } from '../app/send';
 import { activeProfile, me } from '../app/session';
-import { askOffered, offered } from '../payments/api';
+import { askOffered, offered, offeredBefore } from '../payments/api';
 import { hrefOf, labelOf } from '../frame/links';
 import { Icon } from '../frame/nav';
 import type { NavLink } from '../app/navigation';
@@ -68,15 +69,16 @@ const here = (path: string) => {
     return !g || answers(g.member_routes, path);
 };
 
-/** How long the screen waits to know whether Payments is in its list, so the row doesn't push the others when it comes. */
-const KNOW_MS = 1000;
-/** Asked with the screen's chunk (member/page.tsx): settles once the list is known, or after `KNOW_MS`. */
+/** How long the screen waits, the first time in a browser, to know whether Payments is in its list; a quick answer comes with the chunk. */
+const KNOW_MS = 200;
+/** Asked with the screen's chunk (member/page.tsx). What the browser was told before is drawn at once, and asked about behind it. */
 export const prepare = (): Promise<unknown> => {
     const account = me()?.account.id;
-    return account && here(sectionOf('payments').path) ? Promise.race([askOffered(account), pause(KNOW_MS)]) : Promise.resolve();
+    if (!account || !here(sectionOf('payments').path)) return Promise.resolve();
+    const known = offeredBefore(account) !== null;
+    const asked = askOffered(account);
+    return known ? Promise.resolve() : Promise.race([asked, pause(KNOW_MS)]);
 };
-/** Whether a section is in this member's list: Payments only where there is something to buy or to show. */
-const listed = (s: Section, account: string) => here(s.path) && (s.id !== 'payments' || offered(account) === true);
 
 export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm' }>; me: Me }): JSX.Element {
     const navigate = useNavigate();
@@ -162,7 +164,18 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
 }
 
 function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) => boolean }): JSX.Element {
-    const shown = (group: Section['group']) => SECTIONS.filter((s) => s.group === group && listed(s, props.me.account.id));
+    const payments = () => offered(props.me.account.id);
+    /**
+     * Payments' row has its place in the list as it is drawn, unless there was known to be nothing there: then the row
+     * comes the next time. A place with nothing to link to stays empty rather than pull up the rows under it. Who came
+     * to Payments itself is asking again, whatever was known.
+     */
+    const before = untrack(() => {
+        const heard = offeredBefore(props.me.account.id);
+        return payments() ?? (heard === false && props.open === 'payments' ? null : heard);
+    });
+    const shown = (group: Section['group']) => SECTIONS.filter((s) => s.group === group && here(s.path) && (s.id !== 'payments' || before !== false));
+    const linked = (s: Section) => s.id !== 'payments' || (payments() ?? before) === true;
     const profile = () => activeProfile(props.me);
     // The site's own settings pages the app doesn't have: a module's, listed after the sections.
     const [more, setMore] = createSignal<NavLink[]>([]);
@@ -171,26 +184,35 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
         () => {},
     );
     const row = (s: Section) => (
-        <li>
-            <a
-                class="settings-link"
-                href={s.path}
-                data-ui="settings-section"
-                data-section={s.id}
-                aria-current={props.open === s.id ? 'page' : undefined}
-                onPointerEnter={warm[s.id]}
-                onFocus={warm[s.id]}
-            >
-                <Icon name={s.icon} />
-                <span class="grow">{t(s.label)}</span>
-                <Show when={props.marked(s.id)}>
-                    <span class="settings-mark" data-ui="settings-mark" aria-hidden="true">
-                        !
-                    </span>
-                    <span class="visually-hidden">{t('web.settings.attention')}</span>
-                </Show>
-            </a>
-        </li>
+        <Show
+            when={linked(s)}
+            fallback={
+                <li aria-hidden="true" data-ui="settings-room">
+                    <span class="settings-link" />
+                </li>
+            }
+        >
+            <li>
+                <a
+                    class="settings-link"
+                    href={s.path}
+                    data-ui="settings-section"
+                    data-section={s.id}
+                    aria-current={props.open === s.id ? 'page' : undefined}
+                    onPointerEnter={warm[s.id]}
+                    onFocus={warm[s.id]}
+                >
+                    <Icon name={s.icon} />
+                    <span class="grow">{t(s.label)}</span>
+                    <Show when={props.marked(s.id)}>
+                        <span class="settings-mark" data-ui="settings-mark" aria-hidden="true">
+                            !
+                        </span>
+                        <span class="visually-hidden">{t('web.settings.attention')}</span>
+                    </Show>
+                </a>
+            </li>
+        </Show>
     );
     return (
         <nav

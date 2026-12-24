@@ -52,6 +52,7 @@ use super::*;
 )]
 pub(crate) async fn connect(
     State(state): State<AppState>,
+    Ext(hub): Ext<Hub>,
     viewer: Viewer,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
@@ -69,7 +70,7 @@ pub(crate) async fn connect(
     // The place is taken now, not after the upgrade: handshakes arriving
     // together are counted one by one, and none is admitted here to be
     // turned away a moment later.
-    let seat = match state.ext::<Hub>().join(profile, viewer.account_id) {
+    let seat = match hub.join(profile, viewer.account_id) {
         Ok(seat) => Ok(seat),
         Err(Full::Node) => {
             return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "overloaded")

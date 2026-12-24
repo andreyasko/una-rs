@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use serde::Serialize;
 use una_core::{Id, Result};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Problem};
+use una_kernel::http::{ApiResult, Ext, Json, Problem};
 use utoipa::ToSchema;
 
 use crate::viewer::Viewer;
@@ -73,13 +73,14 @@ impl DashboardSources {
 )]
 pub(crate) async fn dashboard(
     State(state): State<AppState>,
+    Ext(dashboard_sources): Ext<DashboardSources>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<DashboardTile>>> {
     let Some(profile) = viewer.profile_id else {
         return Ok(Json(Vec::new()));
     };
     let mut tiles = Vec::new();
-    for source in state.ext::<DashboardSources>().all() {
+    for source in dashboard_sources.all() {
         if state.modules().is_enabled(source.module()) {
             tiles.extend(source.tiles(&state, profile).await?);
         }

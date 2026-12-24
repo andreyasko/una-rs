@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,\n                  ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,\n                  ap.digest, ap.status AS \"status: AgentApprovalStatus\",\n                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at\n           FROM agent_approvals ap\n           JOIN agents a ON a.id = ap.agent_id\n           WHERE ($1::agent_approval_status IS NULL OR ap.status = $1)\n             AND ($2::bigint IS NULL OR ap.id < $2)\n           ORDER BY ap.id DESC\n           LIMIT $3",
+  "query": "SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,\n                  ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,\n                  ap.digest, ap.status AS \"status: AgentApprovalStatus\",\n                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at,\n                  r.error AS run_error\n           FROM agent_approvals ap\n           JOIN agents a ON a.id = ap.agent_id\n           JOIN agent_runs r ON r.id = ap.run_id\n           WHERE ap.id = $1",
   "describe": {
     "columns": [
       {
@@ -111,6 +111,7 @@
             "kind": {
               "Enum": [
                 "pending",
+                "running",
                 "approved",
                 "rejected",
                 "cancelled"
@@ -168,24 +169,21 @@
             "name": "decided_at"
           }
         }
+      },
+      {
+        "ordinal": 14,
+        "name": "run_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_runs",
+            "name": "error"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        {
-          "Custom": {
-            "name": "agent_approval_status",
-            "kind": {
-              "Enum": [
-                "pending",
-                "approved",
-                "rejected",
-                "cancelled"
-              ]
-            }
-          }
-        },
-        "Int8",
         "Int8"
       ]
     },
@@ -203,8 +201,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "c9d7c8d9725bc7dcad924d04e09a253eedf30454f513f5a8adef91af8a8969ee"
+  "hash": "16d199bc96c6c734acbacb6a4b98f54fbb20dd7e0edbe8d6c7598b1cdf380798"
 }

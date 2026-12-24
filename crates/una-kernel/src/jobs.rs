@@ -31,6 +31,7 @@ use una_core::{Id, IdGenerator};
 use una_db::Db;
 
 use crate::state::AppState;
+use crate::trace::Span;
 
 pub use crate::jobs_ops::{
     BulkRetry, ForgetOne, JobDetail, JobSummary, ListFilter, PausedKind, RetryOne, forget_dead_in,
@@ -130,6 +131,8 @@ pub struct Enqueue {
     max_attempts: i32,
     unique_key: Option<String>,
     debounce: Option<Duration>,
+    /// The span the job is made in, which its runs' spans hang from.
+    trace: Option<String>,
 }
 
 impl Enqueue {
@@ -153,7 +156,15 @@ impl Enqueue {
             max_attempts,
             unique_key: None,
             debounce: None,
+            trace: crate::trace::current(),
         }
+    }
+
+    /// Puts the job in the trace its event was published in, not the one
+    /// that hands the event out.
+    pub(crate) fn queued_in(mut self, trace: Option<String>) -> Self {
+        self.trace = trace;
+        self
     }
 
     /// Delays the job until `at`.
@@ -192,8 +203,8 @@ impl Enqueue {
             return self.send_debounced(conn, new_id, wait).await;
         }
         let id = sqlx::query_scalar!(
-            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
-               VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)
+            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key, trace)
+               VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6, $7)
                ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
                DO NOTHING
                RETURNING id AS "id: Id""#,
@@ -203,6 +214,7 @@ impl Enqueue {
             self.run_at,
             self.max_attempts,
             self.unique_key,
+            self.trace,
         )
         .fetch_optional(&mut *conn)
         .await?;
@@ -221,12 +233,13 @@ impl Enqueue {
         wait: Duration,
     ) -> una_core::Result<Option<Id>> {
         let row = sqlx::query!(
-            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
-               VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6)
+            r#"INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key, trace)
+               VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7)
                ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
                DO UPDATE SET
                    payload = EXCLUDED.payload,
                    max_attempts = EXCLUDED.max_attempts,
+                   trace = EXCLUDED.trace,
                    run_at = CASE
                        WHEN jobs.status = 'queued' THEN
                            CASE WHEN jobs.attempts > 0
@@ -247,6 +260,7 @@ impl Enqueue {
             wait.as_secs_f64(),
             self.max_attempts,
             self.unique_key,
+            self.trace,
         )
         .fetch_one(&mut *conn)
         .await?;
@@ -290,11 +304,12 @@ impl Enqueue {
         let run_at: Vec<Option<DateTime<Utc>>> = jobs.iter().map(|j| j.run_at).collect();
         let attempts: Vec<i32> = jobs.iter().map(|j| j.max_attempts).collect();
         let keys: Vec<Option<String>> = jobs.iter().map(|j| j.unique_key.clone()).collect();
+        let traces: Vec<Option<String>> = jobs.iter().map(|j| j.trace.clone()).collect();
         let queued = sqlx::query!(
-            "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key)
-             SELECT u.id, u.kind, u.payload, COALESCE(u.run_at, now()), u.attempts, u.key
-             FROM UNNEST($1::bigint[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::int[], $6::text[])
-                 AS u (id, kind, payload, run_at, attempts, key)
+            "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key, trace)
+             SELECT u.id, u.kind, u.payload, COALESCE(u.run_at, now()), u.attempts, u.key, u.trace
+             FROM UNNEST($1::bigint[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::int[], $6::text[], $7::text[])
+                 AS u (id, kind, payload, run_at, attempts, key, trace)
              ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'
              DO NOTHING",
             &new_ids,
@@ -303,6 +318,7 @@ impl Enqueue {
             &run_at as &[Option<DateTime<Utc>>],
             &attempts,
             &keys as &[Option<String>],
+            &traces as &[Option<String>],
         )
         .execute(&mut *conn)
         .await?
@@ -324,6 +340,7 @@ struct Claimed {
     attempts: i32,
     /// Seconds between the job becoming due and this claim.
     waited: f64,
+    trace: Option<String>,
 }
 
 /// Which jobs a claim takes.
@@ -532,7 +549,8 @@ impl Worker {
                    FOR UPDATE SKIP LOCKED
                )
                RETURNING id AS "id: Id", kind, payload, attempts,
-                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS "waited!""#,
+                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS "waited!",
+                         trace"#,
             self.worker_id,
             lease,
             limit as i64,
@@ -544,9 +562,21 @@ impl Worker {
     }
 }
 
-/// Runs one claimed job and records how it went. Returns whether it
-/// succeeded.
+/// Runs one claimed job in a span of its own and records how it went.
+/// Returns whether it succeeded.
 async fn execute(
+    state: AppState,
+    jobs: Arc<HashMap<String, JobEntry>>,
+    worker_id: String,
+    job: Claimed,
+) -> bool {
+    let span = Span::job(&job.kind, job.attempts, job.trace.as_deref());
+    span.run(execute_in(&span, state, jobs, worker_id, job))
+        .await
+}
+
+async fn execute_in(
+    span: &Span,
     state: AppState,
     jobs: Arc<HashMap<String, JobEntry>>,
     worker_id: String,
@@ -559,6 +589,7 @@ async fn execute(
         payload,
         attempts,
         waited,
+        trace: _,
     } = job;
     metrics::histogram!("una_job_wait_seconds", "kind" => kind.clone()).record(waited);
     // Dropped (and so stopped) even if this task is aborted mid-job.
@@ -594,6 +625,10 @@ async fn execute(
     };
     match recorded {
         Ok(label) => {
+            span.outcome(label);
+            if outcome.is_err() {
+                span.failed("job_failed");
+            }
             metrics::counter!("una_jobs_total", "kind" => kind.clone(), "outcome" => label)
                 .increment(1);
             metrics::histogram!("una_job_duration_seconds", "kind" => kind.clone())
@@ -605,7 +640,10 @@ async fn execute(
                 }
             }
         }
-        Err(e) => warn!(job = %id, kind, error = %e, "failed to record job outcome"),
+        Err(e) => {
+            span.failed("not_recorded");
+            warn!(job = %id, kind, error = %e, "failed to record job outcome");
+        }
     }
     outcome.is_ok()
 }

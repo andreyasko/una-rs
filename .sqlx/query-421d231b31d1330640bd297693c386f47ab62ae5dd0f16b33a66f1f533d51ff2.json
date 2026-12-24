@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO jobs (id, kind, payload, run_at, max_attempts, unique_key, trace)\n             SELECT u.id, u.kind, u.payload, COALESCE(u.run_at, now()), u.attempts, u.key, u.trace\n             FROM UNNEST($1::bigint[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::int[], $6::text[], $7::text[])\n                 AS u (id, kind, payload, run_at, attempts, key, trace)\n             ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status <> 'dead'\n             DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "JsonbArray",
+        "TimestamptzArray",
+        "Int4Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "421d231b31d1330640bd297693c386f47ab62ae5dd0f16b33a66f1f533d51ff2"
+}

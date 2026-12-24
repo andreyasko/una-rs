@@ -11,7 +11,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -242,6 +242,7 @@ impl Validate for NewGroup {
 )]
 async fn create_group(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Valid(CheckedGroup {
         input,
@@ -251,15 +252,13 @@ async fn create_group(
     }): Valid<NewGroup>,
 ) -> ApiResult<(StatusCode, Json<Group>)> {
     let owner = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
 
     let limit = state
         .settings()
@@ -569,6 +568,7 @@ pub struct GroupListBlock {
 )]
 async fn discover(
     State(state): State<AppState>,
+    Ext(row_actions): Ext<una_identity::RowActions>,
     viewer: MaybeViewer,
     Query(query): Query<GroupListQuery>,
 ) -> ApiResult<Json<Page<Group>>> {
@@ -617,8 +617,7 @@ async fn discover(
             own: false,
         })
         .collect();
-    let actions = state
-        .ext::<una_identity::RowActions>()
+    let actions = row_actions
         .resolve(&state, &viewer, GROUP_ROW, lists::GROUPS, &rows)
         .await?;
     for (group, actions) in groups.iter_mut().zip(actions) {

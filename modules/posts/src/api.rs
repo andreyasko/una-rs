@@ -9,7 +9,7 @@ use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::categories::{self, Counted};
 use una_social::kind;
@@ -258,6 +258,7 @@ pub(crate) async fn load_post(
 )]
 async fn create_post(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedPost { input, text }): Valid<NewPost>,
@@ -283,7 +284,6 @@ async fn create_post(
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
     check_category(&state, input.category_id).await?;
-    let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
         viewer.account_id,

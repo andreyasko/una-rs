@@ -30,6 +30,8 @@ pub enum AgentRuleMode {
 #[serde(rename_all = "lowercase")]
 pub enum AgentApprovalStatus {
     Pending,
+    /// Approved, and its tool is running: nobody can decide it again.
+    Running,
     Approved,
     Rejected,
     Cancelled,
@@ -301,7 +303,10 @@ pub(crate) async fn settle_tokens(state: &AppState, reserved: i64, actual: i64) 
 }
 
 /// Atomically claims one high-severity action against today's ceiling.
-pub(crate) async fn reserve_high_severity(state: &AppState) -> Result<()> {
+pub(crate) async fn reserve_high_severity(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+) -> Result<()> {
     let limit = i32::try_from(
         state
             .settings()
@@ -321,7 +326,7 @@ pub(crate) async fn reserve_high_severity(state: &AppState) -> Result<()> {
         day,
         limit,
     )
-    .fetch_optional(state.db().rw())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some(used) = count else {
         return Err(Error::conflict("agent_high_severity_limit"));
@@ -333,7 +338,7 @@ pub(crate) async fn reserve_high_severity(state: &AppState) -> Result<()> {
              WHERE day = $1",
             day,
         )
-        .execute(state.db().rw())
+        .execute(&mut *conn)
         .await?;
         return Err(Error::conflict("agent_high_severity_limit"));
     }

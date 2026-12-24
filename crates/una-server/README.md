@@ -29,6 +29,8 @@ By default `una-server` enables the `full` feature (all built-in feature modules
 - `openapi [--out openapi.json]` — Write the compiled OpenAPI document.
 - `routes [--tag T] [--method M] [--path P] [--guest-only | --admin-only] [--json]` — Inspect all registered HTTP routes with zero database required.
 - `dev [--web-dir DIR] [--web-port 5173] [--no-web] [--no-migrate]` — Local developer supervisor (migrations + API + worker + optional Vite dev server; refuses non-local DB URLs unless `--allow-remote-db` is passed).
-- `new site <dir> [--una-path PATH | --una-git URL --una-tag TAG] [--with-module NAME]` — Scaffold a standalone site workspace with guardrails and `scripts/sqlx-prepare.sh`.
+- `new site <dir> [--una-path PATH | --una-git URL --una-tag TAG] [--with-module NAME]` — Scaffold a standalone site workspace with guardrails, `scripts/sqlx-prepare.sh`, and the agent skills and `AGENTS.md` rules of this version.
 - `make module <name> [--dir modules]` — Scaffold a guardrail-clean custom module crate with non-hour-00 UTC migration, checked SQL routes, config, permission, and integration test.
+- `skills sync [--dir DIR]` — Refresh `.agents/skills/` and the marked part of `AGENTS.md` in a site to this version, leaving the site's own skills and text alone. Run it after moving the una-rs tag.
+- `docs [TOPIC]` — List this version's guides, or print one offline (`code-style`, `access-model`, `sync-design`, `upgrade`, `api-changelog`).
 - `admin ...` / `jobs ...` — Operator account recovery and dead-letter queue management.

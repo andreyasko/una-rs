@@ -90,7 +90,19 @@ out="$(run_changes "fixtures/upgrade/v0.6.0.sql.gz")"
 assert_eq "upgrade fixture rust" "$(val_of "$out" rust)" "true"
 assert_eq "upgrade fixture web" "$(val_of "$out" web)" "false"
 
-# 10. Shard partition matches Cargo workspace exactly, and catch-all excludes every named shard.
+# 10. The skills and guides compiled into una-server trigger Rust, site and image.
+for path in .agents/skills/una-module/SKILL.md docs/access-model.md docs/api-changelog.md docs/code-style.md docs/sync-design.md docs/upgrade.md; do
+    out="$(run_changes "$path")"
+    assert_eq "$path rust" "$(val_of "$out" rust)" "true"
+    assert_eq "$path site" "$(val_of "$out" site)" "true"
+    assert_eq "$path image" "$(val_of "$out" image)" "true"
+    assert_eq "$path web" "$(val_of "$out" web)" "false"
+done
+out="$(run_changes "AGENTS.md")"
+assert_eq "AGENTS.md rust" "$(val_of "$out" rust)" "true"
+assert_eq "AGENTS.md site" "$(val_of "$out" site)" "false"
+
+# 11. Shard partition matches Cargo workspace exactly, and catch-all excludes every named shard.
 scripts/ci-shards.sh --check
 assert_eq "importer args" "$(scripts/ci-shards.sh --print-args importer | tr '\n' ' ')" "-p una-importer "
 platform_args="$(scripts/ci-shards.sh --print-args platform)"
@@ -99,7 +111,7 @@ printf '%s\n' "$platform_args" | grep -Fxq -- "una-importer" || fail "platform s
 printf '%s\n' "$platform_args" | grep -Fxq -- "una-messages" || fail "platform shard missing --exclude una-messages"
 printf '%s\n' "$platform_args" | grep -Fxq -- "una-identity" || fail "platform shard missing --exclude una-identity"
 
-# 11. Local verification runner rejects unknown lanes (exit 2) and writes JSON on --dry-run.
+# 12. Local verification runner rejects unknown lanes (exit 2) and writes JSON on --dry-run.
 scripts/verify.sh --help >/dev/null
 rc=0
 scripts/verify.sh --skip no-such-lane >/dev/null 2>&1 || rc=$?

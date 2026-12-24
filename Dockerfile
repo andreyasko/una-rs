@@ -68,7 +68,7 @@ ARG UNA_BUILD_COMMIT=""
 ENV UNA_BUILD_COMMIT=$UNA_BUILD_COMMIT
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p una --features embed-web \
+    cargo build --release --locked -p una --features embed-web,otel \
     && cp target/release/una /usr/local/bin/una
 
 FROM debian:bookworm-slim

@@ -10,7 +10,7 @@ use una_files::{AlbumPlacement, FileItem};
 use una_identity::row_actions::lists;
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -196,6 +196,7 @@ pub(crate) async fn load_album(
 )]
 async fn create_album(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedAlbum { input, text }): Valid<NewAlbum>,
@@ -215,15 +216,13 @@ async fn create_album(
         },
     )
     .await?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(

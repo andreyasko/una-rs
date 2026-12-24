@@ -9,7 +9,7 @@ use una_acl::{Acl, RoleProps, StorageLimits};
 use una_core::{Error, FieldError, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -253,6 +253,7 @@ impl Validate for NewRole {
 )]
 async fn create_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedRole { input, limits }): Valid<NewRole>,
@@ -266,7 +267,6 @@ async fn create_role(
         position: input.position,
         limits,
     };
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     let sensitive = acl
         .create_role_in(&mut tx, &input.key, &props, input.copy_from.as_deref())
@@ -318,6 +318,7 @@ pub struct RoleChanges {
 )]
 async fn update_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
@@ -357,7 +358,6 @@ async fn update_role(
         position: changes.position.unwrap_or(current.position),
         limits,
     };
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.update_role_in(&mut tx, &key, &props).await?;
     let details = json!({
@@ -383,12 +383,12 @@ async fn update_role(
 )]
 async fn delete_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.delete_role_in(&mut tx, &key).await?;
     audit_in(&mut tx, &state, by, ip, "role.delete", &key, json!({})).await?;

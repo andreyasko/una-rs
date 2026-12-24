@@ -10,6 +10,8 @@
 #   DATABASE_URL  database.url, as sqlx's tools name it; UNA_DATABASE__URL wins
 #   PORT          the port of http.bind, unless UNA_HTTP__BIND is set
 #   RUST_LOG      telemetry.log_filter, when set
+#   OTEL_*        OpenTelemetry's own, over telemetry.otlp_endpoint and
+#                 telemetry.trace_sample_ratio (docs/operations.md, "Traces")
 #
 # bin/una/tests/example_config.rs holds this file to the code: a key added to
 # either and not the other fails it.
@@ -82,6 +84,8 @@ pgbouncer = false              # true when url goes through PgBouncer in transac
 [telemetry]
 log_filter = "info,una=debug,sqlx=warn"   # tracing directives
 # log_format = "json"          # json | pretty; json in production and pretty elsewhere when unset
+# otlp_endpoint = "http://localhost:4318"  # an OpenTelemetry collector (OTLP/HTTP) to send traces to; none when unset
+trace_sample_ratio = 1.0       # the share of requests traced, 0 to 1, with the jobs they cause
 
 [worker]
 concurrency = 16               # jobs one worker process runs at once

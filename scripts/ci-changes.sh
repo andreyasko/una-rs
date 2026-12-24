@@ -99,6 +99,14 @@ while IFS= read -r path; do
         crates/*|modules/*|load/fanout/*|migrations/*|.sqlx/*|una.example.toml|docs/operations.md|docs/realtime.asyncapi.yaml|scripts/sqlx-prepare.sh)
             rust=true; site=true; image=true ;;
 
+        # Compiled into una-server (`una docs`, `una skills sync`).
+        .agents/skills/*|docs/access-model.md|docs/api-changelog.md|docs/code-style.md|docs/sync-design.md|docs/upgrade.md)
+            rust=true; site=true; image=true ;;
+
+        # A test holds it to naming every skill.
+        AGENTS.md)
+            rust=true ;;
+
         # External site example only needs the site lane.
         examples/site/*)
             site=true ;;

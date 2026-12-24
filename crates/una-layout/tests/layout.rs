@@ -16,17 +16,18 @@ async fn app(pool: &PgPool) -> TestApp {
 async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> TestApp {
     let mut modules: Vec<Arc<dyn una_kernel::Module>> = vec![
         Arc::new(una_admin::AdminModule),
-        // Before layout, as the server lists them: layout installs its sources in the change stream.
-        Arc::new(una_realtime::RealtimeModule),
-        Arc::new(una_layout::LayoutModule),
         Arc::new(una_graph::GraphModule),
         Arc::new(una_content::ContentModule),
         // The starting site's profile page shows a profile's fields.
         Arc::new(una_fields::FieldsModule),
         Arc::new(una_social::SocialModule),
         Arc::new(una_media::MediaModule),
+        Arc::new(una_realtime::RealtimeModule),
         Arc::new(una_notify::NotifyModule),
         Arc::new(una_search::SearchModule),
+        // After realtime, as the server lists them: layout installs its
+        // sources in the change stream.
+        Arc::new(una_layout::LayoutModule),
         Arc::new(una_events::EventsModule),
         Arc::new(una_groups::GroupsModule),
         Arc::new(una_posts::PostsModule),

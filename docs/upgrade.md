@@ -509,3 +509,24 @@ Guests opening `/` get the landing at `/home`, and members the page Studio names
 - **A site that wants members to keep the feed at `/`** sets it in Studio (Structure, Navigation, "Page at /": Feed), or `member_home = "/feed"` in the `navigation` settings.
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/home`, `/feed` and `/dashboard` (`una.example.toml` has the list). Left as it was, a member opening one of them is sent to `neo_url`, or told the page isn't here yet.
 - **A site whose page at `/` isn't page 1, or that composed its own** keeps it: a page at `/` is answered to everyone, as before, and the per-audience homes apply only once no page has that address.
+
+## From 0.6: a module list is checked at startup
+
+A site's binary whose module list is wrong refuses to start and names the module, where 0.6 could start and fail on the first request that needed what was missing. It concerns a binary that lists the platform's modules by hand; no database is touched and no migration belongs to it.
+
+- **A list built with `standard_modules()`, `platform_modules()` or `ModuleSet`** has the platform's modules in an order that passes, and a module added after them (`ModuleSet::with`) comes after everything of the platform's it can read. Such a module can still be refused: for a route it shares with another module, and, once it declares what it reads (below), for an extension nothing registers, one of an optional module it doesn't depend on, or one of another module of the site's listed after it. Unchanged from 0.6 it declares nothing, so of these checks only the one on routes can refuse it.
+- **A list written by hand** can be refused for the platform's own modules, which now declare what they read. Start it with `platform_modules()` instead, or follow that function's order. A list that lacks a module nothing else needs isn't refused: `fields`, `export`, `types` and `web` are new since 0.6, and one written before them runs without them.
+
+Every fault of a list is in one error, `invalid module registry: ` and then the messages, separated by `; `:
+
+- ``module `layout` requires extension `una_social::kind::Paths`, which no module registers``: add the module that registers it. The type's path starts with its crate, here `una-social`, the module `social`.
+- ``module `layout` requires extension `una_social::kind::Paths`, so it must be listed after `social`, which registers it``: move the first module below the second. 0.6 already refused a module listed before one its `depends_on` names; this one holds for what it reads, named there or not.
+- ``module `shop` requires extension `una_groups::Dependents` of the optional module `groups`, which its `depends_on` doesn't lead to``: add `groups` to `depends_on` in the manifest of `shop`. If `shop` can do without it, read it with `try_ext` and don't declare it.
+- ``route GET /hello/greetings of module `shop` is already module `hello`'s``: give one of the two another path or method. If the other module is the platform's, change the site's.
+- ``route /hello/greetings/{greeting} of module `shop` is /hello/greetings/{id} of module `hello` with its parameters named differently; name them alike``: use the other module's name for the parameter, in the path and in the handler's `params`.
+
+A server on 0.6 didn't start with two such routes either: the router panicked, without naming the modules. What is new for them is the message, and that a worker refuses too.
+
+**Before deploying,** run the new binary's `routes` (`una routes`, or the site's own binary's). It needs neither a database nor `una.toml`, prints the routes when the list passes, and otherwise prints the error and exits with 1, so a site's CI can run it. Don't take a successful `migrate` for that check: it reads only the modules' migrations, so it applies them and the servers then refuse to start. `serve --migrate` checks the list first and applies nothing when it refuses.
+
+**Declare what a module of the site's own reads,** with `r.requires::<T>()` in its `register`, for each `T` it reads with `Ext<T>` or `state.ext::<T>()` (docs/modules-outside-the-tree.md, "Extensions it reads"). A read that isn't declared is not found at startup: when nothing registers `T`, the request that reads it is still answered with a 500.

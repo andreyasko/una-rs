@@ -6,7 +6,7 @@
 //!
 //! [`pinned`] is that client, and [`get_json`] and [`post_form`] are the two
 //! calls made with it most: each follows no redirect and reads at most a
-//! given number of bytes.
+//! given number of bytes. [`send`] is how a request of any other is sent.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
@@ -16,6 +16,8 @@ pub use reqwest::Url;
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::redirect;
 use serde::de::DeserializeOwned;
+
+use crate::trace::Span;
 
 /// The addresses to connect to for `host` (a name or an address literal,
 /// with or without brackets). Unless `allow_private`, all of them must be
@@ -202,6 +204,31 @@ pub async fn pinned(url: &Url, allow_private: bool) -> Result<reqwest::Client, C
         .map_err(CallError::from_reqwest)
 }
 
+/// Sends a request in a span of its own: what every request to another
+/// server is sent with, instead of `RequestBuilder::send`, whether its
+/// client is a [`pinned`] one or the caller's own for a service the site is
+/// set up with. The span ends when the answer's headers are in; it says
+/// nothing of the URL, and the other server isn't told of the trace. The
+/// error is reqwest's, which does quote the URL (`without_url`).
+pub async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+    let (client, request) = request.build_split();
+    let request = request?;
+    let span = Span::outbound(request.method());
+    let answer = span.run(client.execute(request)).await;
+    match &answer {
+        Ok(response) => {
+            span.status(response.status());
+            // Unlike a server's, a client's span failed on any refusal.
+            if response.status().is_client_error() || response.status().is_server_error() {
+                span.failed("status");
+            }
+        }
+        Err(e) if e.is_timeout() => span.failed("timeout"),
+        Err(_) => span.failed("network"),
+    }
+    answer
+}
+
 /// A JSON answer and the headers it came with.
 #[derive(Debug)]
 pub struct JsonAnswer<T> {
@@ -264,7 +291,7 @@ async fn json_answer<T: DeserializeOwned>(
     request: reqwest::RequestBuilder,
     max_bytes: usize,
 ) -> Result<JsonAnswer<T>, CallError> {
-    let mut response = request.send().await.map_err(CallError::from_reqwest)?;
+    let mut response = send(request).await.map_err(CallError::from_reqwest)?;
     if !response.status().is_success() {
         return Err(CallError::Status(response.status().as_u16()));
     }

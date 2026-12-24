@@ -19,7 +19,7 @@ use una_acl::Acl;
 use una_content::ViewerCtx;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, Enqueue, Job, SettingsGroup};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -709,12 +709,11 @@ impl Validate for PreviewRequest {
 )]
 async fn preview(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Valid(url): Valid<PreviewRequest>,
 ) -> ApiResult<Json<LinkPreview>> {
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::REACT)?;
+    acl.check(&viewer.roles, permissions::REACT)?;
     let existing = sqlx::query!(
         r#"SELECT id AS "id: Id", state AS "state: LinkPreviewState", fetched_at FROM link_previews WHERE url = $1"#,
         url

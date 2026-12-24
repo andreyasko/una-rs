@@ -39,11 +39,8 @@ impl Guard {
         let mut current = url.clone();
         for _ in 0..=MAX_REDIRECTS {
             let client = self.client(&current).await?;
-            let mut response = client
-                .get(current.clone())
-                .header(header::ACCEPT, accept)
-                .send()
-                .await?;
+            let request = client.get(current.clone()).header(header::ACCEPT, accept);
+            let mut response = una_kernel::outbound::send(request).await?;
             if response.status().is_redirection() {
                 let location = response
                     .headers()

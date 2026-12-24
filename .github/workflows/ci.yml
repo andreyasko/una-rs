@@ -357,6 +357,14 @@ jobs:
         run: |
           cargo run --quiet --locked -p site -- openapi --out "$RUNNER_TEMP/site.json"
           jq -e '.paths["/hello/greetings"] and (.components.schemas.ProblemCode.enum | index("hello_limit_reached"))' "$RUNNER_TEMP/site.json"
+      # The site's own binary writes the guides of the una-rs it was built from.
+      - name: It writes the agent skills and prints the guides
+        run: |
+          cargo run --quiet --locked -p site -- skills sync
+          test -s .agents/skills/upgrading-una-rs/SKILL.md
+          grep -q 'una-rs:begin' AGENTS.md
+          cargo run --quiet --locked -p site -- skills sync | grep -q 'already match'
+          cargo run --quiet --locked -p site -- docs upgrade | cmp - ../../docs/upgrade.md
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
       - name: sqlx-cli, as last built

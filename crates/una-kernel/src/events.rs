@@ -51,10 +51,11 @@ pub async fn publish<E: DomainEvent>(
     let id = crate::node::patient_id(ids).await?;
     let payload = serde_json::to_value(event).context("encoding event")?;
     sqlx::query!(
-        "INSERT INTO outbox (id, event_type, payload) VALUES ($1, $2, $3)",
+        "INSERT INTO outbox (id, event_type, payload, trace) VALUES ($1, $2, $3, $4)",
         id.get(),
         E::TYPE,
         payload,
+        crate::trace::current(),
     )
     .execute(&mut *conn)
     .await?;
@@ -140,7 +141,7 @@ impl Dispatcher {
     pub(crate) async fn dispatch_batch(&self) -> anyhow::Result<usize> {
         let mut tx = self.state.db().rw().begin().await?;
         let events = sqlx::query!(
-            r#"SELECT id AS "id: Id", event_type, payload FROM outbox
+            r#"SELECT id AS "id: Id", event_type, payload, trace FROM outbox
                WHERE dispatched_at IS NULL
                ORDER BY id
                LIMIT $1
@@ -166,6 +167,7 @@ impl Dispatcher {
                     subscriber.max_attempts,
                 )
                 .unique_key(format!("{}:{}", subscriber.kind, event.id))
+                .queued_in(event.trace.clone())
                 .send(&mut tx, self.state.ids())
                 .await?;
             }
@@ -184,6 +186,7 @@ impl Dispatcher {
                     any.subscriber.max_attempts,
                 )
                 .unique_key(format!("{}:{}", any.subscriber.kind, event.id))
+                .queued_in(event.trace.clone())
                 .send(&mut tx, self.state.ids())
                 .await?;
             }

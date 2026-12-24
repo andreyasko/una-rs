@@ -15,7 +15,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -47,13 +47,12 @@ pub struct StudioPermissionInfo {
 )]
 async fn list_studio_permissions(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<StudioPermissionInfo>>> {
     require_admin(&state, &viewer, permissions::ROLES).await?;
     Ok(Json(
-        state
-            .ext::<Acl>()
-            .studio_specs()
+        acl.studio_specs()
             .into_iter()
             .map(|s| StudioPermissionInfo {
                 key: s.key,
@@ -114,6 +113,7 @@ impl StudioRoleInfo {
 )]
 async fn list_studio_roles(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<StudioRoleInfo>>> {
     require_admin(&state, &viewer, permissions::ROLES).await?;
@@ -127,7 +127,6 @@ async fn list_studio_roles(
     )
     .fetch_all(state.db().ro())
     .await?;
-    let acl = state.ext::<Acl>();
     Ok(Json(
         rows.into_iter()
             .map(|r| StudioRoleInfo::of(&acl, r))
@@ -231,6 +230,7 @@ impl Validate for NewStudioRole {
 )]
 async fn create_studio_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(input): Valid<NewStudioRole>,
@@ -241,7 +241,6 @@ async fn create_studio_role(
         description: input.description,
         position: input.position,
     };
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.create_studio_role_in(&mut tx, &input.key, &props, &input.permissions)
         .await?;
@@ -308,6 +307,7 @@ impl Validate for StudioRoleChanges {
 )]
 async fn update_studio_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
@@ -327,7 +327,6 @@ async fn update_studio_role(
         description,
         position: changes.position.unwrap_or(current.position),
     };
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.update_studio_role_in(&mut tx, &key, &props, changes.permissions.as_ref())
         .await?;
@@ -354,12 +353,12 @@ async fn update_studio_role(
 )]
 async fn delete_studio_role(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
     let by = require_admin_change(&state, &viewer, permissions::ROLES).await?;
-    let acl = state.ext::<Acl>();
     let mut tx = state.db().rw().begin().await?;
     acl.delete_studio_role_in(&mut tx, &key).await?;
     audit_in(

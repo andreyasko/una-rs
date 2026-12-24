@@ -11,7 +11,7 @@ use object_store::path::Path as StorePath;
 use serde::{Deserialize, Serialize};
 use una_core::{Error, Id};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Problem, Query};
 use una_kernel::{AppState, Enqueue};
 use una_media::Storage;
 use utoipa::{IntoParams, ToSchema};
@@ -326,11 +326,12 @@ pub struct DownloadLink {
 )]
 async fn download_export(
     State(state): State<AppState>,
+    Ext(exports): Ext<Exports>,
+    Ext(storage): Ext<Storage>,
     viewer: Viewer,
     ip: ClientIp,
     Query(link): Query<DownloadLink>,
 ) -> ApiResult<Response> {
-    let exports = state.ext::<Exports>();
     let now = state.clock().now().timestamp();
     if !exports.verify(
         link.id,
@@ -351,8 +352,7 @@ async fn download_export(
     .fetch_optional(state.db().rw())
     .await?
     .ok_or(Error::not_found("export"))?;
-    let object = state
-        .ext::<Storage>()
+    let object = storage
         .objects()
         .get(&StorePath::from(row.storage_key.as_str()))
         .await

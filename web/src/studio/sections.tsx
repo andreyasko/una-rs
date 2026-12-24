@@ -12,6 +12,7 @@ import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { me } from '../app/session';
+import { coverCrop } from '../compose/crop';
 import { upload } from '../compose/upload';
 import { ChoiceControl } from '../ui/form-controls';
 import { InlineSwitch } from '../ui/switch';
@@ -77,6 +78,8 @@ export function HeaderSettingsFields(props: {
 }): JSX.Element {
     const [uploading, setUploading] = createSignal(false);
     let fileInput: HTMLInputElement | undefined;
+    let pick: HTMLButtonElement | undefined;
+    const crop = coverCrop();
     const inheritLabel = () => (props.mode === 'page' ? t('web.studio.pages.inherit_section') : t('web.studio.pages.section_none'));
     const field = (name: string) => (props.prefix ? `${props.prefix}.${name}` : name);
 
@@ -92,8 +95,9 @@ export function HeaderSettingsFields(props: {
 
     const onFileChange = async (e: Event) => {
         const input = e.currentTarget as HTMLInputElement;
-        const file = input.files?.[0];
+        const chosen = input.files?.[0];
         input.value = '';
+        const file = chosen && (await crop.ask(chosen, pick));
         if (!file) return;
         setUploading(true);
         try {
@@ -318,6 +322,7 @@ export function HeaderSettingsFields(props: {
                             onChange={(e) => void onFileChange(e)}
                         />
                         <button
+                            ref={(el: HTMLButtonElement) => (pick = el)}
                             type="button"
                             class="button small"
                             aria-disabled={uploading() ? 'true' : undefined}
@@ -341,6 +346,7 @@ export function HeaderSettingsFields(props: {
                 <Show when={fieldText(props.error, 'cover_media_id')}>
                     {(msg) => <span class="field-error">{msg()}</span>}
                 </Show>
+                {crop.Dialog()}
             </div>
         </fieldset>
     );

@@ -277,6 +277,13 @@ export async function layoutChecks(ctx) {
     // React and votes (docs/web-controls.md, "An item's actions"): one height a bar, the token's; the choice opens over it.
     const heights = await js(`[...document.querySelectorAll('[data-ui="reactions-bar"]')].map((b) => { const token = getComputedStyle(b).getPropertyValue(b.dataset.size === 'mini' ? '--control-xs' : '--control-sm').trim(); return { size: b.dataset.size, token, got: [...b.querySelectorAll('.button-group')].map((g) => g.getBoundingClientRect().height + 'px') }; })`);
     check(S, 'React and votes in /ui are one height, their token’s, standard and compact, on an item and a comment', heights.length === 4 && heights.every((h) => h.got.length === 2 && h.got.every((g) => g === h.token)), heights);
+    // The cover's crop dialog (docs/web-controls.md, "Placing a cover"), the app's own: Apply answers the part in the frame.
+    await clickOn('[data-ui="overlays-cover-crop"]');
+    const placing = await until(ui('cover-crop-stage'), 8000);
+    await sleep(400);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    const cropped = await until(`${ui('overlays-last')}?.textContent.includes('Cover placed') && !${ui('cover-crop-stage')}`, 8000);
+    check(S, 'the cover’s crop dialog opens in /ui, and Apply answers the file it made', placing && cropped, await js(`${ui('overlays-last')}?.textContent`));
     // The same menus through WebMCP (docs/web-ui-sdk.md): the agent's snapshot names both, and its act opens one.
     await clickOn('[data-ui="account-agent-snapshot"]');
     const snap = await until(`(${ui('account-agent-output')}?.textContent ?? '').includes('Account menu, standard') && ${ui('account-agent-output')}.textContent.includes('Account menu, compact')`, 5000);

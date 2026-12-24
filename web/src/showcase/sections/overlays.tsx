@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { notify } from '../../app/notify';
 import { DisclosureList } from '../../ui/accordion';
 import { CommandPalette, type CommandSection } from '../../ui/command';
+import { coverCrop } from '../../compose/crop';
 import { Prompt, Sheet } from '../../ui/dialog';
 import { cellProps, Grid } from '../../ui/grid';
 import { Menu, type MenuEntry } from '../../ui/menu';
@@ -31,7 +32,29 @@ const PALETTE_SECTIONS: CommandSection[] = [
     },
 ];
 
+/** A picture to place: taller than its frame, in bands, so a move shows. */
+async function samplePicture(): Promise<File> {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1200;
+    const context = canvas.getContext('2d')!;
+    for (let row = 0; row < 12; row++) {
+        for (let column = 0; column < 9; column++) {
+            context.fillStyle = `hsl(${row * 30} 55% ${38 + column * 4}%)`;
+            context.fillRect(column * 100, row * 100, 100, 100);
+        }
+    }
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'));
+    return new File([blob], 'sample.png', { type: 'image/png' });
+}
+
 function OverlaysDemo(): JSX.Element {
+    const crop = coverCrop();
+    let cropButton: HTMLButtonElement | undefined;
+    const placeCover = async () => {
+        const kept = await crop.ask(await samplePicture(), cropButton);
+        setLastEvent(kept ? `Cover placed → ${kept.name}, ${Math.round(kept.size / 1024)} KB` : 'Cover given up');
+    };
     const [promptOpen, setPromptOpen] = createSignal(false);
     const [sheetOpen, setSheetOpen] = createSignal(false);
     const [paletteOpen, setPaletteOpen] = createSignal(false);
@@ -71,7 +94,7 @@ function OverlaysDemo(): JSX.Element {
                 description="All six interactive @ui-sdk/solid wrappers already running in una-rs, plus Tooltip and Accordion candidates."
                 source="@ui-sdk/solid/*"
                 tags={['dialog', 'sheet', 'menu', 'popover', 'command', 'toast', 'tooltip']}
-                foot={<span>Last interaction: <strong>{lastEvent()}</strong></span>}
+                foot={<span data-ui="overlays-last">Last interaction: <strong>{lastEvent()}</strong></span>}
             >
                 <div class="ui-specimen-row">
                     <button type="button" class="button primary" onClick={() => setPromptOpen(true)}>
@@ -79,6 +102,9 @@ function OverlaysDemo(): JSX.Element {
                     </button>
                     <button type="button" class="button" onClick={() => setSheetOpen(true)}>
                         Open Sheet (Bottom Drawer)
+                    </button>
+                    <button type="button" class="button" data-ui="overlays-cover-crop" ref={(el: HTMLButtonElement) => (cropButton = el)} onClick={() => void placeCover()}>
+                        Adjust a cover
                     </button>
                     <button type="button" class="button" onClick={() => setPaletteOpen(true)}>
                         Open Command Palette
@@ -146,6 +172,7 @@ function OverlaysDemo(): JSX.Element {
                     </Tip>
                 </div>
 
+                {crop.Dialog()}
                 <Prompt
                     open={promptOpen()}
                     title="Confirm sensitive change"

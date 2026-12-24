@@ -334,6 +334,34 @@ title. A new kind of context (spaces) takes it as it is.
   (`crates/una-web/src/public/subject.rs`).
 - `/ui/views` shows it.
 
+### Placing a cover
+
+A cover chosen for a profile, a group, a post, an event or a page (Studio) is
+placed in a frame before it is uploaded, as UNA's cropper and NEO's do. The
+frame is 16:9, the shape every card gives a cover, and always filled.
+
+- **It is moved** by dragging it, with the arrow keys (Shift, five steps at
+  once), or by a press on the part to have in the middle, which needs no
+  drag; **and zoomed**, up to four times, with the wheel or a trackpad's
+  pinch at the pointer, with two fingers, with the − and + buttons, or their
+  keys.
+- **Apply** draws what is in the frame and uploads that: 16:9, at most
+  2,000 px wide and never larger than it was, upright whatever way the photo
+  was taken, without its metadata. A JPEG stays one; a kind that can be
+  see-through becomes WebP (PNG where a browser can't write it). A moving GIF
+  becomes a still, as una-rs's own copies of one are.
+- **Cancel, Escape and the close icon** send nothing: the cover there was
+  stays, and focus goes back to the button that chose the picture.
+- A file the browser can't open as a picture goes up as it is, so that una-rs
+  says what is wrong with it.
+- A page's header is a band, wider than 16:9 on most screens: it shows the
+  middle of the frame.
+- **The code.** `coverCrop()` (`web/src/compose/crop.tsx`) gives whoever
+  uploads a cover `ask(file, opener)`, which answers the file to upload or
+  `null`, and the dialog's place; the dialog (`crop-dialog.tsx`) is loaded
+  when a picture is chosen, and the arithmetic (`crop-model.ts`) is checked by
+  `web/scripts/test-crop.mjs`. `/ui/overlays` shows it.
+
 ## The guardrail
 
 `web/scripts/controls.mjs`, run by `npm run check-build` and over fixtures by

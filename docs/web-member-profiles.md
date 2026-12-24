@@ -125,6 +125,9 @@ their fields (focus on the first), the rest above the buttons. The picture
 and the cover apply at once, as NEO does (an upload is made the profile's
 as soon as it is in, or taken off with Remove), so Cancel then reads Done.
 A tab followed meanwhile closes the form.
+A newer copy of the page that comes meanwhile (the profile changed elsewhere, or
+its picture here) is put in place under the editor, which stays with what is
+written in it, as a group's settings do.
 
 | | For | Against |
 |---|---|---|
@@ -399,7 +402,10 @@ decide.
 - The edit form's `rich_text` fields are edited as plain text (paragraphs),
   so marks a value had are dropped when that field is changed; `media`
   widgets aren't drawn.
-- A picture is not cropped or moved within its frame.
+- An avatar is not cropped or moved within its circle; a cover is placed in
+  its frame since 24 December ([web-controls.md](web-controls.md), "Placing a
+  cover"). Nothing turns a picture, as UNA's cropper can: a photo that says
+  which way up it is taken is upright in the frame.
 - People's browse lists by kind (online, by location) and its filters by
   fields (`where`).
 - Screen readers, Safari, Firefox and touch weren't tested.

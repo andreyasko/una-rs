@@ -17,6 +17,8 @@ const PATHS = {
             <path d="M3 10h18" />
         </>
     ),
+    plus: () => <path d="M5 12h14M12 5v14" />,
+    minus: () => <path d="M5 12h14" />,
     check: () => <path d="M20 6 9 17l-5-5" />,
     'circle-check': () => (
         <>

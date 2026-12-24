@@ -807,7 +807,7 @@ if (process.env.E2E_ONLY === 'groups') {
     await finish();
 }
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
-const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
 if (process.env.E2E_ONLY === 'forms') {
     await formScenarios();
     await finish();

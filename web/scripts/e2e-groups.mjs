@@ -158,7 +158,7 @@ export async function groupChecks(t) {
         guestHeads[path.split('/')[1]] = { places: /page-head-crumb|item-up/.test(top), back: top.indexOf('up-back') > 0 && top.indexOf('up-back') < top.indexOf('page-head-face'), app: html.slice(0, html.indexOf('</head>')).includes("'__TAURI_INTERNALS__'in window") };
     }
     check(s, 'a guest’s page of a group, a person and an event has Back before its picture, and no breadcrumb', Object.values(guestHeads).every((h) => !h.places && h.back && h.app), guestHeads);
-    check(s, 'a guest’s HTML has the cover with its size', /class="profile-card-cover" src="\/api\/v1\/images\/\d+\?size=medium" width="640" height="240"/.test(guestGroups), guestGroups.match(/profile-card-cover[^>]*/g));
+    check(s, 'a guest’s HTML has the cover, in the card’s own frame', /class="profile-card-media group-cover[^"]*"[^>]*><img class="profile-card-cover" src="\/api\/v1\/images\/\d+\?size=medium"/.test(guestGroups), guestGroups.match(/profile-card-cover[^>]*/g));
     // A card's way in is its row's action (the `group_row` menu, docs/web-frame.md, "Row actions").
     const cardAction = (id) => `[data-ui="group-card"][data-id="${id}"] [data-ui="row-action"][data-action="groups.join"]`;
     const cardJoin = (id) => js(`${q(cardAction(id))}?.textContent ?? null`);
@@ -433,6 +433,17 @@ export async function groupChecks(t) {
     await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
     const unnamed = await groupNow((g) => g.handle === null);
     check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":null}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
+    // Opened from the group's own page, and changed by another admin meanwhile: the stream says so, and the form stays with what is written in it.
+    await go(`/groups/${unnamed.id}`);
+    await until(q('[data-ui="group-sections"] a[data-section="settings"]'), 8000);
+    await clickOn('[data-ui="group-sections"] a[data-section="settings"]');
+    await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
+    const described = unnamed.description;
+    await typeInto('[data-ui="group-form"] input[name="handle"]', 'halfwritten');
+    await api('PATCH', `/groups/${unnamed.id}`, { description: 'From another admin.' }, owner.token);
+    const wentAway = await until(`${q('[data-ui="group-form"] input[name="handle"]')}?.value !== 'halfwritten'`, 3000);
+    check(s, 'a group changed elsewhere while its settings are open leaves them open, with what was written in them', !wentAway, await js(`${q('[data-ui="group-form"] input[name="handle"]')}?.value ?? null`));
+    await api('PATCH', `/groups/${unnamed.id}`, { description: described }, owner.token);
 
     // A new group, then deleting it.
     // A new group is the layout's form page, as every other kind's is (docs/web-member-forms.md).

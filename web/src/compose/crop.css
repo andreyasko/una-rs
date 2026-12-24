@@ -1,0 +1,17 @@
+/* A cover being placed in its frame (crop-dialog.tsx). */
+.ui-dialog.cover-crop { inline-size: min(720px, calc(100vw - 32px)); }
+/* The gap is the grid's: the buttons' own margin would add to it. */
+.cover-crop-body { display: grid; gap: var(--space-3); }
+.cover-crop-body > :is(.actions, .field-error) { margin: 0; }
+/* As wide as the dialog, or as what is left of a short window beside the title, the zoom and the buttons lets it be. */
+.cover-crop-stage {
+    position: relative; overflow: hidden; margin-inline: auto;
+    aspect-ratio: 16 / 9; inline-size: min(100%, max(180px, (100dvh - 264px) * 16 / 9));
+    border-radius: var(--radius-card); background: var(--surface-2);
+    cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.cover-crop-stage[data-dragging] { cursor: grabbing; }
+/* Drawn larger than the frame: the dialog is in a block's markup, whose pictures are held to its width (blocks.css). */
+.ui-dialog.cover-crop .cover-crop-stage img { position: absolute; max-inline-size: none; max-block-size: none; border-radius: 0; pointer-events: none; }
+.cover-crop-zoom { display: flex; align-items: center; justify-content: center; gap: var(--space-3); }
+.cover-crop-percent { min-inline-size: 5ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }

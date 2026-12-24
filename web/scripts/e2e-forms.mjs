@@ -3,13 +3,16 @@
 // A guest is refused the page and the write, and has no Create button; a member starts a discussion from its section
 // header's action, is shown what an empty form lacks, writes a post at 1280 px, edits it from its ⋯ menu, finds every
 // kind behind the sidebar's Create button, writes in a group from its Content tab, opens the feed's post box from
-// the add menu's Update, and creates an event at 375 px from its header, each opening the item made.
+// the add menu's Update, and creates an event at 375 px from its header, its cover placed in a 16:9 frame first, each
+// opening the item made.
 //
 // No accounts of its own: the run's writer (Wanda) signs in once, and the session the scenario found is put back
 // at the end.
 
+import { png } from './e2e-member.mjs';
+
 export async function formChecks(t) {
-    const { API, api, go, js, until, typeText, clickOn, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer } = t;
+    const { API, api, go, js, until, key, sleep, typeText, clickOn, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer } = t;
     const s = 'forms';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const ready = (name) => q(`[data-ui="layout-form"][data-form="${name}"] [data-ui="form-submit"]`);
@@ -144,11 +147,44 @@ export async function formChecks(t) {
     await typeInto('[data-ui="layout-form"] input[name="title"]', name);
     await setValue('[data-ui="layout-form"] input[name="starts_at"]', '2027-03-05T18:30');
     await typeInto('[data-ui="layout-form"] input[name="location"]', 'The library');
+    // Its cover, a tall picture, is placed in a 16:9 frame before it goes up; giving up another keeps the one there is.
+    const chooseCover = async (name) => {
+        await js(`(() => { const b = atob('${png(600, 900, [40, 120, 90]).toString('base64')}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], ${JSON.stringify(name)}, { type: 'image/png' }));
+            const input = ${q('[data-ui="form-media-input"][data-field="cover_media_id"]')}; input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await until(ui('cover-crop-stage'), 8000);
+        await sleep(400);
+    };
+    const uploads = (from) => posted('/uploads', from).length;
+    const listed = () => js(`[...document.querySelectorAll('[data-ui="form-field-cover_media_id"] .composer-file-title')].map((e) => e.textContent)`);
+    /** The dialog at a size: inside the window, scrolling neither way, its frame 16:9. */
+    const fits = () => js(`(() => { const d = document.querySelector('.ui-dialog.cover-crop'), r = d.getBoundingClientRect(), f = ${ui('cover-crop-stage')}.getBoundingClientRect(), b = ${ui('cover-crop-apply')}.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && d.scrollWidth <= d.clientWidth && b.bottom <= r.bottom && Math.abs(f.width / f.height - 16 / 9) < 0.03; })()`);
+    let from = sent.length;
+    await chooseCover('first.png');
+    const phone = await fits();
+    await viewport(320, 568);
+    await sleep(200);
+    const small = await fits();
+    await viewport(375, 812);
+    const before = uploads(from);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    await until(`${q('[data-ui="form-field-cover_media_id"] [data-ui="form-file"]')}?.dataset.state === 'ready' && !${ui('cover-crop-stage')}`, 10000);
+    const applied = { sent: uploads(from), files: await listed() };
+    from = sent.length;
+    await chooseCover('second.png');
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    const after = { sent: uploads(from), files: await listed(), focus: await js(`document.activeElement?.dataset.field`) };
+    check(s, "a form's cover is placed in its 16:9 frame, which fits a 375 and a 320 px screen, before it is uploaded", phone && small && before === 0 && applied.sent === 1 && applied.files.join() === 'first.webp', { phone, small, before, applied });
+    check(s, 'and another one given up leaves the one there was', after.sent === 0 && after.files.join() === 'first.webp' && after.focus === 'cover_media_id', after);
     mark = sent.length;
     await clickOn('[data-ui="form-submit"]');
     const event = await madeAt('events');
     const e = event ? await api('GET', `/events/${event}`, undefined, writer.token) : null;
     const expected = await js(`new Date('2027-03-05T18:30').toISOString()`);
+    const shape = e?.cover ? await js(`(async () => { const i = new Image(); i.src = ${JSON.stringify(e.cover.url)}; await i.decode(); return [i.naturalWidth, i.naturalHeight]; })()`) : null;
+    check(s, "and the event has it, the part that was in the frame", shape?.[0] === 600 && shape?.[1] === 338, { shape, cover: e?.cover });
     check(s, 'the event is made at the time written, in that zone, and opened', e?.title === name && Date.parse(e?.starts_at) === Date.parse(expected) && e?.timezone === zone && e?.location === 'The library' && posted('/events', mark).length === 1, { event, starts_at: e?.starts_at, expected, timezone: e?.timezone });
 
     // ---------- Back to the session the scenario found ----------

@@ -1,12 +1,14 @@
 /**
  * The picture and the cover in a profile's header, changed where the rest of it is: in its own editor (edit.tsx), and in
  * a group's settings, for its admins (groups/settings.tsx). Each is changed at once, not with Save: an upload
- * (compose/upload.ts) made the profile's with `PUT /profiles/{id}/avatar|cover`, or taken off with `DELETE`.
+ * (compose/upload.ts) made the profile's with `PUT /profiles/{id}/avatar|cover`, or taken off with `DELETE`. A cover is
+ * placed in its frame before it is sent (compose/crop.tsx); giving that up keeps the one there was.
  */
 import { createSignal, createUniqueId, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { coverCrop } from '../compose/crop';
 import { upload } from '../compose/upload';
 import { refusalWords } from '../social/words';
 import * as api from './api';
@@ -33,9 +35,12 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
     const id = createUniqueId();
     const path = () => props.of[props.which];
     const busy = () => progress() !== null;
+    const crop = props.which === 'cover' ? coverCrop() : null;
 
-    const take = async (file: File) => {
+    const take = async (chosen: File) => {
         setError(null);
+        const file = crop ? await crop.ask(chosen, document.getElementById(`${id}-pick`)) : chosen;
+        if (!file) return;
         setProgress(0);
         try {
             const sending = upload(file, setProgress);
@@ -105,6 +110,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
                     </span>
                 )}
             </Show>
+            {crop?.Dialog()}
         </div>
     );
 }

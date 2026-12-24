@@ -340,12 +340,15 @@ fn blocks(r: &mut Registrar<'_>) {
         )
         .searchable(),
     );
-    r.block(BlockSpec::new::<ItemParams>(
-        "identity.profile",
-        "A profile's card.",
-        "/profiles/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "identity.profile",
+            "A profile's card.",
+            "/profiles/{id}",
+            false,
+        )
+        .item_of("identity.people"),
+    );
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {

@@ -632,6 +632,17 @@ How A5 built it (22 November):
   `groups.manage_any`, by an open door, a link or an invitation, is
   recorded in the join's transaction (`group.join`, `via`), so a
   moderator reading a group's content as a member is in the log.
+- **How a page looks to everyone (24 December).** The pictures of a
+  profile's or a group's page and the tabs added to it
+  (docs/list-navigation.md, "Tabs on a profile's page") are changed by one
+  rule, `una_content::page_to_change`: a person's or an organization's by
+  its account, a group's by its owner and admins (not its moderators, and
+  not whoever made it once they no longer run it), and any of them by staff,
+  with `identity.profiles.edit_any` or `groups.manage_any`. Staff's changes
+  are recorded in the change's transaction, about the profile, a group being
+  the subject item too: `profile.picture` (which one, and whether it was
+  removed), `profile.tab_add`, `profile.tab_edit`, `profile.tab_remove` and
+  `profile.tab_order`. The page's own people record nothing.
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or
@@ -718,7 +729,8 @@ How A6 built it (22 November):
   moderator (`by` says which; posts, events, albums, photos, videos, files,
   feed posts, comments, and since review round 1 discussions, with their
   `moderation.lock`, `unlock`, `pin`, `unpin`, `resolve` and `unresolve`),
-  staff in groups (`group.*`, above), elevations and reads (A5). The
+  staff in groups (`group.*`, above), staff's changes to a page's pictures
+  and tabs (`profile.*`, above), elevations and reads (A5). The
   author's own changes record nothing, except how their account signs in
   (settings slice S1, 24 November 2026): two-factor turned on and off
   (`account.two_factor_on`, `account.two_factor_off`), new recovery codes
@@ -806,8 +818,8 @@ How A6 built it (22 November):
     then; so do the invitation it joined by, the request behind that, and
     the addresses its profiles sent invitations to. One that wasn't
     confirmed may be someone else's, and what names it stays.
-  - Its roles, quotas, preferences, saved views, bookmarks and the
-    notifications it received go.
+  - Its roles, quotas, preferences, saved views, the tabs added to its
+    profiles' pages, bookmarks and the notifications it received go.
   - The audit log keeps its rows about the account until their retention
     ends, and staff's elevations theirs; reports and the messages others
     hold stay, by id.

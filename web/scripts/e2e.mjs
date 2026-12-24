@@ -56,7 +56,7 @@ import { groupChecks } from './e2e-groups.mjs';
 import { formChecks } from './e2e-forms.mjs';
 import { layoutChecks } from './e2e-layout.mjs';
 import { linksChecks } from './e2e-links.mjs';
-import { memberApp } from './e2e-member.mjs';
+import { memberApp, png } from './e2e-member.mjs';
 import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
@@ -811,7 +811,7 @@ const memberCtx = { API, api, reader: other, author: member, js, until, go, key,
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
-const groupScenarios = () => groupChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
+const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
@@ -823,7 +823,7 @@ if (group('catalog')) {
 }
 
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
-const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -841,7 +841,7 @@ const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, g
 /** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
 const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
-const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, member, other });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
@@ -1214,7 +1214,7 @@ if (group('public')) {
     await shot('public-updates-1280-light');
     requests.length = 0;
     await clickOn('.block-feed a.author');
-    const profile = await until(`document.querySelector('.block-profile h1')`, 6000);
+    const profile = await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     const next = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
     check(s, 'a link followed in the app asks for the next page, which its components show', profile && next.length === 1, { profile, asked: next.length, path: await js('location.pathname') });
 
@@ -1224,7 +1224,7 @@ if (group('public')) {
     const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
     const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     await go(at);
-    await until(`!document.querySelector('[data-public]') && document.querySelector('.block-profile h1')`, 6000);
+    await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     const titled = await js('document.title');
     check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
 
@@ -1985,6 +1985,26 @@ if (group('studio-batch2')) {
     await confirmIfAsked();
     const built = await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(uri)}`, 8000);
     check(s, 'pages: New page makes one and opens its builder', built, await js('location.pathname'));
+    // Its header's cover is placed in its frame before it goes up, as every cover is (docs/web-controls.md, "Placing a cover").
+    const coverSent = sent.length;
+    const chooseCover = async () => {
+        await js(`(() => { const b = atob('${png(600, 900, [40, 120, 90]).toString('base64')}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], 'page.png', { type: 'image/png' }));
+            const input = document.querySelector('[data-ui="header-settings"] input[type="file"]'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await until(ui('cover-crop-stage'), 8000);
+        await sleep(400);
+    };
+    const uploadsSent = () => sent.slice(coverSent).filter((r) => r.method === 'POST' && /\/uploads/.test(r.url)).length;
+    await chooseCover();
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    const givenUp = { sent: uploadsSent(), cover: await js(`!!${ui('header-cover-clear')}`), focus: await js(`document.activeElement?.dataset.ui`) };
+    await chooseCover();
+    await clickOn('[data-ui="cover-crop-apply"]');
+    const placed = await until(`${ui('header-cover-clear')} && !${ui('cover-crop-stage')}`, 8000);
+    check(s, 'pages: a cover is placed in its frame before it is uploaded, and given up, none is', placed && uploadsSent() === 1 && givenUp.sent === 0 && !givenUp.cover && givenUp.focus === 'header-cover-upload', { placed, sent: uploadsSent(), givenUp });
+    await clickOn('[data-ui="header-cover-clear"]');
+    await until(`!${ui('header-cover-clear')}`, 4000);
     const types = await api('GET', '/admin/layout/blocks', undefined, admin.token);
     const text = types.find((b) => b.kind === 'layout.text') ?? types[0];
     for (const [n, title] of [[1, 'First'], [2, 'Second']]) {

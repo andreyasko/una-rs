@@ -542,7 +542,11 @@ async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
     let bo = app.member("bob").await;
     let profile = guest(&app, &format!("/people/{}", bo.profile_id)).await;
     assert!(!profile.is_shell());
-    assert!(profile.body.contains("<h1>bob</h1>"));
+    assert!(
+        profile
+            .body
+            .contains("<h1 class=\"page-head-title\">bob</h1>")
+    );
     let reply = app
         .patch(
             &format!("/api/v1/profiles/{}", bo.profile_id),
@@ -693,9 +697,12 @@ async fn every_public_route_renders_for_guests_and_members(pool: PgPool) {
         ),
         (
             format!("/people/{}", ana.profile_id),
-            "<h1>ana</h1>".to_owned(),
+            "<h1 class=\"page-head-title\">ana</h1>".to_owned(),
         ),
-        (format!("/groups/{group}"), "<h1>Makers</h1>".to_owned()),
+        (
+            format!("/groups/{group}"),
+            "<h1 class=\"page-head-title\">Makers</h1>".to_owned(),
+        ),
         ("/groups".to_owned(), format!("href=\"/groups/{group}\"")),
         (
             "/people".to_owned(),
@@ -858,7 +865,7 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     let page = guest(&app, &path).await;
     assert_eq!(page.status, StatusCode::OK);
     for part in [
-        "<h1>Rust &lt;meetup&gt;</h1>",
+        "<h1 class=\"page-head-title\">Rust &lt;meetup&gt;</h1>",
         "<title>Rust &lt;meetup&gt; · UNA</title>",
         "<dt>Starts</dt>",
         "<dt>Where</dt>",
@@ -1151,6 +1158,63 @@ async fn a_comment_purges_the_page_it_is_on(pool: PgPool) {
     assert!(tags.contains(&target), "{tags:?}");
     let calls = drained(&app, &cdn).await;
     assert!(calls.iter().any(|c| c.contains(&target)), "{calls:?}");
+}
+
+/// Who may come is on an event's page for guests, though only who is going
+/// is counted on its card: any answer, and taking one back, purges it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_answer_to_an_event_purges_its_page(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = made(
+        &app,
+        &ana,
+        "/api/v1/events",
+        json!({
+            "title": "Fair", "starts_at": "2032-05-04T18:00:00Z", "timezone": "Europe/Berlin",
+            "audience": "public",
+        }),
+    )
+    .await;
+    let uri = format!("/api/v1/events/{id}/rsvp");
+    let answer = async |status: &str| {
+        let reply = app.put(&uri, &bob.auth, json!({ "status": status })).await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    };
+    let withdraw = async || {
+        let reply = app.delete(&uri, &bob.auth).await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    };
+    // Without a CDN nothing is queued.
+    answer("maybe").await;
+    withdraw().await;
+    app.kernel.run_pending().await.unwrap();
+    assert!(queued(&pool).await.is_empty());
+
+    let cdn = with_cdn(&app).await;
+    let target = format!("content:{id}");
+    answer("maybe").await;
+    assert_eq!(queued(&pool).await, std::slice::from_ref(&target));
+    drained(&app, &cdn).await;
+    withdraw().await;
+    assert_eq!(queued(&pool).await, std::slice::from_ref(&target));
+    drained(&app, &cdn).await;
+
+    // When someone answered moves them in the list, and no count.
+    answer("maybe").await;
+    drained(&app, &cdn).await;
+    sqlx::query("UPDATE event_attendees SET created_at = created_at - interval '1 day'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued(&pool).await, std::slice::from_ref(&target));
+    assert_eq!(drained(&app, &cdn).await, [vec![target]]);
+    // An update that changes nothing purges nothing.
+    sqlx::query("UPDATE event_attendees SET status = status")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(queued(&pool).await.is_empty());
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1649,6 +1713,27 @@ async fn a_profiles_old_addresses_lead_to_its_types_pages(pool: PgPool) {
                 format!("/profiles/{ana}?section=members"),
                 format!("/people/{ana}"),
             ),
+            // A tab it added goes with it, and no other address of that shape.
+            (
+                format!("/people/{group}/tabs/7"),
+                format!("/groups/{group}/tabs/7"),
+            ),
+            (
+                format!("/groups/{bakery}/tabs/7?sort=top"),
+                format!("/organizations/{bakery}/tabs/7?sort=top"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/7"),
+                format!("/people/{ana}/tabs/7"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/../../../x"),
+                format!("/people/{ana}"),
+            ),
+            (
+                format!("/profiles/{ana}?section=tabs/7%0d%0aSet-Cookie:x"),
+                format!("/people/{ana}"),
+            ),
         ] {
             let answer = send(&app, &old, &headers).await;
             assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{old}");
@@ -1668,6 +1753,11 @@ async fn a_profiles_old_addresses_lead_to_its_types_pages(pool: PgPool) {
         format!("/people/{ana}?section=nonsense"),
         format!("/organizations/{bakery}/content?kind=photos"),
         format!("/groups/{group}/members"),
+        format!("/people/{ana}/tabs/7"),
+        format!("/groups/{group}/tabs/7"),
+        format!("/organizations/{bakery}/tabs/7?sort=top"),
+        format!("/people/{group}/tabs/99999999999999999999x"),
+        format!("/profiles/{ana}/tabs/7"),
         format!("/profiles/{ana}/edit"),
         "/profiles/new".to_owned(),
         "/profiles/999999999".to_owned(),
@@ -1704,13 +1794,22 @@ async fn a_profiles_sections_are_its_page_for_guests(pool: PgPool) {
     assert!(reply.status.is_success(), "{}", reply.body);
     let page = guest(&app, &format!("/people/{}", ana.profile_id)).await;
     assert!(!page.is_shell(), "{}", page.body);
-    assert!(page.body.contains("<h1>ana</h1>"), "{}", page.body);
+    assert!(
+        page.body.contains("<h1 class=\"page-head-title\">ana</h1>"),
+        "{}",
+        page.body
+    );
     for section in ["about", "content", "followers", "following", "friends"] {
         let path = format!("/people/{}/{section}", ana.profile_id);
         let answer = guest(&app, &path).await;
         assert_eq!(answer.status, StatusCode::OK, "{path}");
         assert!(!answer.is_shell(), "{path}: {}", answer.body);
-        assert!(answer.body.contains("<h1>ana</h1>"), "{path}");
+        assert!(
+            answer
+                .body
+                .contains("<h1 class=\"page-head-title\">ana</h1>"),
+            "{path}"
+        );
         let data = answer.data("una-page");
         assert_eq!(data["path"], path.as_str());
         assert_eq!(data["page"]["uri"], "/people/{id}");
@@ -1731,6 +1830,74 @@ async fn a_profiles_sections_are_its_page_for_guests(pool: PgPool) {
     // A section that isn't one: no page.
     let answer = guest(&app, &format!("/people/{}/photos", ana.profile_id)).await;
     assert!(answer.is_shell());
+}
+
+/// An added tab and an event's attendees and comments are pages of their
+/// own to a guest, and say so to search engines and link previews.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_tab_with_a_page_of_its_own_is_its_canonical_address(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = made(
+        &app,
+        &ana,
+        "/api/v1/groups",
+        json!({ "display_name": "Club" }),
+    )
+    .await;
+    let mut pages = Vec::new();
+    for page in [
+        format!("people/{}", ana.profile_id),
+        format!("groups/{club}"),
+    ] {
+        let profile = page.rsplit('/').next().unwrap();
+        let tab = made(
+            &app,
+            &ana,
+            &format!("/api/v1/profiles/{profile}/tabs"),
+            json!({ "name": "Talks", "kind": "discussions.list" }),
+        )
+        .await;
+        pages.push((format!("/{page}/tabs/{tab}"), format!("/{page}/tabs/{tab}")));
+        pages.push((format!("/{page}"), format!("/{page}")));
+    }
+    let fair = made(
+        &app,
+        &ana,
+        "/api/v1/events",
+        json!({
+            "title": "Fair", "starts_at": "2032-05-04T18:00:00Z", "timezone": "Europe/Berlin",
+            "audience": "public",
+        }),
+    )
+    .await;
+    for (path, own) in [
+        ("", ""),
+        ("/attendees", "/attendees"),
+        ("/attendees/", "/attendees"),
+        ("/comments", "/comments"),
+    ] {
+        pages.push((
+            format!("/events/{fair}{path}"),
+            format!("/events/{fair}{own}"),
+        ));
+    }
+    app.kernel.run_pending().await.unwrap();
+    let site = &app.state().config().http.public_url;
+    let site = site.trim_end_matches('/');
+    for (path, own) in pages {
+        let page = guest(&app, &path).await;
+        assert!(!page.is_shell(), "{path}: {}", page.body);
+        for part in [
+            format!("<link rel=\"canonical\" href=\"{site}{own}\">"),
+            format!("<meta property=\"og:url\" content=\"{site}{own}\">"),
+        ] {
+            assert!(page.body.contains(&part), "{path}: {part}: {}", page.body);
+        }
+    }
+    // A tab that isn't there has no page, and so no address.
+    let gone = guest(&app, &format!("/groups/{club}/tabs/7")).await;
+    assert!(gone.is_shell(), "{}", gone.body);
 }
 
 fn jpeg() -> Vec<u8> {

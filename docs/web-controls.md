@@ -274,10 +274,95 @@ Ask what the choice changes (UI SDK's
   a thumb, never separate pills.
 - `/ui/tabs` shows both variants in both sizes, as panels and as pages, a
   segmented control beside them, and every tab bar in the app against this
-  rule with what it becomes. Profile and group sections, search kinds, a
-  profile's content kinds, conversation details and the reactions list still
-  draw their own; Groups' All or Mine and the inbox's filters are segmented
+  rule with what it becomes. Search kinds, a profile's content kinds,
+  conversation details and the reactions list still draw their own; Groups' All or Mine and the inbox's filters are segmented
   controls drawn as chips.
+
+## A context's header
+
+A person's, an organization's, a group's and an event's page have one header
+(24 December 2026), the sections' own (docs/list-navigation.md, "One
+header"), with who or what the page is about where a section has its icon and
+title. A new kind of context (spaces) takes it as it is.
+
+- **The line.** The picture is 64 px (`--avatar-lg`), round for a person and
+  an organization, a rounded square for a group; an event has its day there.
+  Without a picture it is the name's first letter. Beside it the name, the
+  page's `h1`, and under that one line of facts parted by dots: who may see a
+  group, how many are in it, the viewer's role; when and where an event is.
+  At the end the actions, buttons first and the rest in the More menu.
+- **No breadcrumb.** Who the page is about says where the reader is, and the
+  sidebar says which section. Back is an arrow before the picture, on the
+  same line in both sizes, below 1024 px and in an installed app only: a
+  desktop's browser has its own beside every page (docs/list-navigation.md,
+  "An item's way back").
+- **A cover** only when one was uploaded, a band above the line. It scrolls
+  away with the page; the line under it is what stays (`--head-cover`).
+- **The tabs** are capsules, links as in every section, with the header's
+  line under them at full size and compact. After the page's own come the
+  ones its people added (docs/list-navigation.md, "Tabs on a profile's
+  page"), each with its list's icon, and a + for those who may add one: a
+  profile's owner and a group's admins. An added tab's menu (right-click, a
+  long press, or the menu key) edits, moves, copies its link and removes it.
+  On a phone the row scrolls, and starts with the current tab in view.
+- **Compact**, once scrolled: the picture is 28 px (`--avatar-xs`) beside the
+  name, the facts go, and buttons and tabs are a size down. What is under it doesn't move (`member/head-stick.ts`).
+  The line keeps the first action and the More menu; what it gives up for
+  room (a phone gives up the second button too) is offered in the menu, so
+  nothing is out of reach while scrolled. An invitation to a group is a box
+  under the full header; compact, its Accept is in the line and its Decline
+  in the menu. At full size the actions take a second line where one doesn't
+  hold them.
+- **The editor is the header's** (a profile's own): it closes when one of the
+  page's tabs is followed.
+- **How far a cover goes is kept with the page** (`Place.cover`,
+  `web/src/member/scroll.ts`): Back to a page left partway past its cover
+  finds the header as it was. Its place at the top is never animated when
+  there is a cover: the header would measure itself on the way.
+- **On a card** a group's cover, and an event's, fills a 16:9 room, as every
+  kind's picture does, whatever shape it was uploaded in: what doesn't fit is
+  cropped evenly, and a grid's cards line up. With no cover, or one still
+  being processed or that couldn't be (`Group.cover_size` is `null`), a
+  group's room has its own picture or its first letter in it. Cards stand
+  three to a row, as posts and events do. A phone's rows have the group's
+  picture, not its cover: 48 px is a face's room. Followed, the card's cover
+  becomes the header's.
+- **The code.** `Subject` (`web/src/blocks/subject.tsx`) is what a page gives
+  `PageHeader`; `profiles/header.tsx`, `groups/header.tsx` and
+  `member/item.tsx`'s `eventSubject` build it for members, and `plainSubject`
+  until their code is in. Guests get the same from `templates/subject.html`
+  (`crates/una-web/src/public/subject.rs`).
+- `/ui/views` shows it.
+
+### Placing a cover
+
+A cover chosen for a profile, a group, a post, an event or a page (Studio) is
+placed in a frame before it is uploaded, as UNA's cropper and NEO's do. The
+frame is 16:9, the shape every card gives a cover, and always filled.
+
+- **It is moved** by dragging it, with the arrow keys (Shift, five steps at
+  once), or by a press on the part to have in the middle, which needs no
+  drag; **and zoomed**, up to four times, with the wheel or a trackpad's
+  pinch at the pointer, with two fingers, with the − and + buttons, or their
+  keys.
+- **Apply** draws what is in the frame and uploads that: 16:9, at most
+  2,000 px wide and never larger than it was, upright whatever way the photo
+  was taken, without its metadata. A JPEG stays one; a kind that can be
+  see-through becomes WebP; where a browser can't write that (Safari), JPEG, or
+  PNG when something in it is see-through. A moving GIF
+  becomes a still, as una-rs's own copies of one are.
+- **Cancel, Escape and the close icon** send nothing: the cover there was
+  stays, and focus goes back to the button that chose the picture.
+- A file the browser can't open as a picture goes up as it is, so that una-rs
+  says what is wrong with it; so does an SVG, which una-rs doesn't take.
+- A screen reader is told how far along the picture an arrow key took it.
+- A page's header is a band, wider than 16:9 on most screens: it shows the
+  middle of the frame.
+- **The code.** `coverCrop()` (`web/src/compose/crop.tsx`) gives whoever
+  uploads a cover `ask(file, opener)`, which answers the file to upload or
+  `null`, and the dialog's place; the dialog (`crop-dialog.tsx`) is loaded
+  when a picture is chosen, and the arithmetic (`crop-model.ts`) is checked by
+  `web/scripts/test-crop.mjs`. `/ui/overlays` shows it.
 
 ## The guardrail
 

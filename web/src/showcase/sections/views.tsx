@@ -7,6 +7,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { wrote } from '../../app/clipboard';
 import { notify } from '../../app/notify';
+import { Lead } from '../../blocks/subject';
 import { ContextArea, ContextMenu, createContextMenu, type MenuEntry } from '../../ui/menu';
 import { Prompt } from '../../ui/dialog';
 import { Popover } from '../../ui/popover';
@@ -158,7 +159,7 @@ const MsgIcon = () => (
 const DISCUSSIONS: Module = {
     id: 'discussions',
     title: 'Discussions',
-    cta: 'Start a discussion',
+    cta: 'New discussion',
     icon: DiscussionsIcon,
     base: { categories: [], status: 'any', who: 'anyone', when: 'any', order: 'activity', layout: 'rows' },
     views: [
@@ -194,7 +195,7 @@ const DISCUSSIONS: Module = {
 const PHOTOS: Module = {
     id: 'photos',
     title: 'Photos',
-    cta: 'Add photos',
+    cta: 'New photo',
     icon: PhotosIcon,
     base: { categories: [], status: 'any', who: 'anyone', when: 'any', order: 'newest', layout: 'cards' },
     views: [
@@ -425,7 +426,7 @@ function ViewsMock(props: { module: Module }): JSX.Element {
                             <h1 class="page-head-title">{m.title}</h1>
                         </div>
                         <div class="page-head-actions">
-                            <a href={`#${m.id}-new`} class="button primary small" aria-label={m.cta} onClick={(e) => e.preventDefault()}>
+                            <a href={`#${m.id}-new`} class="button small" aria-label={m.cta} onClick={(e) => e.preventDefault()}>
                                 <PlusIcon />
                                 <span class="page-head-label">{m.cta}</span>
                             </a>
@@ -821,7 +822,65 @@ function Model(): JSX.Element {
     );
 }
 
+/** The parts of a page about someone or something, as `PageHeader` and `Lead` draw them, at both of the header's sizes. */
+const CONTEXTS: { kind: 'profile' | 'group' | 'event'; name: string; starts?: { month: string; day: string }; facts: string[]; action: string; tabs: string[] }[] = [
+    { kind: 'profile', name: 'Mira Member', facts: ['@mira', '248 followers'], action: 'Follow', tabs: ['Timeline', 'About', 'Content'] },
+    { kind: 'group', name: 'Friday readers', facts: ['Public group', '64 members', 'Admin'], action: 'Invite', tabs: ['Timeline', 'About', 'Members', 'Recipes'] },
+    { kind: 'event', name: 'Autumn walk', starts: { month: 'Oct', day: '14' }, facts: ['Oct 14, 6:00 PM', 'The hall', 'Going: 12'], action: 'Event chat', tabs: ['Details', 'Attendees', 'Comments'] },
+];
+
+function ContextHeaders(): JSX.Element {
+    return (
+        <div class="vm-model">
+            <For each={CONTEXTS}>
+                {(c) => (
+                    <For each={[false, true]}>
+                        {(compact) => (
+                            <header class="page-head vm-context" data-subject={c.kind} data-compact={compact ? '' : undefined}>
+                                <div class="page-head-row">
+                                    <Lead kind={c.kind} name={c.name} starts={c.starts} level={3}>
+                                        <For each={c.facts}>{(fact) => <span>{fact}</span>}</For>
+                                    </Lead>
+                                    <div class="page-head-actions">
+                                        <button type="button" class={`button ${compact ? 'mini' : 'small'}`}>
+                                            {c.action}
+                                        </button>
+                                    </div>
+                                </div>
+                                <nav class="page-head-tabs" data-vt-indicator="none" data-variant="capsule" data-size={compact ? 'sm' : 'md'} aria-label={`${c.name}, ${compact ? 'compact' : 'full size'}`}>
+                                    <div class="u-tabs" data-variant="capsule" data-size={compact ? 'sm' : 'md'}>
+                                        <For each={c.tabs}>
+                                            {(name, i) => (
+                                                <a class="u-tab" href="#views-context-header" aria-current={i() === 0 ? 'page' : undefined}>
+                                                    <span>{name}</span>
+                                                </a>
+                                            )}
+                                        </For>
+                                    </div>
+                                </nav>
+                            </header>
+                        )}
+                    </For>
+                )}
+            </For>
+        </div>
+    );
+}
+
 export const VIEW_SPECIMENS: SpecimenMeta[] = [
+    {
+        id: 'views-context-header',
+        section: 'views',
+        title: "A context's header",
+        description: 'A person, a group and an event have one header: the picture (an event’s day), the name and a line of facts, the actions, and the sections as capsules over a line. Full size, and compact as it is once scrolled.',
+        source: 'web/src/blocks/subject.tsx',
+        tags: ['header', 'profile', 'group', 'event', 'tabs'],
+        render: () => (
+            <Specimen id="views-context-header" title="A context's header" description="The same header for a person, an organization, a group and an event, full size and compact." source="web/src/blocks/subject.tsx" tags={['header']}>
+                <ContextHeaders />
+            </Specimen>
+        ),
+    },
     {
         id: 'views-model',
         section: 'views',

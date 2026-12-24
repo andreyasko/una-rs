@@ -35,10 +35,12 @@ function pushedOff<T extends { id: string }>(was: Paged<T>, now: Paged<T>): Page
 
 /**
  * A list's rows: its first page, then those "Show more" read, kept for the history entry, each as it stands now
- * (kept.ts) and each once, so an item published since a page was read isn't shown twice.
+ * (kept.ts) and each once, so an item published since a page was read isn't shown twice. `named`, for a list whose rows
+ * have no id of their own (who is going to an event), gives each one.
  */
-export function useMore<T extends { id: string }>(props: BlockProps) {
-    const first = () => (props.block.data as Paged<T> | null) ?? (NONE as Paged<T>);
+export function useMore<T extends { id: string }>(props: BlockProps, named?: (row: T) => T) {
+    const given = (page: Paged<T>): Paged<T> => (named ? { ...page, items: page.items.map(named) } : page);
+    const first = createMemo(() => given((props.block.data as Paged<T> | null) ?? (NONE as Paged<T>)));
     const keyNow = () => `${entry()}|${props.block.endpoint ?? ''}`;
     /** The list shown: its entry and endpoint, and its first page as last read. */
     let key = untrack(keyNow);
@@ -101,13 +103,14 @@ export function useMore<T extends { id: string }>(props: BlockProps) {
         setBusy(true);
         setFailed(false);
         const { morePage } = await import('./more-page');
-        const page = await morePage<T>(endpoint, cursor);
+        const answer = await morePage<T>(endpoint, cursor);
         if (mine !== turn) return;
         asking = false;
         setBusy(false);
         if (era !== listsEra()) return;
         // A page that failed stops reading by scrolling: the button says to try again.
-        if (!page) return void setFailed(true);
+        if (!answer) return void setFailed(true);
+        const page = given(answer);
         readAt(page);
         const shown = new Set(items().map((x) => x.id));
         const pages = [...read().pages, page];

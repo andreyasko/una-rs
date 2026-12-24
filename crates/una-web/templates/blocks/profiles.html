@@ -8,9 +8,9 @@
 </a>
 </li>{% endfor %}</ul>{% endcall %}
 {% else %}
-{% call m.frame(block, "profiles", "canvas") %}<ul class="profile-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for p in d.items %}{% set href = "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) %}<li>
+{% call m.frame(block, "profiles", "canvas") %}<ul class="profile-grid{% if block.kind == "groups.list" %} group-cards{% endif %}"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for p in d.items %}{% set href = "/groups/" ~ p.id if block.kind == "groups.list" else profile_href(p) %}<li>
 <article class="u-card profile-card" data-id="{{ p.id }}">
-<a class="profile-card-media u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if p.avatar %}<img src="{{ p.avatar }}?size=medium" alt="" loading="lazy">{% else %}<span class="profile-card-monogram">{{ p.display_name|initial }}</span>{% endif %}</a>
+<a class="profile-card-media{% if block.kind == "groups.list" %} group-cover{% endif %} u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if block.kind == "groups.list" and p.cover and p.cover_size %}<img class="profile-card-cover" src="{{ p.cover }}?size=medium" alt="" loading="lazy">{% endif %}{% if p.avatar %}<img{% if block.kind == "groups.list" %} class="profile-card-face"{% endif %} src="{{ p.avatar }}?size=medium" alt="" loading="lazy">{% else %}<span class="profile-card-monogram">{{ p.display_name|initial }}</span>{% endif %}</a>
 <div class="profile-card-body"><a class="name" href="{{ href }}">{{ p.display_name }}</a><span class="profile-card-sub">{% if block.kind == "groups.list" and p.member_count is defined %}{{ p.member_count }}{% elif p.handle %}@{{ p.handle }}{% endif %}</span></div>
 </article>
 </li>{% endfor %}</ul>{% endcall %}

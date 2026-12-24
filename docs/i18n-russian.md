@@ -150,7 +150,7 @@ Not listed: the three `Email` labels (`form.identity.email`, `menu.settings.emai
 | `form.albums.media_ids` | Pictures | Картинки | Изображения |
 | `form.discussions.resolvable` | Resolvable | Решаемый | Можно отметить решённым |
 | `form.events.cover_media_id` | Cover Picture | Картинка обложки | Обложка |
-| `menu.new_file` | Add files | Добавить файл | Добавить файлы |
+| `menu.new_file` | New file | Добавить файл | Добавить файлы |
 | `page.edit_file` | Edit file | Редактирование файла | Редактировать файл |
 | `page.new_file` | Upload Files | Загрузка файлов | Загрузить файлы |
 | `form.groups.join_policy.approval` | Approval required to join | Для присоединения требуется разрешение | После одобрения запроса |

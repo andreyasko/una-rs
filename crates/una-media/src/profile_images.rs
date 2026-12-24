@@ -9,12 +9,11 @@ use futures::TryStreamExt;
 use object_store::ObjectStoreExt;
 use object_store::path::Path as StorePath;
 use serde::Deserialize;
+use una_content::page_to_change;
 use una_core::{Error, Id};
-use una_identity::{
-    Profile, ProfileImage, Viewer, load_profile, profile_to_edit, set_profile_image,
-};
+use una_identity::{Profile, ProfileImage, Viewer, load_profile, set_profile_image};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -38,7 +37,8 @@ pub struct ProfileImageRequest {
     pub media_id: Id,
 }
 
-/// Makes an upload the profile's avatar.
+/// Makes an upload the profile's avatar: a person's or an organization's by
+/// its account, a group's by its admins.
 #[utoipa::path(
     put, path = "/profiles/{id}/avatar", tag = "profiles", operation_id = "setProfileAvatar",
     params(("id" = Id, Path)), request_body = ProfileImageRequest,
@@ -52,12 +52,14 @@ pub struct ProfileImageRequest {
 async fn set_avatar(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<ProfileImageRequest>,
 ) -> ApiResult<Json<Profile>> {
     set(
         &state,
         &viewer,
+        ip,
         id,
         ProfileImage::Avatar,
         Some(request.media_id),
@@ -74,12 +76,14 @@ async fn set_avatar(
 async fn clear_avatar(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
-    set(&state, &viewer, id, ProfileImage::Avatar, None).await
+    set(&state, &viewer, ip, id, ProfileImage::Avatar, None).await
 }
 
-/// Makes an upload the profile's cover.
+/// Makes an upload the profile's cover: a person's or an organization's by
+/// its account, a group's by its admins.
 #[utoipa::path(
     put, path = "/profiles/{id}/cover", tag = "profiles", operation_id = "setProfileCover",
     params(("id" = Id, Path)), request_body = ProfileImageRequest,
@@ -93,12 +97,14 @@ async fn clear_avatar(
 async fn set_cover(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<ProfileImageRequest>,
 ) -> ApiResult<Json<Profile>> {
     set(
         &state,
         &viewer,
+        ip,
         id,
         ProfileImage::Cover,
         Some(request.media_id),
@@ -115,25 +121,33 @@ async fn set_cover(
 async fn clear_cover(
     State(state): State<AppState>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
-    set(&state, &viewer, id, ProfileImage::Cover, None).await
+    set(&state, &viewer, ip, id, ProfileImage::Cover, None).await
 }
 
 async fn set(
     state: &AppState,
     viewer: &Viewer,
+    ip: ClientIp,
     id: Id,
     image: ProfileImage,
     media_id: Option<Id>,
 ) -> ApiResult<Json<Profile>> {
-    let profile = profile_to_edit(state, viewer, id).await?;
+    let (mut tx, page) = page_to_change(state, viewer, id).await?;
+    let profile = &page.profile;
+    // A group's picture is whichever admin's upload; a person's, its own account's.
+    let uploader = if page.posted_into {
+        viewer.account_id
+    } else {
+        profile.account_id
+    };
     let previous = match image {
         ProfileImage::Avatar => profile.avatar,
         ProfileImage::Cover => profile.cover,
     }
     .map(|p| p.0);
-    let mut tx = state.db().rw().begin().await?;
     if let Some(media_id) = media_id {
         // The account's own unattached image, or this profile's current one.
         let kind = sqlx::query_scalar!(
@@ -141,7 +155,7 @@ async fn set(
                WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
                RETURNING kind::text AS "kind!""#,
             media_id.get(),
-            profile.account_id.get(),
+            uploader.get(),
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -161,9 +175,22 @@ async fn set(
         }
     }
     set_profile_image(&mut tx, state, id, image, media_id).await?;
+    let which = match image {
+        ProfileImage::Avatar => "avatar",
+        ProfileImage::Cover => "cover",
+    };
+    page.audit_in(
+        &mut tx,
+        state,
+        viewer,
+        ip.0,
+        "profile.picture",
+        serde_json::json!({ "which": which, "removed": media_id.is_none() }),
+    )
+    .await?;
     if let Some(old) = previous.filter(|old| Some(*old) != media_id) {
         // No longer a picture anywhere: let the cleanup job remove it.
-        crate::branding::release(&mut tx, old).await?;
+        crate::release_pictures(&mut tx, &[old]).await?;
     }
     tx.commit().await?;
     let updated = load_profile(state.db(), id)
@@ -192,8 +219,9 @@ pub struct ImageQuery {
     pub size: ImageSize,
 }
 
-/// Serves a profile's avatar or cover. Profile pictures are public: anyone
-/// may load the pictures of an active profile.
+/// Serves a profile's or a group's avatar or cover. These pictures are
+/// public: anyone who has the address may load those of an active profile or
+/// group, a closed or a secret group's too.
 #[utoipa::path(
     get, path = "/images/{id}", tag = "media", operation_id = "getImage", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), ImageQuery),

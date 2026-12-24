@@ -12,7 +12,7 @@ use una_core::{
     Error, FieldError, Id, Page, PageRequest, Result, Validate, escape_like, search_words,
 };
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
-use una_identity::{MaybeViewer, Viewer};
+use una_identity::{ImagePath, MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -71,6 +71,13 @@ impl ViewerMembership {
     }
 }
 
+/// An uploaded cover's own size, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct CoverSize {
+    pub width: i32,
+    pub height: i32,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Group {
     /// Also the group's profile id.
@@ -78,6 +85,14 @@ pub struct Group {
     pub handle: Option<String>,
     pub display_name: String,
     pub about: String,
+    /// Square picture, if set (`setProfileAvatar`, by the group's admins).
+    pub avatar: Option<ImagePath>,
+    /// Wide banner, if set (`setProfileCover`).
+    pub cover: Option<ImagePath>,
+    /// How large the cover was uploaded. `null` without one, and while there
+    /// is no picture to show: the upload is still being processed, or
+    /// couldn't be.
+    pub cover_size: Option<CoverSize>,
     pub visibility: Visibility,
     pub join_policy: JoinPolicy,
     pub post_policy: PostPolicy,
@@ -99,6 +114,12 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         handle: row.handle,
         display_name: row.display_name,
         about: row.about,
+        avatar: row.avatar,
+        cover: row.cover,
+        cover_size: row
+            .cover_width
+            .zip(row.cover_height)
+            .map(|(width, height)| CoverSize { width, height }),
         visibility: row.visibility,
         join_policy: row.join_policy,
         post_policy: row.post_policy,

@@ -80,6 +80,10 @@ pub struct BlockSpec {
     /// The list a view block's item is one of (`posts.list` for
     /// `posts.view`): an item's page leads back to where that list lives.
     pub item_of: Option<&'static str>,
+    /// The parts of a view block's item with an address each under its page
+    /// (`/events/{id}/attendees`), which the page's tabs lead to. The layout
+    /// answers one it has no page for with the item's page, naming the part.
+    pub sections: &'static [&'static str],
     schema: fn() -> Value,
     normalize: fn(Value) -> Result<Value, String>,
 }
@@ -116,6 +120,7 @@ impl BlockSpec {
             address: &[],
             searchable: false,
             item_of: None,
+            sections: &[],
             schema: schema_of::<P>,
             normalize: |value| {
                 let params: P = serde_json::from_value(value).map_err(|e| e.to_string())?;
@@ -164,6 +169,12 @@ impl BlockSpec {
     /// Declares the block a view of one item of `list`.
     pub fn item_of(mut self, list: &'static str) -> Self {
         self.item_of = Some(list);
+        self
+    }
+
+    /// Gives a view block's item addresses for its parts ([`Self::sections`]).
+    pub fn sections(mut self, names: &'static [&'static str]) -> Self {
+        self.sections = names;
         self
     }
 

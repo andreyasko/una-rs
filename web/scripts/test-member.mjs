@@ -288,9 +288,9 @@ test('an item’s page, from each block that is one', () => {
     assert.equal(photo.body_html, null);
     assert.equal(photo.text, 'E');
     assert.equal(photo.media.length, 1);
-    const event = fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', timezone: 'Europe/Riga', going_count: 3, stats: {} });
+    const event = fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', timezone: 'Europe/Riga', going_count: 3, cover: { id: 'c' }, stats: {} });
     assert.equal(event.kind, 'event');
-    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, going: 3, chat: false });
+    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, going: 3, chat: false, cover: { id: 'c' } });
     // Its chat is its organizer's and those who answered going or maybe (stage 4h).
     for (const [viewer, chat] of [[{ can_edit: true }, true], [{ rsvp: 'going' }, true], [{ rsvp: 'maybe' }, true], [{ rsvp: null }, false], [null, false]])
         assert.equal(fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', viewer }).event.chat, chat, JSON.stringify(viewer));

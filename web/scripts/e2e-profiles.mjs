@@ -13,7 +13,8 @@
 // the page, with Back between them and the timeline as it was left. On their
 // own profile they edit in place: a refused handle says why at its field
 // and keeps what was typed, a saved description shows at once, a picture
-// is made the profile's and taken off again. On People they page the list
+// is made the profile's and taken off again, and a cover is placed in its
+// 16:9 frame first. On People they page the list
 // and search it, and follow and unfollow someone from their row (the row
 // menu's Follow, docs/web-frame.md, "Row actions"), whose rows on a
 // profile's Following say the same. What the reader changes of their own
@@ -24,8 +25,8 @@
 
 import { crc32, deflateSync } from 'node:zlib';
 
-/** A PNG of one colour, `w` by `h`. */
-function png(w, h, rgb) {
+/** A PNG `w` by `h`: of one colour, or its lower half of another (`below`). */
+function png(w, h, rgb, below = rgb) {
     const chunk = (type, data) => {
         const len = Buffer.alloc(4);
         len.writeUInt32BE(data.length);
@@ -39,13 +40,14 @@ function png(w, h, rgb) {
     head.writeUInt32BE(h, 4);
     head[8] = 8;
     head[9] = 2;
-    const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => rgb[i % 3]))]);
-    const raw = Buffer.concat(Array.from({ length: h }, () => row));
+    const row = (of) => Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w * 3 }, (_, i) => of[i % 3]))]);
+    const [top, bottom] = [row(rgb), row(below)];
+    const raw = Buffer.concat(Array.from({ length: h }, (_, y) => (y < h / 2 ? top : bottom)));
     return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 export async function profileChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot } = t;
     const s = 'profiles';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -261,14 +263,14 @@ export async function profileChecks(t) {
     await key('Escape');
     await until(`!document.querySelector('[data-ui="select-popup"]:popover-open')`, 3000);
     const opened = {
-        heading: await textOf('[data-ui="profile-editor"] h1'),
+        heading: await textOf('[data-ui="profile-editor"] h2'),
         focus: focusAtOpen,
         name: await js(`${q('[name="display_name"]')}.value`),
         handle: await js(`${q('[name="handle"]')}.value`),
         label: await textOf('[data-field="contactable_by"] label'),
         choices: visibleChoices,
     };
-    check(s, 'Edit profile: the form in the header’s place, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
+    check(s, 'Edit profile: the form under the header, focus in the name, the values as they are, the catalog’s words', opened.heading === words['web.profile.edit.title'] && opened.focus === 'display_name' && opened.name === readerName && opened.handle === readerHandle && opened.label === words['form.identity.contactable_by'] && opened.choices === 'public,members,followers,friends,private', opened);
     await js(`${q('[name="handle"]')}.focus(); ${q('[name="handle"]')}.select()`);
     await typeText('x');
     await js(`${q('[name="about"]')}.focus()`);
@@ -288,13 +290,29 @@ export async function profileChecks(t) {
     await typeText(readerHandle);
     mark = sent.length;
     await clickOn('[data-ui="profile-edit-save"]');
-    await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .about')}`, 8000);
-    await sleep(300);
+    // The page is asked for again; focus comes back with it.
+    await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')} && document.activeElement?.dataset.ui === 'profile-edit'`, 8000);
     const patch = sent.slice(mark).filter((r) => r.method === 'PATCH');
     const saved = await api('GET', `/profiles/${readerId}`, undefined, reader.token);
-    check(s, 'saved: only what changed is sent, the header shows it, focus is back on Edit profile', patch.length === 1 && saved.about === 'Reads the check.' && saved.handle === readerHandle && (await textOf('[data-ui="profile-header"] .about')) === 'Reads the check.' && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { patch: patch.length, about: saved.about, focus: await focused() });
+    check(s, 'saved: only what changed is sent, the header shows it, focus is back on Edit profile', patch.length === 1 && saved.about === 'Reads the check.' && saved.handle === readerHandle && (await textOf('[data-ui="profile-header"] .page-head-about')) === 'Reads the check.' && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { patch: patch.length, about: saved.about, focus: await focused() });
 
     // A picture: made the profile's at once, and taken off.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(`${ui('profile-avatar-pick')} && ${q('[data-ui="profile-editor"] [name="about"]')}`, 8000);
+    // Changed meanwhile somewhere else (or here, by a picture): the stream says so, and the editor stays with what is written in it.
+    await js(`${q('[data-ui="profile-editor"] [name="about"]')}.focus(); ${q('[data-ui="profile-editor"] [name="about"]')}.select()`);
+    await typeText('Half written');
+    await api('PATCH', `/profiles/${readerId}`, { about: 'From another device.' }, reader.token);
+    // Back to the tab: what it holds is checked, and the newer copy comes.
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    const wentAway = await until(`${q('[data-ui="profile-editor"] [name="about"]')}?.value !== 'Half written'`, 3000);
+    check(s, 'a profile changed elsewhere while it is edited leaves the editor open, with what was written in it', !wentAway, await js(`${q('[data-ui="profile-editor"] [name="about"]')}?.value ?? null`));
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    const caughtUp = await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'From another device.'`, 4000);
+    check(s, 'and closed, the page shows what came meanwhile, focus back on Edit profile', caughtUp && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { caughtUp, focus: await focused() });
+    await api('PATCH', `/profiles/${readerId}`, { about: 'Reads the check.' }, reader.token);
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await until(`${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'Reads the check.'`, 6000);
     await clickOn('[data-ui="profile-edit"]');
     await until(ui('profile-avatar-pick'), 8000);
     const bytes = png(64, 64, [40, 120, 200]).toString('base64');
@@ -309,7 +327,203 @@ export async function profileChecks(t) {
     await sleep(200);
     check(s, 'and Remove takes it off, focus on the button that chooses one', (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).avatar === null && (await js(`document.activeElement?.dataset.ui`)) === 'profile-avatar-pick', await focused());
     await clickOn('[data-ui="profile-edit-cancel"]');
+    // Done asks for the page again, and focus is back on the button once that has come: an editor opened before would go with the page it was on.
+    await until(`!${ui('profile-editor')} && document.activeElement?.dataset.ui === 'profile-edit'`, 8000);
+
+    // A cover, over the header's line: it scrolls away before the header stays at the top and turns compact.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-cover-pick'), 8000);
+    // Placed in its frame first (web/src/compose/crop-dialog.tsx): a tall picture, red over blue.
+    const tall = png(900, 1200, [200, 30, 30], [30, 30, 200]).toString('base64');
+    const chooseCover = async (base64 = tall, type = 'image/png') => {
+        await js(`(() => { const b = atob('${base64}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], 'cover.png', { type: '${type}' }));
+            const input = ${q('[data-ui="profile-cover-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+        await until(ui('cover-crop-stage'), 8000);
+        await sleep(400);
+    };
+    /** The frame, the picture in it, in pixels of the page, and what the dialog says and holds. */
+    const crop = () => js(`(() => { const s = ${ui('cover-crop-stage')}, d = s?.closest('.ui-dialog'); if (!s) return null;
+        const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+        return { stage: box(s), picture: box(s.querySelector('img')), dialog: box(d), wide: d.scrollWidth > d.clientWidth, tall: d.scrollHeight > d.clientHeight, percent: ${ui('cover-crop-percent')}.textContent.trim(), focus: document.activeElement?.dataset.ui }; })()`);
+    const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+    const filled = (c) => c.picture.x <= c.stage.x + 1 && c.picture.y <= c.stage.y + 1 && c.picture.x + c.picture.w >= c.stage.x + c.stage.w - 1 && c.picture.y + c.picture.h >= c.stage.y + c.stage.h - 1;
+    /** Not stretched: the picture is drawn in its own shape. */
+    const unstretched = (c) => near(c.picture.w / c.picture.h, 0.75, 0.01);
+    const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+    const writes = (from) => sent.slice(from).filter((r) => r.method !== 'GET' && /\/uploads|\/cover/.test(r.url));
+    const coverNow = async () => (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).cover;
+
+    let from = sent.length;
+    await chooseCover();
+    const first = await crop();
+    const middle = [first.stage.x + first.stage.w / 2, first.stage.y + first.stage.h / 2];
+    check(s, 'a cover chosen opens in a 16:9 frame, in the middle of the window, the frame filled and focused, before anything is sent', near(first.stage.w / first.stage.h, 16 / 9, 0.02) && near(first.dialog.x + first.dialog.w / 2, (await js('innerWidth')) / 2, 10) && near(first.dialog.y + first.dialog.h / 2, (await js('innerHeight')) / 2, 2) && filled(first) && unstretched(first) && !first.wide && !first.tall && first.percent === '100%' && first.focus === 'cover-crop-stage' && writes(from).length === 0, first);
+    // The mouse: a drag follows the hand and stops at the picture's edge; the wheel zooms at the pointer.
+    await mouse('mousePressed', ...middle, { button: 'left', buttons: 1, clickCount: 1 });
+    await mouse('mouseMoved', middle[0] + 30, middle[1] + 40, { button: 'left', buttons: 1 });
+    await mouse('mouseMoved', middle[0] + 30, middle[1] + 60, { button: 'left', buttons: 1 });
+    await mouse('mouseReleased', middle[0] + 30, middle[1] + 60, { button: 'left', clickCount: 1 });
+    await sleep(100);
+    const dragged = await crop();
+    await mouse('mouseWheel', first.stage.x + 40, first.stage.y + 40, { deltaX: 0, deltaY: -200 });
+    await sleep(100);
+    const wheeled = await crop();
+    const beneath = (c) => [(first.stage.x + 40 - c.picture.x) / c.picture.w, (first.stage.y + 40 - c.picture.y) / c.picture.h];
+    check(s, 'dragged, the picture follows the pointer; the wheel zooms, what is under the pointer staying there, and it is never stretched', near(dragged.picture.y - first.picture.y, 60) && near(dragged.picture.x, first.picture.x) && wheeled.picture.w > dragged.picture.w * 1.2 && beneath(wheeled).every((v, i) => near(v, beneath(dragged)[i], 0.01)) && [dragged, wheeled].every((c) => filled(c) && unstretched(c)), { first, dragged, wheeled });
+    // Let go where the page isn't told, as in a menu opened meanwhile: the picture isn't stuck to the pointer.
+    await mouse('mousePressed', ...middle, { button: 'left', buttons: 1, clickCount: 1 });
+    await mouse('mouseMoved', middle[0] + 60, middle[1] + 60);
+    await mouse('mouseMoved', middle[0] + 90, middle[1] + 90);
+    await sleep(100);
+    const letGo = await crop();
+    await mouse('mouseReleased', middle[0] + 90, middle[1] + 90, { button: 'left', clickCount: 1 });
+    check(s, 'a drag whose end the page was not told of is over: the picture does not follow the bare pointer', near(letGo.picture.x, wheeled.picture.x) && near(letGo.picture.y, wheeled.picture.y), { wheeled: wheeled.picture, letGo: letGo.picture });
+    // Two fingers spread to twice as far apart zoom to twice as large; one finger's press brings what it pressed to the middle.
+    await clickOn('[data-ui="cover-crop-cancel"]');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    const canceled = { sent: writes(from).length, cover: await coverNow(), focus: await js(`document.activeElement?.dataset.ui`) };
+    await chooseCover();
+    const touch = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const apart = (by) => [[middle[0] - by, middle[1]], [middle[0] + by, middle[1]]];
+    await touch('touchStart', [apart(40)[0]]);
+    await touch('touchStart', apart(40));
+    for (const by of [50, 60, 70, 80]) await touch('touchMove', apart(by));
+    await touch('touchEnd', []);
+    await sleep(100);
+    const pinched = await crop();
+    await touch('touchStart', [[middle[0], first.stage.y + first.stage.h * 0.8]]);
+    await touch('touchEnd', []);
+    await sleep(100);
+    const tapped = await crop();
+    check(s, 'two fingers zoom it and a press brings a part to the middle', near(parseInt(pinched.percent, 10), 200, 6) && near(tapped.picture.y - pinched.picture.y, -0.3 * first.stage.h, 3) && [pinched, tapped].every((c) => filled(c) && unstretched(c)), { pinched, tapped });
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    check(s, 'given up, with Cancel or Escape, nothing is sent and focus is back on the button that chooses one', canceled.sent === 0 && !canceled.cover && canceled.focus === 'profile-cover-pick' && writes(from).length === 0 && !(await coverNow()) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-cover-pick', canceled);
+    // An SVG isn't drawn into a picture: it goes as it is, and is refused at the field.
+    await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9"/></svg>'], 'cover.svg', { type: 'image/svg+xml' }));
+        const input = ${q('[data-ui="profile-cover-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    const noSvg = await until(`${ui('profile-editor')}.querySelector('[role="alert"]')?.textContent.trim()`, 8000);
+    check(s, 'an SVG is refused in words, with no frame to place it in', !!noSvg && !(await js(`!!${ui('cover-crop-stage')}`)) && !(await coverNow()), noSvg);
+    // By keyboard alone: zoomed in and out, moved to its lower end, and applied.
+    await chooseCover();
+    await key('+');
+    await key('+');
+    await sleep(100);
+    const closer = await crop();
+    await key('-');
+    await key('-');
+    for (let i = 0; i < 45; i++) await key('ArrowUp');
+    await sleep(100);
+    const lower = await crop();
+    const told = await textOf('[data-ui="cover-crop-at"]');
+    from = sent.length;
+    await clickOn('[data-ui="cover-crop-apply"]');
+    await until(`${q('[data-ui="profile-header"] > .page-cover img')} && !${ui('profile-cover-progress')} && !${ui('cover-crop-stage')}`, 10000);
+    // What was sent, as the site serves it: the lower part, all blue, 16:9 and no larger than it was.
+    const kept = await js(`(async () => { const i = new Image(); i.src = ${JSON.stringify(await coverNow())}; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+        const at = (y) => [...x.getImageData(i.naturalWidth / 2, y, 1, 1).data].slice(0, 3); return { size: [i.naturalWidth, i.naturalHeight], top: at(5), bottom: at(i.naturalHeight - 5) }; })()`);
+    const blue = ([r, , b]) => b > 150 && r < 80;
+    check(s, 'by keyboard it is zoomed and moved, a screen reader told where to, and what Apply keeps is what the frame showed: 16:9, its lower part, no larger than it was', closer.percent === '150%' && lower.percent === '100%' && near(lower.picture.y + lower.picture.h, lower.stage.y + lower.stage.h) && told === fill('web.cover_crop.at', { across: 50, down: 100 }) && kept.size[0] === 900 && kept.size[1] === 506 && blue(kept.top) && blue(kept.bottom) && writes(from).length === 2, { closer: closer.percent, lower, told, kept, sent: writes(from).map((r) => [r.method, r.url]) });
+    await clickOn('[data-ui="profile-edit-cancel"]');
     await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
+    await go(`/people/${readerId}`);
+    await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+    await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
+    await sleep(400);
+    const placed = () => js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, row: Math.round(h.querySelector('.page-head-row').getBoundingClientRect().top), under: Math.round(${q('.layout-main')}.getBoundingClientRect().top + scrollY), compact: h.hasAttribute('data-compact') }; })()`);
+    const covered = await placed();
+    await js(`scrollTo(0, 100)`);
+    await sleep(400);
+    const partly = await placed();
+    await js(`scrollTo(0, 400)`);
+    await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(400);
+    const away = await placed();
+    check(s, 'a cover scrolls away with the page first, then the header stays, compact, and what is under it never moves', !covered.compact && !partly.compact && partly.row === covered.row - 100 && away.compact && away.row >= 0 && away.row < 20 && [partly, away].every((p) => Math.abs(p.under - covered.under) <= 1), { covered, partly, away });
+    // Back to it left partway past its cover, or well under it: the header is as it was, and knows its cover's height.
+    const leaveAt = async (y, there = 0) => {
+        await go(`/people/${readerId}`);
+        await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+        await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
+        await sleep(300);
+        await js(`scrollTo(0, ${y})`);
+        await sleep(400);
+        await js(`${q('.sidebar a[href="/people"], nav a[href="/people"]')}.click()`);
+        await until(ui('people-list'), 8000);
+        await js(`(() => { const s = new CSSStyleSheet(); s.replaceSync('.layout-main { min-height: 3000px }'); document.adoptedStyleSheets = [s]; })(); scrollTo(0, ${there})`);
+        if (there) await until(`${q('.page-head[data-compact]')}`, 3000);
+        await sleep(300);
+        await js(`history.back()`);
+        await until(ui('profile-edit'), 8000);
+        await sleep(700);
+        return js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, compact: h.hasAttribute('data-compact'), cover: !!h.querySelector('.page-cover')?.offsetHeight }; })()`);
+    };
+    const partway = await leaveAt(100);
+    const fromCompact = await leaveAt(100, 600);
+    const under = await leaveAt(600);
+    // Up to just over where the cover ends, by the reader's own wheel.
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 500, deltaX: 0, deltaY: -450 });
+    await until(`!${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    const grown = await js(`({ y: scrollY, compact: ${ui('profile-header')}.hasAttribute('data-compact') })`);
+    check(s, 'Back to a page left partway past its cover leaves the header full, whatever the other page’s was; left further down, it grows as the cover comes back, not only at the very top', [partway, fromCompact].every((p) => !p.compact && p.cover && Math.abs(p.y - 100) <= 1) && under.compact && !grown.compact && grown.y > 0, { partway, fromCompact, under, grown });
+    // Back between two tabs of the page draws no page: the header goes on answering the scroll at once.
+    await js(`scrollTo(0, 0)`);
+    // Full again first: pressed while the header grows, the tab would move from under the pointer.
+    await until(`scrollY === 0 && !${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(400);
+    await clickOn('[data-ui="profile-sections"] a[data-section="about"]');
+    const wentAbout = await until(`location.pathname.endsWith('/about')`, 6000);
+    await sleep(500);
+    if (wentAbout) await js(`history.back()`);
+    await until(`location.pathname === '/people/${readerId}'`, 6000);
+    await sleep(400);
+    await js(`scrollTo(0, 900)`);
+    const answered = await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 800);
+    check(s, 'after Back between a profile’s tabs, the header turns compact as the page is scrolled, not seconds later', wentAbout && answered, { wentAbout, ...(await placed()) });
+    await api('DELETE', `/profiles/${readerId}/cover`, undefined, reader.token);
+    await js(`scrollTo(0, 0)`);
+
+    // The editor gives way to another of the page's tabs.
+    await go(`/people/${readerId}`);
+    await until(ui('profile-edit'), 8000);
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-editor'), 8000);
+    await clickOn('[data-ui="profile-sections"] a[data-section="followers"]');
+    const gaveWay = await until(`!${ui('profile-editor')} && ${q('.page-section')}?.offsetParent && location.pathname.endsWith('/followers')`, 6000);
+    check(s, 'a tab pressed while the profile is edited shows what it leads to', gaveWay, await js('location.pathname'));
+
+    // An added tab's own address, opened as a link: the page's other tabs lead from the profile, and removing it lands there.
+    const ownTab = await api('POST', `/profiles/${readerId}/tabs`, { name: 'Notes', kind: 'posts.list' }, reader.token);
+    await go(`/people/${readerId}/tabs/${ownTab.id}`);
+    await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"][aria-current]`)}`, 8000);
+    const hrefs = await js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-sections"] a')].map((a) => [a.dataset.section, a.getAttribute('href')]))`);
+    check(s, 'an added tab opened by its address: the other tabs lead to the profile and its sections', hrefs.timeline === `/people/${readerId}` && hrefs.about === `/people/${readerId}/about` && hrefs[ownTab.id] === `/people/${readerId}/tabs/${ownTab.id}`, hrefs);
+    /** Its menu, by a right-click on it. */
+    const ownTabMenu = async (value) => {
+        await until(`${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}?.hasAttribute('data-menu')`, 8000);
+        const at = await js(`(() => { const b = ${q(`[data-ui="profile-sections"] a[data-section="${ownTab.id}"]`)}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+        await until(q(`[data-ui="context-menu"] [data-value="${value}"]`), 6000);
+        await clickOn(`[data-ui="context-menu"] [data-value="${value}"]`);
+    };
+    // Saved, but the page can't be read again just then: it is saved all the same, and says so.
+    await ownTabMenu('edit');
+    await until(ui('profile-tab-name'), 6000);
+    await sleep(200);
+    await js(`${ui('profile-tab-name')}.select()`);
+    await typeText('Papers');
+    await send('Network.setBlockedURLs', { urls: ['*/api/v1/layout/resolve*'] });
+    await clickOn('[data-ui="profile-tab-save"]');
+    const saidSo = await until(`!${ui('profile-tab-dialog')} && document.body.textContent.includes(${JSON.stringify(words['web.lists.tab.updated'])})`, 6000);
+    await send('Network.setBlockedURLs', { urls: [] });
+    const nowNamed = (await api('GET', `/layout/resolve?platform=web&path=${encodeURIComponent(`/people/${readerId}`)}`, undefined, reader.token)).profile_tabs;
+    check(s, 'a tab saved while the page can’t be read again is saved, and says so, not that it failed', saidSo && JSON.stringify(nowNamed).includes('"Papers"'), { saidSo, nowNamed });
+    await ownTabMenu('remove');
+    await until(ui('profile-tab-remove'), 6000);
+    await clickOn('[data-ui="profile-tab-remove"]');
+    const landedOn = await until(`location.pathname === '/people/${readerId}' && !${ui('profile-tab-gone')}?.offsetParent`, 6000);
+    check(s, 'and removing it there lands on the profile', landedOn, await js('location.pathname'));
 
     // ---------- People ----------
     mark = sent.length;
@@ -376,18 +590,61 @@ export async function profileChecks(t) {
         sideways[path.replace(/\d{6,}/, '…')] = await js(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
     }
     check(s, 'at 390 px a profile and its sections don’t scroll sideways', Object.values(sideways).every((w) => w <= 0), sideways);
+    // All there is to do with somebody (a friend request to answer), also at 320 px, where it takes two lines.
+    await api('POST', `/profiles/${readerId}/friend`, {}, author.token);
+    const wide = {};
+    for (const width of [390, 320]) {
+        await viewport(width, 800);
+        await go(`/people/${authorId}`);
+        await until(`${ui('profile-friend')}?.dataset.standing === 'received'`, 8000);
+        await sleep(300);
+        wide[width] = await js(`(() => { const edge = document.documentElement.clientWidth; return { over: document.documentElement.scrollWidth - edge, out: [...document.querySelectorAll('[data-ui="profile-actions"] .button')].filter((b) => b.getBoundingClientRect().right > edge + 0.5).length }; })()`);
+    }
+    check(s, 'with a friend request to answer every action is on the screen, at 390 px and at 320 px', Object.values(wide).every((w) => w.over <= 0 && w.out === 0), wide);
+    // Compact on a phone: what the line has no room for is in the menu, and answering the request keeps focus.
+    await js(`${q('.layout-main')}.style.minHeight = '3000px'; scrollTo(0, 600)`);
+    await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
+    await sleep(300);
+    const inMenu = await entries();
+    await clickOn('[data-ui="profile-friend"]');
+    await until(`${ui('profile-friend')}?.dataset.standing === 'friends'`, 6000);
+    await idle();
+    await sleep(100);
+    check(s, 'compact on a phone, the menu offers Decline and Message too; Accept there leaves focus on the menu', inMenu.includes('decline') && inMenu.some((v) => v?.startsWith('/messages/new?to=')) && (await js(`document.activeElement?.dataset.ui`)) === 'menu-trigger' && (await relation()).friends, { inMenu, focus: await focused() });
+    await api('DELETE', `/profiles/${readerId}/friend`, undefined, author.token);
+    await viewport(390, 800);
     await shot('profile-own-390');
     await viewport(1280, 800);
 
     // ---------- A guest ----------
     await clearSession();
     await go(`/people/${authorId}`);
-    await until(`document.querySelector('.block-profile h1')`, 6000);
+    await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
     check(s, 'a guest gets the guests’ header: nothing to press', !(await js(`!!${ui('profile-actions')}`)) && !(await js(`!!${ui('profile-sections')}`)), await textOf('main h1'));
     // A section's address, old style, for a guest: its path, and the profile's page rendered there, not "not found".
     await go(`/profiles/${authorId}?section=followers`);
-    await until(`document.querySelector('.block-profile h1')`, 6000);
-    check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.block-profile h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
+    await until(`document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
+    check(s, 'a guest on a section’s old address lands on its path with the profile’s page, not “not found”', (await js('location.pathname + location.search')) === `/people/${authorId}/followers` && (await textOf('.page-head[data-subject="profile"] h1')) === author.name && !(await js(`!!${ui('not-found')}`)), { at: await js('location.pathname + location.search'), h1: await textOf('.block-profile h1') });
+
+    // An event for a guest: a link to one of its comments shows it, and its tabs are pressed without the page going blank.
+    const meetup = await api('POST', '/events', { title: 'A meetup for guests', body_html: '<p>Come along.</p>'.repeat(30), starts_at: '2027-03-01T18:00:00Z', timezone: 'UTC' }, author.token);
+    let last;
+    for (let i = 0; i < 15; i++) last = await api('POST', `/content/${meetup.id}/comments`, { body: `Comment ${i} of the check` }, author.token);
+    await go(`/events/${meetup.id}#comment-${last.id}`);
+    const reached = await until(`(() => { const b = ${q(`#comment-${last.id}`)}?.getBoundingClientRect(); return b && b.top >= 0 && b.bottom <= innerHeight; })()`, 6000);
+    check(s, 'a guest’s link to an event’s comment opens Comments at it', reached && (await js(`${q('.page-head-tabs [aria-current]')}?.dataset.section`)) === 'comments', await js(`({ y: scrollY, tab: ${q('.page-head-tabs [aria-current]')}?.dataset.section })`));
+    await go(`/events/${meetup.id}`);
+    await until(q('.page-head-tabs [data-section="comments"]'), 6000);
+    await sleep(500);
+    await js(`window.e2eBlank = 0; (function look() { if (!${q('.page-head[data-subject="event"] h1')}) window.e2eBlank++; window.e2eLook = requestAnimationFrame(look); })()`);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: -1, uploadThroughput: -1 });
+    await clickOn('.page-head-tabs [data-section="comments"]');
+    const came = await until(`location.pathname === '/events/${meetup.id}/comments' && ${q(`#comment-${last.id}`)}`, 6000);
+    await sleep(900);
+    await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    const blank = await js(`cancelAnimationFrame(window.e2eLook), window.e2eBlank`);
+    check(s, 'an event’s tab pressed by a guest keeps its header while the page is asked for', !!came && blank === 0, { came: !!came, blank });
+    await api('DELETE', `/events/${meetup.id}`, undefined, author.token);
 
     // What the reader changed of their own is put back for the scenarios after these.
     await api('PATCH', `/profiles/${readerId}`, { about: readerMe.profiles[0].about ?? '' }, reader.token);

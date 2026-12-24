@@ -8,7 +8,7 @@
     .block { outline: 1px solid CanvasText; }
     .block[data-surface='canvas'] { outline: 0; }
 }
-.block > :last-child:not(.u-menu) { margin-block-end: 0; }
+.block > :last-child:not(.u-menu, [popover]) { margin-block-end: 0; }
 /* A block's title, an <h2>, or the page's <h1> where no block draws its own: the same 20px either way. */
 .block-title { font-size: var(--text-title); line-height: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-3); }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-block-end: var(--space-3); }
@@ -323,7 +323,7 @@ ul.card-grid:empty { display: none; }
     .discussion-row:not(:has(.discussion-row-avatar)) .discussion-row-aside { padding-inline-start: 0; }
 }
 
-/* ---------- Archetype 2: Profile & Context Cards (4-col desktop, 1:1 photo, flush mobile rows) ---------- */
+/* ---------- Archetype 2: Profile & Context Cards (4-col desktop, 1:1 photo; a group's cover 16:9, 3-col; flush mobile rows) ---------- */
 .block ul.profile-grid, ul.profile-grid {
     list-style: none; margin: 0; padding: 0; display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3);
@@ -334,7 +334,8 @@ ul.card-grid:empty { display: none; }
 }
 @media (min-width: 1024px) {
     .block ul.profile-grid:not([data-view='row']), ul.profile-grid:not([data-view='row']) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
-    /* Three where the column hasn't a wide page to itself. */
+    /* Three of a cover's width, as the other kinds' cards; and where the column hasn't a wide page to itself. */
+    .block ul.group-cards:not([data-view='row']), ul.group-cards:not([data-view='row']) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .layout-page:is([data-width='narrow'], :not([data-layout='single'])) > .layout-main ul.profile-grid:not([data-view='row']) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .block ul.profile-grid[data-view='row'], ul.profile-grid[data-view='row'] {
@@ -347,6 +348,12 @@ ul.card-grid:empty { display: none; }
 .profile-card { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; padding: var(--space-2); gap: var(--space-2); min-inline-size: 0; }
 .profile-card-media { position: relative; display: block; aspect-ratio: 1 / 1; flex: none; text-decoration: none; }
 .block .profile-card-media img, .profile-card-media img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; border-radius: inherit; }
+/* A group's cover fills a 16:9 room, whatever shape it was uploaded in, as the other kinds' pictures do; its face stands
+   in for a cover it doesn't have, whole in that room. */
+.group-cover { aspect-ratio: 16 / 9; }
+.group-cover > .profile-card-cover ~ :is(.profile-card-face, .profile-card-monogram) { display: none; }
+.group-cover:has(> .profile-card-face:only-child) { background: var(--accent-soft); }
+.block .group-cover > .profile-card-face, .group-cover > .profile-card-face { position: absolute; inset: 0; margin: auto; inline-size: auto; block-size: 60%; aspect-ratio: 1 / 1; border-radius: var(--radius-control); }
 .profile-card-monogram { inline-size: 100%; block-size: 100%; display: grid; place-items: center; font-size: var(--text-xl); font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); }
 .profile-card-media .online-dot { inset-block-end: 8px; inset-inline-end: 8px; }
 .profile-card-body { display: grid; gap: 2px; padding: 0 var(--space-1); flex: 1 1 auto; min-inline-size: 0; align-content: start; }
@@ -368,6 +375,10 @@ ul.card-grid:empty { display: none; }
     ul.profile-grid:not([data-view='row']) .profile-card-media {
         inline-size: 48px; block-size: 48px; aspect-ratio: 1 / 1; border-radius: var(--radius-full);
     }
+    /* A phone's rows are for finding a group by its face: a cover says little at 48 px. */
+    ul.profile-grid:not([data-view='row']) .profile-card-cover { display: none; }
+    ul.profile-grid:not([data-view='row']) .group-cover > .profile-card-monogram { display: grid; }
+    .block ul.profile-grid:not([data-view='row']) .group-cover > .profile-card-face, ul.profile-grid:not([data-view='row']) .group-cover > .profile-card-face { display: block; inline-size: 100%; block-size: 100%; border-radius: inherit; }
     .profile-card-media .online-dot { inset-block-end: 0; inset-inline-end: 0; }
     .block ul.profile-grid:not([data-view='row']) .profile-card-body,
     ul.profile-grid:not([data-view='row']) .profile-card-body { padding: 0; }

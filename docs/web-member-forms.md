@@ -42,6 +42,9 @@ decide what is drawn.
   member set, so una-rs's defaults apply to the rest. An edit sends only
   what changed. A date and time is sent as an instant, from the browser's
   time zone, which also fills an event's `timezone`.
+- **A cover is placed before it goes up.** The field `cover_media_id` opens
+  its picture in a 16:9 frame ([web-controls.md](web-controls.md), "Placing a
+  cover"), and the one there was is replaced only on Apply.
 - **Uploads come first.** Publish waits for files still uploading and says
   so. A failed file holds the submit and takes focus on its Try again.
 - **Errors go under their fields.** A `422 invalid_input` puts each

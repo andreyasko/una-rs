@@ -1555,3 +1555,278 @@ async fn groups_are_reported_and_deleted_by_moderators(pool: PgPool) {
     assert_eq!(audited, 1);
     app.kernel.run_pending().await.unwrap();
 }
+
+/// The smallest PNG there is.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+async fn upload(app: &TestApp, who: &Member) -> String {
+    let reply = app.upload(&who.auth, "picture.png", PNG).await;
+    reply.assert_status(StatusCode::CREATED);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// A group's pictures are its admins', whichever of them made it, each from
+/// their own uploads; staff change them too, audited.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_groups_admins_set_its_pictures(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dee) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+    );
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    for (who, role) in [(&bob, "admin"), (&cyd, "moderator")] {
+        join(&app, who, &club, json!({})).await;
+        app.put(
+            &format!("/api/v1/groups/{club}/members/{}/role", who.profile_id),
+            &ana.auth,
+            json!({ "role": role }),
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    }
+    let shown = async || {
+        let group = app
+            .get(&format!("/api/v1/groups/{club}"), &Auth::None)
+            .await;
+        group.assert_ok();
+        (group.body["avatar"].clone(), group.body["cover"].clone())
+    };
+    assert_eq!(shown().await, (Value::Null, Value::Null));
+
+    let of = |id: &str, which: &str| format!("/api/v1/profiles/{id}/{which}");
+    let mut wide = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(64, 24)
+        .write_to(&mut wide, image::ImageFormat::Png)
+        .unwrap();
+    let face = upload(&app, &bob).await;
+    let banner = app.upload(&bob.auth, "banner.png", wide.get_ref()).await;
+    let banner = banner.body["id"].as_str().unwrap().to_owned();
+    app.put(&of(&club, "avatar"), &bob.auth, json!({ "media_id": face }))
+        .await
+        .assert_ok();
+    let set = app
+        .put(
+            &of(&club, "cover"),
+            &bob.auth,
+            json!({ "media_id": banner }),
+        )
+        .await;
+    let paths = (
+        json!(format!("/api/v1/images/{face}")),
+        json!(format!("/api/v1/images/{banner}")),
+    );
+    assert_eq!(
+        (&set.assert_ok()["avatar"], &set.body["cover"]),
+        (&paths.0, &paths.1)
+    );
+    assert_eq!(shown().await, paths);
+    let listed = app.get("/api/v1/groups", &Auth::None).await;
+    assert_eq!(listed.assert_page_len(1)[0]["avatar"], paths.0);
+    // How large the cover is comes once the picture has been read, in the list and on the group's page.
+    assert_eq!(listed.assert_page_len(1)[0]["cover_size"], Value::Null);
+    app.kernel.run_pending().await.unwrap();
+    let size = json!({ "width": 64, "height": 24 });
+    let listed = app.get("/api/v1/groups", &Auth::None).await;
+    assert_eq!(listed.assert_page_len(1)[0]["cover_size"], size);
+    let its_page = app
+        .get(&format!("/api/v1/groups/{club}"), &Auth::None)
+        .await;
+    assert_eq!(its_page.body["cover_size"], size);
+
+    // Not a moderator, a plain member or anyone else, with an upload of their own.
+    for who in [&cyd, &dee] {
+        let own = upload(&app, who).await;
+        for which in ["avatar", "cover"] {
+            app.put(&of(&club, which), &who.auth, json!({ "media_id": own }))
+                .await
+                .assert_status(StatusCode::FORBIDDEN);
+            app.delete(&of(&club, which), &who.auth)
+                .await
+                .assert_status(StatusCode::FORBIDDEN);
+        }
+    }
+    app.delete(&of(&club, "avatar"), &Auth::None)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    // Nor someone else's upload, another admin's included.
+    let bobs = upload(&app, &bob).await;
+    let foreign = app
+        .put(&of(&club, "avatar"), &ana.auth, json!({ "media_id": bobs }))
+        .await;
+    foreign.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(foreign.body["errors"][0]["code"], "unknown_media");
+    assert_eq!(shown().await, paths);
+
+    // Whoever made the group or not, an admin takes one away; the other stays.
+    app.delete(&of(&club, "avatar"), &bob.auth)
+        .await
+        .assert_ok();
+    assert_eq!(shown().await, (Value::Null, paths.1.clone()));
+    app.put(&of(&club, "avatar"), &bob.auth, json!({ "media_id": bobs }))
+        .await
+        .assert_ok();
+    app.delete(&of(&club, "avatar"), &ana.auth)
+        .await
+        .assert_ok();
+    assert_eq!(shown().await, (Value::Null, paths.1.clone()));
+
+    // The upload stays its admin's, who can't take the group's picture away with it, an admin still or no more.
+    app.put(
+        &format!("/api/v1/groups/{club}/members/{}/role", bob.profile_id),
+        &ana.auth,
+        json!({ "role": "member" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    app.delete(&format!("/api/v1/media/{banner}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(shown().await, (Value::Null, paths.1.clone()));
+
+    // A secret group is answered as one that isn't there.
+    let cabal = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Cabal", "visibility": "secret" }),
+    )
+    .await;
+    let dees = upload(&app, &dee).await;
+    let secret = app
+        .put(
+            &of(&cabal, "avatar"),
+            &dee.auth,
+            json!({ "media_id": dees }),
+        )
+        .await;
+    secret.assert_status(StatusCode::NOT_FOUND);
+    let nothing = app
+        .put(&of("999", "avatar"), &dee.auth, json!({ "media_id": dees }))
+        .await;
+    assert_eq!(secret.body, nothing.body);
+
+    // Its own people record nothing; staff do.
+    let audited = async || -> Vec<(AuditRow, Value)> {
+        let rows: Vec<AuditRow> = sqlx::query_as(
+            "SELECT action, account_id, subject_profile_id, subject_item_id
+             FROM admin_audit WHERE action = 'profile.picture' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let details: Vec<Value> = sqlx::query_scalar(
+            "SELECT details FROM admin_audit WHERE action = 'profile.picture' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        rows.into_iter().zip(details).collect()
+    };
+    assert_eq!(audited().await, []);
+    app.grant(&dee, "moderator").await;
+    app.put(
+        &of(&cabal, "avatar"),
+        &dee.auth,
+        json!({ "media_id": dees }),
+    )
+    .await
+    .assert_ok();
+    app.delete(&of(&club, "cover"), &dee.auth).await.assert_ok();
+    app.delete(&of(&ana.profile_id.to_string(), "cover"), &dee.auth)
+        .await
+        .assert_ok();
+    let row = |id: i64, item: Option<i64>| {
+        (
+            "profile.picture".to_owned(),
+            Some(dee.account_id.get()),
+            Some(id),
+            item,
+        )
+    };
+    let (cabal, club): (i64, i64) = (cabal.parse().unwrap(), club.parse().unwrap());
+    assert_eq!(
+        audited().await,
+        [
+            (
+                row(cabal, Some(cabal)),
+                json!({ "which": "avatar", "removed": false })
+            ),
+            (
+                row(club, Some(club)),
+                json!({ "which": "cover", "removed": true })
+            ),
+            (
+                row(ana.profile_id.get(), None),
+                json!({ "which": "cover", "removed": true })
+            ),
+        ]
+    );
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// The pictures a deleted group had expire with it, and the uploads' prune
+/// deletes them; one its owner also has as their own stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_groups_pictures_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let of = |id: &str, which: &str| format!("/api/v1/profiles/{id}/{which}");
+    let set = async |id: &str, which: &str, media: &str| {
+        app.put(&of(id, which), &ana.auth, json!({ "media_id": media }))
+            .await
+            .assert_ok();
+    };
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let band = group(&app, &ana, json!({ "display_name": "Band" })).await;
+    let (face, banner) = (upload(&app, &ana).await, upload(&app, &ana).await);
+    let shared = upload(&app, &ana).await;
+    set(&club, "avatar", &face).await;
+    set(&club, "cover", &banner).await;
+    set(&band, "avatar", &shared).await;
+    set(&ana.profile_id.to_string(), "cover", &shared).await;
+    // Whether each upload is there, and whether it expires.
+    let uploads = async || -> Vec<(i64, bool)> {
+        sqlx::query_as("SELECT id, expires_at IS NOT NULL FROM media ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let [face, banner, shared] = [&face, &banner, &shared].map(|id| id.parse::<i64>().unwrap());
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        uploads().await,
+        [(face, false), (banner, false), (shared, false)]
+    );
+
+    for id in [&club, &band] {
+        app.delete(&format!("/api/v1/groups/{id}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(
+        uploads().await,
+        [(face, true), (banner, true), (shared, false)]
+    );
+
+    sqlx::query(
+        "UPDATE media SET expires_at = now() - interval '1 minute' WHERE expires_at IS NOT NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(uploads().await, [(shared, false)]);
+}

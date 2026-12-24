@@ -113,6 +113,7 @@ let started = false;
 export function start() {
     if (started) return;
     started = true;
+    // The page's first script has said `main` (index.html): this window has no browser around it, so an item's Back stays (ui/controls.css).
     if (itemWindow()) document.documentElement.dataset.window = 'item';
     installCommands();
     act('close-pane', () => !busy() && closePane());

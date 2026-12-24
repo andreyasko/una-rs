@@ -46,3 +46,10 @@ export const update = (profile: string, body: Record<string, unknown>) => send<P
 export const setPicture = (profile: string, which: 'avatar' | 'cover', media: string) => send<Profile>('PUT', `/profiles/${id(profile)}/${which}`, { media_id: media });
 export const clearPicture = (profile: string, which: 'avatar' | 'cover') => send<Profile>('DELETE', `/profiles/${id(profile)}/${which}`);
 export const setFeatured = (profile: string, on: boolean) => send(on ? 'PUT' : 'DELETE', `/profiles/${id(profile)}/featured`);
+
+type Tab = Schemas['ProfileTab'];
+/** The tabs a profile's owner or a group's admins add to its page (tab-menus.tsx). */
+export const addTab = (profile: string, tab: Schemas['NewProfileTab']) => send<Tab>('POST', `/profiles/${id(profile)}/tabs`, tab);
+export const changeTab = (profile: string, tab: string, changes: Schemas['ProfileTabChange']) => send<Tab>('PATCH', `/profiles/${id(profile)}/tabs/${id(tab)}`, changes);
+export const orderTabs = (profile: string, ids: string[]) => send('PUT', `/profiles/${id(profile)}/tabs`, { ids });
+export const removeTab = (profile: string, tab: string) => send('DELETE', `/profiles/${id(profile)}/tabs/${id(tab)}`);

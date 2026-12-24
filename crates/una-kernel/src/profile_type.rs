@@ -26,6 +26,9 @@ pub struct ProfileType {
     /// for is answered with the profile's page (`GET /layout/resolve`
     /// names the section).
     pub sections: &'static [&'static str],
+    /// Whether members post into it, as into a group: what it holds is then
+    /// what was posted there, and not what it wrote itself.
+    pub posted_into: bool,
     /// The module that declared it; the registrar sets it.
     pub module: &'static str,
 }
@@ -37,6 +40,7 @@ impl ProfileType {
             kind,
             segment,
             sections: &[],
+            posted_into: false,
             module: "",
         }
     }
@@ -46,9 +50,30 @@ impl ProfileType {
         self
     }
 
+    /// A type members post into ([`ProfileType::posted_into`]).
+    pub const fn posted_into(mut self) -> Self {
+        self.posted_into = true;
+        self
+    }
+
+    /// The param a list takes for what is this profile's: what was posted
+    /// into it, or what it wrote.
+    pub fn list_param(&self) -> &'static str {
+        if self.posted_into {
+            "context"
+        } else {
+            "author"
+        }
+    }
+
     /// The page of profile `id`: `/people/12`.
     pub fn path(&self, id: impl Display) -> String {
         format!("/{}/{id}", self.segment)
+    }
+
+    /// The page of one of the tabs profile `id` added: `/people/12/tabs/7`.
+    pub fn tab_path(&self, id: impl Display, tab: impl Display) -> String {
+        format!("/{}/{id}/{TABS}/{tab}", self.segment)
     }
 
     /// Whether `section` is one of its page's sections.
@@ -60,6 +85,10 @@ impl ProfileType {
 /// Where a profile's page was before its type was in the path, and still
 /// answers: a permanent redirect to the type's.
 pub const OLD_SEGMENT: &str = "profiles";
+
+/// The segment before the id of a tab a profile added to its page, whatever
+/// its type: `/people/12/tabs/7`. No type has a section of this name.
+pub const TABS: &str = "tabs";
 
 /// First segments no type may take: the server's own paths, the app's own
 /// pages, and the old address of every profile.
@@ -89,6 +118,8 @@ pub struct ProfilePath<'a> {
     pub id: &'a str,
     /// The section after the id, one of the type's.
     pub section: Option<&'a str>,
+    /// The id of the tab the profile added, as the path writes it.
+    pub tab: Option<&'a str>,
 }
 
 /// Every type of profile modules declared.
@@ -134,22 +165,29 @@ impl ProfileTypes {
     }
 
     /// What `path` names of a profile's pages: `/people/12` or one of its
-    /// sections, `/people/12/followers`. A trailing `/` is allowed.
+    /// sections, `/people/12/followers`, or a tab it added,
+    /// `/people/12/tabs/7`. A trailing `/` is allowed.
     pub fn read<'a>(&'a self, path: &'a str) -> Option<ProfilePath<'a>> {
         let path = path.strip_prefix('/')?;
         let path = path.strip_suffix('/').unwrap_or(path);
         let mut parts = path.split('/');
         let ty = self.at_segment(parts.next()?)?;
         let id = parts.next().filter(|id| is_id(id))?;
-        let section = match parts.next() {
-            None => None,
-            Some(section) if ty.has_section(section) => Some(section),
+        let (section, tab) = match parts.next() {
+            None => (None, None),
+            Some(TABS) => (None, Some(parts.next().filter(|tab| is_id(tab))?)),
+            Some(section) if ty.has_section(section) => (Some(section), None),
             Some(_) => return None,
         };
         if parts.next().is_some() {
             return None;
         }
-        Some(ProfilePath { ty, id, section })
+        Some(ProfilePath {
+            ty,
+            id,
+            section,
+            tab,
+        })
     }
 
     /// Checks a type a module declares against the ones before it.
@@ -174,7 +212,8 @@ impl ProfileTypes {
             ));
         }
         for (i, section) in ty.sections.iter().enumerate() {
-            if !word(section, '-') || ty.sections[..i].contains(section) || is_id(section) {
+            let taken = ty.sections[..i].contains(section) || *section == TABS;
+            if !word(section, '-') || taken || is_id(section) {
                 return Err(format!(
                     "profile kind `{}` has a section `{section}` that isn't one word, or twice",
                     ty.kind
@@ -253,6 +292,9 @@ mod tests {
             "/people/ana",
             "/people/12/photos",
             "/people/12/about/x",
+            "/people/12/tabs",
+            "/people/12/tabs/x",
+            "/people/12/tabs/7/x",
             "/groups/3/about",
             "/profiles/12",
             "people/12",
@@ -260,6 +302,28 @@ mod tests {
         ] {
             assert_eq!(read(path), None, "{path}");
         }
+    }
+
+    #[test]
+    fn a_tab_a_profile_added_is_read_whatever_its_type() {
+        let types = types();
+        let read = |path| {
+            types
+                .read(path)
+                .map(|p| (p.ty.kind, p.id, p.section, p.tab))
+        };
+        assert_eq!(
+            read("/people/12/tabs/7"),
+            Some(("person", "12", None, Some("7")))
+        );
+        assert_eq!(
+            read("/groups/3/tabs/7/"),
+            Some(("group", "3", None, Some("7")))
+        );
+        let group = types.of_kind("group").unwrap();
+        assert_eq!(group.tab_path(3, 7), "/groups/3/tabs/7");
+        assert_eq!(group.list_param(), "author");
+        assert_eq!(group.posted_into().list_param(), "context");
     }
 
     #[test]
@@ -275,6 +339,7 @@ mod tests {
             ProfileType::new("organization", ""),
             ProfileType::new("organization", "orgs").with_sections(&["about", "about"]),
             ProfileType::new("organization", "orgs").with_sections(&["12"]),
+            ProfileType::new("organization", "orgs").with_sections(&["tabs"]),
         ] {
             assert!(types.check(&bad).is_err(), "{bad:?}");
         }

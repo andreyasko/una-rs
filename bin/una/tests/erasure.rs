@@ -21,6 +21,7 @@ const THEIRS: &[&str] = &[
     "notification_prefs WHERE profile_id = $1",
     "notifications WHERE recipient_id = $1",
     "layout_saved_views WHERE profile_id = $1",
+    "profile_tabs WHERE profile_id = $1",
     "content_defaults WHERE profile_id = $1",
     "discussion_subscriptions WHERE profile_id = $1",
     "discussion_reads WHERE profile_id = $1",
@@ -97,6 +98,8 @@ async fn fill(app: &TestApp, pool: &PgPool, who: &Member, other: &Member) {
          SELECT $1, $1, 'graph.followed', 'x', 1 WHERE $2::bigint > 0",
         "INSERT INTO layout_saved_views (id, profile_id, path, name)
          SELECT $1, $1, '/groups', 'My clinic' WHERE $2::bigint > 0",
+        "INSERT INTO profile_tabs (id, profile_id, name, kind, position)
+         SELECT $1, $1, 'My clinic', 'posts.list', 0 WHERE $2::bigint > 0",
         "INSERT INTO content_defaults (profile_id, audience)
          SELECT $1, 'friends' WHERE $2::bigint > 0 ON CONFLICT DO NOTHING",
         "INSERT INTO discussion_subscriptions (discussion_id, profile_id)

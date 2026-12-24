@@ -2,10 +2,13 @@
 //! member may post, answered by whichever module provides contexts.
 
 use std::collections::HashSet;
+use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
 use futures::future::BoxFuture;
+use sqlx::PgConnection;
 use una_core::{Error, Id, Result};
+use una_identity::{Profile, Viewer, load_profile, profile_to_edit};
 use una_kernel::AppState;
 
 use crate::{Audience, ViewerCtx};
@@ -16,6 +19,16 @@ pub struct Membership {
     pub context: Id,
     /// The member moderates the context's content.
     pub moderates: bool,
+}
+
+/// In what standing a viewer runs a context ([`ContextProvider::administers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Administers {
+    /// By a role of its own there: its owner or an admin.
+    Member,
+    /// As the site's staff, by a permission to manage any: what they change
+    /// is audited.
+    Staff,
 }
 
 /// Context memberships, provided by the module that owns contexts (groups).
@@ -45,6 +58,18 @@ pub trait ContextProvider: Send + Sync + 'static {
         profile: Id,
         context: Id,
     ) -> BoxFuture<'a, Result<bool>>;
+
+    /// In what standing the viewer changes how `context` looks to everyone
+    /// (its pictures, its tabs). `Forbidden` for one who may not, and
+    /// `NotFound` when it may not know the context exists. The standing holds
+    /// until `conn`'s transaction ends.
+    fn administers<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        viewer: &'a Viewer,
+        context: Id,
+    ) -> BoxFuture<'a, Result<Administers>>;
 
     /// Active members of `context` with ids above `after`, in id order.
     fn members<'a>(
@@ -104,6 +129,19 @@ impl Contexts {
         }
     }
 
+    pub async fn administers(
+        &self,
+        state: &AppState,
+        conn: &mut PgConnection,
+        viewer: &Viewer,
+        context: Id,
+    ) -> Result<Administers> {
+        match self.provider() {
+            Some(provider) => provider.administers(state, conn, viewer, context).await,
+            None => Err(Error::not_found("context")),
+        }
+    }
+
     /// The contexts of a page of items whose content the viewer moderates,
     /// for the delete actions items show (the server checks each delete).
     /// Answered from the viewer's context, without a query.
@@ -138,5 +176,99 @@ impl Contexts {
             Some(provider) => provider.member_count(state, context).await,
             None => Ok(0),
         }
+    }
+}
+
+/// A profile's or a context's page the viewer may change for everyone who
+/// sees it, its pictures and its tabs ([`page_to_change`]).
+#[derive(Debug)]
+pub struct PageToChange {
+    pub profile: Profile,
+    pub standing: Administers,
+    /// Members post into it (a group), so no one account's things are its.
+    pub posted_into: bool,
+}
+
+/// The page of `id`, when the viewer may change it: a person's or an
+/// organization's by its account or staff (`identity.profiles.edit_any`), a
+/// context's by its admins or staff ([`ContextProvider::administers`]). The
+/// standing holds in the transaction it comes with, where the change is made.
+pub async fn page_to_change(
+    state: &AppState,
+    viewer: &Viewer,
+    id: Id,
+) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, PageToChange)> {
+    let profile = load_profile(state.db(), id)
+        .await?
+        .ok_or(Error::not_found("profile"))?;
+    let posted_into = state
+        .profile_types()
+        .of_kind(profile.kind.as_str())
+        .is_some_and(|ty| ty.posted_into);
+    if posted_into {
+        let mut tx = state.db().rw().begin().await?;
+        let standing = state
+            .ext::<Contexts>()
+            .administers(state, &mut tx, viewer, id)
+            .await
+            // Worded as a profile that isn't there: a secret group isn't
+            // given away by which of the two is said.
+            .map_err(|e| match e {
+                Error::NotFound { .. } => Error::not_found("profile"),
+                e => e,
+            })?;
+        let page = PageToChange {
+            profile,
+            standing,
+            posted_into,
+        };
+        return Ok((tx, page));
+    }
+    let profile = profile_to_edit(state, viewer, id).await?;
+    let standing = if profile.account_id == viewer.account_id {
+        Administers::Member
+    } else {
+        Administers::Staff
+    };
+    let page = PageToChange {
+        profile,
+        standing,
+        posted_into,
+    };
+    Ok((state.db().rw().begin().await?, page))
+}
+
+impl PageToChange {
+    /// Audits what staff did to a page that isn't theirs, in the change's
+    /// transaction. The page's own people record nothing.
+    pub async fn audit_in(
+        &self,
+        conn: &mut PgConnection,
+        state: &AppState,
+        viewer: &Viewer,
+        ip: Option<IpAddr>,
+        action: &str,
+        details: serde_json::Value,
+    ) -> Result<()> {
+        if self.standing == Administers::Member {
+            return Ok(());
+        }
+        una_acl::Record {
+            action,
+            target: self.profile.id.to_string(),
+            details,
+            account: Some(viewer.account_id),
+            profile: viewer.profile_id,
+            ip,
+            // A group is the item too, as in every row of what staff do there.
+            subject: una_acl::Subject {
+                item: self.posted_into.then_some(self.profile.id),
+                ..una_acl::Subject::profile(self.profile.id)
+            },
+            elevation: None,
+        }
+        .write_in(conn, state.ids())
+        .await?;
+        Ok(())
     }
 }

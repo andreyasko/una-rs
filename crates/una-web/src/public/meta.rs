@@ -105,6 +105,10 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
     if meta.heading.is_empty() {
         meta.heading = site_name.clone();
     }
+    // An added tab is its own page to a reader, named with whose it is.
+    if let Some(tab) = super::subject::tab(resolved) {
+        meta.heading = format!("{} · {}", text(&tab["name"]), meta.heading);
+    }
     // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
     meta.title = if meta.heading == site_name || splash.is_some() {
         meta.heading.clone()
@@ -196,19 +200,40 @@ fn subject(resolved: &Value) -> Option<(&'static str, &Value)> {
     })
 }
 
-/// The page's own address: its pattern (`/posts/{id}`) with the subject's
-/// id for `{id}` and the other segments as they matched, so `/posts/012`,
-/// `/posts/+12` and `/posts/12/` all name `/posts/12`. A page that matched
-/// no pattern keeps the path it was asked at.
+/// The page's own address: its pattern's ([`pattern_address`]), and under it
+/// that of the part `path` names when guests get a page of its own there: a
+/// tab added to a profile's, or an event's attendees or comments. A section
+/// of a profile's page is the profile's page to a guest, and so has its
+/// address, as does a part the page doesn't have. A page that matched no
+/// pattern keeps the path it was asked at.
 fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> String {
     // The site's address is its own: the page it shows guests there (the
     // landing at /home) is the site's front page.
     if path == "/" {
         return path.to_owned();
     }
-    let Some(uri) = resolved["uri"].as_str().filter(|u| u.starts_with('/')) else {
+    let Some(mut own) = pattern_address(resolved, subject) else {
         return path.to_owned();
     };
+    if let Some(tab) = super::subject::tab(resolved).and_then(|tab| tab["path"].as_str()) {
+        return tab.to_owned();
+    }
+    if matches!(super::subject::block(resolved), Some(("event", _))) {
+        let part = super::subject::event_part(resolved, path);
+        // A page composed for the part itself has it in its pattern.
+        if part != super::subject::DETAILS && own.rsplit('/').next() != Some(part) {
+            own.push('/');
+            own.push_str(part);
+        }
+    }
+    own
+}
+
+/// The page's pattern (`/posts/{id}`) with the subject's id for `{id}` and
+/// the other segments as they matched, so `/posts/012`, `/posts/+12` and
+/// `/posts/12/` all name `/posts/12`.
+fn pattern_address(resolved: &Value, subject: Option<(&str, &Value)>) -> Option<String> {
+    let uri = resolved["uri"].as_str().filter(|u| u.starts_with('/'))?;
     let id = subject.and_then(|(renderer, d)| match renderer {
         "activity" => d["object"]["id"].as_str(),
         _ => d["id"].as_str(),
@@ -220,15 +245,12 @@ fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> S
             None => out.push_str(segment),
             Some(name) => {
                 let value = if name == "id" { id } else { None }
-                    .or_else(|| resolved["params"][name].as_str());
-                let Some(value) = value else {
-                    return path.to_owned();
-                };
+                    .or_else(|| resolved["params"][name].as_str())?;
                 out.extend(percent_encoding::utf8_percent_encode(value, SEGMENT));
             }
         }
     }
-    if out.is_empty() { "/".to_owned() } else { out }
+    Some(if out.is_empty() { "/".to_owned() } else { out })
 }
 
 /// What a path segment can't hold as it is.
@@ -315,6 +337,57 @@ mod tests {
         let home = serde_json::json!({ "uri": "/", "params": {}, "cells": [] });
         assert_eq!(canonical(&home, None, "/"), "/");
         assert_eq!(canonical(&serde_json::json!({}), None, "/x"), "/x");
+    }
+
+    /// What guests get at an added tab's address, and at an event's
+    /// attendees and comments, is a page of its own; a section's, and a part
+    /// the page doesn't have, is the page it is under.
+    #[test]
+    fn a_part_with_a_page_of_its_own_is_canonical() {
+        let person = |shown: Value| {
+            serde_json::json!({
+                "uri": "/people/{id}", "params": { "id": "12" },
+                "cells": [{ "name": "main", "blocks": [
+                    { "kind": "identity.profile", "error": null, "data": { "id": "12", "display_name": "Ana" } },
+                ] }],
+                "profile_tabs": { "shown": shown, "items": [{ "id": "7", "path": "/people/12/tabs/7" }] },
+            })
+        };
+        let of = |page: &Value, path: &str| canonical(page, subject(page), path);
+        let tab = person(serde_json::json!("7"));
+        assert_eq!(of(&tab, "/people/12/tabs/7"), "/people/12/tabs/7");
+        assert_eq!(of(&tab, "/people/12/tabs/7/"), "/people/12/tabs/7");
+        let gone = person(serde_json::json!("8"));
+        assert_eq!(of(&gone, "/people/12/tabs/8"), "/people/12");
+        let page = person(Value::Null);
+        for path in [
+            "/people/12",
+            "/people/12/followers",
+            "/people/12/attendees",
+            "/people/12/tabs/7",
+        ] {
+            assert_eq!(of(&page, path), "/people/12", "{path}");
+        }
+
+        let event = serde_json::json!({
+            "uri": "/events/{id}", "params": { "id": "9" },
+            "cells": [{ "name": "main", "blocks": [
+                { "kind": "events.view", "error": null, "data": { "id": "9", "title": "Fair" } },
+                { "kind": "events.attendees", "error": null, "data": { "items": [] } },
+                { "kind": "social.comments", "error": { "status": 404 }, "data": null },
+            ] }],
+        });
+        for (path, own) in [
+            ("/events/9", "/events/9"),
+            ("/events/9/attendees", "/events/9/attendees"),
+            ("/events/9/attendees/", "/events/9/attendees"),
+            ("/events/9/comments", "/events/9"),
+        ] {
+            assert_eq!(of(&event, path), own, "{path}");
+        }
+        let mut composed = event;
+        composed["uri"] = "/events/{id}/attendees".into();
+        assert_eq!(of(&composed, "/events/9/attendees"), "/events/9/attendees");
     }
 
     #[test]

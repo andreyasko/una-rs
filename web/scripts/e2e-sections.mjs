@@ -32,6 +32,39 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
     check(S, 'every section’s header has its parts in the same places at the same sizes, over a list that starts at the same line', ['header', 'row', 'icon', 'tabs', 'body'].every((k) => first[k] && same(k)), first);
     check(S, 'with the section’s name as the page’s one title, and a Search that opens in its place', SECTIONS.every((p) => seen[p].title && seen[p].titles === 1 && seen[p].search === 'BUTTON'), Object.fromEntries(SECTIONS.map((p) => [p, [seen[p].title, seen[p].titles, seen[p].search]])));
 
+    // The title's line and the tabs are 16 px apart, 12 in compact density (a mouse's alone); what makes something new is
+    // a secondary capsule with a plus and the module's word, on every section that has one.
+    const look = async (path) => {
+        await go(path);
+        await settled(path);
+        const at = () => js(`(() => {
+            const row = document.querySelector('.page-head-row').getBoundingClientRect(), tabs = document.querySelector('.page-head-tabs').getBoundingClientRect();
+            const a = document.querySelector('[data-ui="page-header-action"]'), style = a && getComputedStyle(a), rest = document.querySelector('[data-ui="page-header-search"]');
+            return { gap: Math.round(tabs.top - row.bottom), action: a && { label: a.textContent.trim(), plain: style.backgroundColor === getComputedStyle(rest).backgroundColor, capsule: parseFloat(style.borderTopLeftRadius) >= a.offsetHeight / 2, plus: a.querySelector('svg')?.innerHTML.match(/ d="[^"]+"/g)?.join() ?? null } };
+        })()`);
+        await sleep(300);
+        const regular = await at();
+        await js(`(document.documentElement.dataset.density = 'compact', 1)`);
+        await sleep(400);
+        const dense = await at();
+        await js(`(delete document.documentElement.dataset.density, 1)`);
+        return { regular, dense: dense.gap };
+    };
+    const looks = {};
+    for (const path of SECTIONS) looks[path] = await look(path);
+    const fine = await js(`matchMedia('(pointer: fine)').matches`);
+    check(S, 'every section’s title line and tabs are 16 px apart, 12 in compact density', SECTIONS.every((p) => looks[p].regular.gap === 16 && looks[p].dense === (fine ? 12 : 16)), { fine, gaps: Object.fromEntries(SECTIONS.map((p) => [p, [looks[p].regular.gap, looks[p].dense]])) });
+    const makes = { '/discussions': 'discussion', '/posts': 'post', '/photos': 'photos', '/videos': 'video', '/files': 'file', '/albums': 'album', '/events': 'event', '/groups': 'group' };
+    check(
+        S,
+        'and what makes something new is a secondary capsule with a plus and the module’s word',
+        Object.entries(makes).every(([p, k]) => {
+            const a = looks[p].regular.action;
+            return a && a.label === words[`menu.new_${k}`] && a.plain && a.capsule && a.plus === ' d="M5 12h14", d="M12 5v14"';
+        }) && !looks['/people'].regular.action,
+        Object.fromEntries(SECTIONS.map((p) => [p, looks[p].regular.action])),
+    );
+
     // From tab to tab nothing of the header moves, and each tab shows its own list, not the one before it.
     for (const path of ['/groups', '/people', '/events', '/photos']) {
         await go(path);

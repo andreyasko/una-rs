@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at, p.featured_at IS NOT NULL AS \"featured!\"\n           FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.id = $1 AND p.status = 'active'",
+  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\",\n                  m.width AS \"cover_width?\", m.height AS \"cover_height?\",\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at, p.featured_at IS NOT NULL AS \"featured!\"\n           FROM groups g JOIN profiles p ON p.id = g.id LEFT JOIN media m ON m.id = p.cover_media_id\n           WHERE g.id = ANY($1) AND p.status = 'active'",
   "describe": {
     "columns": [
       {
@@ -44,6 +44,50 @@
       },
       {
         "ordinal": 4,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cover_width?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "cover_height?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "visibility: Visibility",
         "type_info": {
           "Custom": {
@@ -65,7 +109,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 9,
         "name": "join_policy: JoinPolicy",
         "type_info": {
           "Custom": {
@@ -87,7 +131,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 10,
         "name": "post_policy: PostPolicy",
         "type_info": {
           "Custom": {
@@ -108,7 +152,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 11,
         "name": "member_count",
         "type_info": "Int4",
         "origin": {
@@ -119,7 +163,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -130,7 +174,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 13,
         "name": "featured!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -138,7 +182,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8Array"
       ]
     },
     "nullable": [
@@ -146,6 +190,10 @@
       null,
       false,
       false,
+      true,
+      true,
+      true,
+      true,
       false,
       false,
       false,
@@ -154,5 +202,5 @@
       null
     ]
   },
-  "hash": "c4b564400ef85774a243ff8bb7972b60f1c294c146df0118274920b1b92b8b07"
+  "hash": "aa5928315d99e0fa355c1789baf2d07ac29bbaa8d4234bac3a65716f5b8b2fbc"
 }

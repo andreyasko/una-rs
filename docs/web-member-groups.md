@@ -117,6 +117,13 @@ browser check holds both (`scripts/e2e-layout.mjs`: Timeline → About →
 Timeline keeps the header the same element, in the same place and size, and
 asks for no page).
 
+Since 24 December 2026 the header is the page's own
+([web-controls.md](web-controls.md), "A context's header"), as a person's and
+an event's, and its admins may add tabs to it (docs/list-navigation.md, "Tabs
+on a profile's page"); Settings has the group's picture and cover.
+Scrolled, the header is compact: an invited person has Accept in its line
+and Decline in its menu, and on a phone Group chat is in the menu too.
+
 **The header no longer shows the description**, on any section: it is on
 About, whole, and a block can show it where a site wants it (there is no
 group information block for the side column yet: "Not done").
@@ -172,7 +179,9 @@ names none) and has Join.
 | **A. The layout's `/groups` page with the list block as a finder: search, All groups and Your groups, Create a group** (built) | Studio still decides what is on the page; the first page comes with it; Your groups is the job a member has most | — |
 | B. A screen of the app's own | Designed as a whole | Studio's page for groups would mean nothing to members |
 
-A card offers Join or Ask to join by the group's policy, and shows the
+A card shows the group's cover, filling a 16:9 room, or its own
+picture or first letter without one (docs/web-controls.md, "A context's
+header"). It offers Join or Ask to join by the group's policy, and shows the
 viewer's role in groups they are in (by `GET /me/groups`, asked once). Search, the tabs and Create a group are the
 page's header's since 24 December 2026, as in every section
 (docs/list-navigation.md, "One header").
@@ -293,8 +302,9 @@ signs in no more than before and no sign-up is added.
   room for a route of its own).
 - **The invitation on a list's card.** `GET /me/groups` answers active
   memberships only, so a card doesn't say "Invited"; the group's page does.
-- **Pictures for groups.** The API's `Group` has no avatar or cover; the
-  header shows the name's first letter.
+- **Pictures for groups.** The API has them since 24 December 2026:
+  `Group` answers `avatar` and `cover`, which the group's admins set (`PUT`
+  and `DELETE /profiles/{id}/avatar|cover`).
 - **A request's count in the header**, and a notification of a request
   leading to `?status=pending` (the notifications' targets are 4b's
   `logic.ts`).

@@ -204,6 +204,9 @@ item view's, which a card's item shows at once from what the feed held
 at its place in the restored feed, found by the activity's id, which the
 history entry remembers; Forward does it again.
 
+An event's page has its cover and its name in the page's header, so those are
+what its card's become, not the event's own pictures under them (checked).
+
 A feed's list view does the same from a row: its picture (`vt-media`)
 and its title (`vt-title`) into the item's. Switching a feed between
 Cards and List is a `same` swap: the feed crossfades in place.
@@ -228,7 +231,9 @@ another's page is still coming, or Back before it came, drops that one.
 A link to a person or a group from a row that shows them morphs the row's
 picture (`vt-face`) and name (`vt-name`) into the header's picture and
 heading: a card's author line, People, a group's members, search's
-authors, who reacted. Back morphs the header into the same row.
+authors, who reacted. Back morphs the header into the same row. A group's card
+that shows its cover moves the cover instead (`vt-media`), into the header's.
+Checked both ways, and without a cover, where the first letter moves.
 
 The morph needs the profile drawn in the transition's picture: on Back and
 Forward, and to a profile this tab holds (checked: People → a profile →
@@ -239,7 +244,8 @@ page's `Pending`) and comes in unmorphed.
 
 ### Sections
 
-A profile's and a group's sections (Timeline, About, Members…) slide what
+A profile's and a group's sections (Timeline, About, Members…), the tabs
+added to them, and an event's parts (Details, Attendees, Comments) slide what
 is under the header by the tabs' order; the header (`vt-header`) and the
 side column (`vt-side`) stay, and are the same elements before and after.
 A section whose code hasn't come yet is shown as its placeholder first and
@@ -417,7 +423,11 @@ not because the viewer did something on the page, so it is drawn at once.
   draw rather than with the address.
 - **An in-page swap** the viewer caused (a dialog, a pane, a list's own
   change) calls `swap(update, 'same', plan)`; the update is the draw, with
-  what it needs already loaded.
+  what it needs already loaded. Two don't: "Place your cover"
+  (`compose/crop-dialog.tsx`) opens and closes with the dialogs' own
+  animation, and a page that changed elsewhere while its profile or its
+  settings were edited (`catchUp` in `member/page.tsx`) is drawn from the
+  newer copy with none, since the viewer only closed the editor.
 - **Persistent navigators (`data-vt-nav`)**: add `data-vt-nav` (with optional `data-vt-indicator="pill" | "line" | "top-line" | "chip" | "none"`) to any navigator whose links switch peer sections. `transition.ts` measures whether the navigator's items sit horizontally (`x`) or vertically (`y`) at the current breakpoint, marks that specific navigator with `data-vt-active` for the duration of the transition so only its surrounding chrome stays pinned (never an unrelated nav on the page), slides the swapped content along the matching axis, and `indicator.ts` glides the active item indicator in sync (snapping without travel on mount, resize, or reduced motion). In-page `<Tabs>` (`ui/tabs.tsx`) use the same sliding underline and horizontal panel reveal.
 - **A row that shows a person or a group**: `data-vt-row` on the row, with
   the picture (`.face`, `.avatar`, `.group-mark`) and the link with their

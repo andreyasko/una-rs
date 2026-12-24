@@ -18,7 +18,9 @@ mod events;
 mod visibility;
 
 pub use cards::{CARDS_CHANGED, Card, CardSource, CardSourceInfo, Cards};
-pub use contexts::{ContextProvider, Contexts, Membership};
+pub use contexts::{
+    Administers, ContextProvider, Contexts, Membership, PageToChange, page_to_change,
+};
 pub use events::{ItemPublished, PicksAdded};
 use visibility::ViewerContexts;
 pub use visibility::{

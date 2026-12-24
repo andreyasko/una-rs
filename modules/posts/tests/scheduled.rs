@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_content::{Audience, ContextProvider, Contexts, ItemPublished, Membership};
+use una_content::{Administers, Audience, ContextProvider, Contexts, ItemPublished, Membership};
 use una_core::{Error, Id, Result};
 use una_kernel::AppState;
 use una_testkit::{Member, TestApp};
@@ -85,6 +85,16 @@ impl ContextProvider for Groups {
         _context: Id,
     ) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async { Ok(false) })
+    }
+
+    fn administers<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut sqlx::PgConnection,
+        _viewer: &'a una_identity::Viewer,
+        _context: Id,
+    ) -> BoxFuture<'a, Result<Administers>> {
+        Box::pin(async { Err(Error::forbidden("not_an_admin")) })
     }
 
     fn members<'a>(

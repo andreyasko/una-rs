@@ -11,7 +11,8 @@
  *   its picture and title become the item view's.
  * - A link to a person or a group from a row that shows them, which opts in
  *   with `data-vt-row` (a card's author line, People, a group's members,
- *   search, who reacted): the row's picture and name become the header's.
+ *   search, who reacted): the row's picture and name become the header's (a
+ *   group's card with its cover: the cover and the name).
  *
  * Each history entry remembers what it was opened from (the activity's id,
  * or the row's own `data-ui` and `data-id`), so Back morphs the item or the
@@ -47,21 +48,32 @@ const card = (id: string) => one(`${CARD}[data-id="${CSS.escape(id)}"]`);
 const ENTRY = ':is(.discussion-row:not(.feed-row), .content-card)[data-id]';
 const entry = (id: string) => one(`${ENTRY}[data-id="${CSS.escape(id)}"]`);
 const view = (id: string) => one(`[data-ui="item-view"][data-id="${CSS.escape(id)}"]`);
-const header = () => one(':is([data-ui="profile-header"], [data-ui="group-header"])');
+const header = () => one('.page-head[data-subject]');
 
-/** A card's or an item view's parts. */
-function item(el: Element | null): boolean {
+/** A card's or an item view's parts; `cover` is the item's picture where the page's header has it. */
+function item(el: Element | null, cover?: Element | null): boolean {
     if (!el) return false;
-    tag(el.querySelector('.pictures img, .feed-row-thumb img, .content-card-media img'), 'media');
+    tag(cover ?? el.querySelector('.pictures img, .feed-row-thumb img, .content-card-media img'), 'media');
     tag(el.querySelector('.card-title, .feed-row-title, .discussion-row-title, .content-card-title, h1.item-title'), 'title');
     tag(el.querySelector('.who-line'), 'who');
     return true;
 }
 
+/** An item's own page: its view, and its name and cover in the page's header where they are there (an event's). */
+function page(id: string): boolean {
+    const el = view(id);
+    const top = el && !el.querySelector('h1.item-title') ? header() : null;
+    tag(top?.querySelector('h1'), 'title');
+    return item(el, top?.querySelector('.page-cover img'));
+}
+
 /** A row's picture and the link to the person or group in it. */
 function row(el: Element | null, path: string): boolean {
     if (!el) return false;
-    tag(el.querySelector(FACE), 'face');
+    // A card that shows a group's cover has no face to move: the cover is the header's.
+    const cover = el.querySelector('.profile-card-cover');
+    if (cover?.checkVisibility()) tag(cover, 'media');
+    else tag(el.querySelector(FACE), 'face');
     tag([...el.querySelectorAll('a')].find((a) => a.getAttribute('aria-hidden') !== 'true' && a.pathname === path && a.textContent?.trim()), 'name');
     return true;
 }
@@ -69,7 +81,8 @@ function row(el: Element | null, path: string): boolean {
 /** A header's picture and heading. */
 function head(el: Element | null): boolean {
     if (!el) return false;
-    tag(el.querySelector('.profile-face, .group-mark'), 'face');
+    tag(el.querySelector('.page-cover img'), 'media');
+    tag(el.querySelector('.page-head-face'), 'face');
     tag(el.querySelector('h1'), 'name');
     return true;
 }
@@ -102,7 +115,7 @@ function plan(o: Opened, out: boolean, link?: Element): Plan {
     const source = () =>
         'card' in o ? (link?.closest(CARD) ?? card(o.card)) : 'entry' in o ? (link?.closest(ENTRY) ?? entry(o.entry)) : (link?.closest('[data-vt-row]') ?? (o.row ? one(o.row) : null));
     const side = () => ('row' in o ? row(source(), o.path) : item(source()));
-    const target = () => ('row' in o ? head(header()) : item(view('card' in o ? o.item : o.entry)));
+    const target = () => ('row' in o ? head(header()) : page('card' in o ? o.item : o.entry));
     let named = false;
     return { old: () => void (named = out ? side() : target()), new: () => void (named && (out ? target() : side())) };
 }

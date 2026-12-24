@@ -62,6 +62,8 @@ export function Prompt(props: {
     /** Where focus goes when it closes; the element that had it before it opened when left out. */
     finalFocus?: HTMLElement | null;
     onSettled?: (open: boolean) => void;
+    /** A class of the caller's beside `ui-dialog`, for one that needs more room. */
+    class?: string;
 }): JSX.Element {
     return (
         <Root
@@ -82,7 +84,7 @@ export function Prompt(props: {
         >
             <DialogBackdrop class="ui-backdrop" />
             <DialogContent
-                class="ui-dialog"
+                class={props.class ? `ui-dialog ${props.class}` : 'ui-dialog'}
                 data-ui="prompt"
                 initialFocus={props.initialFocus}
                 finalFocus={props.finalFocus && props.finalFocus.isConnected ? props.finalFocus : undefined}

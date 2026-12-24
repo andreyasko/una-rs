@@ -13,7 +13,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 
 /** A PNG of one colour, `w` by `h`. */
-function png(w, h, rgb) {
+export function png(w, h, rgb) {
     const chunk = (type, data) => {
         const len = Buffer.alloc(4);
         len.writeUInt32BE(data.length);
@@ -270,8 +270,9 @@ export async function memberApp(ctx) {
         await go('/');
         const home = `[data-ui="member-page"] .member-main [data-ui="feed"]`;
         await until(`document.querySelector('${home} [data-ui="feed-card"][data-item="${pictures.object.id}"]')`);
-        // Every one: a press asks for the page early (member/ahead.ts), and the page opening may ask for itself beside it.
-        const held = await hold('GET', '*layout/resolve*', 8000, { every: true });
+        // The item's own requests, since Home's may be asked again behind it, and every one of them: a press asks for the page
+        // early (member/ahead.ts), and the page opening may ask for itself beside it.
+        const held = await hold('GET', `*layout/resolve*${pictures.object.id}*`, 8000, { every: true });
         await clickOn(`${home} [data-ui="feed-card"][data-item="${pictures.object.id}"] a.when`);
         const paused = await held.paused;
         await sleep(150);
@@ -312,7 +313,7 @@ export async function memberApp(ctx) {
         for (const [path, kind, title] of pages) {
             await go(path);
             await until(`${ui('item-view')}`, 8000);
-            const seen = await js(`(() => { const v = ${ui('item-view')}; return v ? { kind: v.dataset.kind, h1: v.querySelector('h1')?.textContent, who: v.querySelector('.author')?.textContent.trim(), chip: v.querySelector('[data-ui="kind"]')?.textContent.trim(), markup: v.querySelectorAll('h1 b').length } : null; })()`);
+            const seen = await js(`(() => { const v = ${ui('item-view')}; return v ? { kind: v.dataset.kind, h1: (v.querySelector('h1') ?? document.querySelector('.page-head[data-subject] h1'))?.textContent, who: v.querySelector('.author')?.textContent.trim(), chip: v.querySelector('[data-ui="kind"]')?.textContent.trim(), markup: v.querySelectorAll('h1 b').length } : null; })()`);
             check(I, `${kind}: its page shows it, by its title and its author`, seen?.kind === kind && seen.h1 === title && seen.who === author.name && seen.chip === words[`web.kind.${kind}`] && seen.markup === 0, seen);
         }
         await go(`/events/${event.id}`);
@@ -345,6 +346,24 @@ export async function memberApp(ctx) {
         for (const [path, kind, id] of [[`/posts/${article.id}`, 'post', article.id], [`/discussions/${discussion.id}`, 'discussion', discussion.id], [`/events/${event.id}`, 'event', event.id]]) {
             await go(path);
             await until(`document.querySelector('[data-ui="comment-box"] textarea') && document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]')`, 8000);
+            // An event's comments are a tab of its page, which its bar's button opens, as links to a comment do.
+            if (kind === 'event') {
+                const away = await js(`!document.querySelector('#comments')?.offsetParent`);
+                await viewport(1280, 420); // short, so the button is under the first screen
+                await js(`document.querySelector('[data-ui="item-view"] [data-ui="comments-link"]').scrollIntoView({ block: 'center' })`);
+                await sleep(300);
+                await clickOn('[data-ui="item-view"] [data-ui="comments-link"]');
+                await until(`!!document.querySelector('#comments')?.offsetParent`, 6000);
+                await sleep(200);
+                const byButton = await js(`document.querySelector('[data-ui="event-sections"] [aria-current]')?.dataset.section`);
+                const put = await js(`({ y: scrollY, top: Math.round(document.querySelector('#comments').getBoundingClientRect().top), focus: document.activeElement?.id })`);
+                check(I, 'the button shows them from their start, with focus', put.top > 0 && put.top < 400 && put.focus === 'comments', put);
+                await viewport(1280, 800);
+                await go(`${path}/attendees`); // another address: the same one but for its fragment isn't loaded again
+                await go(`${path}#comment-1`);
+                await until(`!!document.querySelector('#comments')?.offsetParent`, 8000);
+                check(I, 'an event’s comments are its Comments tab, opened by the button that counts them and by a comment’s address', away && byButton === 'comments' && (await js(`document.querySelector('[data-ui="event-sections"] [aria-current]')?.dataset.section`)) === 'comments', { away, byButton });
+            }
             const before = (await api('GET', `/content/${id}/social`, undefined, reader.token)).stats.comments;
             await js(`window.e2eNoReload = true`);
             const body = `The reader’s comment on the ${kind}`;

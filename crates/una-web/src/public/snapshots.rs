@@ -47,6 +47,8 @@ struct FixtureBlock {
     address: Value,
     #[serde(default)]
     compact: bool,
+    #[serde(default)]
+    headed: bool,
 }
 
 fn root() -> PathBuf {
@@ -88,6 +90,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 address: &fixture.block.address,
                 compact: fixture.block.compact,
                 hosted: false,
+                headed: fixture.block.headed,
             },
         )
         .unwrap_or_else(|e| panic!("{renderer}: {e:#}"));

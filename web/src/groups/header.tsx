@@ -1,18 +1,20 @@
 /**
  * A group's header for a member (docs/web-member-groups.md, "The header"):
  * its name, who may see it and how many are in it, what the viewer may do
- * there, and the group's sections. The same header is on the timeline (the
- * layout's page, in place of its `groups.view` block) and on each section
- * the app shows itself, read from one copy of the group (store.ts).
+ * there, and the group's sections, then the tabs its admins added
+ * (profiles/added-tabs.tsx): the group's page's own header
+ * (blocks/subject.tsx), the same on its timeline and on each section, read
+ * from one copy of the group (store.ts).
  *
  * - One button says what pressing it does, by the viewer's standing and the
  *   group's join policy: Join, Ask to join, Cancel request, Leave. An
  *   invitation is a line of its own with Accept and Decline; a ban and an
  *   invite-only group say so instead of offering a button that would fail.
- * - Invite (for those `viewer.can_invite` says may), Share and Group chat
- *   (for members) beside it. The owner leaves only by giving the group
- *   away, so they have no Leave. Report, for everyone but its owner, asks
- *   with the dialog items are reported with (social/ask.tsx).
+ * - Invite (for those `viewer.can_invite` says may) and Group chat (for
+ *   members) beside it; Share, Leave and Report in the menu after them. The
+ *   owner leaves only by giving the group away, so they have no Leave.
+ *   Report, for everyone but its owner, asks with the dialog items are
+ *   reported with (social/ask.tsx).
  * - Sections are links, each an address of its own; the current one is
  *   `aria-current`. Settings is there for those who may edit the group.
  *
@@ -20,14 +22,20 @@
  * for again, so what the header offers is always the API's word. Leaving
  * asks first; the dialogs are their own chunk (dialogs.tsx).
  */
-import { createSignal, For, lazy, Loading, onSettled, Show } from 'solid-js';
+import { createSignal, lazy, Loading, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import type { ResolvedPage } from '../app/api';
 import { patient } from '../app/chunks';
+import { screen } from '../app/screen';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
-import { arrival, navigate } from '../app/router';
+import { arrival, navigate, type Where } from '../app/router';
 import { can } from '../app/session';
+import { addedTabs, Lead, type Subject } from '../blocks/subject';
+import { HeadMenu } from '../member/head-menu';
+import { changing } from '../profiles/added-tabs';
+import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { sectionPath, type Section } from './routes';
 import { groupMay, joined, left, sections, standing, type Group } from './model';
@@ -39,11 +47,13 @@ const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default
 
 export type Asking = 'leave' | 'share' | 'invite';
 
-/** A group's first letter, where its picture would be. */
-export function GroupMark(props: { name: string; size?: 'large' }): JSX.Element {
+/** A group's picture, or its first letter. */
+export function GroupMark(props: { name: string; picture?: string | null; size?: 'large' }): JSX.Element {
     return (
         <span class={`group-mark${props.size ? ' ' + props.size : ''}`} aria-hidden="true">
-            {(props.name.trim()[0] ?? '?').toUpperCase()}
+            <Show when={props.picture} fallback={(props.name.trim()[0] ?? '?').toUpperCase()}>
+                <img src={`${props.picture}?size=thumb`} alt="" />
+            </Show>
         </span>
     );
 }
@@ -75,7 +85,21 @@ export async function refresh(id: string): Promise<Group | null> {
 /** Where focus goes in the header drawn after the page is read again for a write of the one before. */
 let refocus: { group: string; selector: string } | null = null;
 
-export function GroupHeader(props: { group: Group; section: Section; refresh?: (then?: () => void) => void }): JSX.Element {
+export type HeaderProps = {
+    group: Group;
+    /** The section shown; null on a tab its admins added. */
+    section: () => Section | null;
+    refresh?: (then?: () => void) => void;
+    /** Where the page is shown, and the page, which carries the added tabs. */
+    at: Where;
+    page: () => ResolvedPage;
+    /** The page read again after its tabs changed. */
+    changed: () => Promise<void>;
+    /** Draws the page's header with this group in it. */
+    draw: (subject: Subject) => JSX.Element;
+};
+
+export function GroupHeader(props: HeaderProps): JSX.Element {
     // A page reached by Back is as this tab held it, which may be older than what a write here answered since.
     if (!arrival.back || !groupOf(props.group.id)) keepGroup(props.group);
     const g = () => groupOf(props.group.id) ?? props.group;
@@ -84,7 +108,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
     const [error, setError] = createSignal<unknown>(null);
     const [asking, setAsking] = createSignal<Asking | null>(null);
     const [reporting, setReporting] = createSignal(false);
-    let root: HTMLElement | undefined;
+    const root = () => document.querySelector<HTMLElement>('[data-ui="group-header"]');
     let opener: HTMLElement | null = null;
     /** Membership writes made here: only the last one's group is kept. */
     let writes = 0;
@@ -112,7 +136,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
         }
         notify({ title: done, kind: 'success' });
         // The button pressed is replaced by another: focus goes to the one there now.
-        queueMicrotask(() => root?.querySelector<HTMLElement>(focus)?.focus());
+        queueMicrotask(() => root()?.querySelector<HTMLElement>(focus)?.focus());
         const now = await api.group(g().id).catch(() => null);
         // An answer to a write pressed since is newer than this one.
         if (mine !== writes || !now) return;
@@ -132,7 +156,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                 return joined(g(), r.status);
             },
             may().join === 'ask' ? t('web.groups.requested') : t('web.groups.joined'),
-            '[data-ui="group-join"], [data-ui="group-leave"]',
+            '[data-ui="group-join"], [data-ui="group-leave"], [data-ui="menu-trigger"]',
         );
     const leave = (words: string) =>
         write(
@@ -141,7 +165,7 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                 return left(g());
             },
             words,
-            '[data-ui="group-join"], [data-ui="group-share"]',
+            '[data-ui="group-join"], [data-ui="menu-trigger"]',
         );
 
     const openChat = async () => {
@@ -162,123 +186,122 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
         if (refocus?.group !== props.group.id) return;
         const selector = refocus.selector;
         refocus = null;
-        root?.querySelector<HTMLElement>(selector)?.focus();
+        root()?.querySelector<HTMLElement>(selector)?.focus();
     });
 
     const waiting = () => (busy() ? 'true' : undefined);
     const s = () => standing(g());
-    const label = () => `group-name-${g().id}`;
+    const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
+    /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
+    const entries = (compact: boolean): MenuEntry[] => [
+        ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
+        ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
+        { kind: 'action', value: 'share', label: t('web.groups.share') },
+        ...(may().leave === 'leave' ? [{ kind: 'action', value: 'leave', label: t('web.groups.leave'), destructive: true } as const] : []),
+        ...(!can('social.report') || (g().viewer?.status === 'active' && g().viewer?.role === 'owner') ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
+    ];
+    const onMenu = (value: string) => {
+        opener = trigger();
+        if (value === 'report') setReporting(true);
+        else if (value === 'decline') void leave(t('web.groups.declined'));
+        else if (value === 'chat') void openChat();
+        else setAsking(value as Asking);
+    };
 
-    return (
-        <header class="group-header block" data-ui="group-header" data-id={g().id} data-standing={s().kind} aria-labelledby={label()} ref={(el: HTMLElement) => (root = el)}>
-            <div class="group-top">
-                <GroupMark name={g().display_name} size="large" />
-                <div class="group-words">
-                    <h1 id={label()}>{g().display_name}</h1>
-                    <Show when={g().handle}>
-                        <p class="handle">@{g().handle}</p>
-                    </Show>
-                    <p class="group-facts">
-                        <span class="chip" data-ui="group-visibility" data-visibility={g().visibility}>
-                            {visibilityWords(g())}
+    const subject: Subject = {
+        kind: 'group',
+        id: g().id,
+        standing: () => s().kind,
+        cover: () => g().cover && `${g().cover}?size=large`,
+        lead: () => (
+            <Lead kind="group" name={g().display_name} picture={g().avatar}>
+                <span data-ui="group-visibility" data-visibility={g().visibility}>
+                    {visibilityWords(g())}
+                </span>
+                <a href={sectionPath(g().id, 'members')} data-ui="group-count">
+                    {t('web.groups.members', { count: g().member_count })}
+                </a>
+                <Show when={g().viewer?.status === 'active' ? g().viewer?.role : null}>
+                    {(role) => (
+                        <span data-ui="group-role">
+                            {t(`web.groups.role.${role()}`)}
                         </span>
-                        <a href={sectionPath(g().id, 'members')} data-ui="group-count">
-                            {t('web.groups.members', { count: g().member_count })}
-                        </a>
-                        <Show when={g().viewer?.status === 'active' ? g().viewer?.role : null}>
-                            {(role) => (
-                                <span class="chip accent" data-ui="group-role">
-                                    {t(`web.groups.role.${role()}`)}
-                                </span>
-                            )}
-                        </Show>
-                    </p>
-                </div>
-            </div>
-            <Show when={s().kind === 'invited'}>
-                <div class="group-invitation" data-ui="group-invitation">
-                    <p>{t('web.groups.invited')}</p>
-                    <div class="actions start">
-                        <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
-                            {t('web.groups.accept')}
-                        </button>
-                        <button type="button" class="button" data-ui="group-leave" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.declined'))}>
-                            {t('web.groups.decline')}
-                        </button>
-                    </div>
-                </div>
-            </Show>
-            <div class="group-actions" role="group" aria-label={t('web.groups.actions')} data-ui="group-actions">
-                <Show when={s().kind !== 'invited' && may().join}>
-                    <button type="button" class="button primary" data-ui="group-join" data-join={may().join ?? undefined} aria-disabled={waiting()} onClick={() => void join()}>
-                        {may().join === 'ask' ? t('web.groups.ask') : t('web.groups.join')}
+                    )}
+                </Show>
+                <Show when={may().leave === 'cancel'}>
+                    <span data-ui="group-pending">{t('web.groups.pending')}</span>
+                </Show>
+            </Lead>
+        ),
+        actions: (size) => (
+            <div class="page-head-group" role="group" aria-label={t('web.groups.actions')} data-ui="group-actions">
+                {/* An invitation is answered under the title; compact, which has no room for it, here and in the menu. */}
+                <Show when={may().join && (s().kind !== 'invited' || size() === 'mini')}>
+                    <button type="button" class={`button primary ${size()}`} data-ui="group-join" data-join={may().join ?? undefined} aria-disabled={waiting()} onClick={() => void join()}>
+                        {t(s().kind === 'invited' ? 'web.groups.accept' : may().join === 'ask' ? 'web.groups.ask' : 'web.groups.join')}
                     </button>
                 </Show>
                 <Show when={may().leave === 'cancel'}>
-                    <button type="button" class="button" data-ui="group-leave" data-leave="cancel" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.withdrawn'))}>
+                    <button type="button" class={`button ${size()}`} data-ui="group-leave" data-leave="cancel" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.withdrawn'))}>
                         {t('web.groups.cancel_request')}
-                    </button>
-                    <span class="muted" data-ui="group-pending">
-                        {t('web.groups.pending')}
-                    </span>
-                </Show>
-                <Show when={s().kind === 'banned'}>
-                    <span class="muted" data-ui="group-banned">
-                        {t('problem.banned')}
-                    </span>
-                </Show>
-                <Show when={s().kind === 'outside' && may().join === null}>
-                    <span class="muted" data-ui="group-invite-only">
-                        {t('problem.invitation_required')}
-                    </span>
-                </Show>
-                <Show when={may().invite}>
-                    <button type="button" class="button" data-ui="group-invite" aria-haspopup="dialog" onClick={(e) => ask('invite', e)}>
-                        {t('web.groups.invite')}
                     </button>
                 </Show>
                 <Show when={may().chat}>
-                    <button type="button" class="button" data-ui="group-chat" aria-disabled={waiting()} onClick={() => void openChat()}>
+                    <button type="button" class={`button ${size()}`} data-ui="group-chat" data-secondary={may().invite ? '' : undefined} aria-disabled={waiting()} onClick={() => void openChat()}>
                         {t('web.groups.chat')}
                     </button>
                 </Show>
-                <button type="button" class="button" data-ui="group-share" aria-haspopup="dialog" onClick={(e) => ask('share', e)}>
-                    {t('web.groups.share')}
-                </button>
-                <Show when={may().leave === 'leave'}>
-                    <button type="button" class="button" data-ui="group-leave" data-leave="leave" aria-haspopup="dialog" aria-disabled={waiting()} onClick={(e) => ask('leave', e)}>
-                        {t('web.groups.leave')}
+                <Show when={may().invite}>
+                    <button type="button" class={`button primary ${size()}`} data-ui="group-invite" aria-haspopup="dialog" onClick={(e) => ask('invite', e)}>
+                        {t('web.groups.invite')}
                     </button>
                 </Show>
-                <Show when={can('social.report') && !(g().viewer?.status === 'active' && g().viewer?.role === 'owner')}>
-                    <button
-                        type="button"
-                        class="button"
-                        data-ui="group-report"
-                        aria-haspopup="dialog"
-                        onClick={(e) => {
-                            opener = e.currentTarget;
-                            setReporting(true);
-                        }}
-                    >
-                        {t('web.social.report')}
-                    </button>
-                </Show>
+                <HeadMenu label={t('web.groups.actions')} size={size()} entries={entries(size() === 'mini')} onAction={onMenu} />
             </div>
-            <Show when={error()}>
-                <p class="form-error" role="alert" data-ui="group-error">
-                    {problemText(error())}
-                </p>
-            </Show>
-            <nav class="u-tabs group-sections" data-variant="capsule" aria-label={t('web.groups.sections')} data-ui="group-sections" data-vt-nav data-vt-indicator="none">
-                <For each={sections(g())}>
-                    {(section) => (
-                        <a class="u-tab" href={sectionPath(g().id, section)} data-section={section} aria-current={section === props.section ? 'page' : undefined}>
-                            <span>{t(`web.groups.section.${section}`)}</span>
-                        </a>
-                    )}
-                </For>
-            </nav>
+        ),
+        under: () => (
+            <>
+                <Show when={s().kind === 'invited'}>
+                    <div class="group-invitation" data-ui="group-invitation">
+                        <p>{t('web.groups.invited')}</p>
+                        <div class="actions start">
+                            <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
+                                {t('web.groups.accept')}
+                            </button>
+                            <button type="button" class="button" data-ui="group-leave" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.declined'))}>
+                                {t('web.groups.decline')}
+                            </button>
+                        </div>
+                    </div>
+                </Show>
+                <Show when={s().kind === 'banned'}>
+                    <p class="page-head-note" data-ui="group-banned">
+                        {t('problem.banned')}
+                    </p>
+                </Show>
+                <Show when={s().kind === 'outside' && may().join === null}>
+                    <p class="page-head-note" data-ui="group-invite-only">
+                        {t('problem.invitation_required')}
+                    </p>
+                </Show>
+                <Show when={error()}>
+                    <p class="form-error" role="alert" data-ui="group-error">
+                        {problemText(error())}
+                    </p>
+                </Show>
+            </>
+        ),
+        tabs: () => [
+            ...sections(g()).map((section) => ({ id: section, href: sectionPath(g().id, section), label: t(`web.groups.section.${section}`), current: section === props.section() })),
+            ...addedTabs(props.page(), props.at.pathname),
+        ],
+        label: () => t('web.groups.sections'),
+        ...changing({ id: g().id, page: sectionPath(g().id, 'timeline'), items: () => props.page().profile_tabs?.items ?? [], may: () => g().viewer?.can_edit === true, changed: props.changed }),
+    };
+
+    return (
+        <>
+            {props.draw(subject)}
             <Show when={reporting()}>
                 <Loading>
                     <Report kind="report" what="item" id={g().id} subject={{ type: 'group', id: g().id }} opener={opener} onClosed={() => setReporting(false)} />
@@ -297,6 +320,6 @@ export function GroupHeader(props: { group: Group; section: Section; refresh?: (
                     </Loading>
                 )}
             </Show>
-        </header>
+        </>
     );
 }

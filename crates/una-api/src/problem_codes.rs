@@ -132,6 +132,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "profile_pending",
     "profile_required",
     "profile_restricted",
+    "profile_tabs_full",
     "provider_disabled",
     "provider_in_use",
     "provider_unavailable",

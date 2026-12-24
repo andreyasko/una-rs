@@ -4200,6 +4200,7 @@ dependencies = [
  "una-graph",
  "una-identity",
  "una-kernel",
+ "una-media",
  "una-notify",
  "una-social",
  "utoipa",

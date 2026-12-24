@@ -1,0 +1,6 @@
+<section class="block block-attendees" data-kind="events.attendees">
+  <h2 class="block-title">
+    "Attendees"
+  <ul class="sidebar-rows">
+  <p class="block-empty muted" data-ui="block-empty">
+    "Nothing here yet."

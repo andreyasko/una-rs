@@ -171,6 +171,18 @@ pub struct ResolvedPageHeader {
     pub search_scope: Option<String>,
 }
 
+/// The tabs on a profile's page that aren't its type's sections.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProfileTabs {
+    /// In the order they show, after the sections'.
+    pub items: Vec<crate::profile_tabs::ProfileTab>,
+    /// The tab the path named (`/people/12/tabs/7`).
+    pub shown: Option<Id>,
+    /// What that tab shows, its first page filled: a client draws it where
+    /// the page's main column has the profile's timeline.
+    pub list: Option<ResolvedBlock>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ResolvedPage {
     pub id: Id,
@@ -186,10 +198,11 @@ pub struct ResolvedPage {
     /// For a guest on the home page, when the splash is on for this
     /// platform: show it instead. The cells are then empty.
     pub splash: Option<crate::Splash>,
-    /// The section of a profile's page the path named (`about` for
-    /// `/people/12/about`), when the layout has no page of its own for it:
-    /// the page is then the profile's, and a client shows the section in
-    /// place of its main column's blocks after the profile's.
+    /// The section of a profile's or an item's page the path named (`about`
+    /// for `/people/12/about`, `attendees` for `/events/12/attendees`), when
+    /// the layout has no page of its own for it: the page is then the
+    /// profile's or the item's, and a client shows the section in place of
+    /// its main column's blocks after the profile's or the item's.
     pub section: Option<String>,
     /// The menu clients show as tabs above the blocks (`GET /layout/menus/{name}`),
     /// as UNA's page submenus: settings' Email, Password, Sessions, Delete.
@@ -206,6 +219,10 @@ pub struct ResolvedPage {
     /// isn't in it: it is the page's own heading. Empty on other pages.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub up: Vec<HeaderBreadcrumb>,
+    /// The tabs a profile's page has besides its type's sections, on that
+    /// page and its sections' and tabs' addresses; `null` on any other, and
+    /// where the profile doesn't let the viewer in.
+    pub profile_tabs: Option<ProfileTabs>,
     /// A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
     /// holds it at as a `page` in the change stream, which answers the page again only when it is different.
     pub version: String,
@@ -410,7 +427,9 @@ async fn item_up(
     let specs = state.blocks();
     let Some((list, data)) = cells.iter().flat_map(|c| &c.blocks).find_map(|block| {
         let list = specs.iter().find(|s| s.kind == block.kind)?.item_of?;
-        Some((list, block.data.as_ref()?))
+        let data = block.data.as_ref()?;
+        // The list of people has no organizations, whose own is nowhere yet.
+        (list != "identity.people" || data["kind"] == "person").then_some((list, data))
     }) else {
         return Ok(Vec::new());
     };
@@ -676,25 +695,7 @@ async fn resolve(
     }
     let guest_pages_as_of = cache.guest_pages_as_of();
     let roles = viewer.roles();
-    let pages = cache.pages();
-    let find = |parts: &[&str]| find_page(&pages, parts);
-    let found = find(&parts).or_else(|| {
-        parts
-            .is_empty()
-            .then(|| home_page(&state, &viewer, &roles, &pages))
-            .flatten()
-    });
-    let (page, params, section) = match found {
-        Some((page, params)) => (page, params, None),
-        None => {
-            let (parts, section) = profile_page(&state, path)
-                .await?
-                .ok_or(Error::not_found("page"))?;
-            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-            let (page, params) = find(&parts).ok_or(Error::not_found("page"))?;
-            (page, params, section)
-        }
-    };
+    let (page, params, part) = page_at(&state, &cache, &viewer, &roles, path, &parts).await?;
     if !allows(page.visible_to.as_deref(), &roles) {
         return Err(Error::not_found("page").into());
     }
@@ -724,6 +725,12 @@ async fn resolve(
     };
     point_views(&cache, &mut cells, header.as_ref());
     let up = item_up(&state, &cache, &roles, &cells).await?;
+    let (section, tab) = match part {
+        Some(Part::Section(section)) => (Some(section), None),
+        Some(Part::Tab(tab)) => (None, Some(tab)),
+        None => (None, None),
+    };
+    let profile_tabs = profile_tabs(&state, &api, &filling, &page.uri, &cells, tab).await?;
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
@@ -738,6 +745,7 @@ async fn resolve(
         header,
         design,
         up,
+        profile_tabs,
         version: String::new(),
     };
     let body = Bytes::from(
@@ -747,6 +755,38 @@ async fn resolve(
         cache.keep_guest_page(key, body.clone(), guest_pages_as_of);
     }
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+}
+
+/// The page `path` names, with what its placeholders took. Where the layout
+/// has none of its own for a part of an item's or a profile's page, that
+/// page, and the part.
+async fn page_at(
+    state: &AppState,
+    cache: &LayoutCache,
+    viewer: &MaybeViewer,
+    roles: &una_acl::RoleSet,
+    path: &str,
+    parts: &[&str],
+) -> Result<(PageRow, BTreeMap<String, String>, Option<Part>)> {
+    let pages = cache.pages();
+    let found = find_page(&pages, parts).or_else(|| {
+        parts
+            .is_empty()
+            .then(|| home_page(state, viewer, roles, &pages))
+            .flatten()
+    });
+    if let Some((page, params)) = found {
+        return Ok((page, params, None));
+    }
+    if let Some((page, params, section)) = item_section(state, cache, &pages, parts) {
+        return Ok((page, params, Some(Part::Section(section))));
+    }
+    let (parts, part) = profile_page(state, path)
+        .await?
+        .ok_or(Error::not_found("page"))?;
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let (page, params) = find_page(&pages, &parts).ok_or(Error::not_found("page"))?;
+    Ok((page, params, part))
 }
 
 /// The page whose address matches `parts` most closely, with what its
@@ -761,6 +801,24 @@ fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<Str
         })
         .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
         .map(|(_, p, captured)| (p.clone(), captured))
+}
+
+/// The item's page a path of one of its parts names, when the layout has no
+/// page of its own for it, and the part: `/events/12/attendees` is
+/// `/events/12`, for the event's block says it has attendees.
+fn item_section(
+    state: &AppState,
+    cache: &LayoutCache,
+    pages: &[PageRow],
+    parts: &[&str],
+) -> Option<(PageRow, BTreeMap<String, String>, String)> {
+    let (section, item) = parts.split_last()?;
+    let (page, params) = find_page(pages, item)?;
+    let has = !params.is_empty()
+        && cache.blocks(page.id).iter().any(|row| {
+            matches!(kind(state, &row.kind), Some(Kind::Data(spec)) if spec.sections.contains(section))
+        });
+    has.then(|| (page, params, (*section).to_owned()))
 }
 
 /// The page `/` shows the viewer when no page has that address itself: the
@@ -841,18 +899,18 @@ fn shown_blocks(
 /// `/people/{id}`; a section of a type's page with no page of its own,
 /// `/people/{id}/followers`, is that page, with the section. The segments
 /// of that page's path, and the section.
-async fn profile_page(
-    state: &AppState,
-    path: &str,
-) -> Result<Option<(Vec<String>, Option<String>)>> {
+async fn profile_page(state: &AppState, path: &str) -> Result<Option<(Vec<String>, Option<Part>)>> {
     let types = state.profile_types();
     if let Some(at) = types.read(path) {
-        return Ok(at.section.map(|section| {
-            (
-                vec![at.ty.segment.to_owned(), at.id.to_owned()],
-                Some(section.to_owned()),
-            )
-        }));
+        let part = match (at.section, at.tab) {
+            (Some(section), _) => Part::Section(section.to_owned()),
+            (None, Some(tab)) => Part::Tab(tab.parse().map_err(|_| Error::not_found("page"))?),
+            (None, None) => return Ok(None),
+        };
+        return Ok(Some((
+            vec![at.ty.segment.to_owned(), at.id.to_owned()],
+            Some(part),
+        )));
     }
     let old = path
         .strip_prefix('/')
@@ -872,6 +930,62 @@ async fn profile_page(
     Ok(profile
         .and_then(|p| types.of_kind(p.kind.as_str()))
         .map(|ty| (vec![ty.segment.to_owned(), id.to_string()], None)))
+}
+
+/// The part of a profile's page its path names.
+enum Part {
+    /// One of its type's sections.
+    Section(String),
+    /// A tab the profile added.
+    Tab(Id),
+}
+
+/// The tabs the profile the page is about added, and the list of the one the
+/// path names (`asked`). `None` on a page about no profile, and on one whose
+/// own block refused the viewer: what the profile keeps on its page is for
+/// those it lets in.
+async fn profile_tabs(
+    state: &AppState,
+    api: &ApiRouter,
+    filling: &Filling<'_>,
+    uri: &str,
+    cells: &[Cell],
+    asked: Option<Id>,
+) -> Result<Option<ProfileTabs>> {
+    let mut pattern = uri.trim_start_matches('/').split('/');
+    let ty = pattern
+        .next()
+        .and_then(|segment| state.profile_types().at_segment(segment));
+    let id = pattern
+        .next()
+        .and_then(|name| name.strip_prefix('{')?.strip_suffix('}'))
+        .and_then(|name| filling.captured.get(name));
+    let (Some(ty), Some(id)) = (ty, id) else {
+        return Ok(None);
+    };
+    let answered = cells.iter().flat_map(|c| &c.blocks).any(|b| {
+        !restricted_card(b)
+            && b.data
+                .as_ref()
+                .is_some_and(|data| data["id"] == id.as_str())
+    });
+    let Some(profile) = id.parse::<Id>().ok().filter(|_| answered) else {
+        return Ok(None);
+    };
+    let items = crate::profile_tabs::of(state, ty, profile).await?;
+    let mut list = None;
+    if let Some(tab) = asked {
+        let tab = items
+            .iter()
+            .find(|t| t.id == tab)
+            .ok_or(Error::not_found("page"))?;
+        list = fill(state, api, filling, &tab.block()).await?;
+    }
+    Ok(Some(ProfileTabs {
+        items,
+        shown: asked,
+        list: list.map(|shown| shown.block),
+    }))
 }
 
 /// What every block of one page is filled for: who asks, the path's
@@ -988,7 +1102,7 @@ async fn fill(
 
 /// Where a data block's data is read: its endpoint with `params` and the
 /// `words` it is searched for, or `None` when a value doesn't fit.
-fn data_url(
+pub(crate) fn data_url(
     spec: &BlockSpec,
     params: serde_json::Map<String, Value>,
     words: Option<String>,
@@ -1570,6 +1684,7 @@ async fn preview(
         header,
         design,
         up,
+        profile_tabs: None,
         version: String::new(),
     }))
 }

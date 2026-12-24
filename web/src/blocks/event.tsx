@@ -17,7 +17,9 @@ export function Event(props: BlockProps): JSX.Element {
     return (
         <Frame block={props.block} renderer="event">
             <article class="item event" data-id={d().id}>
-                <h1>{d().title}</h1>
+                <Show when={!props.block.headed}>
+                    <h1>{d().title}</h1>
+                </Show>
                 <Byline p={d().author} at={d().published_at ?? d().created_at} />
                 <dl class="info">
                     <dt>{t('web.event.starts')}</dt>
@@ -43,7 +45,7 @@ export function Event(props: BlockProps): JSX.Element {
                         <dd>{d().going_count}</dd>
                     </Show>
                 </dl>
-                <Show when={d().cover}>
+                <Show when={!props.block.headed && d().cover}>
                     <figure class="cover">
                         <Image m={d().cover} alt={d().title} />
                     </figure>

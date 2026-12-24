@@ -118,5 +118,19 @@ export async function listFlow({ api, js, until, check, send, sleep, clickOn, vi
     await sleep(500);
     const home = await h.records();
     check(S, 'Back from an item to the feed is a move back, not one between the sidebar’s sections', home.length === 1 && home[0].vt === 'back', home.map((v) => ({ vt: v.vt, ready: v.ready })));
+
+    // ---------- An event from a feed: its header comes whole, not over the feed's copy, which lacks its cover and its day ----------
+    const meeting = await api('POST', '/events', { title: 'A meeting to open from the feed', body_html: '<p>Its body.</p>', starts_at: '2027-03-01T18:00:00Z', timezone: 'UTC' }, me.token);
+    const card = `[data-ui="feed-card"][data-item="${meeting.id}"]`;
+    for (let i = 0; i < 20 && !(await api('GET', '/feeds/home', undefined, me.token)).items?.some((a) => a.object?.id === meeting.id); i++) await sleep(250);
+    await h.ready('/feed', `${card} a.when`);
+    await slowly();
+    await js(`window.__slow = 150; window.__heads = []; (function look() { const h = document.querySelector('.page-head[data-subject="event"] h1'); if (h) window.__heads.push(h.textContent.trim()); if (document.querySelector('[data-pending]')) window.__heads.push('room'); window.__look = requestAnimationFrame(look); })()`);
+    await follow(`${card} a.when`);
+    await until(item(meeting.id), 8000);
+    await sleep(300);
+    const heads = await js(`(cancelAnimationFrame(window.__look), [...new Set(window.__heads)])`);
+    check(S, 'an event opened from the feed: the feed stays until its page comes, whose header is whole from its first frame', heads.length === 1 && heads[0].includes('A meeting to open from the feed'), heads);
+    await api('DELETE', `/events/${meeting.id}`, undefined, me.token);
     await viewport(1280, 800);
 }

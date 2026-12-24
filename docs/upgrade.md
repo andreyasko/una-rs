@@ -544,6 +544,14 @@ A server on 0.6 didn't start with two such routes either: the router panicked, w
 
 **Declare what a module of the site's own reads,** with `r.requires::<T>()` in its `register`, for each `T` it reads with `Ext<T>` or `state.ext::<T>()` (docs/modules-outside-the-tree.md, "Extensions it reads"). A read that isn't declared is not found at startup: when nothing registers `T`, the request that reads it is still answered with a 500.
 
+## From 0.6: tabs on a profile's page, and an event's parts
+
+`20261224000134_layout_profile_tabs.sql` creates `profile_tabs` (docs/list-navigation.md, "Tabs on a profile's page") and makes the starting site's pages of a person, an organization, a group and an event the wide ones, 1280 px, where their width is still the seeded `auto`. Nothing else needs doing, except:
+
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/people/{id}/tabs/{tab}`, `/organizations/{id}/tabs/{tab}`, `/groups/{id}/tabs/{tab}`, `/events/{id}/attendees` and `/events/{id}/comments` (`una.example.toml` has the list). Left as it was, a member opening one of them is sent to `neo_url`, or told the page isn't here yet.
+- **A site that wants one of those pages at its old width** sets the page's width in Studio (Structure, Pages and menus).
+- **A module outside this repository** that provides contexts implements `ContextProvider::administers`, and a type of profile it declares can no longer have a section called `tabs`; one that members post into says `posted_into()`.
+
 ## From 0.6: feature switches are enforced
 
 The feature switches in Studio's settings were told to clients only. Now the

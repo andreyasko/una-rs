@@ -4,7 +4,7 @@
  * by the same renderer as every other form (forms/form.tsx), which sends only
  * what changed (`PATCH /groups/{id}`), so two admins changing different fields
  * don't undo each other. Saving stays here and keeps the answer, so the header
- * says the new name at once. Under it, deleting the group, for its owner,
+ * says the new name at once, and shows a new picture or cover (profiles/pictures.tsx). Under it, deleting the group, for its owner,
  * asks for the group's name to be typed first: it takes everything posted in it.
  */
 import { createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
@@ -16,6 +16,7 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { navigate } from '../app/router';
 import type { Form } from '../forms/model';
+import { Pictures } from '../profiles/pictures';
 import * as api from './api';
 import { type Group } from './model';
 import { dropGroup, keepGroup } from './store';
@@ -37,7 +38,14 @@ export function GroupForm(props: { group: Group }): JSX.Element {
             <Show when={!failed()} fallback={<p class="form-error" role="alert" data-ui="group-form-error">{problemText(failed())}</p>}>
                 <Loading fallback={<Wait class="layout-form-place" />}>
                     <Show when={form()} fallback={<Wait class="layout-form-place" />}>
-                        {(f) => <LayoutForm form={f()} onSaved={(answer) => void keepGroup(answer as Group)} />}
+                        {(f) => (
+                            <>
+                                <div class="block">
+                                    <Pictures of={props.group} onAnswer={({ avatar, cover }) => void keepGroup({ ...props.group, avatar, cover })} />
+                                </div>
+                                <LayoutForm form={f()} onSaved={(answer) => void keepGroup(answer as Group)} />
+                            </>
+                        )}
                     </Show>
                     {/* With the form, not before it: drawn first, it would be pushed down when the form came. */}
                     <Show when={form() && props.group.viewer?.can_delete && props.group}>

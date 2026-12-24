@@ -20,6 +20,7 @@ pub(crate) mod meta;
 pub(crate) mod render;
 #[cfg(test)]
 mod snapshots;
+pub(crate) mod subject;
 #[cfg(test)]
 mod tree;
 
@@ -180,7 +181,7 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
     };
     let (nav, phone_bar) = nav_arrangement(&navigation);
     let resolved_in = started.elapsed();
-    let shown = public_blocks(&resolved, &pages.renderer)?;
+    let shown = public_blocks(&resolved, asked.path, &pages.renderer)?;
     let site = pages.state.settings().get::<SiteSettings>();
     let mut frame = frame_layout(&resolved, &shown, nav, phone_bar);
     frame.header_width = match navigation["header_width"].as_str() {
@@ -514,17 +515,19 @@ fn crumbs(words: &Renderer, list: &Value) -> Vec<HeaderCrumbView> {
 }
 
 /// The page's header: its section's, with an item's way back
-/// (`ResolvedPage::up`) in the title's place. An item's page has that alone;
-/// a page with neither has no header.
-fn header_view(
+/// (`ResolvedPage::up`) in the title's place, or what the page is about
+/// ([`subject`]) there. An item's page has its way back alone; a page with
+/// none of them has no header.
+fn header_view<'a>(
     words: &Renderer,
-    resolved: &Value,
+    resolved: &'a Value,
     branding: &Value,
     path: &str,
-) -> Option<PageHeaderView> {
+) -> Option<PageHeaderView<'a>> {
     let up = crumbs(words, &resolved["up"]);
     let h = &resolved["header"];
-    if !h.is_object() && up.is_empty() {
+    let subject = subject::view(words, resolved, path);
+    if !h.is_object() && up.is_empty() && subject.is_none() {
         return None;
     }
     let join_screens = |key: &str| {
@@ -540,6 +543,7 @@ fn header_view(
     };
     let (tabs, actions) = header_tabs_and_actions(words, h, path);
     Some(PageHeaderView {
+        subject,
         up,
         section: h["section"].as_str().map(str::to_owned),
         title: words.title(
@@ -801,6 +805,9 @@ fn plain_query(query: Option<&str>) -> bool {
         .all(|(name, _)| name.starts_with("utm_") || TRACKING.contains(&name.as_ref()))
 }
 
+/// A block in the cell that holds it, with the renderer that draws it.
+type Placed<'a> = (&'a str, &'static str, BlockView<'a>);
+
 /// The blocks guests get as HTML, with their renderers; `None` when the
 /// page isn't one guests may see, or has nothing to render.
 ///
@@ -809,10 +816,11 @@ fn plain_query(query: Option<&str>) -> bool {
 /// answers restricted, guests get the shell. Other blocks that failed are
 /// left out, as are kinds no template renders (forms, a member's own
 /// lists), which the app shows once it takes over.
-fn public_blocks<'a>(
-    resolved: &'a Value,
-    words: &Renderer,
-) -> Option<Vec<(&'a str, &'static str, BlockView<'a>)>> {
+///
+/// What the page's header shows ([`subject`]) isn't a block of it again: a
+/// person or a group is the header, an event is without its name, and only
+/// the part of either that `path` names is there.
+fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Option<Vec<Placed<'a>>> {
     let mut shown = Vec::new();
     if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
         static EMPTY_DESIGN: Value = Value::Null;
@@ -831,6 +839,7 @@ fn public_blocks<'a>(
                 address: &Value::Null,
                 compact: false,
                 hosted: false,
+                headed: false,
             },
         ));
     }
@@ -838,6 +847,8 @@ fn public_blocks<'a>(
         .as_object()
         .is_some_and(|params| !params.is_empty());
     let mut subject_seen = false;
+    let head = subject::block(resolved);
+    let tab = subject::tab(resolved);
     let hosted = hosted_list(resolved);
     if let Some(cells) = resolved["cells"].as_array() {
         for cell in cells {
@@ -858,51 +869,91 @@ fn public_blocks<'a>(
                         return None;
                     }
                 }
-                if failed {
+                let main = !subject::beside(cell_name);
+                let headed = head
+                    .filter(|(_, head)| std::ptr::eq(*head, block))
+                    .map(|(kind, _)| kind);
+                if failed
+                    || matches!(headed, Some("profile" | "group"))
+                    || main && (tab.is_some() || !subject::shows(resolved, path, kind))
+                {
                     continue;
                 }
+                let hosted = hosted.is_some_and(|h| std::ptr::eq(h, block));
                 shown.push((
                     cell_name,
                     renderer,
                     BlockView {
-                        kind,
-                        title: words.title(
-                            block["title"].as_str().unwrap_or_default(),
-                            block["title_key"].as_str(),
-                        ),
-                        data: &block["data"],
-                        heading: false,
-                        design: &block["design"],
-                        target: block["target"].as_str(),
-                        page: resolved["uri"].as_str().unwrap_or_default(),
-                        endpoint: block["endpoint"].as_str(),
-                        address: &block["address"],
-                        compact: false,
-                        hosted: hosted.is_some_and(|h| std::ptr::eq(h, block)),
+                        hosted,
+                        headed: headed.is_some(),
+                        ..block_view(words, resolved, kind, block)
                     },
                 ));
             }
         }
     }
+    // An added tab's list, in the place of what the page's own shows.
+    let list = &resolved["profile_tabs"]["list"];
+    let kind = list["kind"].as_str().unwrap_or_default();
+    if let Some(renderer) = renderer(kind).filter(|_| tab.is_some() && !list["data"].is_null()) {
+        let list = BlockView {
+            title: String::new(),
+            ..block_view(words, resolved, kind, list)
+        };
+        shown.insert(0, ("main", renderer, list));
+    }
     if about_something && !subject_seen {
         return None;
     }
-    // Every page has an <h1>: where no page header or block draws its own, the first block's title is
-    // it, or the page's own name on the first block when none has a title (a list page).
-    let header_owns_h1 =
-        resolved["header"].is_object() && resolved["header"]["title_visible"] == true;
-    if !header_owns_h1 && !shown.iter().any(|(_, r, _)| OWN_HEADING.contains(r)) {
-        if let Some((_, _, first)) = shown.iter_mut().find(|(_, _, b)| !b.title.is_empty()) {
-            first.heading = true;
-        } else if let Some((_, _, first)) = shown.first_mut() {
-            first.title = words.title(
-                resolved["title"].as_str().unwrap_or_default(),
-                resolved["title_key"].as_str(),
-            );
-            first.heading = !first.title.is_empty();
-        }
+    if head.is_none() {
+        give_heading(&mut shown, resolved, words);
     }
-    (!shown.is_empty()).then_some(shown)
+    (!shown.is_empty() || head.is_some()).then_some(shown)
+}
+
+/// Every page has an `<h1>`: where no page header or block draws its own,
+/// the first block's title is it, or the page's own name on the first block
+/// when none has a title (a list page).
+fn give_heading(shown: &mut [Placed<'_>], resolved: &Value, words: &Renderer) {
+    let header = &resolved["header"];
+    if header["title_visible"] == true || shown.iter().any(|(_, r, _)| OWN_HEADING.contains(r)) {
+        return;
+    }
+    if let Some((_, _, first)) = shown.iter_mut().find(|(_, _, b)| !b.title.is_empty()) {
+        first.heading = true;
+    } else if let Some((_, _, first)) = shown.first_mut() {
+        first.title = words.title(
+            resolved["title"].as_str().unwrap_or_default(),
+            resolved["title_key"].as_str(),
+        );
+        first.heading = !first.title.is_empty();
+    }
+}
+
+/// A block the page resolved, as its template gets it.
+fn block_view<'a>(
+    words: &Renderer,
+    resolved: &'a Value,
+    kind: &'a str,
+    block: &'a Value,
+) -> BlockView<'a> {
+    BlockView {
+        kind,
+        title: words.title(
+            block["title"].as_str().unwrap_or_default(),
+            block["title_key"].as_str(),
+        ),
+        data: &block["data"],
+        heading: false,
+        design: &block["design"],
+        target: block["target"].as_str(),
+        page: resolved["uri"].as_str().unwrap_or_default(),
+        endpoint: block["endpoint"].as_str(),
+        address: &block["address"],
+        compact: false,
+        hosted: false,
+        headed: false,
+    }
 }
 
 /// The page's `ETag`: of the build and the page's bytes, its head, markup
@@ -972,7 +1023,14 @@ pub(crate) fn cache_tags(resolved: &Value) -> Vec<String> {
             tags.push(tag);
         }
     };
-    for block in meta::blocks(resolved) {
+    // An added tab's list is what the page shows under its header, in the
+    // place of the blocks after it: named before them, so they can't use up
+    // the tags its items need.
+    let list = Some(&resolved["profile_tabs"]["list"]).filter(|list| !list.is_null());
+    let head = subject::block(resolved)
+        .filter(|_| list.is_some())
+        .map(|(_, block)| block);
+    for block in head.into_iter().chain(list).chain(meta::blocks(resolved)) {
         if block["error"].is_null() {
             walk(&block["data"], &mut add);
         }
@@ -1112,6 +1170,7 @@ mod tests {
                 address: &Value::Null,
                 compact: false,
                 hosted: false,
+                headed: false,
             };
             let item = json!({ "id": "1" });
             let shown = [
@@ -1235,6 +1294,68 @@ mod tests {
         );
     }
 
+    /// The band over the header is drawn with a picture in it or not at
+    /// all; a section's own is drawn without one too.
+    #[test]
+    fn a_subjects_cover_is_drawn_once_it_has_a_picture() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| Some(key.to_owned())),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let header = |kind: &str, cover: Value| {
+            let resolved = json!({
+                "params": { "id": "9" }, "header": { "cover_visible": true },
+                "cells": [{ "name": "main", "blocks": [{ "kind": kind, "error": null, "data": {
+                    "id": "9", "title": "Fair", "display_name": "Ana", "starts_at": "2032-05-04T18:00:00Z", "cover": cover,
+                } }] }],
+            });
+            let view = header_view(&words, &resolved, &Value::Null, "/x/9").unwrap();
+            words.page_header(&view).unwrap()
+        };
+        let still = json!({ "poster": { "url": "/poster" } });
+        for (kind, cover, src) in [
+            (
+                "events.view",
+                json!({ "kind": "video", "url": "/v", "variants": {} }),
+                None,
+            ),
+            (
+                "events.view",
+                json!({ "kind": "video", "url": "/v", "variants": still }),
+                Some("/poster"),
+            ),
+            (
+                "events.view",
+                json!({ "kind": "image", "url": "/i", "variants": {} }),
+                Some("/i"),
+            ),
+            ("events.view", Value::Null, None),
+            (
+                "identity.profile",
+                json!("/api/v1/images/3"),
+                Some("/api/v1/images/3?size=large"),
+            ),
+            ("identity.profile", Value::Null, None),
+        ] {
+            let html = header(kind, cover);
+            match src {
+                Some(src) => assert!(
+                    html.contains(&format!(r#"aria-hidden="true"><img src="{src}" alt="">"#)),
+                    "{html}"
+                ),
+                None => assert!(!html.contains("page-cover"), "{html}"),
+            }
+        }
+        let section = json!({ "cells": [], "header": { "title": "Events", "title_visible": true, "cover_visible": true } });
+        let view = header_view(&words, &section, &Value::Null, "/events").unwrap();
+        let html = words.page_header(&view).unwrap();
+        assert!(
+            html.contains("page-cover") && !html.contains("<img"),
+            "{html}"
+        );
+    }
+
     #[test]
     fn signatures_leave_the_tag_alone() {
         let (a, signed) = unsigned(
@@ -1288,5 +1409,35 @@ mod tests {
             cache_tags(&page),
             ["content:1", "profile:2", "profile:4", "site"]
         );
+    }
+
+    /// A tab's page has room for the tags of what it shows: whose it is and
+    /// its list come before the blocks the list takes the place of.
+    #[test]
+    fn an_added_tabs_list_is_tagged_before_what_it_hides() {
+        let items = |ids: std::ops::Range<u32>| -> Vec<Value> {
+            ids.map(|id| json!({ "id": id.to_string(), "author": null }))
+                .collect()
+        };
+        let mut page = json!({
+            "params": { "id": "1" },
+            "cells": [{ "name": "main", "blocks": [
+                { "kind": "timeline.feed", "error": null, "data": { "items": items(100..200) } },
+                { "kind": "identity.profile", "error": null, "data": { "id": "1", "display_name": "A" } },
+            ] }],
+            "profile_tabs": {
+                "shown": "7", "items": [{ "id": "7" }],
+                "list": { "kind": "posts.list", "error": null, "data": { "items": items(300..320) } },
+            },
+        });
+        let expected: Vec<String> = std::iter::once("profile:1".to_owned())
+            .chain((300..320).chain(100..).map(|id| format!("content:{id}")))
+            .take(MAX_TAGS - 1)
+            .chain([crate::cdn::SITE.to_owned()])
+            .collect();
+        assert_eq!(cache_tags(&page), expected);
+        // With no tab shown, the blocks are the page's, in their order.
+        page["profile_tabs"]["list"] = Value::Null;
+        assert_eq!(cache_tags(&page)[0], "content:100");
     }
 }

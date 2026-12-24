@@ -7,7 +7,8 @@
  * - Fields are the `ui/` wrappers over UI SDK (one control each to an
  *   agent), the composer's editor for rich text and its uploads
  *   (compose/upload.ts) for media, each with its progress, Remove and,
- *   when it failed, Try again.
+ *   when it failed, Try again. A cover is placed in its frame first
+ *   (compose/crop.tsx).
  * - Words come from the catalog: `form.<form>.<field>`, then
  *   `form.<module>.<field>`, then `form.<field>`; a choice's under its
  *   field's key with the value after it (AGENTS.md, "Forms are worded in
@@ -28,6 +29,7 @@ import { fieldText, problemText } from '../app/problems';
 import { navigate, useSearchParams } from '../app/router';
 import { send } from '../app/send';
 import { Editor, type EditorHandle } from '../compose/editor';
+import { coverCrop } from '../compose/crop';
 import { upload, type Media, type Upload } from '../compose/upload';
 import { DATE_WORDS } from '../app/control-words';
 import { can } from '../app/session';
@@ -37,6 +39,8 @@ import { acceptOf, actionPath, applies, audiencesFor, bodyOf, clearable, describ
 import '../social/social.css';
 import './forms.css';
 
+/** The field that is an item's cover, in every form that has one (una-rs's `cover_media_id`). */
+const COVER = 'cover_media_id';
 /** The most uploads a field of several takes (una-rs's `MAX_MEDIA`). */
 const MAX_MEDIA = 10;
 
@@ -176,6 +180,18 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
             begin(field, a);
         }
     };
+    const crop = coverCrop();
+    /** Covers chosen and not placed yet: sent now, the form would go without them. */
+    const [placing, setPlacing] = createSignal(0);
+    /** Files chosen for a field. A cover replaces the one there only once it is placed: given up, that one stays. */
+    const choose = async (field: Field, picked: File[]) => {
+        if (field.name !== COVER || !picked[0]) return attach(field, picked);
+        setPlacing((n) => n + 1);
+        const cover = await crop.ask(picked[0], root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`));
+        if (gone) return;
+        setPlacing((n) => n - 1);
+        if (cover) attach(field, [cover]);
+    };
     const drop = (field: Field, a: Attachment, focus = true) => {
         a.task?.abort();
         if (a.preview) URL.revokeObjectURL(a.preview);
@@ -183,7 +199,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         if (focus) queueMicrotask(() => root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`)?.focus());
     };
     const all = () => Object.values(files()).flat();
-    const uploading = () => all().some((a) => a.task);
+    const uploading = () => placing() > 0 || all().some((a) => a.task);
     const failed = () => all().some((a) => a.error);
     /** Where files dropped or pasted in the editor go: the form's field of several uploads. */
     const attachments = fields.find((f) => f.widget === 'media' && f.many) ?? null;
@@ -410,7 +426,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                 );
             }
             case 'media':
-                return <MediaField uid={id} field={field} label={w.label} help={w.help} error={wrong(field)} list={media(field)} accept={acceptOf(field)} onPick={(picked) => attach(field, picked)} onRetry={(a) => begin(field, a)} onRemove={(a) => drop(field, a)} />;
+                return <MediaField uid={id} field={field} label={w.label} help={w.help} error={wrong(field)} list={media(field)} accept={acceptOf(field)} onPick={(picked) => void choose(field, picked)} onRetry={(a) => begin(field, a)} onRemove={(a) => drop(field, a)} />;
             case 'poll':
                 return <PollField uid={id} label={w.label} value={values()[field.name] as Poll | null} error={wrong(field)} onChange={(p) => set(field.name, p)} />;
         }
@@ -456,6 +472,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                     </div>
                 </form>
             </Show>
+            {crop.Dialog()}
         </section>
     );
 }

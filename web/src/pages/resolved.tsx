@@ -11,7 +11,7 @@
  * hydrated, by the same tree made here.
  */
 import { createEffect, createMemo, createSignal, For, lazy, Loading, Show } from 'solid-js';
-import { fromServer, useLocation } from '../app/router';
+import { arrival, fromServer, useLocation } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type ResolvedPage, type Schemas } from '../app/api';
 import { takePage } from '../app/embedded';
@@ -28,6 +28,7 @@ import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
+import { eventAt, mainBlocks as ofSubject, plainSubject, subjectBlock, tabAt } from '../blocks/subject';
 import { ColumnEdges } from '../frame/columns';
 import { resolveAt } from '../app/page-at';
 import { pageWidth } from '../app/page-width';
@@ -68,6 +69,11 @@ export function Resolved(): JSX.Element {
     );
 }
 
+/** The address of the page itself that a tab of a person, a group or an event is on: any other address its own. */
+const pageAt = (path: string) => eventAt(path)?.page ?? tabAt(path)?.page ?? path;
+/** The address `page` was resolved for: its own, with what stood in its pattern's places. */
+const addressOf = (page: ResolvedPage) => page.uri.replace(/\{(\w+)\}/g, (_, name: string) => (page.params as Record<string, string>)[name] ?? '').replace(/\/+$/, '');
+
 function Layout(): JSX.Element {
     const location = useLocation();
     const at = () => resolveAt(location.pathname, location.search);
@@ -102,7 +108,7 @@ function Layout(): JSX.Element {
                 ((cur.header?.tabs ?? []).some(
                     (tab) => tab.target.type === 'route' && tab.target.path.replace(/\/+$/, '') === targetPath,
                 ) ||
-                    cur.uri.replace(/\/+$/, '') === targetPath);
+                    addressOf(cur) === pageAt(targetPath));
             if (!sameSection) setShown(null);
             setErr(null);
             get<ResolvedPage>(`/layout/resolve?platform=web&path=${encodeURIComponent(path)}`).then(
@@ -116,6 +122,15 @@ function Layout(): JSX.Element {
                     setErr(e);
                 },
             );
+        },
+    );
+
+    // A link to an event's comment names it after `#`, which the server never sees: the page it rendered had the
+    // event's details, so the browser found nothing to scroll to. Its comments are drawn now.
+    createEffect(
+        () => (shown() && eventAt(location.pathname) && /^#comments?\b/.test(location.hash) ? location.hash.slice(1) : null),
+        (named) => {
+            if (named && !arrival.back) requestAnimationFrame(() => (document.getElementById(named) ?? document.querySelector('.block-comments'))?.scrollIntoView());
         },
     );
 
@@ -182,11 +197,15 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
     // server's <title> do (meta.rs); a page about something, by it.
     const location = useLocation();
+    /** The tab added to the page that the address names, which names the browser's tab too. */
+    const tab = () => props.page.profile_tabs?.items.find((i) => i.id === props.page.profile_tabs?.shown);
+    const about = () => (tab() ? t('web.groups.title', { section: tab()!.name, name: heading(props.page) }) : heading(props.page));
     const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
     const name = () => nameOf(props.page.title, props.page.title_key);
-    useTitle(() => (front() ? welcome() : heading(props.page) || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
+    useTitle(() => (front() ? welcome() : about() || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
     const Splash = BLOCKS[SPLASH];
-    const top = createMemo(() => (props.page.header?.title_visible ? undefined : headingBlock(props.page)));
+    const head = createMemo(() => subjectBlock(props.page));
+    const top = createMemo(() => (props.page.header?.title_visible || head() ? undefined : headingBlock(props.page)));
     const padHidden = () => props.page.design?.padding_hidden_on?.join(' ') || undefined;
     const gapHidden = () => props.page.design?.gap_hidden_on?.join(' ') || undefined;
     const sticky = () => ((props.page.design as { sticky_columns?: boolean } | undefined)?.sticky_columns === false ? 'false' : 'true');
@@ -200,7 +219,7 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
     const leftBlocks = createMemo(() => cellBlocks((n) => n === 'left'));
     const rightBlocks = createMemo(() => cellBlocks((n) => n === 'right'));
     const sideBlocks = createMemo(() => cellBlocks((n) => n === 'side' || n === 'left' || n === 'right'));
-    const mainBlocks = createMemo(() => cellBlocks((n) => n !== 'side' && n !== 'left' && n !== 'right'));
+    const mainBlocks = createMemo(() => ofSubject(props.page, cellBlocks((n) => n !== 'side' && n !== 'left' && n !== 'right'), location));
 
     const effectiveLayout = () => {
         if (props.page.splash) return 'single';
@@ -231,8 +250,8 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
             data-pad-hidden={padHidden()}
             data-gap-hidden={gapHidden()}
         >
-            <Show when={header() || up()}>
-                <PageHeader header={header()} up={up()} list={viewsList()} submenu={props.page.submenu} />
+            <Show when={header() || up() || head()}>
+                <PageHeader header={header()} up={up()} list={viewsList()} submenu={props.page.submenu} subject={head() && plainSubject(() => props.page, location)} />
             </Show>
             {/* The splash stands for the home page's blocks: what's left of them (its sign-in form) it has a way to. */}
             <Show
@@ -245,8 +264,8 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
                             </aside>
                         </Show>
                         <div class="layout-main">
-                            <For each={effectiveLayout() === 'single' ? props.page.cells.flatMap((c) => c.blocks) : mainBlocks()}>
-                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} hosted={!!header() && b === hostedOf()} />}
+                            <For each={effectiveLayout() !== 'single' ? mainBlocks() : head() ? [...mainBlocks(), ...sideBlocks()] : props.page.cells.flatMap((c) => c.blocks)}>
+                                {(b) => <Shown block={b} top={b === top() ? name() : undefined} hosted={!!header() && b === hostedOf()} headed={b === head()?.block} />}
                             </For>
                         </div>
                         <Show when={(effectiveLayout() === 'sidebar_left' || effectiveLayout() === 'sidebar_right') && sideBlocks().length}>
@@ -275,13 +294,13 @@ function Page(props: { page: ResolvedPage }): JSX.Element {
 
 /** A block by its component; a failed one not at all; one of a kind with no component yet as a row naming it. */
 /** `top`, the page's name, when the block's title is the page's <h1>: the name stands in for a title it lacks. */
-function Shown(props: { block: ResolvedBlock; top?: string; compact?: boolean; hosted?: boolean }): JSX.Element {
+function Shown(props: { block: ResolvedBlock; top?: string; compact?: boolean; hosted?: boolean; headed?: boolean }): JSX.Element {
     const location = useLocation();
     const Component = BLOCKS[props.block.kind];
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
     const { kind, data, design, endpoint, target, address, preset, section_views: views, searchable } = props.block;
-    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, headed: props.headed, compact: props.compact }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

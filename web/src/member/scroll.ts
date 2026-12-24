@@ -11,28 +11,28 @@ import { arrival } from '../app/router';
 import { updating } from '../app/transition';
 
 const index = (): number => (history.state as { i?: number } | null)?.i ?? 0;
-/** `room`: what a compact header kept under it, null under a full one. */
-export type Place = { y: number; room: number | null };
+/** `room`: what a compact header kept under it, null under a full one; `cover`: how much of that was its cover. */
+export type Place = { y: number; room: number | null; cover: number };
 const positions = new Map<number, Place>();
 /** After Back or Forward: the entry and where it was, until the page is drawn. */
 let pending: ({ entry: number } & Place) | null = null;
 
-/** The page header's part (head-stick.ts): the room it keeps now, and how it is told to keep another's. */
-export const header: { room: number | null; keep?: (place: Place) => void } = { room: null };
+/** The page header's part (head-stick.ts): the room it keeps now, its cover's part of it, and how it is told to keep another's. */
+export const header: { room: number | null; cover: number; keep?: (place: Place) => void } = { room: null, cover: 0 };
 /** Where the page being come back to was left, until its scroll is put back. */
 export const returning = (): Place | null => (pending && pending.entry === index() ? pending : null);
 /** The header keeps another room now: so does the place of the entry shown. */
 export function keeps(room: number | null): void {
     header.room = room;
     const place = returning() ? undefined : positions.get(index());
-    if (place) place.room = room;
+    if (place) Object.assign(place, { room, cover: header.cover });
 }
 
 function remember(): void {
     // Until the page is drawn again its scroll is the short page's, not the reader's.
     if (returning()) return;
     pending = null;
-    positions.set(index(), { y: scrollY, room: header.room });
+    positions.set(index(), { y: scrollY, room: header.room, cover: header.cover });
 }
 addEventListener('scroll', remember, { passive: true });
 // Where the page is as a link is followed, before the router sees the press: a header that changed its size can leave
@@ -49,6 +49,11 @@ addEventListener(
     },
     { capture: true },
 );
+
+/** Nothing is drawn for this entry, whose page is shown already: where the browser puts the scroll is where it is. */
+export function stay(): void {
+    pending = null;
+}
 
 /** Puts the scroll back where it was on this entry, if the page came here by Back or Forward and it is known. Call once the page's content is drawn. */
 export function restore(): void {

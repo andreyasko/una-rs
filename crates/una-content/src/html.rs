@@ -132,6 +132,21 @@ mod tests {
         assert_eq!(rich.text, "Title\nHi there & bad good\nFish <3 chips");
     }
 
+    // RUSTSEC-2026-0716: a `set` inside `math` could carry a script URL past
+    // ammonia where both tags are allowed. Neither is allowed here.
+    #[test]
+    fn drops_math_and_set_with_their_urls() {
+        assert!(!TAGS.contains(&"math") && !TAGS.contains(&"set"));
+        let rich = sanitize(
+            r#"<p>Before</p><math><set href="javascript:alert(1)">sum</set></math><p>After</p>"#,
+        );
+        for gone in ["<math", "<set", "href", "javascript"] {
+            assert!(!rich.html.contains(gone), "{gone} is left in {}", rich.html);
+        }
+        assert!(rich.html.contains("<p>Before</p>") && rich.html.contains("<p>After</p>"));
+        assert!(!rich.text.contains("javascript"));
+    }
+
     #[test]
     fn reading_time_and_excerpts() {
         let long = sanitize(&format!("<p>{}</p>", "word ".repeat(500)));

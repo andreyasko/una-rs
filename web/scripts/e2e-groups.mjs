@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -416,27 +416,9 @@ export async function groupChecks(t) {
         await api('PATCH', `/groups/${open.id}`, { display_name }, owner.token);
         await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     };
-    /**
-     * The page as the stream would answer it with other blocks, which is drawn anew: without its composer, and the next
-     * time with it again. On the worker's channel, as its frames come.
-     */
+    // Drawn anew when a page of other blocks comes: without its composer, and the next time with it again.
     let bare = false;
-    const pushAnother = async () => {
-        bare = !bare;
-        await js(`window.__page = ${ui('member-page')}`);
-        return js(`(async () => {
-            const bus = new BroadcastChannel('una-sync-v1');
-            const k = await new Promise((r) => { bus.onmessage = (e) => e.data.k && r(e.data.k); document.dispatchEvent(new Event('visibilitychange')); setTimeout(() => r(null), 3000); });
-            // What the worker's own round answers comes first.
-            await new Promise((r) => setTimeout(r, 800));
-            const page = await (await fetch('/api/v1/layout/resolve?platform=web&path=/groups/${open.id}')).json();
-            if (${bare}) for (const cell of page.cells) cell.blocks = cell.blocks.filter((b) => b.kind !== 'timeline.post');
-            bus.postMessage({ t: 'frame', k, text: JSON.stringify({ type: 'sync', data: { changes: [{ type: 'page', id: '${open.id}', version: 'another', data: page }] } }) });
-            setTimeout(() => bus.close(), 500);
-            return !!k;
-        })()`);
-    };
-    const drawnAnew = (ms) => until(`${ui('member-page')} && ${ui('member-page')} !== window.__page`, ms);
+    const pushAnother = (id = open.id) => pushPage(`/groups/${id}`, (bare = !bare) ? 'timeline.post' : null);
     // Drawn anew when nothing holds it, which is what the checks below hold back.
     const pushed = await pushAnother();
     check(s, 'a newer page of other blocks is drawn anew', pushed && (await drawnAnew(4000)));
@@ -605,6 +587,15 @@ export async function groupChecks(t) {
     const caughtUp = await until(`!${ui('group-form')} && document.querySelector('main').textContent.includes('From another admin.')`, 4000);
     check(s, 'and left, the page shows what came meanwhile, focus still in it', caughtUp && (await js(`!!document.activeElement?.closest('main')`)), { caughtUp, focus: await focused() });
     await api('PATCH', `/groups/${unnamed.id}`, { about: described ?? '' }, owner.token);
+    // A page of other blocks that came meanwhile is drawn anew once the settings are left.
+    await clickOn('[data-ui="group-sections"] a[data-section="settings"]');
+    await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
+    bare = false;
+    await pushAnother(unnamed.id);
+    const under2 = await drawnAnew(1500);
+    await clickOn('[data-ui="group-sections"] a[data-section="about"]');
+    const after2 = await drawnAnew(6000);
+    check(s, 'a page of other blocks waits for the settings, and is drawn once they are left, focus still in it', !under2 && after2 && (await js(`!!document.activeElement?.closest('main')`)), { under: under2, after: after2, focus: await focused() });
 
     // A new group, then deleting it.
     // A new group is the layout's form page, as every other kind's is (docs/web-member-forms.md).

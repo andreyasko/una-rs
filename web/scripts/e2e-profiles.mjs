@@ -47,7 +47,7 @@ function png(w, h, rgb, below = rgb) {
 }
 
 export async function profileChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew } = t;
     const s = 'profiles';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -310,6 +310,17 @@ export async function profileChecks(t) {
     await clickOn('[data-ui="profile-edit-cancel"]');
     const caughtUp = await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'From another device.'`, 4000);
     check(s, 'and closed, the page shows what came meanwhile, focus back on Edit profile', caughtUp && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { caughtUp, focus: await focused() });
+    // A page of other blocks isn't put in place: it waits for the editor, and is drawn anew once that is closed.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(q('[data-ui="profile-editor"] [name="about"]'), 8000);
+    await pushPage(`/people/${readerId}`, 'timeline.post');
+    const tooSoon = await drawnAnew(1500);
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    const anew = await drawnAnew(6000);
+    await until(`document.activeElement?.dataset.ui === 'profile-edit'`, 3000);
+    check(s, 'a page of other blocks waits for the editor, and is drawn once it is closed, focus on Edit profile', !tooSoon && anew && !(await js(`!!${ui('profile-editor')}`)) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { under: tooSoon, anew, focus: await focused() });
+    await pushPage(`/people/${readerId}`, null);
+    await drawnAnew(4000);
     await api('PATCH', `/profiles/${readerId}`, { about: 'Reads the check.' }, reader.token);
     await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     await until(`${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'Reads the check.'`, 6000);

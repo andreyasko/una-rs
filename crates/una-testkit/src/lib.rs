@@ -21,6 +21,7 @@ pub mod guardrails;
 mod recorded;
 mod replica;
 mod reply;
+mod statements;
 
 pub use recorded::Notified;
 pub use replica::Replica;
@@ -92,6 +93,11 @@ struct Synced {
 }
 
 const SYNC_TOPIC: &str = "testkit.sync";
+
+/// Whether the test kit sent `query`, and not what the test counts.
+fn is_testkits(query: &str) -> bool {
+    query.contains("/* testkit */")
+}
 
 /// Registers the listener's catch-up marker.
 struct TestkitModule;
@@ -290,10 +296,11 @@ impl TestApp {
     }
 
     /// `f`'s result and how many statements it sent to the database,
-    /// counted by `pg_stat_statements` for this test's database only (the
-    /// compose Postgres preloads it). Changes committed before are applied
-    /// first, so the listener's work isn't counted, and so are sqlx's type
-    /// lookups, which a new connection makes once.
+    /// counted as sqlx logs them on this test's thread. Changes committed
+    /// before are applied first, so the listener's work isn't counted, and
+    /// neither are sqlx's type lookups, which a new connection makes once.
+    /// A transaction counts what starts and ends it too, unless it is
+    /// dropped without a commit or a rollback: sqlx logs neither then.
     pub async fn count_queries<F, Fut, T>(&self, f: F) -> (T, i64)
     where
         F: FnOnce() -> Fut,
@@ -310,31 +317,24 @@ impl TestApp {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = T>,
     {
-        let pool = self.state().db().rw();
-        sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
-            .execute(pool)
-            .await
-            .expect("pg_stat_statements must be preloaded (see docker-compose.yml)");
+        let (recorder, _guard) = statements::Recorder::start();
         self.sync().await;
-        sqlx::query(
-            "SELECT pg_stat_statements_reset(0, (SELECT oid FROM pg_database WHERE datname = current_database()), 0) /* testkit */",
-        )
-        .execute(pool)
-        .await
-        .unwrap();
+        assert!(
+            recorder.take().keys().any(|query| is_testkits(query)),
+            "sqlx logs no statements here, so none can be counted"
+        );
         let out = f().await;
-        let statements: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT query, calls FROM pg_stat_statements
-             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-               AND query NOT LIKE '%testkit%' AND query NOT LIKE '%pg_stat_statements%'
-               -- sqlx looks up custom types once per new connection.
-               AND query NOT LIKE '%FROM pg_catalog.pg_type%'
-               AND query NOT LIKE '%INNER JOIN pg_catalog.pg_type%'
-             ORDER BY calls DESC, query /* testkit */",
-        )
-        .fetch_all(pool)
-        .await
-        .unwrap();
+        let mut statements: Vec<(String, i64)> = recorder
+            .take()
+            .into_iter()
+            .filter(|(query, _)| {
+                // sqlx looks up custom types once per new connection.
+                !is_testkits(query)
+                    && !query.contains("FROM pg_catalog.pg_type")
+                    && !query.contains("INNER JOIN pg_catalog.pg_type")
+            })
+            .collect();
+        statements.sort_by_key(|(_, calls)| std::cmp::Reverse(*calls));
         (out, statements)
     }
 

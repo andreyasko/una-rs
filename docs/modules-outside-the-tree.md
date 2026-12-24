@@ -235,9 +235,9 @@ una-rs, with the budgets and exceptions kept there.
 | `foreign_keys_are_indexed` | every foreign key has an index, una-rs's own exceptions allowed |
 
 [examples/site/site/tests/guardrails.rs](../examples/site/site/tests/guardrails.rs)
-runs every one. The budgets count statements with `pg_stat_statements`, so
-the test database's server preloads it, as una-rs's `docker-compose.yml`
-and CI do.
+runs every one. The budgets count statements as sqlx logs them on the
+test's own thread, so the test database's server needs no extension, and
+what else runs on it changes no count.
 
 ## The site's document and clients
 

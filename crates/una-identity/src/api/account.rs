@@ -9,7 +9,7 @@ use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
 use una_acl::{Acl, Limited, RoleSet};
 use una_core::{Error, FieldError, Id};
-use una_kernel::http::{ApiError, ApiResult, ClientIp, Json, Path, Problem};
+use una_kernel::http::{ApiError, ApiResult, ClientIp, Ext, Json, Path, Problem};
 use una_kernel::{AppState, SiteSettings, rate};
 use utoipa::ToSchema;
 
@@ -916,6 +916,7 @@ pub struct DeleteAccountRequest {
 )]
 pub(crate) async fn delete_account(
     State(state): State<AppState>,
+    Ext(profile_fields): Ext<crate::fields::ProfileFields>,
     viewer: Viewer,
     Json(request): Json<DeleteAccountRequest>,
 ) -> ApiResult<Response> {
@@ -929,6 +930,9 @@ pub(crate) async fn delete_account(
     .await?;
     let mut tx = state.db().rw().begin().await?;
     leave_staff(&mut tx, &state, account.id).await?;
+    // Before the account's row: a reset or a confirmation locks its token
+    // first and the account after.
+    service::retire_all_tokens(&mut tx, account.id).await?;
     // Marking it deleted also drops its links to sign-in providers and the
     // answers kept under its writes' `Idempotency-Key`s (triggers, so every
     // path that deletes an account does).
@@ -952,10 +956,7 @@ pub(crate) async fn delete_account(
     .await?;
     // What the profiles said about the person goes with the account, and
     // the unique values they held are free for others.
-    state
-        .ext::<crate::fields::ProfileFields>()
-        .forget(&mut tx, &suspended)
-        .await?;
+    profile_fields.forget(&mut tx, &suspended).await?;
     // Other modules hear of each profile that goes: its ties go, what it
     // marked goes, and what it wrote when asked to; also for profiles
     // deleted before, which were the account's too.
@@ -979,12 +980,7 @@ pub(crate) async fn delete_account(
         )
         .await?;
     }
-    sqlx::query!(
-        "DELETE FROM totp_credentials WHERE account_id = $1",
-        account.id.get()
-    )
-    .execute(&mut *tx)
-    .await?;
+    service::forget_second_factor(&mut tx, account.id).await?;
     service::revoke_sessions(&mut tx, account.id, None).await?;
     tx.commit().await?;
     crate::forget_sessions(&state, account.id);
@@ -1011,12 +1007,7 @@ async fn confirm_deletion(
     // does (an older client's form sends it); sent without one, the answer
     // asks for a confirmation, which `confirmIdentity` gives with the code.
     if !recently_confirmed(state, viewer.session_id).await? {
-        let two_factor = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-            account.id.get(),
-        )
-        .fetch_one(state.db().rw())
-        .await?;
+        let two_factor = service::two_factor(state.db().rw(), account.id).await?;
         let password = password.filter(|p| !p.is_empty());
         match password {
             Some(password) if !two_factor && account.password_hash.is_some() => {
@@ -1091,7 +1082,7 @@ async fn confirm_password(
     .await?;
     let dummy = state.ext::<Identity>().dummy_hash.clone();
     let password = password.unwrap_or_default().to_owned();
-    match crypto::verify_password(password, stored, dummy).await {
+    match crypto::verify_password(password, stored, dummy).await? {
         PasswordCheck::Invalid => Err(Error::unauthenticated_because("invalid_credentials").into()),
         _ => Ok(()),
     }
@@ -1121,6 +1112,7 @@ pub struct SessionSummary {
 #[utoipa::path(get, path = "/me/sessions", tag = "account", operation_id = "listSessions", responses((status = 200, body = Vec<SessionSummary>)))]
 pub(crate) async fn list_sessions(
     State(state): State<AppState>,
+    Ext(session_devices): Ext<crate::SessionDevices>,
     viewer: Viewer,
 ) -> ApiResult<Json<Vec<SessionSummary>>> {
     let rows = sqlx::query!(
@@ -1134,10 +1126,7 @@ pub(crate) async fn list_sessions(
     .fetch_all(state.db().rw())
     .await?;
     let ids: Vec<Id> = rows.iter().map(|s| s.id).collect();
-    let mut devices = state
-        .ext::<crate::SessionDevices>()
-        .of(&state, &ids)
-        .await?;
+    let mut devices = session_devices.of(&state, &ids).await?;
     let clients = state.settings().get::<super::OAuthSettings>();
     let sessions = rows
         .into_iter()
@@ -1279,6 +1268,7 @@ pub struct TotpSetup {
 )]
 pub(crate) async fn start_totp(
     State(state): State<AppState>,
+    Ext(identity): Ext<Identity>,
     viewer: Viewer,
 ) -> ApiResult<Json<TotpSetup>> {
     require_confirmed(&state, &viewer).await?;
@@ -1287,7 +1277,7 @@ pub(crate) async fn start_totp(
         return Err(Error::conflict("totp_enabled").into());
     }
     let secret = crypto::random_bytes::<{ totp::SECRET_LEN }>()?;
-    let sealed = state.ext::<Identity>().keys.seal(&secret)?;
+    let sealed = identity.keys.seal(&secret)?;
     sqlx::query!(
         "INSERT INTO totp_credentials (account_id, secret_enc) VALUES ($1, $2)
          ON CONFLICT (account_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, enabled_at = NULL,
@@ -1367,6 +1357,7 @@ async fn new_recovery_codes(conn: &mut sqlx::PgConnection, account: Id) -> ApiRe
 )]
 pub(crate) async fn confirm_totp(
     State(state): State<AppState>,
+    Ext(identity): Ext<Identity>,
     viewer: Viewer,
     ip: ClientIp,
     Json(request): Json<TotpConfirmRequest>,
@@ -1390,7 +1381,7 @@ pub(crate) async fn confirm_totp(
     let Some(pending) = pending.filter(|p| p.enabled_at.is_none()) else {
         return Err(Error::conflict("totp_not_pending").into());
     };
-    let secret = state.ext::<Identity>().keys.open(&pending.secret_enc)?;
+    let secret = identity.keys.open(&pending.secret_enc)?;
     let now_step = totp::step_at(state.clock().now().timestamp());
     let Some(step) = totp::verify(&secret, &request.code, now_step, None) else {
         return Err(Error::unauthenticated_because("invalid_code").into());
@@ -1650,13 +1641,7 @@ pub(crate) async fn confirm(
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;
-    let two_factor = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-        account.id.get(),
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if two_factor {
+    if service::two_factor(&mut *tx, account.id).await? {
         let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Err(Error::invalid(
                 "code",
@@ -1706,6 +1691,7 @@ const CONFIRM_MAIL_TTL: std::time::Duration = std::time::Duration::from_mins(15)
 )]
 pub(crate) async fn send_confirmation_email(
     State(state): State<AppState>,
+    Ext(identity): Ext<Identity>,
     viewer: Viewer,
 ) -> ApiResult<StatusCode> {
     let account = service::find_account(state.db(), viewer.account_id).await?;
@@ -1724,8 +1710,7 @@ pub(crate) async fn send_confirmation_email(
     .await?;
     let name = super::auth::display_name_for(&state, account.id).await?;
     let code = crypto::mail_code()?;
-    let code_mac = state
-        .ext::<Identity>()
+    let code_mac = identity
         .keys
         .mail_code_mac(account.id, viewer.session_id, &code);
     let mut tx = state.db().rw().begin().await?;
@@ -1888,10 +1873,10 @@ pub async fn recently_confirmed(state: &AppState, session: Id) -> una_core::Resu
 )]
 pub(super) async fn my_permission(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(permission): Path<String>,
 ) -> ApiResult<Json<una_acl::Usage>> {
-    let acl = state.ext::<Acl>();
     if !acl.specs().iter().any(|s| s.key == permission) {
         return Err(Error::not_found("permission").into());
     }

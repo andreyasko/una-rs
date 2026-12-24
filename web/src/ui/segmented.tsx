@@ -17,6 +17,8 @@ export function Segmented(props: {
     value?: string;
     defaultValue?: string;
     ui?: string;
+    /** Draws each option as its icon alone; its label stays its accessible name and its tooltip. */
+    iconOnly?: boolean;
     onValueChange?: (value: string, source: string) => void;
 }): JSX.Element {
     return (
@@ -33,9 +35,16 @@ export function Segmented(props: {
             <SegmentedControlIndicator class="ui-segmented-indicator" />
             <For each={props.options}>
                 {(opt) => (
-                    <SegmentedControlItem class="ui-segmented-item" value={opt.value} disabled={opt.disabled} data-ui={opt.ui}>
+                    <SegmentedControlItem
+                        class="ui-segmented-item"
+                        value={opt.value}
+                        disabled={opt.disabled}
+                        data-ui={opt.ui}
+                        data-icon-only={props.iconOnly && opt.icon ? '' : undefined}
+                        title={props.iconOnly && opt.icon ? opt.label : undefined}
+                    >
                         {opt.icon?.()}
-                        <span>{opt.label}</span>
+                        <span class={props.iconOnly && opt.icon ? 'visually-hidden' : undefined}>{opt.label}</span>
                     </SegmentedControlItem>
                 )}
             </For>

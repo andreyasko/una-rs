@@ -29,6 +29,7 @@ import { problemText } from '../app/problems';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';
 import { Prompt } from '../ui/dialog';
+import { Orb } from '../ui/orb';
 import * as api from './api';
 import { MessageView, type MessageActions } from './message';
 import { cmpId, giveBack, layout, mentionable, others, seenAt, toRead, type Message, type Pending, type Profile } from './model';
@@ -36,6 +37,7 @@ import { ContextChip, ConversationFace, dayKey, dayWords, nameOf, refusal } from
 import { detailsPath, inboxPath, type DetailsTab } from './routes';
 import { openThread, patchRow } from './store';
 import { Writer, type WriterHandle } from './writer';
+import { Wait } from '../ui/wait';
 
 const Details = lazy(patient(() => import('./details').then((m) => ({ default: m.Details }))));
 const Report = lazy(patient(() => import('../social/ask').then((m) => ({ default: m.Ask }))));
@@ -278,6 +280,9 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                                 <div class="thread-words">
                                     <h1 data-ui="thread-name">{name()}</h1>
                                     <p class="thread-sub muted" data-ui="thread-sub" aria-live="off">
+                                        <Show when={thread.typing().length > 0}>
+                                            <Orb state="composing" size={16} />
+                                        </Show>
                                         {subtitle()}
                                     </p>
                                 </div>
@@ -358,7 +363,11 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                             class="button small thread-jump"
                             data-ui="thread-jump"
                             onClick={async () => {
-                                if (!thread.atEnd()) await thread.latest();
+                                try {
+                                    if (!thread.atEnd()) await thread.latest();
+                                } catch (e) {
+                                    return notify({ title: problemText(e), kind: 'error' });
+                                }
                                 setAway(0);
                                 queueMicrotask(toBottom);
                             }}
@@ -394,7 +403,7 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                 </div>
                 <Show when={props.details && c()}>
                     {(conv) => (
-                        <Loading fallback={<aside class="thread-details" aria-busy="true" />}>
+                        <Loading fallback={<aside class="thread-details"><Wait part /></aside>}>
                             <Details
                                 c={conv()}
                                 me={props.me}

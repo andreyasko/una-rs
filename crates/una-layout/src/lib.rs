@@ -16,9 +16,16 @@ mod admin;
 mod cache;
 mod forms;
 pub mod model;
+
+pub mod permissions {
+    /// Save views of the sections' lists of one's own (`POST /me/saved-views`).
+    pub const SAVE_VIEWS: &str = "layout.save_views";
+}
 mod navigation;
 mod resolve;
+mod saved;
 mod splash;
+mod tabs;
 mod views;
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +71,10 @@ impl Module for LayoutModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_admin::SettingsChecks>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_social::kind::Paths>();
         // Titles and labels of the starting site's pages, blocks and menus.
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
@@ -75,6 +86,18 @@ impl Module for LayoutModule {
         r.sync_type(una_kernel::PayloadSpec::of::<resolve::ResolvedPage>(
             views::PAGE,
             "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about.",
+        ));
+        // A member's own views of the lists (saved.rs).
+        r.permission(una_kernel::PermissionSpec {
+            key: permissions::SAVE_VIEWS,
+            description: "Save views of the sections' lists of one's own, shown as tabs.",
+            granted_to: una_kernel::roles::MEMBERS,
+            quota: None,
+            sensitive: false,
+        });
+        r.sync_type(una_kernel::PayloadSpec::of::<saved::SavedViews>(
+            saved::SAVED_VIEWS,
+            "The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile.",
         ));
         r.install(|state: AppState| async move {
             views::install(&state);
@@ -116,6 +139,8 @@ impl Module for LayoutModule {
                 .merge(resolve::routes())
                 .merge(forms::routes())
                 .merge(navigation::routes())
+                .merge(saved::routes())
+                .merge(tabs::routes())
                 .merge(admin::routes()),
         );
     }

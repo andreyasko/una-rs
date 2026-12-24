@@ -25,6 +25,7 @@ import { ChoiceSelect, DateControl } from '../ui/form-controls';
 import * as api from './api';
 import { current, editBody, errorField, ownChoices, richToText, type EditHint } from './logic';
 import './profiles.css';
+import { Wait } from '../ui/wait';
 
 type Form = api.Form & { fields: EditHint[] };
 
@@ -128,7 +129,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
             <Show
                 when={form()}
                 fallback={
-                    <Show when={failed()} fallback={<div class="profile-editing" aria-busy="true" />}>
+                    <Show when={failed()} fallback={<Wait class="profile-editing" />}>
                         <p class="form-error" role="alert">
                             {refusalWords(failed())}
                         </p>

@@ -13,14 +13,13 @@
  * that aren't the app's (a module's page), as links. A section is listed
  * where the gate answers its address. Each section is a chunk of its own.
  */
-import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, Loading, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { switchProfile, ways, type Ways } from '../app/auth';
 import { patient } from '../app/chunks';
 import { gate } from '../app/embedded';
 import { answers } from '../app/gate';
-import { attachGlider } from '../app/glider';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -34,6 +33,7 @@ import { useTitle } from '../frame/title';
 import { links, loadLinks, loadMenu } from './api';
 import { attentionSection, checkup, type Attention } from './model';
 import { known, SECTIONS, sectionOf, type Screen, type Section, type SectionId } from './routes';
+import { Wait } from '../ui/wait';
 import './settings.css';
 
 const Account = lazy(patient(() => import('./account').then((m) => ({ default: m.AccountSection }))));
@@ -99,7 +99,7 @@ export function SettingsScreen(props: { screen: Exclude<Screen, { kind: 'confirm
                                 <h1 id="settings-heading" tabindex="-1">
                                     {making() ? t('page.new_profile') : t(sectionOf(id).label)}
                                 </h1>
-                                <Loading fallback={<div class="card" aria-busy="true" />}>
+                                <Loading fallback={<Wait class="card" />}>
                                     <Switch>
                                         <Match when={id === 'account'}>
                                             <Account me={props.me} />
@@ -167,18 +167,12 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
             </a>
         </li>
     );
-    let detachNav: (() => void) | undefined;
-    onCleanup(() => detachNav?.());
     return (
         <nav
             class="settings-list"
             aria-label={t('web.settings.title')}
             data-ui="settings-list"
             data-vt-nav
-            ref={(el: HTMLElement) => {
-                detachNav?.();
-                detachNav = attachGlider(el, 'a.settings-link');
-            }}
         >
             <p class="settings-list-title" aria-hidden="true">
                 {t('web.settings.title')}
@@ -233,8 +227,6 @@ function List(props: { me: Me; open: SectionId | null; marked: (id: SectionId) =
 /** Switch: the account's other profiles, the group's pages then the chosen one's. */
 function Switcher(props: { me: Me }): JSX.Element {
     const [open, setOpen] = createSignal(false);
-    let detachSwitch: (() => void) | undefined;
-    onCleanup(() => detachSwitch?.());
     const [busy, setBusy] = createSignal(false);
     let button: HTMLButtonElement | undefined;
     const others = () => props.me.profiles.filter((p) => p.id !== props.me.active_profile_id);
@@ -276,10 +268,6 @@ function Switcher(props: { me: Me }): JSX.Element {
                     class="settings-switch-list ui-popup u-menu"
                     id="settings-switch-list"
                     aria-label={t('web.account.act_as')}
-                    ref={(el: HTMLElement) => {
-                        detachSwitch?.();
-                        detachSwitch = attachGlider(el, '.settings-link');
-                    }}
                 >
                     <ul class="settings-switch-links">
                         <For each={others()}>

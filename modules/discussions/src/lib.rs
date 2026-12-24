@@ -20,6 +20,7 @@ mod browse;
 mod categories;
 pub mod events;
 mod export;
+mod rows;
 mod view;
 
 use std::collections::HashMap;
@@ -83,8 +84,16 @@ impl Module for DiscussionsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::CommentRegistry>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<DiscussionsSettings>();
         install_kind(r);
+        rows::install(r);
         declare_permissions(r);
         blocks(r);
         forms(r);
@@ -176,24 +185,35 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "discussions.list",
-        "Discussions, by category, group or author, in an order or filter.",
-        "/discussions",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "discussions.view",
-        "One discussion with its body.",
-        "/discussions/{id}",
-        false,
-    ));
-    r.block(BlockSpec::new::<NoParams>(
-        "discussions.categories",
-        "The categories the viewer may see.",
-        "/discussions/categories",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "discussions.list",
+            "Discussions, by category, group or author, in an order or filter.",
+            "/discussions",
+            true,
+        )
+        .address_params(&["sort", "category", "filter", "period"])
+        .searchable(),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "discussions.view",
+            "One discussion with its body.",
+            "/discussions/{id}",
+            false,
+        )
+        .item_of("discussions.list"),
+    );
+    r.block(
+        BlockSpec::new::<NoParams>(
+            "discussions.categories",
+            "The categories the viewer may see, as a filter of the discussions list.",
+            "/discussions/categories",
+            false,
+        )
+        .facet_of("discussions.list", "/discussions")
+        .facet_all("web.discussions.all_categories"),
+    );
     r.block(BlockSpec::new::<ItemParams>(
         "discussions.participants",
         "The people replying most to a discussion.",

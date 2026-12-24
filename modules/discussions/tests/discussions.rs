@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use una_discussions::DiscussionsSettings;
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
@@ -335,7 +336,31 @@ async fn pinned_discussions_lead_the_first_page(pool: PgPool) {
         ["D", "C", "B", "A"]
     );
 
+    // One pinned past the most a site puts first keeps its place too.
+    app.clock.advance(chrono::Duration::seconds(1));
+    let another = format!("/api/v1/discussions/{}/pin", ids[2]);
+    app.post(&another, &mod_.auth, json!({})).await;
+    assert_eq!(list(&app, &Auth::None, "").await, ["C", "A", "D", "B"]);
+    let settings = DiscussionsSettings {
+        max_pinned: 1,
+        ..Default::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let first = app
+        .get("/api/v1/discussions?limit=2", &Auth::None)
+        .await
+        .body;
+    assert_eq!(titles(&first), ["C", "D", "B"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = format!("limit=2&cursor={cursor}");
+    assert_eq!(list(&app, &Auth::None, &second).await, ["A"]);
+
     app.delete(&pin, &mod_.auth).await;
+    app.delete(&another, &mod_.auth).await;
     assert_eq!(list(&app, &Auth::None, "").await, ["D", "C", "B", "A"]);
 }
 
@@ -424,6 +449,63 @@ async fn questions_get_resolved(pool: PgPool) {
         ),
         (Some(false), Some(false))
     );
+}
+
+/// A moderator who deletes the answer through a report takes it off the
+/// question, as deleting it any other way does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_answer_deleted_through_a_report_is_no_longer_the_answer(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let question = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let first = replied(&app, &ana, &question, "Anyone?").await;
+    let answer = replied(&app, &bob, &question, "Like this").await;
+    app.post(
+        &format!("/api/v1/discussions/{question}/resolution"),
+        &ana.auth,
+        json!({ "answer_id": answer }),
+    )
+    .await
+    .assert_ok();
+    app.post(
+        &format!("/api/v1/content/{answer}/report"),
+        &ana.auth,
+        json!({ "reason": "spam" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let report = open.assert_page_len(1)[0]["id"].as_str().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/reports/{report}/resolve"),
+        &mod_.auth,
+        json!({ "action": "delete" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+
+    let seen = get(&app, &Auth::None, &question).await.body;
+    assert_eq!(
+        (&seen["resolved"], &seen["answer_id"]),
+        (&json!(true), &Value::Null)
+    );
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT last_reply_id FROM discussions WHERE id = $1")
+            .bind(question.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(last, first.parse().ok());
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1042,3 +1124,338 @@ async fn staff_changes_to_others_discussions_are_audited_with_them(pool: PgPool)
 
 /// `(action, actor, subject, subject item)` of an audit row.
 type AuditRow = (String, Option<i64>, Option<i64>, Option<i64>);
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_keep_to_a_recent_period(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let old = start(&app, &ana, simple("Old")).await;
+    sqlx::query("UPDATE content SET published_at = now() - interval '40 days' WHERE id = $1")
+        .bind(old.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    start(&app, &ana, simple("New")).await;
+    assert_eq!(list(&app, &Auth::None, "sort=recent").await, ["New", "Old"]);
+    assert_eq!(
+        list(&app, &Auth::None, "sort=top&period=month").await,
+        ["New"]
+    );
+    assert_eq!(
+        list(&app, &Auth::None, "sort=recent&period=year").await,
+        ["New", "Old"]
+    );
+    let odd = app
+        .get("/api/v1/discussions?period=decade", &Auth::None)
+        .await;
+    assert_eq!(odd.status, StatusCode::BAD_REQUEST, "{}", odd.body);
+}
+
+/// `q` narrows the list to the discussions with those words, together with
+/// its category, filter and order, and never to one the viewer may not see.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_are_searched_by_words(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    app.grant(&ana, "premium").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, visible_to)
+         VALUES (42, 'gear', 'Gear', NULL), (43, 'lounge', 'Lounge', '{premium}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let with = |title: &str, body: &str, category: Option<&str>| json!({ "title": title, "body_html": format!("<p>{body}</p>"), "category_id": category });
+    let mut ids = Vec::new();
+    for body in [
+        with("Kayak rental", "Where to rent one", None),
+        with("Best paddles", "For a kayaking trip", Some("42")),
+        with("It's raining", "No boats today", Some("42")),
+        with("Kayak club", "Members only", Some("43")),
+    ] {
+        ids.push(start(&app, &ana, body).await);
+        app.clock.advance(chrono::Duration::seconds(1));
+    }
+    let hidden = json!({ "title": "Kayak diary", "body_html": "<p>x</p>", "audience": "private" });
+    start(&app, &ana, hidden).await;
+    let pinned = app
+        .post(
+            &format!("/api/v1/discussions/{}/pin", ids[0]),
+            &mod_.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(pinned.status, StatusCode::OK, "{}", pinned.body);
+
+    // The title and the text, from the start of the last word, whatever its
+    // case; the pinned one keeps its place among what was found.
+    assert_eq!(
+        list(&app, &bob.auth, "q=KAY").await,
+        ["Best paddles", "Kayak rental"]
+    );
+    assert_eq!(
+        list(&app, &Auth::None, "q=kayak").await,
+        ["Best paddles", "Kayak rental"]
+    );
+    // Only the last word may be a part of one.
+    assert_eq!(list(&app, &bob.auth, "q=rent+kay").await, ["Kayak rental"]);
+    assert!(list(&app, &bob.auth, "q=kay+rental").await.is_empty());
+    // As the search page reads words: a phrase, a word left out, either of two.
+    assert_eq!(
+        list(&app, &bob.auth, "q=%22kayak+rental%22").await,
+        ["Kayak rental"]
+    );
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayaking+-rental").await,
+        ["Best paddles"]
+    );
+    // A word left out is a whole one: this hides no trip.
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayaking+-tri").await,
+        ["Best paddles"]
+    );
+    // A NUL is refused, as the database would.
+    let nul = app.get("/api/v1/discussions?q=ab%00", &Auth::None).await;
+    assert_eq!(nul.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", nul.body);
+    assert_eq!(
+        list(&app, &bob.auth, "q=boats+or+rent").await,
+        ["It's raining", "Kayak rental"]
+    );
+    // A search with nothing to look for finds nothing, and odd input is only words.
+    for odd in [
+        "%21%21",
+        "it%27s+%26+%28",
+        "%27%27%3A%2A",
+        "-%22a+b%22+-",
+        "%5C%5C%27",
+    ] {
+        list(&app, &bob.auth, &format!("q={odd}")).await;
+    }
+    assert!(list(&app, &bob.auth, "q=%21%21").await.is_empty());
+    assert_eq!(list(&app, &bob.auth, "q=it%27s").await, ["It's raining"]);
+
+    // With the category, the filter, the order and the author.
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayak&category=42&sort=top").await,
+        ["Best paddles"]
+    );
+    replied(&app, &bob, &ids[0], "At the lake").await;
+    assert_eq!(
+        list(&app, &bob.auth, "q=kayak&filter=unreplied").await,
+        ["Best paddles"]
+    );
+    let theirs = format!("q=kayak&author={}", bob.profile_id);
+    assert!(list(&app, &bob.auth, &theirs).await.is_empty());
+
+    // The private one and the lounge's only for who may see them.
+    assert_eq!(
+        list(&app, &ana.auth, "q=kayak&sort=recent").await,
+        ["Kayak diary", "Kayak club", "Best paddles", "Kayak rental"]
+    );
+
+    // Its next page is of the same search.
+    let first = app
+        .get("/api/v1/discussions?q=kayak&sort=recent&limit=1", &bob.auth)
+        .await
+        .body;
+    assert_eq!(titles(&first), ["Best paddles"]);
+    let next = format!(
+        "q=kayak&sort=recent&limit=1&cursor={}",
+        first["next_cursor"].as_str().unwrap()
+    );
+    assert_eq!(list(&app, &bob.auth, &next).await, ["Kayak rental"]);
+
+    // No words are the whole list; too few or too many are refused.
+    assert_eq!(list(&app, &bob.auth, "q=+").await.len(), 3);
+    for q in ["k".to_owned(), "k".repeat(201)] {
+        let refused = app
+            .get(&format!("/api/v1/discussions?q={q}"), &bob.auth)
+            .await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.body["errors"][0]["field"], "q", "{}", refused.body);
+    }
+
+    // A compound is found at every letter of it.
+    start(&app, &ana, with("A wi-fi router", "Кто-нибудь", None)).await;
+    for q in ["wi", "wi-", "wi-f", "router+wi-f", "wi-fi", "кто-ни"] {
+        let found = list(&app, &bob.auth, &format!("q={q}")).await;
+        assert_eq!(found, ["A wi-fi router"], "{q}");
+    }
+}
+
+/// Each category the viewer is given: its slug, and its count as shown.
+async fn counts(app: &TestApp, who: &Auth) -> Vec<String> {
+    let reply = app.get("/api/v1/discussions/categories", who).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let shown = |c: &Value| {
+        let more = if c["count_more"].as_bool().unwrap() {
+            "+"
+        } else {
+            ""
+        };
+        format!("{} {}{more}", c["slug"].as_str().unwrap(), c["count"])
+    };
+    reply.body.as_array().unwrap().iter().map(shown).collect()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn categories_count_what_the_viewer_would_find_in_them(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    app.grant(&ana, "premium").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, parent_id, slug, name, visible_to, position)
+         VALUES (1, NULL, 'gear', 'Gear', NULL, 1), (2, 1, 'boats', 'Boats', NULL, 2),
+                (3, 1, 'lounge', 'Lounge', '{premium}', 3), (4, NULL, 'empty', 'Empty', NULL, 4)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let within = |category: &str, audience: &str| json!({ "title": format!("In {category} for {audience}"), "body_html": "<p>x</p>", "category_id": category, "audience": audience });
+    let mut ids = Vec::new();
+    for (who, body) in [
+        (&ana, within("1", "public")),
+        (&ana, within("1", "members")),
+        (&ana, within("1", "private")),
+        (&bob, within("2", "public")),
+        (&ana, within("3", "public")),
+        (&bob, within("2", "public")),
+        (&bob, within("2", "public")),
+        (&ana, simple("In none")),
+    ] {
+        ids.push(start(&app, who, body).await);
+    }
+    for (id, change) in [
+        (
+            &ids[5],
+            "UPDATE content SET state = 'deleted' WHERE id = $1",
+        ),
+        (
+            &ids[6],
+            "UPDATE content SET moderation = 'pending' WHERE id = $1",
+        ),
+    ] {
+        sqlx::query(change)
+            .bind(id.parse::<i64>().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // Cyd has blocked Bob.
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(cyd.profile_id.get())
+        .bind(bob.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+
+    // A category holds its subcategories' too, those the viewer may see. Its
+    // author has the private one and the one waiting for review.
+    let ana_sees = ["gear 5", "boats 1", "lounge 1", "empty 0"];
+    assert_eq!(counts(&app, &ana.auth).await, ana_sees);
+    assert_eq!(
+        counts(&app, &bob.auth).await,
+        ["gear 4", "boats 2", "empty 0"]
+    );
+    assert_eq!(
+        counts(&app, &cyd.auth).await,
+        ["gear 2", "boats 0", "empty 0"]
+    );
+    assert_eq!(
+        counts(&app, &Auth::None).await,
+        ["gear 2", "boats 1", "empty 0"]
+    );
+    // Which is what the list has.
+    for who in [&ana.auth, &bob.auth, &cyd.auth, &Auth::None] {
+        for (row, id) in counts(&app, who).await.iter().zip([1, 2]) {
+            let listed = list(&app, who, &format!("category={id}&limit=50")).await;
+            assert!(
+                row.ends_with(&format!(" {}", listed.len())),
+                "{row}: {listed:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_categorys_count_is_bounded(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, parent_id, slug, name, visible_to, position)
+         SELECT n, NULL, 'c' || n, 'C', NULL::text[], n FROM generate_series(1, 4) n
+         UNION ALL SELECT 5, 1, 'c5', 'C', '{premium}', 5",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // 99 in the first; a hundred in the second; and in the third 600 for
+    // members, with one for everyone among the latest and one long before. The
+    // fourth has only the one long before, and a part of the first that isn't
+    // shown to either has 600.
+    let fill = async |first: i64, many: i64, category: i64, audience: &str| {
+        sqlx::query(
+            "WITH made AS (
+                 INSERT INTO content (id, kind, author_id, audience, state, published_at)
+                 SELECT $1 + n, 'discussion', $4, $5::audience, 'published', now()
+                 FROM generate_series(1, $2) n RETURNING id
+             ), threads AS (
+                 INSERT INTO discussions (id, title, body_html, body_text, category_id, last_activity_at)
+                 SELECT id, 'T', '', '', $3, to_timestamp(id) FROM made
+             )
+             INSERT INTO content_stats (content_id) SELECT id FROM made ON CONFLICT DO NOTHING",
+        )
+        .bind(first)
+        .bind(many)
+        .bind(category)
+        .bind(ana.profile_id.get())
+        .bind(audience)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    fill(1_000, 99, 1, "public").await;
+    fill(2_000, 100, 2, "public").await;
+    fill(3_000, 1, 3, "public").await;
+    fill(4_000, 600, 3, "members").await;
+    fill(5_000, 1, 3, "public").await;
+    fill(6_000, 1, 4, "public").await;
+    fill(7_000, 600, 4, "members").await;
+    fill(8_000, 600, 5, "members").await;
+    app.sync().await;
+    assert_eq!(
+        counts(&app, &Auth::None).await,
+        ["c1 99", "c2 99+", "c3 1+", "c4 0+"]
+    );
+    let ana_sees = ["c1 99+", "c2 99+", "c3 99+", "c4 99+"];
+    assert_eq!(counts(&app, &ana.auth).await, ana_sees);
+
+    // As many queries for many categories as for few.
+    let read = || app.get("/api/v1/discussions/categories", &ana.auth);
+    read().await;
+    let (_, few) = app.count_queries(read).await;
+    sqlx::query(
+        "INSERT INTO discussion_categories (id, slug, name, position)
+         SELECT n, 'c' || n, 'C', n FROM generate_series(6, 40) n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let (reply, many) = app.count_queries(read).await;
+    assert_eq!(reply.body.as_array().unwrap().len(), 39);
+    assert_eq!(few, many);
+}

@@ -32,7 +32,12 @@ export async function groupChecks(t) {
     const asked = (pattern, from = 0) => sent.slice(from).filter((r) => pattern.test(r.url));
     const menu = async (within, value) => {
         await clickOn(`${within} [data-ui="menu-trigger"]`);
-        await until(`${q(`[data-ui="menu-item"][data-value="${value}"]`)}`, 4000);
+        // The menu's chunk loads on that first press (docs/web-ui-sdk.md, tier 3): on a slow runner a press before the
+        // trigger is live opens nothing, and a person would press again.
+        if (!(await until(`${q(`[data-ui="menu-item"][data-value="${value}"]`)}`, 4000))) {
+            await clickOn(`${within} [data-ui="menu-trigger"]`);
+            await until(`${q(`[data-ui="menu-item"][data-value="${value}"]`)}`, 8000);
+        }
         const entries = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((e) => e.dataset.value)`);
         await clickOn(`[data-ui="menu-item"][data-value="${value}"]`);
         return entries;

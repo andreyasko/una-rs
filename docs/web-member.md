@@ -1,11 +1,10 @@
 # The member app (web client stage 4)
 
-Stage 4 of the web client track ([review.md](private/review.md), "Web client
-track"): the Solid app in `web/` answers signed-in members' pages route by
-route, behind a gate, while NEO web keeps answering the rest. This document
-is the design pass the track asks for before each group of screens (what UNA
-and NEO do there, the job, the patterns weighed, the one built) and the
-reference for what is built. Slices add their sections; 4a (23 November 2026)
+The Solid app in `web/` answers signed-in members' pages route by route,
+behind a gate, while NEO web keeps answering the rest. This document is the
+design pass made before each group of screens (what UNA and NEO do there, the
+job, the patterns weighed, the one built) and the reference for what is
+built. Slices add their sections; 4a (23 November 2026)
 is the gate, the feeds and the item view. The writes that sit in them (the
 composer, the comment thread, the action bar) are 4c's
 ([web-member-compose.md](web-member-compose.md)) and notifications 4b's
@@ -83,10 +82,9 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   ([web-member-search.md](web-member-search.md)), and 4k's `/settings`,
   `/settings/account`, `/settings/security` and `/confirm`
   ([web-member-settings.md](web-member-settings.md)). `neo_url`: empty. So
-  out of the box a member on a page the app hasn't built (`/settings/data`
-  until 4l) sees "Not here yet", where before they saw the layout's blocks
-  listed by kind; a site that runs NEO web sets `neo_url`. A slice adds its routes to `MEMBER_ROUTES` in
-  `crates/una-web/src/lib.rs` and to `una.example.toml`.
+  out of the box a member on a page the app hasn't built sees "Not here yet";
+  a site that runs NEO web sets `neo_url`. A slice adds its routes to
+  `MEMBER_ROUTES` in `crates/una-web/src/lib.rs` and to `una.example.toml`.
 - **Pages with a route of their own.** Most of a member's pages are the
   catch-all's, gated in `member/page.tsx`. One the entry names itself
   (`/notifications`; `/settings/notifications` too until 4k moved it into
@@ -105,7 +103,7 @@ for data) gates nothing.
 |---|---|---|
 | **A. The list in every HTML answer, the redirect at the server and in the app** (built) | No request to learn it; a first load never downloads an app that would only send the member away; one list | Every HTML answer grows by the list (about 250 bytes); the shell's tag now depends on the configuration |
 | B. The list in `GET /layout/navigation` | Asked at boot already, and again when who is signed in changes | The layout module would read `[web]`; a first load still downloads the app before leaving; a navigation cached by a CDN could go stale |
-| C. A catch-all in `layout/resolve` answering "elsewhere" | What review.md first sketched | A request per navigation to learn what the list already says; the API would know about a web client's rollout |
+| C. A catch-all in `layout/resolve` answering "elsewhere" | The app needs no list at all | A request per navigation to learn what the list already says; the API would know about a web client's rollout |
 
 ## What a member's page is
 
@@ -159,7 +157,7 @@ prints what moved and from where to where):
    as its fallback (the guests' version) and then replaced. The profile
    header asked for its connections once drawn, and its counts widened its
    section links.
-4. **The bar** drew the reaction chevron (▾) only once `GET /reactions`
+4. **The bar** drew a button for the other reactions only once `GET /reactions`
    answered, and every button after it moved.
 5. **On a phone** the account button's unread badge came from the socket
    after the bar was drawn and widened it.
@@ -186,8 +184,9 @@ size.**
   page it leaves until the next one is ready, and Back's held page waits a
   microtask for chunks it already has.
 - What arrives later and could change a size reserves its room or starts
-  from the likely answer: the chevron is drawn until `GET /reactions` says
-  the site has one kind; the phone's account badge sits on the button's
+  from the likely answer, or takes none: the other reactions open over the
+  page (`social/react-button.tsx`), so whether the site has any doesn't
+  change the bar; the phone's account badge sits on the button's
   corner, as the bell's does.
 - A new block shown by a chunk of its own goes in `prepare`; a new lazy
   part that opens on a press draws its closed state itself.
@@ -311,6 +310,22 @@ you left it.
   their size, a poll as it stands, link previews, the views in words, and
   the action bar, whose controls carry the other counts. A kind the app has no word for is the same plain
   card under a chip that names it ("Other: course").
+- **Cards or a list, the reader's choice.** The main column's feed has a
+  switch over it, two icons for Cards and List, named by their tooltips (`feed-density.ts`; kept per browser as
+  UNA's `bx-tl-feed-unit`, `default` or `compact`, the same in every tab).
+  List draws each activity as a row on one card, as Discussions draws its
+  threads and the messenger its conversations: the author's picture, the
+  title (else the start of the text, else the kind) as the item's link,
+  the kind and pinned or promoted as pills, who reposted it, the author,
+  when, the comments and reactions, and the item's first picture (an
+  image, a video's poster, a link's preview) at the row's end. What a
+  reader does with an item is on its page; a row carries no action bar.
+  This isn't the app-wide compact density (`data-density`), which only
+  tightens whatever is drawn, cards or rows. A side column's feed (Popular
+  now) has no switch: it is always that column's narrow rows, as the other
+  lists there, for guests (`templates/blocks/feed.html`, told it is in a
+  side column) and members alike. Posts not yet on the server take the
+  view's shape too, so the server's item takes their place without a move.
 - **New items wait behind "N new posts".** The home feed (`timeline.home`
   and `timeline.for_you`) tells the change stream its newest entry (`heads:
   { home }`); when a followed profile posts, una-rs's hint makes the socket
@@ -354,7 +369,7 @@ has). A stranger's public post doesn't arrive on `/updates` until the page
 is opened again. The hot feed is ranked, so nothing arrives in it. Closing
 this needs lists for `public` and `profile:<id>` in the timeline's
 `SyncSource`, and a hint that reaches a connection showing them; it is
-server work this slice didn't take (open question 2).
+server work this slice didn't take (open question 1).
 
 ### Patterns weighed
 
@@ -363,7 +378,7 @@ server work this slice didn't take (open question 2).
 | **A. Paged list, auto-load near the end plus a button; new items behind a counted button** (built) | What is read never moves; one control works for pointer, keyboard and screen reader; the count is honest (it is the stream's entries) | One more press to see new posts; the page grows without bound in a long session |
 | B. New items inserted at the top as they arrive (UNA's live setting) | Nothing to press | Moves what is being read, and focus with it; WCAG 2.2.2 and 3.2.5 trouble for readers who can't hold their place |
 | C. Numbered pages ("Older", "Newer" as links) | Each page has an address; memory is bounded | A keyset cursor isn't an address a person can share; reading across a page break loses the thread |
-| D. ARIA `role="feed"` with its key contract (Page Down between articles) | The pattern screen readers document for endless lists | Few readers implement it as documented, and it takes Page Up and Page Down from the page; a list of articles and a real button is plainer. Worth a test with screen-reader users (open question 5) |
+| D. ARIA `role="feed"` with its key contract (Page Down between articles) | The pattern screen readers document for endless lists | Few readers implement it as documented, and it takes Page Up and Page Down from the page; a list of articles and a real button is plainer. Worth a test with screen-reader users (open question 3) |
 
 ## The item view
 
@@ -576,7 +591,7 @@ email may.
   live state, profile switch) is the top of the home's side column rather
   than gone, since the browser check's member scenarios and the profile
   switch live there. It reads like a debug panel beside a feed (open
-  question 3).
+  question 2).
 - **Blocks with no component are left out of a member's page**, not listed
   by kind.
 - **"No longer available" needs this tab to have seen the item.** The API
@@ -597,11 +612,8 @@ email may.
 
 - New items on the public feed and on timelines of profiles the member
   doesn't follow (above).
-- A profile's header and sections are 4d's
-  ([web-member-profiles.md](web-member-profiles.md)), and a group's header
-  and sections 4e's ([web-member-groups.md](web-member-groups.md)).
-- An album's items, an event's attendees and a discussion's participants on
-  the item's page: their blocks have no component yet, so they aren't shown.
+- An event's attendees on its page: the block (`events.attendees`) has no
+  component yet, so it isn't shown.
 - Link previews were not seen in the browser check (the test server fetches
   none); the component is covered by reading, and by `safeUrl`'s tests.
 - Video and file items were not created in the browser check (no fixture
@@ -612,20 +624,14 @@ email may.
 
 ## Open questions
 
-1. **The default list.** With `neo_url` empty a member now sees "Not here
-   yet" on every page outside the list, including ones the rail links to
-   (People, Posts, Groups). Keep that as the default, or default
-   `member_routes` to everything until a site sets `neo_url`?
-2. **Lists for the public feed and for timelines in the stream**: take the
+1. **Lists for the public feed and for timelines in the stream**: take the
    server work (a `SyncSource` list per feed and a hint for connections
    showing it), or leave those feeds to "what reaches your home"?
-3. **"Who you are" beside the home feed**: keep, slim to the profile switch,
+2. **"Who you are" beside the home feed**: keep, slim to the profile switch,
    or drop now that the account menu has it?
-4. **Profiles and groups in the list now** (feed only, read-only header), or
-   out of the default until their slice?
-5. **`role="feed"`**: worth a session with screen-reader users before the
+3. **`role="feed"`**: worth a session with screen-reader users before the
    feed's markup settles.
-6. **The home's feed** is the layout's `timeline.for_you` (home and hot
+4. **The home's feed** is the layout's `timeline.for_you` (home and hot
    mixed) and takes the `home` stream's entries. A site that wants a strict
    "following" feed puts `timeline.home` on the page in Studio; should the
    default home change?

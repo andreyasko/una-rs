@@ -147,6 +147,18 @@ fn describe_subject(meta: &mut Meta, subject: Option<(&'static str, &Value)>) {
             meta.description = text(&d["excerpt"]);
             meta.image = media_image(&d["media"]);
         }
+        Some(("album", d)) => {
+            meta.og_type = "article";
+            meta.heading = text(&d["title"]);
+            meta.description = text(&d["excerpt"]);
+            meta.image = media_image(&d["preview"][0]);
+        }
+        Some(("event", d)) => {
+            meta.og_type = "article";
+            meta.heading = text(&d["title"]);
+            meta.description = text(&d["summary"]);
+            meta.image = media_image(&d["cover"]);
+        }
         Some(("activity", d)) => {
             meta.og_type = "article";
             let object = &d["object"];

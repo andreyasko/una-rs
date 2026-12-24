@@ -373,6 +373,12 @@ const pages = new Map<string, ResolvedPage>();
 /** The page una-rs resolved at `path` earlier in this tab. */
 export const pageAt = (path: string): ResolvedPage | undefined => pages.get(path);
 
+/** The page of another item of the same kind this tab showed last: how one that is still asked for is laid out. */
+export const pageLike = (path: string): ResolvedPage | undefined => {
+    const base = path.slice(0, path.lastIndexOf('/') + 1);
+    return [...pages].reverse().find(([at]) => at.startsWith(base) && /^\d+$/.test(at.slice(base.length)))?.[1];
+};
+
 /** Keeps a page in this tab only: one the store has already (drawn from it, or the stream's newer copy). */
 export function rememberPage(path: string, page: ResolvedPage): void {
     pages.delete(path);
@@ -408,6 +414,8 @@ export function keepPage(path: string, page: ResolvedPage): void {
     }
 }
 
+/** What else holds answers of this viewer's, dropped with the rest (member/page.tsx names them). */
+export const dropped = new Set<() => void>();
 let owner: string | null = null;
 /**
  * Whose all of this is: the profile the session acts as. Another one (a switch, or another person signing in in
@@ -425,6 +433,7 @@ export function claim(profile: string | null): boolean {
 /** Forgets everything: who is signed in changed, and none of it is theirs. */
 function forget(): void {
     forgetViews();
+    dropped.forEach((drop) => drop());
     activities.clear();
     byItem.clear();
     feeds.clear();

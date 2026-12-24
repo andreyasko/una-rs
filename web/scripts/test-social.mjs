@@ -3,6 +3,9 @@
 //
 // - Reactions, votes, favorites and reposts change the counts at once; the
 //   server's summary replaces them; a refusal puts back what was there.
+// - One write at a time: a press meanwhile is shown, waits, and is sent when
+//   the first settles, the last one about the same thing only.
+// - The page's newer copy of an item changes only what is new in it.
 // - A comment being sent is in the thread at once; the answer takes its
 //   place, a refusal takes it out, and a page read again while it is on its
 //   way doesn't show it twice.
@@ -74,6 +77,67 @@ function cell(value) {
     const c = cell(base);
     await s.attempt(c, (now) => s.favorite(now, true), async () => {});
     expect('a write with nothing to say keeps what was shown', c.get().favorited === true);
+}
+
+// ---------- One write at a time ----------
+/** A bar as actions.tsx makes one: what is stored, with what waits shown over it, and writes answered by hand. */
+function bar(value) {
+    const state = cell(value);
+    const b = { sent: [], refusals: [], busy: [], waiting: [], told: [] };
+    const press = s.inTurn(state, { waiting: (w) => (b.waiting = w), busy: (on) => b.busy.push(on), refused: (e) => b.refusals.push(e.message) });
+    b.stored = state.get;
+    b.shown = () => b.waiting.reduce((now, p) => p.next(now), state.get());
+    b.press = (what, name, next) =>
+        press({ what, next, done: (now) => b.told.push([name, now.reaction, now.vote]), write: () => new Promise((resolve, reject) => b.sent.push({ name, resolve, reject: (m) => reject(new Error(m)) })) });
+    b.names = () => b.sent.map((x) => x.name).join();
+    return b;
+}
+const ticks = () => new Promise((r) => setTimeout(r));
+/** The server's word after a reaction: `kind` is the viewer's, one of `n`. */
+const says = (kind, n) => (now) => s.settled(now, { stats: { ...summary.stats, reactions: n, reaction_counts: { [kind]: n } }, mine: { reaction: kind, vote: null, favorite: false } });
+{
+    const b = bar(base);
+    const all = b.press('reaction', 'like', (x) => s.react(x, 'like'));
+    void b.press('reaction', 'love', (x) => s.react(x, 'love'));
+    void b.press('reaction', 'wow', (x) => s.react(x, 'wow'));
+    expect('a reaction picked while one is on its way shows at once, and isn’t sent yet', b.shown().reaction === 'wow' && b.shown().reactions === 4 && b.names() === 'like', [b.shown(), b.names()]);
+    b.sent[0].resolve(says('like', 9));
+    await ticks();
+    expect('the first settled, the last one wanted is sent and the one between never is', b.names() === 'like,wow' && b.shown().reaction === 'wow' && b.shown().reactions === 9 && b.waiting.length === 0, [b.names(), b.shown()]);
+    expect('the bar is busy throughout, once', b.busy.join() === 'true', b.busy);
+    b.sent[1].resolve(says('wow', 9));
+    await all;
+    expect('and is done when the last is', b.busy.join() === 'true,false' && b.stored().reaction === 'wow' && b.told.map((x) => x[0]).join() === 'like,wow', [b.busy, b.stored(), b.told]);
+}
+{
+    const b = bar(base);
+    const all = b.press('reaction', 'like', (x) => s.react(x, 'like'));
+    void b.press('vote', 'up', (x) => s.vote(x, 1));
+    void b.press('reaction', 'love', (x) => s.react(x, 'love'));
+    expect('a vote and a reaction each wait: neither takes the other’s place', b.shown().vote === 1 && b.shown().reaction === 'love');
+    b.sent[0].reject('refused');
+    await ticks();
+    expect('a refusal is said and taken back, and what waited still shows and goes', b.refusals.join() === 'refused' && b.stored().reaction === null && b.shown().reaction === 'love' && b.names() === 'like,up', [b.refusals, b.stored(), b.names()]);
+    b.sent[1].resolve();
+    await ticks();
+    b.sent[2].resolve();
+    await all;
+    expect('what is told after each is what is then shown', JSON.stringify(b.told) === JSON.stringify([['up', null, 1], ['love', 'love', 1]]) && b.stored().score === 5, b.told);
+    const again = b.press('reaction', 'none', (x) => s.react(x, null));
+    expect('a later press is written at once', b.names() === 'like,up,love,none');
+    b.sent[3].resolve();
+    await again;
+}
+
+// ---------- The page's newer copy ----------
+{
+    const copy = { comments: 2, reactions: 3, reposts: 0, score: 4, reaction: null, vote: null, favorited: false, reposted: false };
+    const mine = s.vote(s.react(base, 'like'), 1);
+    const voted = s.caughtUp(mine, copy, { ...copy, score: 5, vote: 1 });
+    expect('a copy that heard of the vote alone leaves the reaction made here', voted.reaction === 'like' && voted.reactions === 4 && voted.score === 5 && voted.vote === 1 && voted.counts === mine.counts, voted);
+    const others = s.caughtUp(base, copy, { ...copy, score: 9, reactions: 6 });
+    expect('others’ votes and reactions are followed; by kind isn’t known then', others.score === 9 && others.reactions === 6 && others.counts === null, others);
+    expect('what a copy doesn’t say stays', s.caughtUp(base, copy, { ...copy, comments: undefined, score: undefined }).score === 4 && s.caughtUp(base, copy, { ...copy, comments: undefined }).comments === 2);
 }
 
 // ---------- A thread ----------

@@ -603,7 +603,10 @@ its blocks in order: a block shows its title (the catalog's words for its
 key, else as typed, else its kind's description), its kind and chips for
 what is unusual (hidden, for some roles, one platform, hidden on some
 screens); its name opens its settings in place: shown or not, title and
-key, the line under the title, both icons, who sees it, the platforms
+key, the line under the title, both icons, whether the page's address
+can change it (a block that reads data: its settings become defaults that
+`?sort=recent` and the like replace for that visit, never what the path
+gives; the discussions tabs' lists have it on), who sees it, the platforms
 (one at least: the last can't be unchecked, as una-rs reads none as
 both, and Shown switches a block off),
 the screens it is hidden on, its frame (as its kind draws it, or title,
@@ -631,6 +634,23 @@ it leads (a page of this site, another site, an action of the app, words,
 the copyright line, the UNA logo), who sees it, platforms, screens it is
 hidden on, and whether it shows. Unsaved changes are guarded when
 leaving, and *Undo changes* puts back what is saved.
+
+**A list of rows in its frame.** Discussions, and a feed in its list view,
+hold together in every frame a block may have (`blocks/blocks.css`,
+`--rows-*`). The title always starts where the rows' pictures do.
+
+| Card | Padding | The rows |
+| --- | --- | --- |
+| on | off, or no frame chosen | edge to edge, a line between them |
+| on | on | inset, a rounded fill for the one hovered, no lines |
+| off | on | inset as a card would, a rounded fill, no lines |
+| off | off | flush with the column, the fill reaching 8 px past it, no lines |
+
+On a page whose own padding is hidden, a fill stops at the screen's edge.
+Cards (a list's view) on a card are always inset from its edges. A side
+column's block is a card unless its frame has none. Other blocks draw
+Card and Title, and not yet Padding. `scripts/e2e-frames.mjs` holds it,
+on every pull request (`E2E_ONLY=smoke`; `E2E_ONLY=frames` alone).
 
 The navigation slice adds a `navigation` settings group; it shows up in
 Configuration by itself, so nothing here is built for it.
@@ -715,6 +735,15 @@ use says how many agents use it, and una-rs refuses it
 (`provider_in_use`). The provider writes and the webhook key are marked
 `x-una-secret`, so the client sends them without an Idempotency-Key and
 never again by itself (`UNKEYED`), and the browser check sees that.
+
+Approving a call in *Oversight* runs it once, before the answer: a second
+decision is refused (`approval_not_pending`) while it shows *Running*. A
+tool that uses the admin API runs with the permissions of whoever approved
+it, who must hold the one it needs (`studio.structure` for content types,
+`studio.apps` for packs), and what it changes is recorded as theirs; the
+decision's own audit row names the agent that asked. A post, a comment or a
+reaction stays the agent's. When the tool fails, the notice and the row say
+why (`run_error`).
 
 **Better than UNA's and the Next Studio's:** UNA's AI app keeps keys in
 plain settings fields and shows them again. The Next Studio has the same

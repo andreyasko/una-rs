@@ -29,6 +29,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{MEDIA_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module,
     PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
@@ -100,6 +101,15 @@ impl Family {
             Self::Photo => "/photos/{id}",
             Self::Video => "/videos/{id}",
             Self::File => "/files/{id}",
+        }
+    }
+
+    /// Its list, as row actions name it (`row_actions::lists`).
+    pub fn list(self) -> &'static str {
+        match self {
+            Self::Photo => lists::PHOTOS,
+            Self::Video => lists::VIDEOS,
+            Self::File => lists::FILES,
         }
     }
 
@@ -178,6 +188,19 @@ impl Family {
 /// Installs the family's card source and moderation hooks.
 fn install(state: &AppState, family: Family) {
     una_social::kind::install_path(state, &family.spec());
+    // One menu for the three, whichever of them is on: an album's items mix them.
+    state
+        .ext::<una_identity::RowActions>()
+        .declare_menu(RowMenuSpec {
+            name: MEDIA_ROW,
+            subject: subjects::CONTENT,
+            lists: &[
+                lists::PHOTOS,
+                lists::VIDEOS,
+                lists::FILES,
+                lists::ALBUM_ITEMS,
+            ],
+        });
     state
         .ext::<Cards>()
         .install(family.kind(), Arc::new(ItemCards));
@@ -188,6 +211,10 @@ fn install(state: &AppState, family: Family) {
 
 /// What the three modules register alike.
 fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6]) {
+    r.requires::<una_acl::Acl>();
+    r.requires::<una_content::Cards>();
+    r.requires::<una_identity::RowActions>();
+    r.requires::<una_social::ModerationRegistry>();
     let [create, edit_any, delete_any, list, view, new] = description;
     let p = family.permissions();
     r.permission(PermissionSpec {
@@ -240,12 +267,12 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
             "/files/{id}",
         ),
     };
-    r.block(BlockSpec::new::<ListBlock>(
-        list_kind, list, list_path, true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        view_kind, view, view_path, false,
-    ));
+    r.block(
+        BlockSpec::new::<ListBlock>(list_kind, list, list_path, true)
+            .address_params(&["sort", "featured", "period"])
+            .searchable(),
+    );
+    r.block(BlockSpec::new::<ItemParams>(view_kind, view, view_path, false).item_of(list_kind));
     match family {
         Family::Photo => r.form(FormSpec::new::<api::NewPhotos>(
             new_form,
@@ -415,6 +442,7 @@ impl Module for FilesModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_identity::export::ExportSources>();
         r.settings::<FilesSettings>();
         r.install(|state: AppState| async move {
             install(&state, Family::File);

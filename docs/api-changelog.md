@@ -7,8 +7,8 @@ out. The rules these entries follow are in
 [api-versioning.md](api-versioning.md).
 
 **Breaking** marks a change that can make a correct client fail. una-rs is
-at 0.n and private, so breaking changes have been made without notice; from
-1.0 they follow the policy.
+at 0.n, so breaking changes have been made without notice; from 1.0 they
+follow the policy.
 
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
@@ -34,6 +34,36 @@ before, and by reading the commits between them.
 - Changed: `createCheckout` answers `409 subscribed` for any price of a
   role the profile has a live subscription to, a one-off term too; before,
   only a second subscription was refused.
+- Changed: `decideAgentApproval` runs an approved tool that uses the admin API
+  with the permissions of whoever approved it, not the agent's, so
+  `config_propose`, `type_publish` and `pack_install` work once approved. The
+  viewer must also hold the permission the tool needs (`403
+  permission_denied` otherwise, and the approval stays pending).
+- New: `AgentApprovalStatus` `running`, from the decision until the tool's
+  result is recorded; deciding again meanwhile is `409 approval_not_pending`.
+- New: `AgentApprovalInfo.run_error`, why the run an approval belongs to
+  failed or was stopped, `null` when it didn't.
+- Fixed: `listDiscussions` left out discussions pinned past the site's
+  `max_pinned`. They keep their own place in the list now, and only those put
+  first are left out further down.
+- New: `listDiscussionCategories` and `listPostCategories`, and the blocks that
+  show them, say how many items the viewer would find in each category:
+  `count`, up to 99, those of its subcategories too, and `count_more` when
+  there are more, or may be (show it with a plus, and nothing for 0). A list's tab, filters and
+  words don't change them. Their schemas are `ListedDiscussionCategory` and
+  `ListedPostCategory`; admins' changes still answer `DiscussionCategory` and
+  `PostCategory`.
+- New: lists searched in place. `listDiscussions`, `listPosts`, `listAlbums`
+  and the photo, video and file lists take `q` (2 to 200 characters, `422
+  invalid_input` otherwise; the last word matches as the start of one, one
+  left out with `-` as a whole word), with their other filters and orders, and
+  no discussion is pinned first. A resolved
+  page's `?q=` reaches the lists that say so (`ResolvedBlock.searchable`, always
+  sent); it is no param of a saved view or a tab.
+- Changed: a resolved page's `discussions.list` beside its categories is
+  titled by the category it shows (`ResolvedBlock.title`), or by `title_key`
+  `web.discussions.all_categories` with none chosen. A title an admin gave the
+  block stands until the address chooses a category.
 - Changed: `updateGroup` takes `"handle": null` and takes the group's handle
   away; before, `null` left it as it was, the same as leaving `handle` out.
 - New: `Navigation.add`, the menu of what the viewer can make (the
@@ -41,6 +71,63 @@ before, and by reading the commits between them.
   menu), which the web app shows behind the sidebar's Create button. Empty
   for guests and when the menu it names is gone. The starting site's Update
   item in it now goes to `/feed#compose`, as `/` is no longer the feed.
+- New: a section's tabs from its list. `createListTab`, `updateListTab` and
+  `removeListTab` (`/admin/layout/tabs`, Studio's `studio.structure`) save
+  what a list shows as a tab of its section for everyone (a copy of the
+  page at `path` with the list's `params`, at the section's path and `slug`,
+  after the submenu's other tabs; `409 uri_taken` when a page has that
+  path), rename a tab or change what its list shows, and turn a tab's item
+  off, keeping its page; a section's first tab isn't removed. `422
+  invalid_input` names `path` (`no_list`, `no_tabs`, `first_tab`), `slug`,
+  `name` (neither a name nor params to change) or `params`
+  (`not_in_address`).
+- New: saved views. `listSavedViews`, `createSavedView`, `updateSavedView`
+  and `deleteSavedView` (`/me/saved-views`) keep a member's own views of a
+  section's list: a name, the section page's `path` it was saved on and the
+  `params` the list shows in it, a value (empty for none) for each param the
+  page's list lets the address set (`ResolvedBlock.address`), checked when
+  saved (`422 invalid_input`). A client opens one at the section's tab nearest
+  to it, so an admin's change to a tab leaves it as saved. `submenu` names the
+  tabs it shows among, read from the layout as it is now. A profile keeps at
+  most 50 (`409 saved_views_full`). Clients hold them in the change stream as
+  `saved_views`, named by the acting profile.
+- New: `ResolvedBlock.preset`, what the block itself sets of the params in
+  its `address` (the view its page is), and `ResolvedBlock.section_views`,
+  each of the section's tabs whose page holds the same list, with its path
+  and what it sets, so a client can tell a changed list from its view and
+  show a change that makes it another tab's view as that tab. The
+  discussions list's address may now set `filter` and `period` as well as
+  `sort` and `category`, so `/discussions/unanswered?filter=` is All.
+- New: a page's address can change a block's settings. A block saved with
+  `url_overrides` (`BlockInput`) takes the values of `resolvePage`'s query
+  string over its own for the settings its kind lets the address set (a
+  list's order and category, not what makes a tab the tab it is: Unanswered's
+  `filter`, Popular's `period`, Featured's `featured`), which become
+  defaults, and an empty value removes one; values the path gives
+  (`{"author": "{id}"}`) never change. Other blocks still only take values
+  for settings they leave unset. `ResolvedBlock.address` names the settings
+  the address sets on the block, so a client offers those as chips. The
+  starting site's tabs of discussions, posts, photos, videos, files and
+  albums have it on, so `/discussions/popular?sort=recent` reorders that
+  tab's list.
+- New: `ResolvedPage.up`, an item's way back: the places it is in, nearest
+  last, each a `HeaderBreadcrumb`. A post is in its list's page and its
+  category on that page (`/posts?category=7`), an item in a group is in the
+  group; pages that show no item have none.
+- New: `listPosts`, `listAlbums` and the photos, videos and files lists take
+  `period` (`ListPeriod`) as discussions do, and `featured`, only items
+  featured, in any order. The starting site's Popular tabs are the month's
+  top, Featured posts are a filter, and the Updated tabs of photos, videos,
+  files and albums left the menus (their pages stay); `/posts` and its tabs
+  show the new `posts.categories` block beside the list.
+- New: `ResolvedBlock.target`, for a block that filters a list (the
+  discussions' and posts' categories): the page its links go to, the one it's on when
+  that shows the list, else the list's own page (`/discussions`).
+- New: `listDiscussions` and the `discussions.list` block take `period`
+  (`ListPeriod`: `day`, `week`, `month`, `year`), discussions started
+  within that long. The starting site's Popular tab is the most reacted to
+  this month.
+
 - Changed: `/` is a page per audience. `resolvePage` at `/` answers the
   page the settings group `navigation` names for the viewer's audience
   (`guest_home`, `/home` by default; `member_home`, `/dashboard` by
@@ -1722,6 +1809,31 @@ before, and by reading the commits between them.
   `webpush_allow_private_networks`. `una_kernel::PushInfo` has
   `vapid_public_key`. `una_kernel::outbound::resolve` tells a failed lookup
   from a private answer.
+
+- Changed: a scheduled post its author may no longer publish when its time
+  comes goes back to their drafts, with `publish_at` empty: they have left the
+  group, it no longer takes their posts, or their profile or account is
+  suspended, pending or deleted. Before, it was published. No notification
+  says so yet.
+- Changed: `withdrawEventRsvp` answers `204` whether or not the viewer still
+  sees the event, so someone who left its group can take their answer back.
+  It no longer answers `404`.
+- Changed: `deleteMedia` answers `404` for an upload in use as a profile's
+  picture or cover, a page's or the site's image, or a message's file.
+  Before, it deleted the file under them. An upload past its expiry can't be
+  attached (`unknown_media` on the field), also before the cleanup has taken it.
+- Module API (sites built outside this repository): `una_media::thumbnail`
+  takes the most bytes a picture may decode to, and `ModerationHooks` has
+  `deleted` and `rejected`, which do nothing unless a module answers them.
+- Fixed: a comment deleted through a report leaves its item's and its
+  parent's counts, and is no longer a discussion's answer. An album deleted or
+  rejected through a report takes its photos and videos along.
+- Fixed: a reaction, a vote or a comment's delete sent twice at once counts
+  once.
+- Fixed: friends made by an invitation follow each other and are in both
+  friend counts.
+- Fixed: deleting an account also ends its open links (a password reset, a
+  confirmation) and removes its recovery codes.
 
 ## 0.6.0 (16 November 2026)
 

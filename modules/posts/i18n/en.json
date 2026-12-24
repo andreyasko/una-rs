@@ -8,5 +8,6 @@
   "form.posts.allow_anonymous.help": "Authors may hide their name on a post.",
   "form.posts.moderate_new_posts": "Approve new posts first",
   "form.posts.moderate_new_posts.help": "New posts wait for a moderator before others can see them.",
-  "form.posts.max_attachments": "Attachments per post"
+  "form.posts.max_attachments": "Attachments per post",
+  "row_menu.post_row": "On each post in the posts list, a member's own posts and the blocks that list posts: what a right-click on a row offers. The menu on a post's own page offers the same, so an action taken out here is gone there too."
 }

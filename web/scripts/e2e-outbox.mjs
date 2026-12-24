@@ -217,6 +217,10 @@ export async function outboxChecks(t) {
     await api('POST', `/content/${item}/comments`, { body: `A comment to be notified of ${tag}` }, counterpart.token);
     let note = null;
     for (let i = 0; i < 50 && !note; i++, await sleep(200)) note = (await api('GET', '/notifications?limit=10', undefined, me.token)).items.find((n) => n.kind === 'social.comment' && !n.read) ?? null;
+    // The composer's code, which comes on intent: without a network only what has been read can open.
+    await home.js(`${ui('compose-open')}.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    const composer = await home.until(`performance.getEntriesByType('resource').some((r) => /\\/assets\\/composer-[^/]*\\.js$/.test(r.name) && r.responseStatus === 200)`, 10_000);
+    if (!composer) throw new Error('the composer’s code did not come');
     await sleep(1500);
 
     await setOffline(true);
@@ -462,12 +466,16 @@ export async function outboxChecks(t) {
         await api('POST', '/me/sessions/revoke-others', undefined, me.token);
         const back = await openTab('/sign-in');
         await back.until(`document.querySelector('input[name=email]')`, 10_000);
+        // In front, as the tabs just closed can leave no tab holding the keyboard, which Enter needs.
+        await b.send('Page.bringToFront', {}, back.sessionId);
         await back.js(`document.querySelector('input[name=email]').focus()`);
         await back.type(me.email);
         await back.js(`document.querySelector('input[name=password]').focus()`);
         await back.type(me.password);
         await back.enter();
         const signedIn = await back.until(`${ui('member-home')}`, 10_000);
+        // Where the sign-in stopped, when it did.
+        const at = signedIn ? undefined : await back.js(`({ path: location.pathname, email: document.querySelector('input[name=email]')?.value.length, password: document.querySelector('input[name=password]')?.value.length, focus: document.hasFocus(), said: document.querySelector('[role=alert]')?.textContent })`);
         const tries = () => writes.slice(start).filter((w) => w.url.endsWith(`/content/${item}/comments`) && w.method === 'POST');
         for (let i = 0; i < 80 && !tries().slice(1).some((w) => statuses.has(w.id)); i++) await sleep(250);
         await sleep(1500);
@@ -486,7 +494,7 @@ export async function outboxChecks(t) {
             s,
             'a write whose answer was lost, sent again by itself after the session ended and the same member signed in again: the kept answer, stored once, never "May not have been sent"',
             !!held && landed === 1 && signedIn && stored === 1 && sent.length >= 2 && new Set(sent.map((w) => w.key)).size === 1 && again.length >= 1 && replayed && left.pending === 0 && left.unsure === 0,
-            { held: !!held, landed, signedIn, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), left },
+            { held: !!held, landed, signedIn, at, stored, tries: sent.map((w) => `${w.key?.slice(0, 8)} ${statuses.get(w.id) ?? '?'}${replays.has(w.id) ? ' replayed' : ''}`), left },
         );
     }
 

@@ -48,7 +48,8 @@ export function Tabs(props: {
     shape?: 'pill' | 'rounded';
     /** `vertical` stacks the tabs (Up and Down move between them) with the line beside them. */
     orientation?: 'horizontal' | 'vertical';
-    /** `false` marks the chosen tab in place, with no mark sliding to it. */
+    /** Whether a mark slides to the chosen tab. Capsules crossfade their fill in place unless `true`; underline tabs
+     * slide their line unless `false`. */
     slide?: boolean;
 }): JSX.Element {
     const initial = props.value ?? props.defaultValue ?? props.tabs[0]?.value ?? '';
@@ -85,7 +86,7 @@ export function Tabs(props: {
 
     const mountList = (el: HTMLElement) => {
         indicator?.destroy();
-        indicator = attachIndicator(el, props.slide === false ? 'none' : variant() === 'capsule' ? 'chip' : vertical() ? 'side-line' : 'line');
+        indicator = attachIndicator(el, variant() === 'capsule' ? (props.slide === true ? 'chip' : 'none') : props.slide === false ? 'none' : vertical() ? 'side-line' : 'line');
     };
 
     return (

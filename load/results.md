@@ -1,5 +1,51 @@
 # Load results
 
+## 2026-12-24: statements saved in jobs and sessions
+
+Counted by tests on an M1 Max against the compose Postgres, which hold the
+new numbers; no throughput or latency was measured, and none of it under
+load.
+
+| What | Before | After | Held by |
+|---|---|---|---|
+| Inserts into `jobs` for a batch of 3 events with 3 subscribers | 9 | 1 | `una-kernel/tests/batches.rs` |
+| Statements of a notification job run again for a recipient it had reached | 8 | 1 | `una-notify/tests/redelivery.rs` |
+| Writes of `last_seen_at` for 6 requests of an idle session at once | 6 | 1 | `una-identity/tests/last_seen.rs` |
+
+- The first run of a notification job makes one more lookup by primary key.
+- The daily clean-ups of `view_marks`, the spam checks, rate limits, dead
+  jobs and mail deliveries delete 5,000 rows a statement in place of all at
+  once. On a copy of `view_marks` with 3M rows, 1M of them old, the old rows
+  went in about 1.1 s. The table still has no index on `day`, so each batch
+  searches it.
+- Password hashing takes one turn a core, and link previews decode two
+  pictures at a time within 128 MiB each (512 MiB before, 16 at a time). What
+  that does to sign-in under a burst isn't measured.
+
+## 2026-12-22: how many items each category holds
+
+`GET /discussions/categories` counts what the viewer would find in each
+category (`crates/una-social/src/categories.rs`): at most 99 of each, among
+its latest 500, in one query. M1 Max, Postgres 18 in Docker Desktop, a debug
+build, a copy of a demo site with 300,000 discussions; each route asked 100
+times one after another once warm, p50 / p95.
+
+| Site | Viewer | Categories | Counting them | The list's first page |
+|---|---|---:|---:|---:|
+| Mostly public | Guest | 11 | 12.3 / 31.1 ms | 17.7 / 38.6 ms |
+| Mostly public | Member | 11 | 7.0 / 14.2 ms | 8.3 / 9.7 ms |
+| All for members | Guest | 11 | 12.3 / 15.6 ms | 250 / 263 ms |
+| All for members | Member | 11 | 5.9 / 10.3 ms | 8.1 / 9.3 ms |
+| All for members | Guest | 60 | 46.9 / 53.6 ms | 268 / 283 ms |
+| All for members | Member | 60 | 17.9 / 23.3 ms | 8.7 / 9.6 ms |
+
+The posts' two categories take 2 ms. In SQL alone, for the 11: counting all
+of them exactly took 303 to 335 ms; stopping at 100 of each, 2.1 to 2.4 ms,
+but 440 ms for the guest who may see none of them, which looking through only
+the latest rows bounds. Past some 50 categories the planner's estimate went
+over `jit_above_cost` and compiling the query took it from 8 ms to 25 to
+36 ms, so it runs with `jit` off.
+
 ## 2026-12-02: stage 5.4, pages from the store
 
 Client numbers ([docs/web-offline.md](../docs/web-offline.md), "Pages from

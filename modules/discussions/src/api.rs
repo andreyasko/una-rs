@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
+use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, Opened, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind::{self, StaffChange};
 use utoipa::ToSchema;
@@ -157,17 +157,23 @@ async fn require_moderator(state: &AppState, viewer: &Viewer, item: &ContentMeta
     }
 }
 
+/// The discussion as the viewer is answered it, after a change too: one they
+/// may only read (`Opened::take_part`) offers nothing that takes part.
 pub(crate) async fn load(
     state: &AppState,
     ctx: &ViewerCtx,
     id: Id,
-    with_body: bool,
+    take_part: bool,
 ) -> Result<Discussion> {
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body)
+    let mut discussion = view::hydrate(state, ctx, rows, true)
         .await?
         .pop()
-        .ok_or(Error::not_found("discussion"))
+        .ok_or(Error::not_found("discussion"))?;
+    if !take_part {
+        una_social::rows::for_reading(&mut discussion.actions, crate::rows::TAKING_PART);
+    }
+    Ok(discussion)
 }
 
 /// Starts a discussion. The author is subscribed to it unless the site
@@ -183,6 +189,7 @@ pub(crate) async fn load(
 )]
 async fn create_discussion(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedDiscussion { input, text }): Valid<NewDiscussion>,
@@ -201,15 +208,13 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
 
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
@@ -289,8 +294,8 @@ async fn get_discussion(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     let ctx = ViewerCtx::load(&state, &viewer).await?;
-    kind::visible(&state, &ctx, &SPEC, id).await?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    let opened = kind::opened(&state, &ctx, &SPEC, id).await?;
+    Ok(Json(load(&state, &ctx, id, opened.take_part).await?))
 }
 
 /// Fields to change; omitted ones stay.
@@ -324,16 +329,15 @@ pub struct DiscussionChanges {
 )]
 async fn update_discussion(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Json(changes): Json<DiscussionChanges>,
 ) -> ApiResult<Json<Discussion>> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
-    let staff = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MODERATE);
+    let Opened { item, take_part } = kind::opened(&state, &ctx, &SPEC, id).await?;
+    let staff = acl.allows(&viewer.roles, permissions::MODERATE);
     let current = view::rows(&state, &[id])
         .await?
         .pop()
@@ -415,7 +419,7 @@ async fn update_discussion(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state, &ctx, id, take_part).await?))
 }
 
 /// Deletes a discussion: its author, a moderator of its group, or staff.
@@ -467,7 +471,7 @@ async fn set_flag(
     on: bool,
 ) -> Result<Discussion> {
     let (_, ctx) = kind::viewer_ctx(state, viewer).await?;
-    let item = kind::visible(state, &ctx, &SPEC, id).await?;
+    let Opened { item, take_part } = kind::opened(state, &ctx, &SPEC, id).await?;
     require_moderator(state, viewer, &item).await?;
     let mut tx = state.db().rw().begin().await?;
     let change = match (flag, on) {
@@ -498,7 +502,7 @@ async fn set_flag(
     )
     .await?;
     tx.commit().await?;
-    load(state, &ctx, id, true).await
+    load(state, &ctx, id, take_part).await
 }
 
 #[derive(Clone, Copy)]
@@ -614,7 +618,7 @@ async fn resolve(
 ) -> ApiResult<Json<Discussion>> {
     let resolver = viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    let Opened { item, take_part } = kind::opened(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
     if let Some(answer) = request.answer_id {
         let ok = sqlx::query_scalar!(
@@ -660,7 +664,7 @@ async fn resolve(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state, &ctx, id, take_part).await?))
 }
 
 #[utoipa::path(
@@ -675,7 +679,7 @@ async fn unresolve(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Discussion>> {
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    let item = kind::visible(&state, &ctx, &SPEC, id).await?;
+    let Opened { item, take_part } = kind::opened(&state, &ctx, &SPEC, id).await?;
     may_resolve(&state, &viewer, &ctx, &item).await?;
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
@@ -695,7 +699,7 @@ async fn unresolve(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(load(&state, &ctx, id, true).await?))
+    Ok(Json(load(&state, &ctx, id, take_part).await?))
 }
 
 /// Subscribes the acting profile to new replies.

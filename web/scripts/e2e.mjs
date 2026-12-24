@@ -7,7 +7,9 @@
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
 // E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
-// Studio 2FA sign-in and chunk load, and zero CSP/uncaught errors.
+// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), a list's rows in each block frame
+// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), Studio 2FA sign-in and chunk load, and zero
+// CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
 // groups' (scripts/e2e-groups.mjs), E2E_ONLY=forms the member pages' forms (scripts/e2e-forms.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
@@ -85,6 +87,8 @@ import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
+import { frameChecks } from './e2e-frames.mjs';
+import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -102,7 +106,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- The build's chunks, by source ----------
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../dist/.vite/manifest.json', import.meta.url)), 'utf8'));
-const chunkOf = (src) => manifest[src]?.file?.split('/').pop();
+/** The file of a source's chunk; one that several chunks share is in the manifest under its name, not its source. */
+const chunkOf = (src) => (manifest[src] ?? Object.values(manifest).find((c) => c.name === src.split('/').pop().replace(/\.tsx?$/, '') && !c.src))?.file?.split('/').pop();
 const STUDIO_CHUNK = chunkOf('src/studio/studio.tsx');
 /** The sync worker's script, if scripts/build-sync-core.sh put one in this build (docs/web-offline.md). */
 const SYNC_WORKER = (() => {
@@ -396,6 +401,9 @@ const chrome = spawn(
     chromeBinary(),
     [
         '--headless=new',
+        // A desktop's mouse, which the checks drive: on a CI machine with none, headless Chrome says nothing can hover
+        // (`hover: none`), and hover styles and the highlight that follows the pointer never show.
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${profileDir}`,
         '--no-first-run',
@@ -574,7 +582,7 @@ async function until(expr, ms = 5000) {
     return false;
 }
 
-const KEYS = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F6: 117 };
+const KEYS = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F6: 117, F10: 121 };
 const CODES = { ' ': 'Space' };
 async function key(k, { shift = false } = {}) {
     const base = { key: k, code: CODES[k] ?? k, windowsVirtualKeyCode: KEYS[k], nativeVirtualKeyCode: KEYS[k], modifiers: shift ? 8 : 0 };
@@ -821,10 +829,26 @@ if (process.env.E2E_ONLY === 'layout') {
     await finish();
 }
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
 if (process.env.E2E_ONLY === 'transitions') {
     await signInAs(member);
     await transitionScenarios(member);
+    await finish();
+}
+/** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
+const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
+if (process.env.E2E_ONLY === 'hover') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await hoverScenarios();
+    await finish();
+}
+/** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
+const frameScenarios = () => frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base: BASE });
+if (process.env.E2E_ONLY === 'frames') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await frameScenarios();
     await finish();
 }
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
@@ -919,6 +943,28 @@ async function guestScenarios() {
     await key('Tab');
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
+
+    // A section's list for a guest: Display, and no "+" to save a view, which needs an account (layout.save_views).
+    await go('/discussions');
+    const listed = await until(`${ui('list-display-trigger')}`, 10000);
+    const noAdd = await js(`!${ui('list-views-add')}`);
+    check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
+    // Search in place is a guest's too (lists/search.tsx); an answer that comes after it was cleared is dropped.
+    const listRows = () => js(`document.querySelectorAll('.block-discussion_list [data-id]').length + (document.querySelector('[data-ui="list-empty"][data-searched]') ? ' searched' : ' whole')`);
+    const allRows = await listRows();
+    await clickOn('[data-ui="page-header-search"]');
+    await until(`document.activeElement === ${ui('list-search-field')}`, 4000);
+    const answer = await hold('GET', '*/layout/resolve*');
+    await send('Input.insertText', { text: 'zzqx' });
+    const searchedFor = await until(`new URLSearchParams(location.search).get('q') === 'zzqx'`, 4000);
+    await sleep(200);
+    await key('Escape');
+    const cleared = await until(`location.search === '' && !${ui('list-search-field')}`, 4000);
+    const wasHeld = await answer.paused;
+    await answer.release();
+    await sleep(700);
+    const keptRows = await listRows();
+    check(s, 'a guest searches a list in place, and an answer that comes after the search was cleared changes nothing', allRows.endsWith('whole') && searchedFor && wasHeld && cleared && keptRows === allRows, { allRows, searchedFor, wasHeld, cleared, keptRows });
 
     // The site's footer (frame/footer.tsx): the full one for guests, from the footer menu, in una-rs's HTML and the
     // app's alike, the one contentinfo landmark, last in the page and at the window's bottom when the page is shorter.
@@ -1019,7 +1065,10 @@ if (process.env.E2E_ONLY === 'smoke') {
         const s = 'studio-smoke';
         await clearSession();
         await signInAs(admin, { code: true });
-        const link = await js(`!!${ui('nav-studio')}`);
+        await hoverScenarios();
+        await frameScenarios();
+        await go('/');
+        const link = await until(ui('nav-studio'), 8000);
         check(s, 'Studio shows in the bar for an admin', link, link);
         await clickOn('[data-ui="nav-studio"]');
         await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
@@ -1068,8 +1117,33 @@ if (process.env.E2E_ONLY === 'smoke') {
         check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
         await clickOn('[data-ui="studio-switcher-trigger"]');
         await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
+        // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
+        // hover fill of its own.
+        const highlit = async (rows) => {
+            const out = [];
+            for (const n of [1, 2]) {
+                const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+                await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+                await sleep(350);
+                out.push(
+                    await js(`(() => {
+                        const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
+                        const host = row?.closest('[data-glider="on"]');
+                        if (!host) return null;
+                        const s = getComputedStyle(host, '::before');
+                        const [h, r] = [host.getBoundingClientRect(), row.getBoundingClientRect()];
+                        const [dx, dy = 0] = s.translate.split(' ').map(parseFloat);
+                        return { lit: s.opacity, own: getComputedStyle(row).backgroundColor, off: Math.round(Math.abs(h.x + host.clientLeft - host.scrollLeft + dx - r.x) + Math.abs(h.y + host.clientTop - host.scrollTop + dy - r.y) + Math.abs(parseFloat(s.width) - r.width)) };
+                    })()`),
+                );
+            }
+            return out;
+        };
+        const menus = { switcher: await highlit('.switcher-item') };
         await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
         await until(`${ui('settings-form')}`, 8000);
+        menus.settings = await highlit('.settings-groups a');
+        check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
         await clickOn('[role="tab"][data-value="revisions"]');
         const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
         check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
@@ -1132,7 +1206,8 @@ if (process.env.E2E_ONLY === 'smoke') {
         await key('Escape');
         await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
         await clickOn('[role="tab"][data-value="types"]');
-        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')}`, 8000);
+        // Until the last tab's panel has gone, it is still above this one, and the button is measured where it won't be.
+        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')} && [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length === 1`, 8000);
         check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);
         await clickOn('[data-ui="type-new-draft"]');
         await until(`${ui('type-draft-dialog')}`, 5000);
@@ -2517,6 +2592,109 @@ await signUpScenarios();
         check(s, 'row menus: an action removed and saved is gone; the menu is as it was', restored.join() === was.join(), restored);
     }
 
+    // A discussion row's manage menu (discussion_row): content's actions, seeded with all nine; one switched off leaves
+    // every row's menu, Add an action offers it back (and nothing of another subject), and the menu is as it was.
+    {
+        const storedDisc = async () => ((await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'discussion_row')?.items ?? []).map((i) => i.target.action ?? i.target.type);
+        const was = await storedDisc();
+        await api('POST', '/discussions', { title: 'A discussion for the row menu check', body_html: '<p>Its body.</p>' }, admin.token);
+        const offered = async () => (await api('GET', '/discussions?limit=5', undefined, member.token)).items.flatMap((d) => (d.actions ?? []).map((a) => a.action));
+        const before = await offered();
+        await go('/studio/pages/menu/discussion_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'discussion_row' && ${ui('menu-rows')}`, 8000);
+        const about = await js(`${ui('menu-rows')}.textContent`);
+        const rows = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((r) => ({ key: r.dataset.itemKey, text: r.textContent }))`);
+        const report = rows.find((r) => r.text.includes(words['row_action.social.report']));
+        check(
+            s,
+            'row menus: discussion_row says which rows it is for and holds the nine content actions it was seeded with, worded',
+            was.join() === 'social.favorite,discussions.subscribe,discussions.mark_read,social.edit,discussions.resolve,discussions.pin,discussions.lock,social.report,social.delete' && about.includes(words['row_menu.discussion_row']) && rows.length === 9 && !!report && before.includes('social.report'),
+            { was, rows: rows.map((r) => r.text.trim().slice(0, 40)), before },
+        );
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-open"]`);
+        await until(`document.querySelector('[data-item-key="${report.key}"] [data-ui="item-remove"]')`, 4000);
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-remove"]`);
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const without = await offered();
+        check(s, 'row menus: Report switched off in discussion_row leaves every discussion row’s menu', !(await storedDisc()).includes('social.report') && without.length > 0 && !without.includes('social.report'), { without });
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
+        const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
+        const back = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        // The first action the menu lacks, in the catalog's order: discussion_row takes Feature too (slice M3), which
+        // it isn't seeded with, so Report is chosen from the same select.
+        if (picked !== words['row_action.social.report']) await pick(`[data-item-key="${back}"] [data-ui="item-action"]`, 'social.report');
+        const chosen = await js(`document.querySelector('[data-item-key="${back}"] [data-ui="item-action"] .ui-select-value')?.textContent.trim() ?? null`);
+        await js(`document.querySelector('[data-move="item-${back}"]').focus()`);
+        await key('Enter');
+        await key('ArrowUp');
+        await sleep(150);
+        await key('Enter');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const restored = await storedDisc();
+        check(s, 'row menus: Add an action offers a content action the menu lacks (Feature or Report), not an action of people’s or groups’ rows; Report chosen, moved above Delete and saved, the menu is as it was', [words['row_action.social.feature'], words['row_action.social.report']].includes(picked) && chosen === words['row_action.social.report'] && restored.join() === was.join() && (await offered()).includes('social.report'), { picked, chosen, restored });
+    }
+
+    // A post row's menu (post_row), seeded with the five actions every kind shares: Report switched off leaves every
+    // post row's menu for a member, and Add an action offers it back.
+    {
+        const storedPost = async () => ((await api('GET', '/admin/layout/menus', undefined, admin.token)).find((m) => m.name === 'post_row')?.items ?? []).map((i) => i.target.action ?? i.target.type);
+        const was = await storedPost();
+        await api('POST', '/posts', { title: 'A post for the row menu check', body_html: '<p>Its body.</p>', audience: 'public' }, admin.token);
+        const offered = async () => (await api('GET', '/posts?limit=5', undefined, member.token)).items.flatMap((p) => (p.actions ?? []).map((a) => a.action));
+        const before = await offered();
+        await go('/studio/pages/menu/post_row');
+        await until(`${ui('menu-editor')}?.dataset.menu === 'post_row' && ${ui('menu-rows')}`, 8000);
+        const about = await js(`${ui('menu-rows')}.textContent`);
+        const rows = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].map((r) => ({ key: r.dataset.itemKey, text: r.textContent }))`);
+        const report = rows.find((r) => r.text.includes(words['row_action.social.report']));
+        check(
+            s,
+            'row menus: post_row says which rows it is for and holds the five actions every kind shares, Delete last',
+            was.join() === 'social.edit,social.favorite,social.feature,social.report,social.delete' && about.includes(words['row_menu.post_row']) && rows.length === 5 && !!report && before.includes('social.report'),
+            { was, rows: rows.map((r) => r.text.trim().slice(0, 40)), before },
+        );
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-open"]`);
+        await until(`document.querySelector('[data-item-key="${report.key}"] [data-ui="item-remove"]')`, 4000);
+        await clickOn(`[data-item-key="${report.key}"] [data-ui="item-remove"]`);
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const without = await offered();
+        check(s, 'row menus: Report switched off in post_row leaves every post row’s menu', !(await storedPost()).includes('social.report') && without.length > 0 && !without.includes('social.report'), { without });
+        await clickOn('[data-ui="item-add"]');
+        await until(`document.activeElement?.closest('[data-ui="item-action"]')`, 4000);
+        const picked = await js(`document.activeElement.querySelector('.ui-select-value')?.textContent.trim() ?? null`);
+        const back = await js(`[...document.querySelectorAll('[data-ui="menu-item"]')].at(-1).dataset.itemKey`);
+        await js(`document.querySelector('[data-move="item-${back}"]').focus()`);
+        await key('Enter');
+        await key('ArrowUp');
+        await sleep(150);
+        await key('Enter');
+        await clickOn('[data-ui="menu-save"]');
+        await confirmIfAsked();
+        await until(`!${ui('menu-unsaved')}`, 8000);
+        await sleep(300);
+        const restored = await storedPost();
+        // What the editor picks from is the catalog's actions for the menu's lists (studio/menus.tsx, `actionsFor`).
+        const catalog = await api('GET', '/admin/layout/row-actions', undefined, admin.token);
+        const spec = catalog.menus.find((m) => m.name === 'post_row');
+        const takes = catalog.actions.filter((x) => x.subject === spec.subject && (!spec.lists.length || !x.lists.length || x.lists.some((l) => spec.lists.includes(l)))).map((x) => x.name);
+        check(
+            s,
+            'row menus: Add an action offers Report back, not a discussion’s or an event’s own; moved above Delete and saved, the menu is as it was',
+            picked === words['row_action.social.report'] && takes.includes('social.report') && !takes.some((n) => n.startsWith('discussions.') || n.startsWith('events.')) && restored.join() === was.join() && (await offered()).includes('social.report'),
+            { picked, takes, restored },
+        );
+    }
+
     // Modules: what each brings, and one switched off and on again.
     const modules = await api('GET', '/admin/modules', undefined, admin.token);
     const free = modules.find((m) => !m.core && m.enabled && !modules.some((x) => x.enabled && x.depends_on.includes(m.name)));
@@ -3616,6 +3794,8 @@ else {
     from = sent.length;
     await press();
     const denied = await settled('denied');
+    // The way to try again comes with the providers the page asks for, which can be a moment after the outcome.
+    await until(`document.querySelector('${button}')`, 6000);
     const cancelled = await js(`[document.querySelector('[data-ui="external"] h1')?.textContent, ${ui('external-denied')}?.textContent.trim(), ${ui('external-denied')}?.getAttribute('role'), document.querySelector('${button}')?.textContent.trim(), ${ui('back-to-sign-in')}?.getAttribute('href'), location.search]`);
     check(s, 'a sign-in refused at the provider says so, posts no callback, and offers the provider again and the way back', denied && cancelled[0] === words['web.external.denied.title'] && cancelled[1] === fill('web.external.denied.text', { name: offeredHere.name }) && cancelled[2] === 'alert' && cancelled[3] === fill('web.external.again', { name: offeredHere.name }) && cancelled[4] === '/sign-in?next=%2Fposts' && cancelled[5] === '' && posts(from, '/callback') === 0 && (await focusOnHeading()), cancelled);
     idp.deny = false;
@@ -4020,6 +4200,11 @@ await layoutScenarios(admin);
 
 // ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
 await transitionScenarios(admin);
+
+// ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), and a list's rows in each frame
+// (scripts/e2e-frames.mjs), in the owner's session ----------
+await hoverScenarios();
+await frameScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

@@ -6,7 +6,7 @@ use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -80,13 +80,13 @@ async fn list_greetings(
 )]
 async fn create_greeting(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
+    Ext(limits): Ext<Limits>,
     viewer: Viewer,
     Json(input): Json<NewGreeting>,
 ) -> ApiResult<(StatusCode, Json<Greeting>)> {
     let profile = viewer.require_profile()?;
-    state
-        .ext::<Acl>()
-        .check(&viewer.roles, permissions::GREET)?;
+    acl.check(&viewer.roles, permissions::GREET)?;
     let body = input.body.trim();
     if body.is_empty() {
         return Err(Error::invalid("body", "required", "Say something.").into());
@@ -94,7 +94,7 @@ async fn create_greeting(
     if body.chars().count() > MAX_BODY {
         return Err(Error::invalid("body", "too_long", "At most 280 characters.").into());
     }
-    let max = i64::from(state.ext::<Limits>().0.max_greetings);
+    let max = i64::from(limits.0.max_greetings);
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
     // Two requests from one profile at once would both count fewer than

@@ -16,15 +16,17 @@
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, type Schemas } from '../app/api';
+import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
 import { catalog, has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { Prompt } from '../ui/dialog';
 import { ChoiceControl } from '../ui/form-controls';
+import { sendEach } from './bulk';
 import { ProblemNote, when } from './load';
 import { ManageBulkBar } from './manage';
-import { asksFirst, destructive, TYPES } from './reports';
+import { asksFirst, destructive, onePerSubject, TYPES } from './reports';
+import { Busy } from '../ui/wait';
 
 type Report = Schemas['OpenReport'];
 type Action = Schemas['ReportResolution'];
@@ -98,18 +100,19 @@ export function Moderation(): JSX.Element {
             return next;
         });
     const dismissSelected = async () => {
-        const ids = [...selected()];
+        const ids = onePerSubject(items(), selected());
         if (ids.length === 0 || busy()) return;
         setBusy(true);
         setError(null);
-        try {
-            await Promise.all(ids.map((id) => send('POST', `/moderation/reports/${encodeURIComponent(id)}/resolve`, { action: 'dismiss' })));
-            notify({ title: t('web.studio.moderation.done.dismiss'), kind: 'success' });
-        } catch (e) {
-            setError(e);
-        } finally {
-            setBusy(false);
-        }
+        const failure = await sendEach(ids, (id) =>
+            send('POST', `/moderation/reports/${encodeURIComponent(id)}/resolve`, { action: 'dismiss' }).catch((e: unknown) => {
+                // No longer open: another moderator closed it since the list was read.
+                if (!(e instanceof Problem && e.status === 404)) throw e;
+            }),
+        );
+        if (failure) setError(failure.error);
+        else notify({ title: t('web.studio.moderation.done.dismiss'), kind: 'success' });
+        setBusy(false);
         await fetchPage(type(), false);
     };
     const press = (report: Report, action: Action, e: MouseEvent) => {
@@ -134,7 +137,7 @@ export function Moderation(): JSX.Element {
                 </div>
             </section>
             <ProblemNote error={error()} ui="moderation-error" />
-            <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+            <Show when={loaded()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="moderation-empty">{t('web.studio.moderation.empty')}</p>}>
                     <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
                         <button type="button" class="button small" data-ui="moderation-bulk-dismiss" aria-disabled={busy() ? 'true' : undefined} onClick={() => void dismissSelected()}>

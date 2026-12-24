@@ -1,3 +1,3 @@
-// The native bottom sheet host. Android keeps the JS sheet (@gorhom/bottom-sheet); iOS presents
-// sheets natively (bottomsheet-native.ios.tsx, `theme.expo_ui.bottom_sheet`).
+// The native bottom sheet host: iOS presents sheets natively (bottomsheet-native.ios.tsx) and so does
+// Android (bottomsheet-native.android.tsx); this file is the fallback for any other native platform.
 export { default } from './bottomsheet-content';

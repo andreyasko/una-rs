@@ -1,0 +1,58 @@
+{
+  "words": {
+    "web.event.starts": "Starts",
+    "web.event.ends": "Ends",
+    "web.event.where": "Where",
+    "web.event.going": "Going"
+  },
+  "block": {
+    "kind": "events.view",
+    "title": "",
+    "data": {
+      "id": "902",
+      "title": "Online Q&A",
+      "summary": "",
+      "body_html": "",
+      "author": {
+        "id": "102",
+        "kind": "person",
+        "handle": null,
+        "display_name": "Bo Chen",
+        "about": "",
+        "status": "active",
+        "avatar": null,
+        "cover": null,
+        "created_at": "2025-12-03T14:19:47.433Z",
+        "featured": false,
+        "visible_to": "public",
+        "restricted": false
+      },
+      "context_id": null,
+      "audience": "public",
+      "selected": null,
+      "state": "published",
+      "moderation": "approved",
+      "cover": null,
+      "media": [],
+      "starts_at": "2026-12-20T15:00:00Z",
+      "ends_at": "2026-12-21T15:00:00Z",
+      "all_day": true,
+      "timezone": "UTC",
+      "location": null,
+      "online_url": null,
+      "capacity": null,
+      "going_count": 0,
+      "comments_enabled": true,
+      "featured": false,
+      "stats": {
+        "comments": 0,
+        "reactions": 0,
+        "views": 0
+      },
+      "viewer": null,
+      "published_at": "2026-11-20T09:30:00Z",
+      "created_at": "2026-11-20T09:30:00Z",
+      "updated_at": "2026-11-20T09:30:00Z"
+    }
+  }
+}

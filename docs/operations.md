@@ -7,15 +7,15 @@ The root `Dockerfile` builds the one server image: `una` on Debian slim with `ff
 ```bash
 docker build \
   --build-arg UNA_BUILD_COMMIT=$(git rev-parse HEAD) \
-  --build-arg UNA_BUILD_VERSION=0.5.0 \
+  --build-arg UNA_BUILD_VERSION=<version> \
   -t una .
 ```
 
-- **The commit is an argument** because `.git` isn't in the build context. With it, `/api/v1/system/info` answers `commit` and the image carries `org.opencontainers.image.revision`; without it both are empty. `UNA_BUILD_VERSION` and `UNA_BUILD_SOURCE` only fill the `version` and `source` labels.
+- **The commit is an argument** because `.git` isn't in the build context. With it, `/api/v1/system/info` answers `commit` and the image carries `org.opencontainers.image.revision`; without it both are empty. `UNA_BUILD_VERSION` (the workspace version in `Cargo.toml`) and `UNA_BUILD_SOURCE` only fill the `version` and `source` labels.
 - **One image, three commands.** The command is `serve` unless you give another: run `migrate` once per release before the new servers start, `serve` for the API and `worker` for jobs, events and cron. `serve --with-worker --migrate` does all three in one process, for a site on one machine.
 - **Configuration is the environment**: `UNA_DATABASE__URL`, `UNA_SECRET_KEY` and the rest of `una.production.example.toml` as `UNA_<SECTION>__<KEY>`, or a file mounted and named by `UNA_CONFIG`. The image sets `UNA_ENVIRONMENT=production`, `UNA_HTTP__BIND=0.0.0.0:8080` and keeps the admin listener on loopback.
 - **It doesn't run as root.** The user is `una`, uid and gid 65532, and the working directory is `/var/lib/una`. With `media.backend = "local"` files land in `/var/lib/una/data/media`: mount a volume at `/var/lib/una/data`. A named volume takes the directory's owner from the image; a host directory must be writable by 65532.
-- **Coming from the 0.5 image, move the volume.** That image ran in `/home/nonroot`, so a site with local media has its files in a volume mounted at `/home/nonroot/data`. Mount the same volume at `/var/lib/una/data` instead, or set `UNA_MEDIA__LOCAL_PATH` to an absolute path inside wherever it is mounted. The uid is the same, so the files stay writable. Left where it was, the server finds none of the old files and writes new ones into the container, where they go with it.
+- **Coming from the 0.5 image, move the volume** ([upgrade.md](upgrade.md#from-05-the-images-volume)), or set `UNA_MEDIA__LOCAL_PATH` to an absolute path inside wherever it is mounted.
 - **Probes.** `serve` answers `GET /healthz` (liveness) and `GET /readyz` (readiness: the database answers and the process can make ids) on port 8080. A `worker` has no such port: its only probe is `GET /healthz` on the admin listener, which the image binds to loopback, so set `UNA_HTTP__ADMIN_BIND` to an address the orchestrator reaches (and nobody else: `/metrics` is there too). The image has no `HEALTHCHECK` and no `curl` or `wget` to write one with; probe from outside the container.
 - **Video needs the worker to have ffmpeg**, which this image does. A worker without it logs a warning and serves the uploaded file as it came.
 - **The web app is built in.** A first stage builds `web/` with Node, a second puts the sync core's worker into that build (`scripts/build-sync-core.sh`, with the wasm target, `wasm-bindgen-cli`, binaryen and clang; docs/web-offline.md, "The build"), and the server is compiled with `--features embed-web`, so the image serves the app and its worker with no files beside it and no Node at run time ([The web app](#the-web-app)).
@@ -96,7 +96,7 @@ Off by default. Each run of `web.drain_purges` records whether a CDN is configur
 
 ### Its budget
 
-`npm run budget` in `web/` fails when the JavaScript a first visit loads (the entry chunk and what it imports statically, from Vite's manifest) passes 50 KB as the server sends it: each file at the larger of gzip at level 6 and brotli at quality 4, the stack's compression. It fails too when the takeover of a page una-rs rendered, which waits for that and for the resolved page's and the message format's chunks with what they import, passes 50 KB ([review.md](private/review.md), "Web client track", stage 3). It prints the CSS the first load waits for beside it, uncounted. `npm run check-build` fails when an inline script of `dist/index.html` has no hash in `una-web.json`, which the browser would block, when a Studio module (`src/studio/`) or any of UI SDK is in the first load, and when a file outside `src/ui/` imports UI SDK. The `Web` workflow and both images run both after the build; the workflow also runs `npm test` (the checks over fixtures, and the message renderer over the server's cases) and the browser check, `scripts/e2e-server.sh` ([web-frame.md](web-frame.md)).
+`npm run budget` in `web/` fails when the JavaScript a first visit loads (the entry chunk and what it imports statically, from Vite's manifest) passes 50 KB as the server sends it: each file at the larger of gzip at level 6 and brotli at quality 4, the stack's compression. It fails too when the takeover of a page una-rs rendered, which waits for that and for the resolved page's and the message format's chunks with what they import, passes 100 KB. `web/scripts/budget.mjs` holds these limits and those of the first view, the sync worker and the service worker. It prints the CSS the first load waits for beside it, uncounted. `npm run check-build` fails when an inline script of `dist/index.html` has no hash in `una-web.json`, which the browser would block, when a Studio module (`src/studio/`) or any of UI SDK is in the first load, and when a file outside `src/ui/` imports UI SDK. The `web-app` job in `.github/workflows/ci.yml` and both images run both after the build. That job also runs `npm test` (the checks over fixtures, and the message renderer over the server's cases), and the web end-to-end jobs run the browser check, `scripts/e2e-server.sh` ([web-frame.md](web-frame.md)).
 
 ## Metrics
 
@@ -194,6 +194,36 @@ The `cache` label is one of:
 | `social.links` | Items' link previews |
 | `timeline.docs` | Prebuilt feed documents |
 | `web.redirects` | Where an old UNA address leads (docs/web-public.md, "Redirects"): up to 10,000, dropped when an import or a handle changes |
+
+## Traces
+
+A server sends OpenTelemetry traces to a collector when it is told of one. Each request is a trace, and what the request causes joins it: the statements it runs, the event it writes, the jobs that event becomes, and what those run and queue in turn.
+
+```toml
+[telemetry]
+otlp_endpoint = "http://localhost:4318"
+trace_sample_ratio = 0.1
+```
+
+- **The build has to include it.** It is the `otel` feature of `una` and `una-server`. The images have it; a plain `cargo build -p una` doesn't, and a site's own binary turns it on with `una-server = { ..., features = ["otel"] }`. A binary without it that is given an endpoint says so in its log when it starts, and exports nothing.
+- **`otlp_endpoint`** is the collector's base address, to which `/v1/traces` is added. The protocol is OTLP over HTTP with protobuf bodies, usually port 4318; the gRPC port, 4317, doesn't take it.
+- **`trace_sample_ratio`** is the share of requests that are traced, 1 (all of them) unless set. The choice is made once, at the request, and goes with its jobs, so a trace is whole or absent. A traced request costs a span for each statement it runs; a busy site wants a small share.
+- **OpenTelemetry's own variables win over the file.** `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (used as it is, nothing added), `OTEL_EXPORTER_OTLP_HEADERS` for a vendor's key, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG`, `OTEL_SERVICE_NAME` (`una` unless set), `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_BSP_*`. `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` turns traces off. Only the `otlp` exporter and the `http/protobuf` protocol are built in.
+- **A collector that is down costs no request anything.** Spans are sent from a thread of their own, a few seconds behind; when its queue is full, spans are dropped. A process that stops waits up to 5 seconds to send its last ones.
+
+| Span | Kind | What it covers |
+|---|---|---|
+| `GET /api/v1/posts/{id}` | server | A request, by method and route template, until its answer starts. One no route takes (the web app's pages, a `404`) is its method alone. `/healthz` and `/readyz` have none. |
+| `job posts.publish_scheduled` | consumer | One run of a job. A retry is another span beside it. Under the request or job that queued it or published its event; cron's jobs start traces of their own. |
+| `step agents.plan_run fetch` | internal | A workflow's step when it runs. One answered from its checkpoint has none. |
+| `outbound POST` | client | An HTTP request to another server, until its answer's headers arrive: an address someone supplied, a push service, Stripe, a spam check. File storage, SMTP and Valkey have none. |
+| `SELECT content` | client | A statement inside any of these, by verb and first table. |
+
+**Nothing in a span says who or what it was about.** Only names from the code, counts, statuses and times are exported: no path, query string, id, header, bound value, SQL text or error message. An outbound call's host is left out too, since members and admins supply some of them. What the log says stays in the log. `bin/una/tests/traces.rs` holds this.
+
+**Traces stop at the server's edge.** A `traceparent` a client sends is ignored, or anyone could have every request of theirs traced, and none is sent to the servers una calls.
+
+Statements outside a trace make no spans: workers asking for jobs, listeners, the gauges. A trace follows its jobs for as long as they queue more, so a workflow that sleeps for a week ends its trace a week later.
 
 ## Node ids
 

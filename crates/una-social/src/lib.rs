@@ -7,6 +7,7 @@
 //! Counters change in the same transaction as the interaction, and each
 //! profile can react, vote or report once per item, enforced by primary keys.
 
+pub mod categories;
 mod comments;
 pub mod defaults;
 pub mod erase;
@@ -19,6 +20,7 @@ mod links;
 mod polls;
 mod reportables;
 pub mod reports;
+pub mod rows;
 pub mod spam;
 mod tags;
 mod viewer;
@@ -82,6 +84,13 @@ impl Module for SocialModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::SignupChecks>();
         extensions(r);
         declare_permissions(r);
         jobs(r);
@@ -112,6 +121,7 @@ fn extensions(r: &mut Registrar<'_>) {
     r.extension(|_state: AppState| async { Ok(CommentRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(erase::ErasureHolds::default()) });
     r.extension(|_state: AppState| async { Ok(kind::Paths::default()) });
+    r.extension(|_state: AppState| async { Ok(kind::Specs::default()) });
     r.extension(|_state: AppState| async { Ok(ModerationRegistry::default()) });
     r.extension(|_state: AppState| async { Ok(reports::Reports::default()) });
     r.extension(|state: AppState| async move {
@@ -133,6 +143,9 @@ fn extensions(r: &mut Registrar<'_>) {
         state
             .ext::<una_identity::SignupChecks>()
             .install(Arc::new(spam::SpamSignupCheck));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare("social", rows::ACTIONS);
         let reports = state.ext::<reports::Reports>();
         reports.install(Arc::new(reportables::ContentReports));
         reports.install(Arc::new(reportables::ProfileReports));
@@ -421,11 +434,12 @@ impl CommentRegistry {
     }
 }
 
-/// Lets the module that owns a content kind act when a moderator approves
-/// one of its items through the shared moderation queue. The queue itself
-/// announces an approved, published item (`una_content::ItemPublished`)
-/// when the kind's hooks say so; [`Announced`] is the hooks of a kind that
-/// wants nothing more. A kind without hooks isn't announced.
+/// Lets the module that owns a content kind act when a moderator decides
+/// about one of its items: approves it in the shared moderation queue, or
+/// rejects or deletes it through a report. The queue itself announces an
+/// approved, published item (`una_content::ItemPublished`) when the kind's
+/// hooks say so; [`Announced`] is the hooks of a kind that wants nothing
+/// more. A kind without hooks isn't announced.
 pub trait ModerationHooks: Send + Sync + 'static {
     /// In the transaction that approves `item`, which was pending. Answers
     /// whether the item is announced, if it is published.
@@ -435,6 +449,35 @@ pub trait ModerationHooks: Send + Sync + 'static {
         conn: &'a mut PgConnection,
         item: &'a una_content::ContentMeta,
     ) -> BoxFuture<'a, Result<bool>>;
+
+    /// In the transaction in which a moderator resolves a report by deleting
+    /// `item` (given as it was before), once it is marked deleted: what the
+    /// kind's own delete route does besides, such as an album's photos going
+    /// with it. The author may have deleted the item a moment before, so
+    /// this changes only what is still there. Comments have
+    /// [`CommentHooks::deleted`] instead.
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// In the transaction in which a moderator resolves a report by
+    /// rejecting `item` (given as it was before), once its own row is
+    /// rejected: what belongs to it and shows on its own is hidden with it.
+    /// The moderation queue's reject doesn't call this: what waited there
+    /// was hidden already.
+    fn rejected<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The hooks of a kind that only wants its approved items announced.
@@ -472,6 +515,11 @@ impl ModerationRegistry {
     }
 }
 
+/// Rows a prune drops per statement.
+pub(crate) const PRUNE_BATCH: i64 = 5_000;
+/// How long each table's prune goes on; what's left waits for the next run.
+pub(crate) const PRUNE_BUDGET: std::time::Duration = std::time::Duration::from_mins(1);
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct PruneViewMarks;
 
@@ -479,9 +527,17 @@ impl Job for PruneViewMarks {
     const KIND: &'static str = "social.prune_view_marks";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!("DELETE FROM view_marks WHERE day < current_date - 1")
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM view_marks WHERE ctid IN (
+                     SELECT ctid FROM view_marks WHERE day < current_date - 1 LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }

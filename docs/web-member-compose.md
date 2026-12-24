@@ -1,7 +1,6 @@
 # The member's writes: composer, comments, reactions (web client stage 4c)
 
-Built 23 November 2026 ([review.md](private/review.md), "Web client track", stage 4:
-"the composer and comments"). What a signed-in member writes in the Solid app:
+Built 23 November 2026. What a signed-in member writes in the Solid app:
 a short post with its attachments, a poll and a link's preview; its edit and its
 deletion; the comment thread under an item; reactions, votes, favorites,
 reposts and reports on items and comments. Stage 4a builds the feeds and the
@@ -96,7 +95,7 @@ una-rs's sanitizer (`crates/una-content/src/html.rs`) defines the HTML: `p`,
 | Option | Compressed size (the server's gzip 6 / brotli 4, the larger) | For | Against |
 |---|---|---|---|
 | **Our own: `contenteditable`, the browser's commands, our serializer** | **9.2 KB** for the whole composer chunk, the editor about a third of it | No dependency. What it writes out is held to the sanitizer's allowlist by a test that reads the Rust source. | `execCommand` is deprecated, though every browser has it; no schema, so what a command leaves is normalized on the way out instead of prevented. No collaborative editing, no slash menu, no tables. Undo is the browser's. |
-| ProseMirror's core (model, state, view, transform, commands, keymap, history, schema-list; 1.25 / 1.4 / 1.43) | **66.9 KB** (208 KB minified) | A schema that can be the sanitizer's allowlist exactly; structured paste; the editor NEO web could share ([review.md](private/review.md), "How it fits with Phase 4"). | Over the 60 KB this slice was given for a lazy chunk, for bold, italic and lists in a feed post. |
+| ProseMirror's core (model, state, view, transform, commands, keymap, history, schema-list; 1.25 / 1.4 / 1.43) | **66.9 KB** (208 KB minified) | A schema that can be the sanitizer's allowlist exactly; structured paste; the editor NEO web could share. | Over the 60 KB this slice was given for a lazy chunk, for bold, italic and lists in a feed post. |
 | Tiptap (core and starter kit, 3.35) | 123.3 KB | Batteries included. | Twice ProseMirror for wrappers this app would mostly not use. |
 | Lexical (core, rich text, list, link, html, history; 0.53) | 83.4 KB | A fresh design. | Larger than ProseMirror, and its own node model to map to the allowlist. |
 
@@ -179,14 +178,26 @@ opens the others.
 
 | Pattern | For | Against |
 |---|---|---|
-| A. Hover (or long press) opens the kinds | Compact; familiar. | No hover on touch, long press is undiscoverable and collides with text selection; a keyboard needs a second way in anyway. |
-| **B. A button that gives the first kind, and a small button beside it that opens the others in the page** | One press for the common case. The second button is a real control: Tab reaches it, Enter opens it, focus goes into the kinds, Escape closes it and gives focus back. Touch, mouse and keyboard are one path. | 32 px more in the bar. |
+| **A. A button that gives the first kind; resting on it or holding it opens the others over the page** | One press for the common case; the bar is as short as it can be and never moves; familiar from UNA and NEO. | Nothing on screen says a long press does more, and the keyboard and a screen reader each need a way in of their own. |
+| B. A button that gives the first kind, and a small button beside it that opens the others in the page | The second button is a real control, one path for touch, mouse and keyboard. | 32 px more in every bar, and the page moves when it opens. |
 | C. Every kind always shown | Nothing to open. | Six buttons under every item and every comment. |
 
-**Built: B.** Buttons are toggles (`aria-pressed`) with their counts in their
-names. A press shows at once; the counts are then the server's
-(`GET /content/{id}/social`, as the writes answer nothing); a refusal puts
-back what was shown and a toast says why. One write at a time per bar.
+**Built: A** (B was built first and replaced in December 2026). A mouse
+resting on the button opens the others, as does holding a finger or a pen on
+it; ArrowDown or ArrowUp opens them with focus inside, and Escape gives it
+back; a screen reader on a touch screen meets "Choose a reaction" beside the
+button. The timings and the looks are in [web-controls.md](web-controls.md),
+"An item's actions". A finger or a key that asks for the choice when it can't
+be loaded gets a toast; a resting mouse gets nothing.
+
+Buttons are toggles (`aria-pressed`). A press shows at once; the counts are
+then the server's (`GET /content/{id}/social`, as the writes answer nothing);
+a refusal puts back what was shown and a toast says why. One write at a time
+per bar: a press meanwhile shows too and waits for its turn, and of several
+about the same thing only the last is sent (Like, then Love, sends Love).
+While it writes the bar's buttons say `aria-busy` and look as they did.
+The score and the viewer's vote come with the item; a vote is told to the
+open lists (`voted`, `social/bus.ts`), so a row and the item's page agree.
 
 **The report** is a dialog with una-rs's reasons as radio buttons and a note;
 a second report of the same item is refused in the dialog, in the catalog's
@@ -194,8 +205,7 @@ words. One's own content offers no Report.
 
 ## Stage 4f: polls and who reacted
 
-Built 23 November 2026 ([review.md](private/review.md), "Stage 4, first slices",
-"Not built"). Code: `web/src/social/poll.tsx` (in the member's chunk, as
+Built 23 November 2026. Code: `web/src/social/poll.tsx` (in the member's chunk, as
 every card may carry a poll), `web/src/social/reactors.tsx` (a chunk of
 its own, loaded on the first press), the pure parts in
 `web/src/social/state.ts` (`pollMode`, `followed`, `tabsOf`), the checks in
@@ -396,8 +406,9 @@ so the server can decide.
    viewers, would close this.
 5. **Reactions and votes answer `204`.** Each press costs a second request
    for the counts. Answering the `Summary` would halve it.
-6. **A feed's item has no vote or score** (`ItemStats`), so votes are shown
-   where a block asks for them (discussions), read from `/social`.
+6. ~~A feed's item has no vote or score~~: `ItemStats` and `DiscussionStats`
+   carry `score`, and `ItemViewer` the viewer's `vote`. Votes are still shown
+   on discussions alone ("Open questions", 5).
 7. **Editing a feed post takes the text alone** (`FeedPostChanges`): its
    audience, attachments and poll can't be changed after posting.
 8. **The audiences a viewer may pick** come from the form's schema, which

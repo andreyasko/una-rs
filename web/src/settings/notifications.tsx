@@ -25,6 +25,7 @@ import { problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe, me } from '../app/session';
 import { cellKey, cellOf, groupsOf, labelKey, mergeSaved, offered, withCell, type Channel, type Setting } from '../notifications/logic';
+import { Wait } from '../ui/wait';
 import '../notifications/notifications.css';
 
 type EmailSwitch = 'email_notifications' | 'email_news';
@@ -246,7 +247,7 @@ export function NotificationSettings(): JSX.Element {
                     </div>
                 </Match>
                 <Match when={true}>
-                    <div class="card" aria-busy="true" />
+                    <Wait class="card" />
                 </Match>
             </Switch>
         </div>

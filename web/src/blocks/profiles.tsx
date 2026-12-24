@@ -1,12 +1,14 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Frame, initial, profileHref, type BlockProps } from './parts';
+import { useMore } from '../lists/controls';
 
 type Entry = { id: string; kind?: string; display_name: string; handle?: string | null; avatar?: string | null; member_count?: number };
 type Data = { items: Entry[] };
 
 export function Profiles(props: BlockProps): JSX.Element {
     const data = () => props.block.data as Data;
+    const { items, More } = useMore<Entry>(props);
     const isGroups = () => props.block.kind === 'groups.list';
     const hrefOf = (p: Entry) => (isGroups() ? `/groups/${p.id}` : profileHref({ id: p.id, kind: p.kind ?? 'person' }));
     return (
@@ -49,7 +51,7 @@ export function Profiles(props: BlockProps): JSX.Element {
         >
             <Frame block={props.block} renderer="profiles" surface="canvas">
                 <ul class="profile-grid" data-view={props.block.design?.view ?? undefined}>
-                    <For each={data().items}>
+                    <For each={items()}>
                         {(p) => {
                             const href = () => hrefOf(p);
                             return (
@@ -79,6 +81,7 @@ export function Profiles(props: BlockProps): JSX.Element {
                         }}
                     </For>
                 </ul>
+                <More />
             </Frame>
         </Show>
     );

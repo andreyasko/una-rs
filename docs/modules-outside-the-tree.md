@@ -8,6 +8,26 @@ one, laid out as a client repository is, and the `site` job in
 `.github/workflows/ci.yml` builds, lints and tests it on every change to
 una-rs, so a change that would break a site fails there.
 
+Two commands write one:
+
+```bash
+una new site my-site --with-module bookmarks
+una make module job_board
+```
+
+The first makes the workspace, with its guardrails test, `.sqlx/` script,
+agent skills and `AGENTS.md`. The second, run in the site, adds a module
+crate with a migration, checked queries, a permission, a config section and
+tests, and prints the lines that add it to the site.
+
+**These need the release after 0.6.** `v0.6.0` has the commands `serve`,
+`worker`, `migrate`, `openapi` and `admin`, and no Cargo features on
+`una-server`, `ModuleSet`, `una_kernel::http::Ext`, `Registrar::requires` or
+`Registrar::profile_type`; `una-fields`, `una-types`, `una-export` and
+`una-web` came after it too. `una new site` pins the tag of its own version,
+so until that release is tagged give it a checkout with
+`--una-path ../una-rs` (a relative path is read from the new site's folder).
+
 ## The layout
 
 ```
@@ -35,16 +55,27 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-It has every command `una` has: `serve`, `worker`, `migrate` (with
-`--status` and `--dry-run`), `openapi` and `admin`. A site adds commands of
-its own with `Site::with_commands` and a `clap` subcommand implementing
-`una_server::Commands`. `seed` and `import` stay in una-rs's own binary:
+It has every command `una` has but `seed` and `import`: `serve`, `worker`,
+`migrate` (with `--status` and `--dry-run`), `openapi` and `admin` among
+them. A site adds
+commands of its own with `Site::with_commands` and a `clap` subcommand
+implementing `una_server::Commands`. `seed` and `import` stay in una-rs's own binary:
 they need the importer and write the standard modules' tables directly.
 
-A site lists all of una-rs's standard modules and adds to them. It can't
-leave one out: una-rs's migrations create triggers, indexes and pages on
-the feature modules' tables, so those tables always exist. A module the
-site doesn't want is turned off at runtime, as on any una-rs server.
+A site picks which of una-rs's feature modules it runs, in either of two ways:
+
+- `ModuleSet::standard().without("events").with(...).build()?` leaves a
+  module out of the list. It refuses to drop a core module, or one that
+  another in the list depends on.
+- `default-features = false` on `una-server`, with the features it wants
+  (`groups`, `posts`, `discussions`, `timeline`, `invites`, `files`,
+  `albums`, `events`, `agents`, `messages`, `payments`), leaves the others
+  out of the binary.
+
+The tables of a module left out still exist: una-rs's migrations are one set,
+and create triggers, indexes and pages on them. An admin can also turn a
+feature module off while the site runs. On `v0.6.0` that is the only way: a
+site there lists every standard module.
 
 ## Getting una-rs's crates
 
@@ -53,8 +84,8 @@ crate the site names uses the same source and tag:
 
 ```toml
 [workspace.dependencies]
-una-server = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
-una-kernel = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
+una-kernel = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
 # ... una-core, una-identity, una-acl, una-testkit and whatever else it uses
 ```
 
@@ -122,6 +153,11 @@ the way modules in this repository are (AGENTS.md): routes with
   `Registrar::problem_code`, and the site's document lists it in
   `ProblemCode`. A test request answered with an undeclared code fails, and
   `Guardrails::problem_codes_are_listed` reads the source for them.
+- **Extensions it reads.** What it takes from another module, such as
+  `una_acl::Acl`, is declared with `Registrar::requires::<T>()` and taken
+  by a handler as `Ext(acl): Ext<Acl>` (`una_kernel::http::Ext`). A site
+  whose modules don't register `T` refuses to start, naming the module and
+  the type; so does one where two modules have the same method and path.
 - **Configuration.** Its section of `una.toml` is a struct with
   `Serialize`, `Deserialize` and `Default`, declared with
   `Registrar::config::<T>("name")` and read with `Config::section`. The
@@ -241,15 +277,18 @@ The site's API document is its own: una-rs's routes and the site's.
 types from that file (for TypeScript, `openapi-typescript openapi.json`).
 una-rs's `una-rs-client` package, `api/breaking.mjs` and the Swift and
 Kotlin builds read una-rs's `openapi.json` only, so a site with routes of
-its own runs its client generation and breaking-change check itself. Making
-NEO and its client package forkable is a later item of the plan.
+its own runs its client generation and breaking-change check itself. How a
+site forks NEO and its client package is in
+[neo/README.md](../neo/README.md#forks-of-una-rs-neo); the mirror it
+describes doesn't exist yet.
 
 ## What una-rs promises a site at 0.x
 
 - The supported crates are `una-core`, `una-db`, `una-kernel`, `una-api`,
   `una-acl`, `una-admin`, `una-identity`, `una-graph`, `una-content`,
   `una-social`, `una-media`, `una-notify`, `una-realtime`, `una-search`,
-  `una-layout`, `una-mail`, `una-testkit` and `una-server`. The feature
+  `una-layout`, `una-mail`, `una-fields`, `una-types`, `una-export`,
+  `una-web`, `una-testkit` and `una-server`. The feature
   modules (posts, groups, events and the rest) can be depended on, but
   their Rust API is not promised.
 - Every crate shares one version, so a site pins a single tag.
@@ -259,4 +298,6 @@ NEO and its client package forkable is a later item of the plan.
   release is proposed, not yet kept.
 - A site upgrades by moving its tag, running `cargo update`,
   `scripts/sqlx-prepare.sh` and its tests, then `migrate` as for any
-  una-rs release.
+  una-rs release. `skills sync` then brings the site's agent skills
+  (`.agents/skills/`) and una-rs's part of its `AGENTS.md` to that
+  version, and `docs upgrade` prints what the release asks for.

@@ -15,8 +15,8 @@
  */
 import { render } from '@solidjs/web';
 import { desktop } from '../app/local';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
-import { notify } from '../app/notify';
 import { navigate } from '../app/router';
 import { mac } from '../frame/frame';
 import { act, installCommands } from './commands';
@@ -24,15 +24,15 @@ import { windowPath } from './model';
 import { itemWindow, openWindow, opensWindows, popup } from './native';
 import { closePane, memberParts, Pane, parts, takeClicks } from './pane';
 
-/** The rows a double-click or a context menu opens: a feed's card, a notification, a conversation, a person. */
-const ROWS = '[data-ui="feed-card"], [data-ui="notification"], [data-ui="conversation-row"], [data-ui="person"]';
+/** The rows a double-click or a context menu opens: a feed's card or row, a notification, a conversation, a person. */
+const ROWS = '[data-ui="feed-card"], [data-ui="feed-row"], [data-ui="notification"], [data-ui="conversation-row"], [data-ui="person"]';
 
 /** The address a row stands for: a card's item, else its first link that opens in a window of its own. */
 function rowPath(row: Element, at?: Element | null): string | null {
     const link = at?.closest('a');
     const own = link && row.contains(link) ? windowPath(link.href, location.origin) : null;
     if (own) return own;
-    const card = row.closest<HTMLElement>('[data-ui="feed-card"]');
+    const card = row.closest<HTMLElement>('[data-ui="feed-card"], [data-ui="feed-row"]');
     const member = parts();
     if (member && card?.dataset.kind && card.dataset.item) return member.itemPath(card.dataset.kind, card.dataset.item);
     for (const a of row.querySelectorAll('a')) {
@@ -94,11 +94,7 @@ function contextMenus() {
         if (opensWindows()) choices.push([t('web.desktop.open_window'), () => void openWindow(path).catch(() => {})]);
         choices.push([
             t('web.desktop.copy_link'),
-            () =>
-                void navigator.clipboard.writeText(new URL(path, location.origin).href).then(
-                    () => notify({ title: t('web.desktop.copied'), kind: 'success' }),
-                    () => {},
-                ),
+            () => void copyLink(new URL(path, location.origin).href, t('web.desktop.copied')),
         ]);
         void popup(
             choices.map(([text]) => ({ kind: 'item', text })),

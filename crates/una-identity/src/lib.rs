@@ -62,7 +62,7 @@ pub use row_actions::{Connected, ProfileRow, RowAction, RowActions, profile_rows
 pub use service::{
     AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
     find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
-    mark_email_verified, owned_profile_ids, validate_email, validate_locale,
+    mark_email_verified, owned_profile_ids, two_factor, validate_email, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
@@ -101,6 +101,8 @@ impl Module for IdentityModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_mail::Mailer>();
         // People's and organizations' pages; groups' are the groups module's.
         r.profile_type(
             una_kernel::ProfileType::new(ProfileKind::Person.as_str(), "people")
@@ -155,6 +157,7 @@ fn extensions(r: &mut Registrar<'_>) {
         rows.declare_menu(row_actions::RowMenuSpec {
             name: row_actions::PROFILE_ROW,
             subject: row_actions::subjects::PROFILE,
+            lists: &[],
         });
         rows.install(std::sync::Arc::new(row_actions::IdentityActions));
         Ok(())

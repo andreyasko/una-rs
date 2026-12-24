@@ -3,7 +3,7 @@
 Built 15 December 2026. The pages that make an item (`/posts/new`,
 `/discussions/new`, `/events/new`, `/albums/new`, `/photos/new`,
 `/videos/new`, `/files/new` and, since 19 December, `/groups/new`) are layout pages holding one `layout.form`
-block (`GET /forms/{name}`, [rewrite-plan.md](rewrite-plan.md), "M11,
+block (`GET /forms/{name}`, [decisions.md](decisions.md), "M11,
 slice 3"). Every section header's primary action links to one of them
 (`migrations/20261209000110_layout_page_headers.sql`). Before this, the
 member app had no renderer for the block, so these pages were blank. Only

@@ -19,6 +19,7 @@ import { InlineSwitch } from '../ui/switch';
 import { may } from './access';
 import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { ProblemNote, when } from './load';
+import { Busy } from '../ui/wait';
 
 type TypeManifest = Schemas['TypeManifestInfo'];
 type TypeManifestStatus = Schemas['TypeManifestStatus'];
@@ -508,7 +509,7 @@ export function CustomTypes(): JSX.Element {
                                         <ProblemNote error={previewError()} />
                                         <Show
                                             when={!previewBusy()}
-                                            fallback={<p class="muted">{t('web.pending')}</p>}
+                                            fallback={<p class="muted"><Busy>{t('web.pending')}</Busy></p>}
                                         >
                                             <Show
                                                 when={previewItems().length > 0}
@@ -545,7 +546,7 @@ export function CustomTypes(): JSX.Element {
                     disabled={busy()}
                     onClick={() => void fetchPage(statusFilter(), true)}
                 >
-                    {busy() ? t('web.pending') : t('web.studio.types.more')}
+                    {busy() ? <Busy>{t('web.pending')}</Busy> : t('web.studio.types.more')}
                 </button>
             </Show>
 

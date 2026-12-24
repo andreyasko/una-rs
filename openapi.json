@@ -1739,6 +1739,7 @@
           "agents"
         ],
         "summary": "Approves or rejects a pending digest-bound agent tool call.",
+        "description": "An approved call runs once, before this answers. One that uses the admin\nAPI runs with the permissions of whoever approved it, who must hold the\none it needs. `run_error` says why the tool failed, if it did.",
         "operationId": "decideAgentApproval",
         "parameters": [
           {
@@ -1781,6 +1782,21 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, also for a permission the tool needs and the viewer lacks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "404": {
             "content": {
@@ -8014,6 +8030,267 @@
         ]
       }
     },
+    "/admin/layout/tabs": {
+      "post": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Makes a tab for everyone from the tab at `path`: a page like that tab's,\nits list showing `params`, at the section's path and `slug`, and the\ntab's item after the submenu's others.",
+        "operationId": "createListTab",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewListTab"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTab"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "`uri_taken`: a page has that path.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Takes the tab at `path` away: its item is turned off, which Studio's\nmenus can turn on again, and its page stays, so a link to it still opens.\nA section's first tab stays (`422` naming `path`, `first_tab`).",
+        "operationId": "removeListTab",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The tab's path: `/discussions/popular`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "`not_found`: the page shows no such tab.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ]
+      },
+      "patch": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Renames the tab at `path`, or changes what its list shows.",
+        "operationId": "updateListTab",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListTabChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTab"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "`not_found`: the page shows no such tab.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.structure"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/admin/modules": {
       "get": {
         "tags": [
@@ -14060,6 +14337,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured albums, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only albums published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -14074,6 +14376,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only albums with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -18441,7 +18752,7 @@
         "tags": [
           "discussions"
         ],
-        "summary": "Discussions the viewer may see. With the default listing (no filter,\nsorted by activity or recency) the first page starts with the pinned\ndiscussions, which then don't appear again further down.",
+        "summary": "Discussions the viewer may see. With the default listing (no filter or\nwords, sorted by activity or recency) the first page starts with the pinned\ndiscussions, up to `max_pinned`, which then don't appear again further down.",
         "operationId": "listDiscussions",
         "parameters": [
           {
@@ -18476,6 +18787,22 @@
             }
           },
           {
+            "name": "period",
+            "in": "query",
+            "description": "Only discussions started within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "category",
             "in": "query",
             "description": "This category and its subcategories.",
@@ -18499,6 +18826,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only discussions with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -18666,7 +19002,7 @@
         "tags": [
           "discussions"
         ],
-        "summary": "Categories the viewer may see, in display order. Build the tree from\n`parent_id`.",
+        "summary": "Categories the viewer may see, in display order, with how many discussions\nthey would find in each. Build the tree from `parent_id`.",
         "operationId": "listDiscussionCategories",
         "responses": {
           "200": {
@@ -18675,7 +19011,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DiscussionCategory"
+                    "$ref": "#/components/schemas/ListedDiscussionCategory"
                   }
                 }
               }
@@ -21359,6 +21695,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -21373,6 +21734,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -27466,6 +27836,291 @@
         ]
       }
     },
+    "/me/saved-views": {
+      "get": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "The acting profile's views, every section's.",
+        "operationId": "listSavedViews",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViews"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Saves a view of a section's list for the acting profile.",
+        "operationId": "createSavedView",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSavedView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`: the viewer's roles may not save views (`layout.save_views`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "409": {
+            "description": "`saved_views_full`: the profile keeps as many as it may.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/me/saved-views/{id}": {
+      "delete": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Deletes one of the acting profile's views.",
+        "operationId": "deleteSavedView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "layout"
+        ],
+        "summary": "Renames one of the acting profile's views, or changes what it sets.",
+        "operationId": "updateSavedView",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/me/sessions": {
       "get": {
         "tags": [
@@ -30049,6 +30704,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -30063,6 +30743,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -30714,6 +31403,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured posts, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only posts published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -30736,6 +31450,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only posts with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -30893,7 +31616,7 @@
         "tags": [
           "posts"
         ],
-        "summary": "Post categories, in display order.",
+        "summary": "Post categories, in display order, with how many posts the viewer would\nfind in each.",
         "operationId": "listPostCategories",
         "responses": {
           "200": {
@@ -30902,7 +31625,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PostCategory"
+                    "$ref": "#/components/schemas/ListedPostCategory"
                   }
                 }
               }
@@ -35095,6 +35818,31 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "Only the featured items, in the order asked for.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Only items published within this long.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How far back a list reaches, by when its items were published: a\nlist's Popular tab is its top items of the month.",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "required": false,
@@ -35109,6 +35857,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only items with these words in their text, 2 to 200 characters; the\nlast may be the start of a word.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -36819,7 +37576,8 @@
           "created_at",
           "decided_by",
           "decision_note",
-          "decided_at"
+          "decided_at",
+          "run_error"
         ],
         "properties": {
           "id": {
@@ -36878,6 +37636,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "run_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the run the call belongs to failed or was stopped: for an approved\ncall, what its tool answered."
           }
         }
       },
@@ -36885,6 +37650,7 @@
         "type": "string",
         "enum": [
           "pending",
+          "running",
           "approved",
           "rejected",
           "cancelled"
@@ -37382,6 +38148,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`album_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
           },
           "published_at": {
             "type": [
@@ -38152,6 +38925,10 @@
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen; absent for the default frame."
           },
+          "url_overrides": {
+            "type": "boolean",
+            "description": "The page's address may change its settings: a value of the query\nstring (`?sort=recent`) replaces the block's own, which are then\ndefaults, and an empty one (`?filter=`) removes it. Values taken\nfrom the path never change. Off: the query only fills settings the\nblock leaves unset."
+          },
           "enabled": {
             "type": "boolean"
           }
@@ -38326,6 +39103,25 @@
           }
         }
       },
+      "CategoryCount": {
+        "type": "object",
+        "description": "How many of a category's items the viewer may see.",
+        "required": [
+          "count",
+          "count_more"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its items the viewer may see, those of its subcategories too, up to\n99. The tab, filters and words of a list don't change it."
+          },
+          "count_more": {
+            "type": "boolean",
+            "description": "There are more, or may be, as only a category's latest 500 are looked\nthrough: show the count with a plus, and nothing for a count of 0."
+          }
+        }
+      },
       "CategoryRef": {
         "type": "object",
         "required": [
@@ -38389,6 +39185,9 @@
           },
           {
             "$ref": "#/components/schemas/PageChange"
+          },
+          {
+            "$ref": "#/components/schemas/SavedViewsChange"
           }
         ],
         "discriminator": {
@@ -38399,7 +39198,8 @@
             "conversation": "#/components/schemas/ConversationChange",
             "messages": "#/components/schemas/MessagesChange",
             "notification": "#/components/schemas/NotificationChange",
-            "page": "#/components/schemas/PageChange"
+            "page": "#/components/schemas/PageChange",
+            "saved_views": "#/components/schemas/SavedViewsChange"
           }
         },
         "description": "An entity that changed, or a tombstone for one the viewer may no longer see."
@@ -40447,6 +41247,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`discussion_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -40988,6 +41795,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`event_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
           },
           "published_at": {
             "type": [
@@ -42259,6 +43073,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`media_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "published_at": {
             "type": [
               "string",
@@ -43392,6 +44213,13 @@
                 "type": "null"
               }
             ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the item's menu (`feed_row`, which Studio edits) offers the\nviewer, in its order, editing and deleting as the item's own module\ndecides them: none for guests."
           }
         }
       },
@@ -43968,6 +44796,54 @@
         },
         "additionalProperties": false
       },
+      "ListTab": {
+        "type": "object",
+        "description": "A tab as made or changed.",
+        "required": [
+          "page_id",
+          "path"
+        ],
+        "properties": {
+          "page_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "ListTabChange": {
+        "type": "object",
+        "description": "A change to the tab at `path`: what it is called, what its list shows, or both.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "example": "/discussions/popular"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replaces what its list shows of the params the address may set, as\n[`NewListTab::params`]. On a section's first tab this is the list's\ndefault view, its display included.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ListUpdate": {
         "type": "object",
         "description": "New entries at the top of a list the client shows.",
@@ -43995,6 +44871,28 @@
         "enum": [
           "row"
         ]
+      },
+      "ListedDiscussionCategory": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DiscussionCategory"
+          },
+          {
+            "$ref": "#/components/schemas/CategoryCount"
+          }
+        ],
+        "description": "A category as the list of them gives it, with how much is in it."
+      },
+      "ListedPostCategory": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PostCategory"
+          },
+          {
+            "$ref": "#/components/schemas/CategoryCount"
+          }
+        ],
+        "description": "A category as the list of them gives it, with how much is in it."
       },
       "LoginRequest": {
         "type": "object",
@@ -45904,6 +46802,41 @@
         },
         "additionalProperties": false
       },
+      "NewListTab": {
+        "type": "object",
+        "description": "A new tab for everyone, made from the tab at `path`.",
+        "required": [
+          "path",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The tab it is made from: its page is copied.",
+            "example": "/discussions/popular"
+          },
+          "name": {
+            "type": "string",
+            "example": "Top this year"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The last part of its path, beside the tab's: `top-this-year` makes\n`/discussions/top-this-year`. Lowercase letters, digits and `-`, with a\nletter, so it can't be an item's id.",
+            "example": "top-this-year"
+          },
+          "params": {
+            "type": "object",
+            "description": "What its list shows: a value for each param the page's list lets the\naddress set, empty for the list's own default.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "NewListValue": {
         "type": "object",
         "required": [
@@ -46366,6 +47299,31 @@
           "immediate": {
             "type": "boolean",
             "description": "Replace the buyer's other paid role at once, rather than start when\ntheir paid time ends (UNA's \"immediate\")."
+          }
+        }
+      },
+      "NewSavedView": {
+        "type": "object",
+        "required": [
+          "path",
+          "name"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The section page whose list it changes: `/discussions`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -47523,7 +48481,7 @@
       },
       "PageWidth": {
         "type": "string",
-        "description": "Container max-width for a page (`auto` picks by column count: 768px for\nsingle, 1080px for two columns, 1280px for three columns).",
+        "description": "Container max-width for a page (`auto` picks by column count: 768px for\nsingle, 1280px for two or three columns).",
         "enum": [
           "auto",
           "narrow",
@@ -48957,6 +49915,13 @@
               }
             ]
           },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowAction"
+            },
+            "description": "What the row's menu (`post_row`, which Studio edits) offers the\nviewer, in its order: none for guests."
+          },
           "published_at": {
             "type": [
               "string",
@@ -49358,6 +50323,7 @@
           "requests_closed",
           "required_by",
           "revision_conflict",
+          "saved_views_full",
           "revision_digest_mismatch",
           "revision_not_draft",
           "revision_not_published",
@@ -50471,6 +51437,9 @@
             "$ref": "#/components/schemas/PhotosViewBlock"
           },
           {
+            "$ref": "#/components/schemas/PostsCategoriesBlock"
+          },
+          {
             "$ref": "#/components/schemas/PostsListBlock"
           },
           {
@@ -50545,6 +51514,7 @@
             "notify.settings": "#/components/schemas/NotifySettingsBlock",
             "photos.list": "#/components/schemas/PhotosListBlock",
             "photos.view": "#/components/schemas/PhotosViewBlock",
+            "posts.categories": "#/components/schemas/PostsCategoriesBlock",
             "posts.list": "#/components/schemas/PostsListBlock",
             "posts.view": "#/components/schemas/PostsViewBlock",
             "search.content": "#/components/schemas/SearchContentBlock",
@@ -50654,6 +51624,13 @@
           "design": {
             "$ref": "#/components/schemas/PageDesign",
             "description": "How the page sits on each screen (`padding`, `gap`); absent: the client's default."
+          },
+          "up": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeaderBreadcrumb"
+            },
+            "description": "Where an item's page leads back to, nearest last: the section that\nholds the list the item is one of and the item's category in it, or\nthe group it was posted in (docs/list-navigation.md). The item itself\nisn't in it: it is the page's own heading. Empty on other pages."
           },
           "version": {
             "type": "string",
@@ -51206,7 +52183,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "What it acts on: `profile` or `group`."
+            "description": "What it acts on: `profile`, `group` or `content`."
           },
           "lists": {
             "type": "array",
@@ -51233,7 +52210,8 @@
         "description": "A menu a list uses for its rows. Its description is the catalog's\n`row_menu.<name>`.",
         "required": [
           "name",
-          "subject"
+          "subject",
+          "lists"
         ],
         "properties": {
           "name": {
@@ -51241,6 +52219,13 @@
           },
           "subject": {
             "type": "string"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The lists that show it; empty for every list of its subject. It\nholds the actions of its subject that show in one of them."
           }
         }
       },
@@ -51313,6 +52298,90 @@
             "type": "string",
             "description": "What the agent hears; empty: \"Do your task now.\"",
             "default": ""
+          }
+        }
+      },
+      "SavedView": {
+        "type": "object",
+        "description": "A view a member saved of a section's list.",
+        "required": [
+          "id",
+          "path",
+          "name",
+          "params",
+          "created_at",
+          "submenu"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "path": {
+            "type": "string",
+            "description": "The section page it was saved on, as its tab links to it:\n`/discussions`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "description": "What the list shows in it: a value for each param the page's address\nmay change, empty for none. A client opens it at the section's tab\nnearest to it, with what differs from that tab in the query, so a\nchange an admin makes to a tab leaves the view as it was saved.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "submenu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tabs the page at `path` shows (`ResolvedPage.submenu`), read from\nthe layout as it is now: a client shows the view among them. `null`\nwhen that page shows none or is gone."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedViewChange": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replaces what the view sets.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SavedViews": {
+        "type": "object",
+        "description": "The acting profile's views, every section's, in the order it saved\nthem: at most [`MAX_SAVED_VIEWS`].",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedView"
+            }
           }
         }
       },
@@ -51508,6 +52577,28 @@
               }
             ],
             "default": null
+          }
+        }
+      },
+      "SectionView": {
+        "type": "object",
+        "description": "One of a section's views of a list (`ResolvedBlock::section_views`).",
+        "required": [
+          "path",
+          "params"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The tab's path: `/discussions/popular`."
+          },
+          "params": {
+            "type": "object",
+            "description": "What the view's list sets of the params the address may change.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -53552,13 +54643,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53571,7 +54664,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -53638,6 +54732,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -53650,13 +54777,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53669,7 +54798,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -53736,6 +54866,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -53748,13 +54911,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53767,7 +54932,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -53834,6 +55000,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -53846,13 +55045,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53865,7 +55066,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -53932,6 +55134,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -53944,13 +55179,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -53963,7 +55200,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54012,7 +55250,7 @@
               "null"
             ],
             "items": {
-              "$ref": "#/components/schemas/DiscussionCategory"
+              "$ref": "#/components/schemas/ListedDiscussionCategory"
             }
           },
           "error": {
@@ -54029,6 +55267,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54041,13 +55312,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54060,7 +55333,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54127,6 +55401,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54139,13 +55446,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54158,7 +55467,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54224,6 +55534,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54236,13 +55579,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54255,7 +55600,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54322,6 +55668,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54334,13 +55713,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54353,7 +55734,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54420,6 +55802,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54432,13 +55847,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54451,7 +55868,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54518,6 +55936,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54530,13 +55981,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54549,7 +56002,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54616,6 +56070,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54628,13 +56115,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54647,7 +56136,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54714,6 +56204,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54726,13 +56249,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54745,7 +56270,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54812,6 +56338,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54824,13 +56383,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54843,7 +56404,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -54910,6 +56472,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -54922,13 +56517,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -54941,7 +56538,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55008,6 +56606,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55020,13 +56651,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55039,7 +56672,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55106,6 +56740,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55118,13 +56785,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55137,7 +56806,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55203,6 +56873,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55215,13 +56918,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55234,7 +56939,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55301,6 +57007,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55313,13 +57052,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55332,7 +57073,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55399,6 +57141,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55411,13 +57186,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55430,7 +57207,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55496,6 +57274,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55508,13 +57319,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55527,7 +57340,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55594,6 +57408,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55606,13 +57453,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55625,7 +57474,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55692,6 +57542,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55704,13 +57587,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55723,7 +57608,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55790,6 +57676,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55802,13 +57721,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55821,7 +57742,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55887,6 +57809,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55899,13 +57854,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -55918,7 +57875,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -55985,6 +57943,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -55997,13 +57988,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56016,7 +58009,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56083,6 +58077,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56095,13 +58122,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56114,7 +58143,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56180,6 +58210,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56192,13 +58255,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56211,7 +58276,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56278,6 +58344,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56290,13 +58389,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56309,7 +58410,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56376,6 +58478,172 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          }
+        }
+      },
+      "PostsCategoriesBlock": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "paged",
+          "design",
+          "searchable",
+          "title_key",
+          "description_key",
+          "icon",
+          "header_icon",
+          "endpoint",
+          "data",
+          "error",
+          "target"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "posts.categories"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
+          },
+          "title_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "A line under the title; `description_key` is the catalog's words\nfor it, shown when this is empty."
+          },
+          "description_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A small icon before the title, on its line (UNA's \"Title icon\")."
+          },
+          "header_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A larger icon in a tile before the title and the description\n(UNA's \"Header icon\")."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path the data came from, starting with `/api/v1` and with its\nquery; for paged blocks, fetch more by adding `cursor`."
+          },
+          "paged": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "The endpoint's response body: the block's first page.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ListedPostCategory"
+            }
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockError",
+                "description": "Set instead of `data` when the endpoint failed; the rest of the page\nis unaffected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "design": {
+            "$ref": "#/components/schemas/BlockDesign",
+            "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56388,13 +58656,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56407,7 +58677,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56474,6 +58745,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56486,13 +58790,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56505,7 +58811,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56572,6 +58879,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56584,13 +58924,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56603,7 +58945,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56670,6 +59013,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56682,13 +59058,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56701,7 +59079,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56767,6 +59146,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56779,13 +59191,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56798,7 +59212,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56865,6 +59280,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56877,13 +59325,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56896,7 +59346,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -56963,6 +59414,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -56975,13 +59459,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -56994,7 +59480,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57061,6 +59548,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57073,13 +59593,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57092,7 +59614,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57159,6 +59682,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57171,13 +59727,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57190,7 +59748,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57257,6 +59816,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57269,13 +59861,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57288,7 +59882,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57355,6 +59950,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57367,13 +59995,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57386,7 +60016,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57453,6 +60084,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57465,13 +60129,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57484,7 +60150,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57551,6 +60218,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57563,13 +60263,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57582,7 +60284,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57649,6 +60352,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -57661,13 +60397,15 @@
           "description",
           "paged",
           "design",
+          "searchable",
           "title_key",
           "description_key",
           "icon",
           "header_icon",
           "endpoint",
           "data",
-          "error"
+          "error",
+          "target"
         ],
         "properties": {
           "id": {
@@ -57680,7 +60418,8 @@
             ]
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The block's own title. The discussions list beside its categories is\ntitled by the one the address chooses, and with no title of its own by\nthe category it shows, or by \"All discussions\" (`title_key`)."
           },
           "title_key": {
             "type": [
@@ -57747,6 +60486,39 @@
           "design": {
             "$ref": "#/components/schemas/BlockDesign",
             "description": "How it's drawn per screen (Studio's Pages builder)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a block that filters a list (the discussions' categories): the\npage its links go to, adding their value to the query. The page it's\non when that shows the list, the list's own page when not."
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The params the page's address sets on this block (`sort`,\n`category`): what a client may offer to filter and order it by, or a facet.\nEmpty when the block keeps its own (`url_overrides` off), and never\none the page's path already gives it."
+          },
+          "preset": {
+            "type": "object",
+            "description": "What the block itself sets of the params in `address` (Popular's\n`sort` and `period`): the view the page is, which a changed list is\ntold apart from and reset to.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "section_views": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectionView"
+            },
+            "description": "The section's views of this list: each tab whose page holds the same\nlist, with what that list sets of the params in `address`. A list\nchanged until it is one of them is that view, at its path. (Not\n`views`: a held page's version leaves every `views` out, as a count.)"
+          },
+          "searchable": {
+            "type": "boolean",
+            "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
           }
         }
       },
@@ -59135,6 +61907,49 @@
           }
         }
       },
+      "SavedViewsChange": {
+        "type": "object",
+        "description": "The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile.",
+        "required": [
+          "type",
+          "id",
+          "version",
+          "data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "saved_views"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back in `holds`. Absent on tombstones."
+          },
+          "data": {
+            "description": "The entity as its own endpoint answers it (an `activity` is shaped\nlike `getActivity`'s answer). Absent on tombstones.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SavedViews"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The viewer may no longer see it: drop it."
+          }
+        }
+      },
       "ConfigOperationSetSetting": {
         "type": "object",
         "description": "Replace a typed settings group with the JSON object in `value_json`.",
@@ -60034,6 +62849,10 @@
       "endpoint": "/posts/{id}",
       "paged": false
     },
+    "posts.categories": {
+      "endpoint": "/posts/categories",
+      "paged": false
+    },
     "discussions.list": {
       "endpoint": "/discussions",
       "paged": true
@@ -60185,6 +63004,9 @@
     },
     "page": {
       "description": "An item's, a profile's or a group's page, as `resolvePage` answers it for the web, named by what it is about."
+    },
+    "saved_views": {
+      "description": "The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile."
     },
     "activity": {
       "description": "A feed activity, as `getActivity` answers it."

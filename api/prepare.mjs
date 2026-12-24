@@ -34,7 +34,7 @@ writeFileSync(new URL(".build/openapi.json", here), JSON.stringify(doc, null, 2)
 
 // The copy the Swift generator reads. swift-openapi-generator 1.14.4 skips
 // `{type: "null"}`, and with it the whole property, so the document's one
-// nullable form leaves a Swift client without any of its 397 nullable
+// nullable form leaves a Swift client without any of its nullable
 // properties (docs/api-clients.md, finding S1). What it does understand:
 // `type: [T, "null"]` for a schema with a type, and for a `$ref` an
 // optional property, which decodes `null` and absence alike. This is a

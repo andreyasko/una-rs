@@ -6,7 +6,7 @@ use una_acl::Acl;
 use una_admin::{permissions as admin, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -77,20 +77,20 @@ impl Validate for NewCheckout {
 )]
 async fn create_checkout(
     State(state): State<AppState>,
+    Ext(payments): Ext<Payments>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Valid(input): Valid<NewCheckout>,
 ) -> ApiResult<(StatusCode, Json<Checkout>)> {
     let profile = viewer.require_profile()?;
-    state.ext::<Payments>().stripe()?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::BUY,
-        )
-        .await?;
+    payments.stripe()?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::BUY,
+    )
+    .await?;
     let buyer = Buyer {
         account: viewer.account_id,
         profile,
@@ -193,6 +193,7 @@ fn act(kind: &str) -> Option<(Act, &'static str)> {
 )]
 async fn stripe_webhook(
     State(state): State<AppState>,
+    Ext(payments): Ext<Payments>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
@@ -200,7 +201,6 @@ async fn stripe_webhook(
         .get("stripe-signature")
         .and_then(|v| v.to_str().ok())
         .ok_or(Error::unauthenticated_because("signature_invalid"))?;
-    let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
     let event = stripe.verified_event(signature, &body)?;
     if event.livemode != stripe.live {

@@ -275,10 +275,7 @@ fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
         "compact" => "compact",
         _ => return None,
     };
-    let label = |item: &Value| match item["label_key"].as_str().map(|k| words.t(k)) {
-        Some(said) if Some(said.as_str()) != item["label_key"].as_str() => said,
-        _ => item["label"].as_str().unwrap_or_default().to_owned(),
-    };
+    let label = |item: &Value| words.menu_label(item);
     let mut view = FooterView {
         style,
         label: words.t("web.footer.label"),
@@ -325,17 +322,26 @@ fn footer(words: &Renderer, navigation: &Value) -> Option<FooterView> {
     Some(view)
 }
 
+/// Whether a block has something to show, as the app decides it
+/// (web/src/blocks/shows.ts): who replied in a discussion is nobody until
+/// someone does, and a side column of that alone isn't drawn.
+fn shows_something(block: &BlockView<'_>) -> bool {
+    block.kind != "discussions.participants" || block.data.as_array().is_none_or(|p| !p.is_empty())
+}
+
 fn frame_layout(
     resolved: &Value,
     shown: &[(&str, &'static str, BlockView<'_>)],
     nav: [&'static str; 3],
     phone_bar: bool,
 ) -> FrameLayout {
-    let has_side = shown
-        .iter()
-        .any(|(cell, _, _)| matches!(*cell, "side" | "left" | "right"));
-    let has_three =
-        shown.iter().any(|(c, _, _)| *c == "left") || shown.iter().any(|(c, _, _)| *c == "right");
+    let filled = |cells: &[&str]| {
+        shown
+            .iter()
+            .any(|(cell, _, block)| cells.contains(cell) && shows_something(block))
+    };
+    let has_side = filled(&["side", "left", "right"]);
+    let has_three = filled(&["left", "right"]);
     let raw = resolved["layout"].as_str().unwrap_or("single");
     let layout = match raw {
         "sidebar_left" if has_side => "sidebar_left",
@@ -350,11 +356,9 @@ fn frame_layout(
         "standard" => "standard",
         "wide" => "wide",
         "full" => "full",
-        _ => match layout {
-            "single" => "narrow",
-            "three_columns" => "wide",
-            _ => "standard",
-        },
+        // As the app has it (web/src/pages/resolved.tsx): columns take the wide page.
+        _ if layout == "single" => "narrow",
+        _ => "wide",
     };
     let sticky = if design["sticky_columns"] == false {
         "false"
@@ -395,7 +399,12 @@ fn render_columns(
     let mut left = String::new();
     let mut right = String::new();
     for (cell, renderer, block) in shown {
-        let html = match pages.renderer.block(renderer, block) {
+        // A block beside the main column draws as the app draws it there.
+        let block = BlockView {
+            compact: layout != "single" && matches!(*cell, "side" | "left" | "right"),
+            ..block.clone()
+        };
+        let html = match pages.renderer.block(renderer, &block) {
             Ok(html) => html,
             Err(e) => {
                 tracing::error!(renderer, error = format!("{e:#}"), "a block didn't render");
@@ -436,11 +445,75 @@ fn render_columns(
     Some(out)
 }
 
+/// Kinds of list that show as views (web/src/lists/views.tsx, `FACETS`).
+const VIEW_KINDS: &[&str] = &[
+    "discussions.list",
+    "posts.list",
+    "photos.list",
+    "videos.list",
+    "files.list",
+    "albums.list",
+];
+
+/// The list whose views the page's header shows: the main column's first
+/// list of a kind with views whose address the page may change, on a page
+/// with a header. As the app picks it (web/src/pages/resolved.tsx).
+fn hosted_list(resolved: &Value) -> Option<&Value> {
+    resolved.get("header").filter(|h| h.is_object())?;
+    resolved["cells"]
+        .as_array()?
+        .iter()
+        .filter(|cell| !matches!(cell["name"].as_str(), Some("side" | "left" | "right")))
+        .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
+        .find(|block| {
+            VIEW_KINDS.contains(&block["kind"].as_str().unwrap_or_default())
+                && block["address"].as_array().is_some_and(|a| !a.is_empty())
+        })
+}
+
 fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) -> Option<String> {
-    let Some(h) = resolved.get("header").filter(|v| v.is_object()) else {
+    let Some(view) = header_view(&pages.renderer, resolved, branding, path) else {
         return Some(String::new());
     };
-    let words = &pages.renderer;
+    match pages.renderer.page_header(&view) {
+        Ok(html) => Some(html),
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "the page header didn't render");
+            None
+        }
+    }
+}
+
+/// The breadcrumbs in `list`, in words.
+fn crumbs(words: &Renderer, list: &Value) -> Vec<HeaderCrumbView> {
+    let Some(list) = list.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|c| HeaderCrumbView {
+            label: words.title(
+                c["label"].as_str().unwrap_or_default(),
+                c["label_key"].as_str(),
+            ),
+            path: c["path"].as_str().map(str::to_owned),
+        })
+        .collect()
+}
+
+/// The page's header: its section's, with an item's way back
+/// (`ResolvedPage::up`) in the title's place. An item's page has that alone;
+/// a page with neither has no header.
+fn header_view(
+    words: &Renderer,
+    resolved: &Value,
+    branding: &Value,
+    path: &str,
+) -> Option<PageHeaderView> {
+    let up = crumbs(words, &resolved["up"]);
+    let h = &resolved["header"];
+    if !h.is_object() && up.is_empty() {
+        return None;
+    }
     let join_screens = |key: &str| {
         h[key]
             .as_array()
@@ -452,22 +525,9 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
             })
             .unwrap_or_default()
     };
-    let breadcrumbs = h["breadcrumbs"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .map(|c| HeaderCrumbView {
-                    label: words.title(
-                        c["label"].as_str().unwrap_or_default(),
-                        c["label_key"].as_str(),
-                    ),
-                    path: c["path"].as_str().map(str::to_owned),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let (tabs, actions) = header_tabs_and_actions(words, h, path);
-    let view = PageHeaderView {
+    Some(PageHeaderView {
+        up,
         section: h["section"].as_str().map(str::to_owned),
         title: words.title(
             h["title"].as_str().unwrap_or_default(),
@@ -482,20 +542,14 @@ fn render_header(pages: &Pages, resolved: &Value, branding: &Value, path: &str) 
             .or_else(|| branding["images"]["cover"].as_str())
             .map(str::to_owned),
         cover_hidden: join_screens("cover_hidden_on"),
-        breadcrumbs,
+        breadcrumbs: crumbs(words, &h["breadcrumbs"]),
         tabs,
-        tabs_variant: h["tabs_variant"].as_str().unwrap_or("underline").to_owned(),
+        tabs_variant: h["tabs_variant"].as_str().unwrap_or("capsule").to_owned(),
         tabs_size: h["tabs_size"].as_str().unwrap_or("md").to_owned(),
         actions,
         search_scope: h["search_scope"].as_str().map(str::to_owned),
-    };
-    match words.page_header(&view) {
-        Ok(html) => Some(html),
-        Err(e) => {
-            tracing::error!(error = format!("{e:#}"), "the page header didn't render");
-            None
-        }
-    }
+        views: hosted_list(resolved).is_some(),
+    })
 }
 
 fn header_tabs_and_actions(
@@ -514,10 +568,7 @@ fn header_tabs_and_actions(
                     let (href, external) = menu_href(&item["target"])?;
                     let target_path = href.split('?').next().unwrap_or(&href);
                     Some(HeaderTabView {
-                        label: words.title(
-                            item["label"].as_str().unwrap_or_default(),
-                            item["label_key"].as_str(),
-                        ),
+                        label: words.menu_label(item),
                         current: clean(path) == clean(target_path),
                         href,
                         external,
@@ -538,10 +589,7 @@ fn header_tabs_and_actions(
                 continue;
             };
             actions.push(HeaderActionView {
-                label: words.title(
-                    item["label"].as_str().unwrap_or_default(),
-                    item["label_key"].as_str(),
-                ),
+                label: words.menu_label(item),
                 href,
                 class: match emphasis {
                     "primary" => "button primary small",
@@ -752,6 +800,12 @@ fn public_blocks<'a>(
                 data: splash,
                 heading: false,
                 design: &EMPTY_DESIGN,
+                target: None,
+                page: "",
+                endpoint: None,
+                address: &Value::Null,
+                compact: false,
+                hosted: false,
             },
         ));
     }
@@ -759,6 +813,7 @@ fn public_blocks<'a>(
         .as_object()
         .is_some_and(|params| !params.is_empty());
     let mut subject_seen = false;
+    let hosted = hosted_list(resolved);
     if let Some(cells) = resolved["cells"].as_array() {
         for cell in cells {
             let cell_name = cell["name"].as_str().unwrap_or("main");
@@ -793,6 +848,12 @@ fn public_blocks<'a>(
                         data: &block["data"],
                         heading: false,
                         design: &block["design"],
+                        target: block["target"].as_str(),
+                        page: resolved["uri"].as_str().unwrap_or_default(),
+                        endpoint: block["endpoint"].as_str(),
+                        address: &block["address"],
+                        compact: false,
+                        hosted: hosted.is_some_and(|h| std::ptr::eq(h, block)),
                     },
                 ));
             }
@@ -960,6 +1021,100 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_items_way_back_goes_to_its_nearest_place() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| Some(format!("<{key}>"))),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let header = |resolved: serde_json::Value| {
+            header_view(&words, &resolved, &Value::Null, "/posts/1")
+                .map(|view| words.page_header(&view).unwrap())
+        };
+        assert_eq!(header(serde_json::json!({ "cells": [] })), None);
+        // In the page's header, as the app draws it, with no heading of its own: the item's title is the page's.
+        let html = header(serde_json::json!({ "header": null, "up": [
+            { "label": "", "label_key": "page.posts", "path": "/posts" },
+            { "label": "Guides", "label_key": null, "path": "/posts?category=7" },
+        ] }))
+        .unwrap();
+        assert!(
+            html.starts_with(r#"<header class="page-head" data-ui="page-header"><div class="page-head-row"><nav class="up-bar""#),
+            "{html}"
+        );
+        assert!(!html.contains("<h1"), "{html}");
+        assert!(
+            html.contains(r#"class="button ghost small icon up-back" href="/posts?category=7""#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a class="page-head-crumb" href="/posts">&lt;page.posts&gt;</a>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a class="page-head-crumb" href="/posts?category=7">Guides</a>"#),
+            "{html}"
+        );
+        // A place without a path is the site's home, as the app has it.
+        let html =
+            header(serde_json::json!({ "up": [{ "label": "Club", "path": null }] })).unwrap();
+        assert!(
+            html.contains(r#"<a class="page-head-crumb" href="/">Club</a>"#),
+            "{html}"
+        );
+    }
+
+    /// Who replied in a discussion is nobody until someone does: its page
+    /// has no side column then, and isn't laid out as if it had one.
+    #[test]
+    fn a_side_column_with_nothing_in_it_is_not_laid_out() {
+        let resolved = json!({ "layout": "sidebar_right", "design": {} });
+        let layout = |people: Value| {
+            let block = |kind, data| BlockView {
+                kind,
+                title: String::new(),
+                data,
+                heading: false,
+                design: &Value::Null,
+                target: None,
+                page: "",
+                endpoint: None,
+                address: &Value::Null,
+                compact: false,
+                hosted: false,
+            };
+            let item = json!({ "id": "1" });
+            let shown = [
+                ("main", "discussion", block("discussions.view", &item)),
+                ("side", "people", block("discussions.participants", &people)),
+            ];
+            let frame = frame_layout(&resolved, &shown, ["vertical", "", ""], false);
+            (frame.layout, frame.width)
+        };
+        assert_eq!(layout(json!([])), ("single", "narrow"));
+        assert_eq!(layout(json!([{ "replies": 1 }])), ("sidebar_right", "wide"));
+    }
+
+    /// A tab or an action is worded by its key in the page's language, as in the app; one an admin named, by its name.
+    #[test]
+    fn header_links_are_worded_as_the_app_words_them() {
+        let words = Renderer::new(
+            Arc::new(|key: &str| (key == "menu.popular").then(|| "Популярные".to_owned())),
+            render::builtin_types(),
+        )
+        .unwrap();
+        let link = |label: &str, key: Value| json!({ "label": label, "label_key": key, "target": { "type": "route", "path": "/x" } });
+        let header = json!({
+            "tabs": [link("Popular", json!("menu.popular")), link("Hot", Value::Null), link("Old", json!("menu.gone"))],
+            "actions": [link("Popular", json!("menu.popular"))],
+        });
+        let (tabs, actions) = header_tabs_and_actions(&words, &header, "/x");
+        let said: Vec<_> = tabs.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(said, ["Популярные", "Hot", "Old"]);
+        assert_eq!(actions[0].label, "Популярные");
+    }
 
     #[test]
     fn signatures_leave_the_tag_alone() {

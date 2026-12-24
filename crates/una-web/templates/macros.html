@@ -3,9 +3,11 @@
 
 {% macro frame(block, renderer, surface="card") -%}
 {%- set d = block.design -%}
-{%- set is_canvas = (surface == "canvas" or (d and ((d.frame and d.frame.bg == false) or (d.bg_hidden_on and "desktop" in d.bg_hidden_on)))) and not block.compact and not (d and d.frame and d.frame.bg == true) -%}
+{#- A side column's block is a card whatever its kind, unless its frame has none. -#}
+{%- set is_canvas = ((surface == "canvas" and not block.compact) or (d and ((d.frame and d.frame.bg == false) or (d.bg_hidden_on and "desktop" in d.bg_hidden_on)))) and not (d and d.frame and d.frame.bg == true) -%}
+{%- set padding = "off" if d and ((d.frame and d.frame.padding == false) or (d.padding_hidden_on and "desktop" in d.padding_hidden_on)) else ("on" if d and d.frame else "") -%}
 {%- set hide_title = (d and d.frame and d.frame.title == false) or (d and d.title_hidden_on and "desktop" in d.title_hidden_on) -%}
-<section class="block block-{{ renderer }}" data-kind="{{ block.kind }}"{% if is_canvas %} data-surface="canvas"{% endif %}{% if block.full %} data-full="true"{% endif %}{% if block.compact %} data-compact="true"{% endif %}>
+<section class="block block-{{ renderer }}" data-kind="{{ block.kind }}"{% if is_canvas %} data-surface="canvas"{% endif %}{% if padding %} data-padding="{{ padding }}"{% endif %}{% if block.full %} data-full="true"{% endif %}{% if block.compact %} data-compact="true"{% endif %}>
 {%- if block.title and not hide_title -%}
 {%- if d and d.more_path -%}
 <div class="block-head">{% if block.heading %}<h1 class="block-title">{{ block.title }}</h1>{% else %}<h2 class="block-title">{{ block.title }}</h2>{% endif %}<a class="block-more" href="{{ d.more_path }}">{{ t("web.block.see_all") }}</a></div>
@@ -15,9 +17,15 @@
 {%- endif -%}
 {{ caller() }}
 {%- if renderer in ["post_list", "album_list", "event_list", "media_list", "discussion_list", "profiles"] and block.data and block.data.items is defined and block.data.items|length == 0 -%}
-<p class="block-empty muted" data-ui="block-empty">{{ t("web.block.empty") }}</p>
+{%- set roomy = renderer != "profiles" and not block.compact and not (d and d.view == "row") -%}
+{% if roomy %}<div class="list-empty" data-ui="list-empty">{% endif %}<p class="block-empty muted" data-ui="block-empty">{{ t("web.block.empty") }}</p>{% if roomy %}</div>{% endif -%}
 {%- endif %}
 </section>
+{%- endmacro %}
+
+{# A category's icon: one of the names the app draws for categories (web/src/cards/glyphs.tsx, CATEGORY_GLYPHS), else a folder. #}
+{% macro category_glyph(name, size=16, cls="card-glyph") -%}
+{{ glyph(name if name in ["layout-grid", "megaphone", "messages-square", "sparkles", "palette", "code-xml", "smartphone", "calendar", "circle-question-mark", "star", "shield-check", "trending-up", "coffee", "wrench", "book-open", "flame", "hash", "folder", "users", "pin", "lock", "check", "msg"] else "folder", size, cls) }}
 {%- endmacro %}
 
 {% macro glyph(name, size=16, cls="card-glyph") -%}
@@ -52,6 +60,7 @@
 {%- elif name == "wrench" -%}<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>
 {%- elif name == "book-open" -%}<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/>
 {%- elif name == "flame" -%}<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>
+{%- elif name == "folder" -%}<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
 {%- elif name == "hash" -%}<line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/>
 {%- elif name == "compass" -%}<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
 {%- elif name == "file-text" -%}<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>
@@ -67,7 +76,7 @@
 {%- endmacro %}
 
 {% macro avatar(p) -%}
-{%- if p.avatar %}<img class="avatar" src="{{ p.avatar }}?size=thumb" alt="" width="40" height="40">{% endif -%}
+{%- if p.avatar %}<img class="avatar" src="{{ p.avatar }}?size=thumb" alt="" width="40" height="40">{% else %}<span class="avatar-monogram" aria-hidden="true">{{ p.display_name|initial }}</span>{% endif -%}
 {%- endmacro %}
 
 {% macro card_avatar(p) -%}
@@ -75,7 +84,7 @@
 {%- endmacro %}
 
 {% macro score_static(score) -%}
-<span class="score-capsule compact static" data-ui="score-capsule"><span class="score-static-icon">{{ glyph("up", 14) }}</span><span class="score-value" data-ui="score">{{ score }}</span><span class="score-static-icon">{{ glyph("down", 14) }}</span></span>
+<span class="button-group pill bordered score-capsule compact static" data-ui="score-capsule"><span class="button ghost icon mini" aria-hidden="true">{{ glyph("up", 16) }}</span><span class="score-value" data-ui="score">{{ score }}</span><span class="button ghost icon mini" aria-hidden="true">{{ glyph("down", 16) }}</span></span>
 {%- endmacro %}
 
 {% macro byline(p, at, href) -%}
@@ -101,4 +110,30 @@
 {%- if o.card.body_html %}<div class="body prose">{{ o.card.body_html|safe }}</div>{% elif o.card.text %}<p class="text">{{ o.card.text }}</p>{% endif -%}
 {%- if o.media %}<div class="media">{% for m in o.media %}{{ image(m, "") }}{% endfor %}</div>{% endif -%}
 </article>
+{%- endmacro %}
+
+{#- Display of a list's views (web/src/lists/views.tsx): an icon button, live once the app takes the page over. -#}
+{% macro view_tools() -%}
+<div class="list-views-tools" data-ui="list-views-tools"><button type="button" class="button small icon list-views-menu" aria-label="{{ t("web.lists.display") }}" title="{{ t("web.lists.display") }}" data-ui="list-display-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button></div>
+{%- endmacro %}
+{#- A list's own views bar (web/src/lists/bar.tsx), where the page's header doesn't show it. A block has an `address`
+    only on a page whose address changes its list; the kinds with views are web/src/lists/views.tsx's FACETS. -#}
+{% macro views_bar(block) -%}
+{%- if block.kind in ["discussions.list", "posts.list", "photos.list", "videos.list", "files.list", "albums.list"] and block.address and not block.hosted and not block.compact %}<div class="list-views-bar" data-ui="list-views-bar">{{ view_tools() }}</div>{% endif -%}
+{%- endmacro %}
+
+{#- A content list's card (web/src/lists/card-list.tsx): `badge` lies over its picture's corner, `meta` above its title,
+    and `end` ends its foot. -#}
+{% macro card(x, kind, class, hx, picture, icon, text, at="", badge="", meta="", end="") -%}
+{%- set href = item_href(kind, x.id) -%}{%- set src = media_src(picture, "medium") if picture else "" -%}
+<article class="item {{ class }} u-card content-card" data-id="{{ x.id }}" data-kind="{{ kind }}">
+<a class="content-card-media u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if src %}<img src="{{ src }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ glyph(icon, 24) }}</span>{% endif %}{{ badge }}</a>
+<div class="content-card-body">{{ meta }}<{{ hx }} class="content-card-title"><a href="{{ href }}">{{ x.title }}</a></{{ hx }}>{% if text %}<p class="content-card-excerpt">{{ text }}</p>{% endif %}</div>
+<div class="content-card-foot"><span class="content-card-author">{% if x.author %}{{ card_avatar(x.author) }}<a class="author" href="{{ profile_href(x.author) }}">{{ x.author.display_name }}</a>{% endif %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{{ end }}</div>
+</article>
+{%- endmacro %}
+
+{#- An item's comments on its card: their count, always, and the way to them. -#}
+{% macro card_comments(kind, x) -%}
+<a class="button bordered mini pill" data-ui="card-comments" href="{{ item_href(kind, x.id) }}#comments">{{ glyph("msg", 16) }}<span class="visually-hidden">{{ t("web.thread.title") }} </span><span class="num">{{ x.stats.comments if x.stats else 0 }}</span></a>
 {%- endmacro %}

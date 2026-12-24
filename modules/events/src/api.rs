@@ -8,7 +8,7 @@ use una_content::html::{RichText, sanitize};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
 use una_social::kind;
 use utoipa::ToSchema;
@@ -309,12 +309,16 @@ pub(crate) async fn load_event(
     id: Id,
     with_body: bool,
 ) -> Result<Event> {
-    kind::visible(state, ctx, &SPEC, id).await?;
+    let opened = kind::opened(state, ctx, &SPEC, id).await?;
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body)
+    let mut event = view::hydrate(state, ctx, rows, with_body)
         .await?
         .pop()
-        .ok_or(Error::not_found("event"))
+        .ok_or(Error::not_found("event"))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut event.actions, crate::rows::TAKING_PART);
+    }
+    Ok(event)
 }
 
 /// The event, if the viewer may see it and it's an event.
@@ -338,6 +342,7 @@ pub(crate) async fn visible_event(
 )]
 async fn create_event(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedEvent { input, text }): Valid<NewEvent>,
@@ -358,7 +363,6 @@ async fn create_event(
     .await?;
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
-    let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
         viewer.account_id,

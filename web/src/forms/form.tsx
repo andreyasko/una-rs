@@ -219,7 +219,9 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                 props.onSaved(answer);
             } else {
                 const to = madePath(form.name, answer);
-                if (to) navigate(to);
+                // Saved, the item takes the form's place in history: Back from it goes where the reader was before the
+                // form. An edit opens the item afresh, so the page shows what was saved.
+                if (to) navigate(to, { replace: true });
             }
         } catch (err) {
             setError(err);

@@ -1,9 +1,8 @@
 # Pages for guests, rendered by una-rs (web client stage 3)
 
-Built 22 November 2026 ([review.md](private/review.md), "Web client track", stage 3).
-Guests get HTML from una-rs itself, with no Node: a page of the site's layout
-rendered from the same data the app reads, cacheable by a CDN and purged by
-tag when what it shows changes, with page meta, sitemaps, `robots.txt` and
+Built 22 November 2026. Guests get HTML from una-rs itself, with no Node: a
+page of the site's layout rendered from the same data the app reads,
+cacheable by a CDN and purged by tag when what it shows changes, with page meta, sitemaps, `robots.txt` and
 redirects from UNA's addresses. The app then takes the page over.
 
 Code: `crates/una-web/src/public/` (the page, its meta, the templates' helpers),
@@ -53,7 +52,8 @@ For a `GET` or `HEAD` outside the API, after the build's files
   member's own lists, kinds no template renders yet) are left out of the HTML
   and stay in the page's data, which the app shows.
 - A page whose path names something (`/posts/{id}`) is about the first block
-  of a "subject" renderer (post, discussion, profile, group, activity, media).
+  of a "subject" renderer (post, discussion, profile, group, activity, media,
+  album, event).
   When that block failed for the guest (`404`, `403`), or is a profile that
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
@@ -89,6 +89,8 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media |
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
 | `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
+| `album` | `albums.view` | Title, author, day, how many items, the description; its photos are the `albums.items` block under it |
+| `event` | `events.view` | Title, author, day, when (in UTC, which it says) and where, how many are going, cover, body |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
@@ -120,7 +122,9 @@ first-load requests when the page has `una-page`, then clears `#app` and
 renders as always; `Resolved` takes the embedded page for its path (once) from
 `src/app/embedded.ts` instead of asking, and shows each block with the
 component of its renderer (`src/blocks/registry.ts`), which renders the same
-tree as the template. The branding comes from the page too. The tab's title
+tree as the template. What that page's first view loads beside it (a member's:
+the list's controls) is waited for before the markup goes (`heldReady`), so
+nothing is blank between the two. The branding comes from the page too. The tab's title
 after the takeover is the server's: a page about something is named by its
 subject block (a post's, discussion's or media's title, an activity's title
 or text cut at 80 characters, a profile's or group's name) as `meta.rs` names
@@ -393,9 +397,10 @@ other than these.
 
 - First load 40.4 KB of 50 ([web-frame.md](web-frame.md), "Sizes"). The
   takeover waits for more: the resolved page's chunk (the blocks, 4.3) and the
-  message format (1.3), 46.0 KB in all, which `npm run budget` counts and holds
-  to 50 KB as the brief set. Round 1 measured 54.7 and raised the takeover's
-  budget to 55; round 2 brought it under 50 by replacing Solid Router with the
+  message format (1.3), 46.0 KB in all when this was built. `npm run budget`
+  holds the first load to 50 KB and the takeover to 100. The takeover's
+  budget was 50 KB at first. Round 1 measured 54.7 and raised it to 55;
+  round 2 brought it under 50 by replacing Solid Router with the
   app's own router (`web/src/app/router.tsx`): Solid Router with what it used
   of Solid was 10.3 KB of the `solid` chunk (43.0, now 32.7), and the app's
   router adds 1.5 to the entry. The app read the path, navigated and read
@@ -502,7 +507,7 @@ Where the brief left room:
   (round 2), up to 64 MB of them; past that the oldest are made again when
   asked, which the CDN's hour mostly saves.
 - **The app's own router** in place of Solid Router (round 2), to hold the
-  takeover to 50 KB; the alternatives are under "Open questions".
+  takeover to the 50 KB it had then; the alternatives are under "Open questions".
 - **Addresses the server answers itself are handed to it** (round 3). The
   router leaves to the browser `/api`, `/docs`, the health checks,
   `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and any `.php` path
@@ -546,13 +551,12 @@ Where the brief left room:
   old build's chunks~~: una-rs purges `site` for a new build since round 2
   ([above](#purging)).
 - Counts and reactions aren't purged ([above](#purging)).
-- **The router, for the user to pick** (round 2). The takeover is held to
-  the brief's 50 KB again by the app's own router in place of Solid Router,
-  which the plan named ([rewrite-plan.md](rewrite-plan.md)): 46.0 KB now.
-  Alternatives: (a) keep the app's router (what this does; it does what the
+- **The router, for the user to pick** (round 2). The app's own router, in
+  place of Solid Router, brought the takeover from 54.7 KB to 46.0, under the
+  50 KB it was held to then. Alternatives: (a) keep the app's router (what this does; it does what the
   app used of Solid Router, and stage 4 adds to it only what a route needs,
   such as route parameters); (b) go back to Solid Router and take the
-  takeover's budget to 55 (54.7 measured, 0.3 to spare); (c) Solid Router
+  takeover to the 54.7 KB measured with it; (c) Solid Router
   with the takeover deferred until the page is idle, the server's HTML on
   screen until then, which keeps the takeover off the budget but leaves the
   page without the app's frame and sign-in for longer on slow phones.

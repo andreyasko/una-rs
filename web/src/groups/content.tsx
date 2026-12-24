@@ -22,6 +22,7 @@ import * as api from './api';
 import { sectionPath } from './routes';
 import { dateWords } from './header';
 import { addPage, CONTENT_KINDS, contentRow, type ContentKind, type ContentRow, type Group, type Paged } from './model';
+import { Busy } from '../ui/wait';
 
 /** Each kind's way in, in the words of its list's own header action; the form starts in this group (`?context_id=`). */
 const ADD_WORDS: Record<ContentKind, string> = {
@@ -39,7 +40,7 @@ export function Content(props: { group: Group; kind: string | undefined }): JSX.
     return (
         <section class="group-section" data-ui="group-content" data-kind={kind()}>
             <h2 class="visually-hidden">{t('web.groups.section.content')}</h2>
-            <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds" data-vt-nav data-vt-indicator="chip">
+            <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.content.kinds')} data-ui="group-content-kinds" data-vt-nav data-vt-indicator="none">
                 <For each={CONTENT_KINDS}>
                     {(k) => (
                         <a class="u-tab" href={`${sectionPath(props.group.id, 'content')}${k === 'posts' ? '' : `?kind=${k}`}`} data-kind={k} aria-current={k === kind() ? 'page' : undefined}>
@@ -93,7 +94,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
             </p>
-            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true">{t('web.feed.loading')}</p></Show>}>
+            <Show when={list()} fallback={<Show when={!failed()}><p class="muted" aria-busy="true"><Busy>{t('web.feed.loading')}</Busy></p></Show>}>
                 {(l) => (
                     <Show when={l().items.length} fallback={<p class="muted" data-ui="group-content-empty">{t('web.groups.content.empty')}</p>}>
                         <ul class="group-rows" ref={(el) => (root = el)}>
@@ -131,7 +132,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
             <Show when={list()?.next || failed()}>
                 <div class="feed-more">
                     <button type="button" class="button" data-ui="group-content-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more(list() === null)}>
-                        {loading() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.groups.more')}
+                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : failed() ? t('web.retry') : t('web.groups.more')}
                     </button>
                 </div>
             </Show>

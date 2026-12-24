@@ -62,6 +62,9 @@ impl Module for MediaModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_mail::Branding>();
         r.settings::<MediaSettings>();
         // The words of the media and branding settings in Studio.
         r.translations("en", include_str!("../i18n/en.json"));
@@ -388,7 +391,8 @@ pub(crate) fn percent_encode(text: &str) -> String {
 }
 
 /// Attaches the account's unattached uploads to `content_id`, in order.
-/// Fails without changes if any id isn't such an upload.
+/// Fails without changes if any id isn't such an upload, or is one that
+/// expired: its files may be going.
 pub async fn attach(
     conn: &mut PgConnection,
     account_id: Id,
@@ -401,7 +405,8 @@ pub async fn attach(
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
     let attached = sqlx::query!(
         "UPDATE media SET content_id = $1, expires_at = NULL, position = array_position($3::bigint[], id) - 1
-         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'",
+         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
+           AND (expires_at IS NULL OR expires_at > now())",
         content_id.get(),
         account_id.get(),
         &ids,
@@ -959,12 +964,7 @@ pub async fn put_object(state: &AppState, key: &str, bytes: Vec<u8>) -> Result<(
 
 /// Deletes an object stored with [`put_object`]; a missing one is fine.
 pub async fn delete_object(state: &AppState, key: &str) {
-    if let Err(e) = state
-        .ext::<Storage>()
-        .store
-        .delete(&StorePath::from(key))
-        .await
-    {
+    if let Err(e) = process::remove(&state.ext::<Storage>(), key).await {
         tracing::warn!(key, error = %e, "failed to delete a stored object");
     }
 }

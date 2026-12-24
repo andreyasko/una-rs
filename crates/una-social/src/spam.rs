@@ -29,10 +29,12 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
-use una_kernel::{AppState, Enqueue, Job, SettingsGroup};
+use una_kernel::jobs::in_batches;
+use una_kernel::{AppState, Enqueue, Job, SettingsGroup, outbound};
 use utoipa::ToSchema;
 
 use crate::links::extract_urls;
+use crate::{PRUNE_BATCH, PRUNE_BUDGET};
 
 /// What the check does with content it flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -494,7 +496,7 @@ async fn listed_site(host: &str, zones: &[String]) -> Option<String> {
 /// The first of `zones` listing a public IPv4 address.
 async fn listed_ip(ip: IpAddr, zones: &[String]) -> Option<String> {
     let IpAddr::V4(v4) = ip else { return None };
-    if !una_kernel::outbound::is_public(ip) {
+    if !outbound::is_public(ip) {
         return None;
     }
     let [a, b, c, d] = v4.octets();
@@ -534,18 +536,17 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()?;
-        let response = client
+        let request = client
             .post(format!("https://{key}.rest.akismet.com/1.1/comment-check"))
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
-            .body(body)
-            .send()
-            .await?;
-        anyhow::Ok(response.text().await?)
+            .body(body);
+        outbound::send(request).await?.text().await
     };
-    match answer.await {
+    // The URL has the key in it, and the error goes to the log.
+    match answer.await.map_err(reqwest::Error::without_url) {
         Ok(text) => text.trim() == "true",
         Err(e) => {
             tracing::warn!(error = %e, "Akismet didn't answer");
@@ -589,9 +590,7 @@ impl Job for RefreshDisposableDomains {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()?;
-        let response = client
-            .get(DISPOSABLE_LIST)
-            .send()
+        let response = outbound::send(client.get(DISPOSABLE_LIST))
             .await?
             .error_for_status()?;
         let body = response.bytes().await?;
@@ -671,7 +670,7 @@ fn contains_word(text: &str, phrase: &str) -> bool {
     })
 }
 
-/// Drops day-old fingerprints.
+/// Drops day-old fingerprints, and what the check logged 90 days ago.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct PruneFingerprints;
 
@@ -679,12 +678,32 @@ impl Job for PruneFingerprints {
     const KIND: &'static str = "social.prune_spam_fingerprints";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!("DELETE FROM spam_fingerprints WHERE created_at < now() - interval '1 day'")
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM spam_fingerprints WHERE ctid IN (
+                     SELECT ctid FROM spam_fingerprints
+                     WHERE created_at < now() - interval '1 day' LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
-        sqlx::query!("DELETE FROM spam_log WHERE created_at < now() - interval '90 days'")
+            Ok(done.rows_affected())
+        })
+        .await?;
+        // Oldest first: ids are in the order of time, and `created_at` has
+        // no index of its own.
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM spam_log WHERE id IN (
+                     SELECT id FROM spam_log
+                     WHERE created_at < now() - interval '90 days' ORDER BY id LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }
@@ -859,10 +878,14 @@ async fn listed_spammer(attempt: &SignupAttempt, min_reports: u16) -> bool {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
             .build()?;
-        let body = client.get(url).send().await?.bytes().await?;
-        anyhow::Ok(serde_json::from_slice::<SfsAnswer>(&body)?)
+        outbound::send(client.get(url)).await?.bytes().await
     };
-    match answer.await {
+    // The URL has the email and the IP in it, and the error goes to the log.
+    let answer = answer
+        .await
+        .map_err(|e| anyhow::Error::new(e.without_url()))
+        .and_then(|body| Ok(serde_json::from_slice::<SfsAnswer>(&body)?));
+    match answer {
         Ok(a) => a.email.frequency.max(a.ip.frequency) >= u32::from(min_reports),
         Err(e) => {
             tracing::warn!(error = %e, "StopForumSpam didn't answer");

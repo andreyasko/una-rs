@@ -1,7 +1,9 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
+{% set module = block.kind|replace(".categories", "") %}
+{% set base = block.target or "/" ~ module %}
 {% set has_icons = d|selectattr("icon")|list|length > 0 %}
-{% call m.frame(block, "categories") %}<nav class="u-menu categories-nav" aria-label="{{ t("web.discussions.categories") }}">
-<a class="u-menu-row categories-item" href="/discussions">{% if has_icons %}<span class="u-menu-row-chip" aria-hidden="true">{{ m.glyph("layout-grid", 20, "categories-icon") }}</span>{% endif %}<span class="u-menu-row-label">{{ t("web.discussions.all_categories") }}</span></a>{% for c in d %}
-<a class="u-menu-row categories-item" href="/discussions?category={{ c.id }}"{% if c.parent_id %} data-child="true"{% endif %}>{% if has_icons %}<span class="u-menu-row-chip" aria-hidden="true">{{ m.glyph(c.icon or "folder", 20, "categories-icon") }}</span>{% endif %}<span class="u-menu-row-label">{{ c.name }}</span>{% if c.count and c.count > 0 %}<span class="u-count">{{ c.count }}</span>{% endif %}</a>{% endfor %}
-</nav>{% endcall %}
+{% if d %}{% call m.frame(block, "categories") %}<nav class="u-menu categories-nav" aria-label="{{ t("web.categories") }}" data-vt-indicator="none">
+<a class="u-menu-row categories-item" href="{{ base }}"{% if block.page == base %} aria-current="page"{% endif %}>{% if has_icons %}<span class="u-menu-row-chip" aria-hidden="true">{{ m.glyph("layout-grid", 20, "categories-icon") }}</span>{% endif %}<span class="u-menu-row-label">{{ t("web." ~ module ~ ".all_categories") }}</span></a>{% for c in d %}
+<a class="u-menu-row categories-item" href="{{ base }}?category={{ c.id }}"{% if c.parent_id %} data-child="true"{% endif %}>{% if has_icons %}<span class="u-menu-row-chip" aria-hidden="true">{{ m.category_glyph(c.icon, 20, "categories-icon") }}</span>{% endif %}<span class="u-menu-row-label">{{ c.name }}</span>{% if c.count and c.count > 0 %}<span class="u-count">{{ c.count }}{% if c.count_more %}+{% endif %}</span>{% endif %}</a>{% endfor %}
+</nav>{% endcall %}{% endif %}

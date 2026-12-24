@@ -22,6 +22,7 @@ import { loadNewProfileForm, type Form } from './api';
 import { FIELD_AUDIENCES, newProfileBody, shownFor, type FormHint } from './rules';
 import { ChoiceSelect } from '../ui/form-controls';
 import { Failed } from './parts';
+import { Wait } from '../ui/wait';
 
 /** The form's own fields, drawn here in this order; the site's follow them. */
 const OWN = ['kind', 'display_name', 'handle', 'visible_to', 'contactable_by'];
@@ -200,7 +201,7 @@ export function NewProfile(props: { me: Me }): JSX.Element {
 
     return (
         <div class="settings-body" data-ui="new-profile">
-            <Show when={form()} fallback={<Show when={failure()} fallback={<div class="card" aria-busy="true" />}>{(f) => <div class="card"><Failed error={f()} retry={load} /></div>}</Show>}>
+            <Show when={form()} fallback={<Show when={failure()} fallback={<Wait class="card" />}>{(f) => <div class="card"><Failed error={f()} retry={load} /></div>}</Show>}>
                 {(f) => (
                     <Show when={f().allowed && props.me.permissions.includes('identity.profiles.create')} fallback={<p class="card muted" data-ui="profiles-cannot">{t('web.settings.profiles.cannot')}</p>}>
                         <form class="card stack settings-form-wide" data-ui="new-profile-form" ref={(el: HTMLFormElement) => (root = el)} onSubmit={(e) => void submit(e)} novalidate>

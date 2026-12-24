@@ -15,7 +15,7 @@ use una_admin::{audit_in, permissions as admin, require_admin, require_admin_cha
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use utoipa::ToSchema;
 
 use crate::orders::Period;
@@ -91,8 +91,12 @@ pub struct RoleOffer {
     security((), ("session" = []), ("bearer" = [])),
     responses((status = 200, body = Vec<RoleOffer>)),
 )]
-pub(crate) async fn list_offers(State(state): State<AppState>) -> ApiResult<Json<Vec<RoleOffer>>> {
-    if state.ext::<crate::Payments>().stripe.is_none() {
+pub(crate) async fn list_offers(
+    State(state): State<AppState>,
+    Ext(payments): Ext<crate::Payments>,
+    Ext(acl): Ext<Acl>,
+) -> ApiResult<Json<Vec<RoleOffer>>> {
+    if payments.stripe.is_none() {
         return Ok(Json(Vec::new()));
     }
     let rows = sqlx::query!(
@@ -104,7 +108,6 @@ pub(crate) async fn list_offers(State(state): State<AppState>) -> ApiResult<Json
     )
     .fetch_all(state.db().ro())
     .await?;
-    let acl = state.ext::<Acl>();
     let mut offers = Vec::with_capacity(rows.len());
     for row in rows {
         if check_sellable(&acl, &row.role).is_err() {
@@ -332,12 +335,13 @@ impl Validate for NewRolePrice {
 )]
 pub(crate) async fn create_price(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(input): Valid<NewRolePrice>,
 ) -> ApiResult<(StatusCode, Json<RolePrice>)> {
     let by = require_admin_change(&state, &viewer, admin::CONFIGURATION).await?;
-    check_sellable(&state.ext::<Acl>(), &input.role)?;
+    check_sellable(&acl, &input.role)?;
     let id = state.new_id()?;
     let term = Period::term(input.period);
     let (unit, count) = match term {

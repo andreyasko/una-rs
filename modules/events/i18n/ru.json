@@ -26,5 +26,12 @@
   "form.events.moderate_new_events": "Сначала одобрять новые события",
   "form.events.moderate_new_events.help": "Новые события ждут модератора, прежде чем их увидят другие.",
   "form.events.max_attachments": "Вложений в событии",
-  "form.events.max_attachments.help": "Сколько загрузок может быть у события, включая обложку."
+  "form.events.max_attachments.help": "Сколько загрузок может быть у события, включая обложку.",
+  "row_menu.event_row": "У каждого события в списке событий и блоках с событиями: что предлагает правый щелчок по строке. То же предлагает меню на странице события, поэтому убранное здесь действие пропадёт и там.",
+  "row_action.events.rsvp": "Участие",
+  "row_action.events.rsvp.help": "Отметить, что участник придёт, или отменить. Предлагается, пока событие опубликовано, не закончилось и есть места; отменить можно всегда.",
+  "row_action.events.rsvp.attend": "Пойти",
+  "row_action.events.rsvp.attend.named": "Пойти: {name}",
+  "row_action.events.rsvp.attending": "Отменить участие",
+  "row_action.events.rsvp.attending.named": "Отменить участие: {name}"
 }

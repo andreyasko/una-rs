@@ -160,9 +160,10 @@ export const settingsExpoUi = {
             androidIcons: null,
         },
         // Bottom sheets (`setBottomSheetData`): iOS presents them as a native SwiftUI
-        // sheet on the system Liquid Glass material. Menus (DropdownMenu without
+        // sheet on the system Liquid Glass material, Android as a Material 3 modal
+        // bottom sheet (Jetpack Compose). On iOS menus (DropdownMenu without
         // `mode="popup"`) list their rows natively; other content is hosted as is.
-        // false = the JS sheet (@gorhom/bottom-sheet), as on Android.
+        // false = the JS sheet (@gorhom/bottom-sheet) on iOS, the JS modal on Android.
         bottom_sheet: true,
         tabs: {
             // More opens a native sheet listing every route (tab routes,

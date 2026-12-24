@@ -26,14 +26,14 @@ type RuleMode = Schemas['AgentRuleMode'];
 type ApprovalPage = { items: Approval[]; next_cursor?: string | null };
 type RulePage = { items: Rule[]; next_cursor?: string | null };
 
-const APPROVAL_STATUSES: readonly ApprovalStatus[] = ['pending', 'approved', 'rejected', 'cancelled'];
+const APPROVAL_STATUSES: readonly ApprovalStatus[] = ['pending', 'running', 'approved', 'rejected', 'cancelled'];
 const ENFORCED_KINDS = ['deny_tool', 'max_severity', 'deny_pattern', 'require_approval_tool'] as const;
 const SEVERITIES = ['read', 'low', 'medium', 'high', 'critical'] as const;
 
 type DecideModal = { approval: Approval; approved: boolean };
 
 function statusChip(status: ApprovalStatus): string {
-    if (status === 'pending') return 'chip accent';
+    if (status === 'pending' || status === 'running') return 'chip accent';
     if (status === 'rejected' || status === 'cancelled') return 'chip warn';
     return 'chip';
 }
@@ -141,17 +141,20 @@ export function AgentsOversight(): JSX.Element {
         setDialogError(null);
         try {
             const note = String(form.get('note') ?? '').trim() || null;
-            await send('POST', `/admin/agents/approvals/${encodeURIComponent(target.approval.id)}/decide`, {
+            const decided = await send<Approval>('POST', `/admin/agents/approvals/${encodeURIComponent(target.approval.id)}/decide`, {
                 digest: target.approval.digest,
                 approved: target.approved,
                 note,
             });
             setDecideModal(null);
+            const failed = target.approved && !!decided?.run_error;
             notify({
-                title: target.approved
-                    ? t('web.studio.oversight.approved_done')
-                    : t('web.studio.oversight.rejected_done'),
-                kind: 'success',
+                title: failed
+                    ? t('web.studio.oversight.approved_failed')
+                    : target.approved
+                      ? t('web.studio.oversight.approved_done')
+                      : t('web.studio.oversight.rejected_done'),
+                kind: failed ? 'error' : 'success',
             });
             await refreshAll();
         } catch (e) {
@@ -365,6 +368,9 @@ export function AgentsOversight(): JSX.Element {
                                             <Show when={ap.rehearsal_summary}>
                                                 <span class="muted">{ap.rehearsal_summary}</span>
                                             </Show>
+                                            <Show when={ap.status === 'approved' && ap.run_error}>
+                                                <span data-ui="agent-approval-error">{ap.run_error}</span>
+                                            </Show>
                                             <span class="muted">
                                                 {when(ap.created_at, locale())} ·{' '}
                                                 <code class="rev-digest" title={ap.digest}>
@@ -538,6 +544,9 @@ export function AgentsOversight(): JSX.Element {
                             <p class="muted">
                                 <code>{m().approval.tool_name}</code> · {m().approval.rehearsal_summary}
                             </p>
+                            <Show when={m().approved}>
+                                <p data-ui="approval-as-you">{t('web.studio.oversight.approve_about')}</p>
+                            </Show>
                             <p class="muted">
                                 {t('web.studio.revisions.digest')}:{' '}
                                 <code class="rev-digest">{m().approval.digest}</code>

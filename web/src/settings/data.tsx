@@ -36,6 +36,7 @@ import { fileSize } from '../member/model';
 import { loadExport, type DataExport, type MyExport } from './api';
 import { deletionHolds, downloadPath, exportView, ownProfiles, typedWord } from './rules';
 import { Failed, FieldError, problemCode } from './parts';
+import { Wait } from '../ui/wait';
 
 export function DataSection(props: { me: Me }): JSX.Element {
     return (
@@ -140,7 +141,7 @@ function ExportCard(): JSX.Element {
                 {t('web.settings.data.export')}
             </h2>
             <p class="muted">{t('web.settings.data.export.what')}</p>
-            <Show when={view()} fallback={<Show when={failure()} fallback={<p aria-busy="true" />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
+            <Show when={view()} fallback={<Show when={failure()} fallback={<Wait part />}>{(f) => <Failed error={f()} retry={load} />}</Show>}>
                 {(v) => (
                     <div class="stack" data-ui="export-state">
                         <Show when={v().state === 'building'}>

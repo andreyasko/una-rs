@@ -34,6 +34,7 @@ use una_content::{Card, CardSource, Cards, ItemPublished, PicksAdded};
 use una_core::{FieldError, Id, IdGenerator, Result};
 use una_graph::events::{Blocked, Unfollowed};
 use una_groups::events::MemberLeft;
+use una_identity::row_actions::{FEED_ROW, RowActions, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams,
     Job, ListParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget,
@@ -83,6 +84,12 @@ impl Module for TimelineModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_realtime::SyncSources>();
+        r.requires::<una_social::kind::Specs>();
         r.settings::<TimelineSettings>();
         r.config::<fanout::TimelineConfig>("timeline");
         extensions(r);
@@ -123,6 +130,11 @@ fn extensions(r: &mut Registrar<'_>) {
     r.extension(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(FeedPostCards));
         una_social::kind::install_path(&state, &SPEC);
+        state.ext::<RowActions>().declare_menu(RowMenuSpec {
+            name: FEED_ROW,
+            subject: subjects::CONTENT,
+            lists: &[lists::FEED],
+        });
         state
             .ext::<una_realtime::SyncSources>()
             .install(Arc::new(stream::TimelineSync));
@@ -328,12 +340,15 @@ fn blocks(r: &mut Registrar<'_>) {
             "/feeds/composer",
             false,
         ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "timeline.feed_post",
-        "One feed post, as its activity.",
-        "/feed-posts/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "timeline.feed_post",
+            "One feed post, as its activity.",
+            "/feed-posts/{id}",
+            false,
+        )
+        .item_of("timeline.for_you"),
+    );
 }
 
 fn forms(r: &mut Registrar<'_>) {

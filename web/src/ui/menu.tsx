@@ -15,12 +15,13 @@
  * caller keeps it the page's (`native={false}`: the account menu, whose
  * counts and profile choice read better drawn by the page).
  */
-import { For, onCleanup, onSettled, Show, untrack } from 'solid-js';
+import { createSignal, For, merge, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import {
     createMenuController,
     Menu as Root,
     MenuContent,
+    MenuContextTrigger,
     MenuGroupLabel,
     MenuItem,
     MenuItemIndicator,
@@ -33,7 +34,6 @@ import {
     MenuSubTrigger,
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
-import { attachGlider } from '../app/glider';
 import { navigate } from '../app/router';
 import './ui.css';
 
@@ -214,8 +214,6 @@ function NativeMenu(props: MenuProps & { open: NonNullable<typeof nativeMenus.op
 function PageMenu(props: MenuProps): JSX.Element {
     const controller = createMenuController();
     const close = () => void controller.close();
-    let detach: (() => void) | undefined;
-    onCleanup(() => detach?.());
     onSettled(() => {
         if (props.openOnMount) void controller.open({ focus: props.openOnMount });
     });
@@ -230,10 +228,6 @@ function PageMenu(props: MenuProps): JSX.Element {
                 sideOffset={6}
                 side={props.side ?? 'bottom'}
                 align={props.align ?? 'end'}
-                ref={(el: HTMLElement) => {
-                    detach?.();
-                    detach = attachGlider(el, '.ui-menu-item');
-                }}
             >
                 <Show when={props.header}>{(h) => h()(close)}</Show>
                 <Entries entries={props.entries} close={close} onChoice={props.onChoice} onCheck={props.onCheck} />
@@ -373,5 +367,74 @@ export function SubMenu(props: {
                 <Entries entries={props.entries} close={props.close} onChoice={props.onChoice} onCheck={props.onCheck} />
             </MenuSubContent>
         </MenuSub>
+    );
+}
+
+/** One context menu's handle: each area that opens it, and the menu itself, are given the same one. */
+export type ContextMenuHandle<P> = ReturnType<typeof createMenuController<P>>;
+
+/** Makes the handle a context menu and its areas share. */
+export function createContextMenu<P>(): ContextMenuHandle<P> {
+    return createMenuController<P>();
+}
+
+/**
+ * An element a right-click, a long press or Shift+F10 opens `menu` on, at the pointer, for `payload` (a view's tab, a
+ * row). `render` draws the element itself with the props it is handed, so a tab stays the tab it was. `disabled`
+ * leaves the browser's own menu there.
+ */
+export function ContextArea<P, E extends HTMLElement = HTMLElement>(props: {
+    menu: ContextMenuHandle<P>;
+    payload: P;
+    disabled?: boolean;
+    render: (p: JSX.HTMLAttributes<E>) => JSX.Element;
+}): JSX.Element {
+    // Shift+F10 and the menu key open it where the browser sends no context menu event for them (macOS): the key's
+    // own event is stopped, so where it does send one the menu opens once.
+    const onKeyDown = (e: KeyboardEvent) => {
+        if (props.disabled || !((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu')) return;
+        e.preventDefault();
+        e.currentTarget?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0 }));
+    };
+    // Drawn once. UI SDK asks for the element again when the menu it opens has come up, a moment after the areas: drawn
+    // again then, a list's rows would all be replaced, and what had focus in one (Back's link) would lose it.
+    const [part, setPart] = createSignal<JSX.HTMLAttributes<HTMLElement>>({}, { ownedWrite: true });
+    const element = untrack(() => props.render(merge(part, { onKeyDown }) as unknown as JSX.HTMLAttributes<E>));
+    const render = (p: JSX.HTMLAttributes<HTMLElement>) => {
+        setPart(() => p);
+        return element;
+    };
+    return <MenuContextTrigger controller={props.menu} payload={props.payload} disabled={props.disabled} render={render} />;
+}
+
+/**
+ * The menu every `ContextArea` of one handle opens: `entries` says what it offers for the area's payload, and
+ * `onAction` hears the entry chosen and the payload. It is the page's own menu in the desktop app too (as
+ * `native={false}` keeps a menu button's), so it opens where the pointer is.
+ */
+export function ContextMenu<P>(props: {
+    menu: ContextMenuHandle<P>;
+    entries: (payload: P) => MenuEntry[];
+    onAction: (value: string, payload: P) => void | Promise<unknown>;
+    /** What screen readers hear while a slow action runs. */
+    pendingLabel: string;
+}): JSX.Element {
+    const close = () => void props.menu.close();
+    return (
+        <Root
+            controller={props.menu}
+            onAction={(v) => {
+                const p = props.menu.getPayload();
+                return p === undefined ? undefined : props.onAction(v, p);
+            }}
+            pendingAnnouncement={props.pendingLabel}
+        >
+            <MenuContent<P>
+                class="ui-popup ui-menu"
+                data-ui="context-menu"
+            >
+                {(state) => <Show when={state.payload}>{(p) => <Entries entries={props.entries(p())} close={close} />}</Show>}
+            </MenuContent>
+        </Root>
     );
 }

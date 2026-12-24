@@ -507,15 +507,13 @@ impl Stripe {
     }
 
     async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
-        let response = request
+        let request = request
             .bearer_auth(&self.key)
-            .header("Stripe-Version", VERSION)
-            .send()
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e.without_url(), "Stripe couldn't be reached");
-                unavailable()
-            })?;
+            .header("Stripe-Version", VERSION);
+        let response = una_kernel::outbound::send(request).await.map_err(|e| {
+            tracing::warn!(error = %e.without_url(), "Stripe couldn't be reached");
+            unavailable()
+        })?;
         let status = response.status();
         if status.is_success() {
             return response.json().await.map_err(|e| {

@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{Card, Cards, ViewerCtx, push_visible};
-use una_core::{Error, Id, Page, PageRequest};
+use una_core::{Id, Page, PageRequest, search_words};
 use una_identity::{
     FieldAudience, FieldFilter, FilterRequest, ImagePath, ListClass, MaybeViewer, Profile,
     ProfileFields, ProfileKind, ProfileStatus,
@@ -38,6 +38,8 @@ impl Module for SearchModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::ProfileFields>();
         r.block(BlockSpec::new::<ContentBlock>(
             "search.content",
             "Content matching the words, newest first.",
@@ -56,23 +58,6 @@ impl Module for SearchModule {
                 .routes(routes!(search_profiles))
                 .routes(routes!(search_people)),
         );
-    }
-}
-
-/// The words to find, or `None` when there are none: no words find
-/// nothing, so a search page without them shows empty lists.
-fn query_text(q: Option<&str>) -> Result<Option<String>, Error> {
-    let q = q.unwrap_or_default().trim();
-    if q.is_empty() {
-        Ok(None)
-    } else if (2..=200).contains(&q.chars().count()) {
-        Ok(Some(q.to_owned()))
-    } else {
-        Err(Error::invalid(
-            "q",
-            "invalid_length",
-            "Search for 2 to 200 characters.",
-        ))
     }
 }
 
@@ -127,7 +112,7 @@ async fn search_content(
     viewer: MaybeViewer,
     Query(query): Query<ContentQuery>,
 ) -> ApiResult<Json<Page<Hit>>> {
-    let q = query_text(query.q.as_deref())?;
+    let q = search_words(query.q.as_deref())?;
     let request = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -381,7 +366,7 @@ async fn find_profiles(
             roles: &roles,
         },
     )?;
-    let Some(q) = query_text(q)? else {
+    let Some(q) = search_words(q)? else {
         return Ok(Vec::new());
     };
     if filter.matches_nothing() {

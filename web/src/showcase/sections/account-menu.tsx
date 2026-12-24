@@ -22,7 +22,7 @@ const height = (el: HTMLElement | null): string | null => (el ? `${el.offsetHeig
 
 const PARTS: Part[] = [
     { part: 'Row height', token: '--row-menu-height', read: (m) => height(m.querySelector<HTMLElement>('.ui-menu-item:not(:has(.ui-avatar-sm))')) },
-    { part: 'Row icon', token: '--icon-sm', read: (m) => px(m.querySelector('.u-menu-row-icon > svg'), 'inline-size') },
+    { part: 'Row icon', token: '--icon-md', read: (m) => px(m.querySelector('.u-menu-row-icon > svg'), 'inline-size') },
     { part: 'Row label', token: '--text-s', read: (m) => px(m.querySelector('.ui-menu-item'), 'font-size') },
     { part: 'Profile avatar', token: '--avatar-sm', read: (m) => px(m.querySelector('.ui-menu-profile .ui-avatar-sm'), 'inline-size') },
     { part: 'Chevron', token: '--icon-xs', read: (m) => px(m.querySelector('.ui-menu-switch-icon > svg'), 'inline-size') },

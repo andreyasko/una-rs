@@ -31,11 +31,15 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("discussions.view", "discussion"),
     ("discussions.list", "discussion_list"),
     ("discussions.categories", "categories"),
+    ("discussions.participants", "people"),
+    ("posts.categories", "categories"),
     ("identity.profile", "profile"),
     ("identity.people", "profiles"),
     ("groups.view", "group"),
     ("groups.list", "profiles"),
+    ("albums.view", "album"),
     ("albums.list", "album_list"),
+    ("events.view", "event"),
     ("events.list", "event_list"),
     ("timeline.public", "feed"),
     ("timeline.hot", "feed"),
@@ -48,6 +52,7 @@ pub(crate) const RENDERERS: &[(&str, &str)] = &[
     ("photos.list", "media_list"),
     ("videos.list", "media_list"),
     ("files.list", "media_list"),
+    ("albums.items", "media_list"),
     ("social.comments", "comments"),
     ("fields.profile_info", "profile_info"),
 ];
@@ -65,6 +70,8 @@ pub(crate) const SUBJECTS: &[&str] = &[
     "group",
     "activity",
     "media",
+    "album",
+    "event",
 ];
 
 /// Renderers that draw the page's own `<h1>` (the thing it is about, or the
@@ -78,6 +85,8 @@ pub(crate) const OWN_HEADING: &[&str] = &[
     "profile",
     "group",
     "media",
+    "album",
+    "event",
 ];
 
 /// Every template, by name: the blocks' and what they share.
@@ -89,10 +98,12 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "page_header.html",
         include_str!("../../templates/page_header.html"),
     ),
+    ("up_bar.html", include_str!("../../templates/up_bar.html")),
     (
         "activity",
         include_str!("../../templates/blocks/activity.html"),
     ),
+    ("album", include_str!("../../templates/blocks/album.html")),
     (
         "album_list",
         include_str!("../../templates/blocks/album_list.html"),
@@ -113,6 +124,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "discussion_list",
         include_str!("../../templates/blocks/discussion_list.html"),
     ),
+    ("event", include_str!("../../templates/blocks/event.html")),
     (
         "event_list",
         include_str!("../../templates/blocks/event_list.html"),
@@ -139,6 +151,7 @@ pub(crate) const TEMPLATES: &[(&str, &str)] = &[
         "profile_info",
         include_str!("../../templates/blocks/profile_info.html"),
     ),
+    ("people", include_str!("../../templates/blocks/people.html")),
     (
         "profiles",
         include_str!("../../templates/blocks/profiles.html"),
@@ -228,6 +241,9 @@ pub(crate) struct HeaderActionView {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PageHeaderView {
+    /// An item's way back, in the title's place: the places it is in,
+    /// nearest last.
+    pub(crate) up: Vec<HeaderCrumbView>,
     pub(crate) section: Option<String>,
     pub(crate) title: String,
     pub(crate) title_visible: bool,
@@ -242,6 +258,9 @@ pub(crate) struct PageHeaderView {
     pub(crate) tabs_size: String,
     pub(crate) actions: Vec<HeaderActionView>,
     pub(crate) search_scope: Option<String>,
+    /// The page's list shows as views: Display ends the tabs' row
+    /// (`hosted_list`, as web/src/lists/views.tsx).
+    pub(crate) views: bool,
 }
 
 /// A block as its template gets it: the kind, the title in words (the
@@ -254,6 +273,20 @@ pub(crate) struct BlockView<'a> {
     pub(crate) data: &'a Value,
     pub(crate) heading: bool,
     pub(crate) design: &'a Value,
+    /// Where a facet's links go (the resolved block's `target`).
+    pub(crate) target: Option<&'a str>,
+    /// The page's own path (`/discussions`): a facet whose links go there marks "All" as chosen, as the app does.
+    pub(crate) page: &'a str,
+    /// The path its data came from, with the query that chose it.
+    pub(crate) endpoint: Option<&'a str>,
+    /// The params the page's address sets on it (the resolved block's
+    /// `address`): what the list's Display menu offers.
+    pub(crate) address: &'a Value,
+    /// In a side column, where a list draws its narrow rows (as the app's
+    /// `compact`, web/src/pages/resolved.tsx).
+    pub(crate) compact: bool,
+    /// The page's header shows this list's views, so it draws no bar of its own.
+    pub(crate) hosted: bool,
 }
 
 /// The templates, ready to render. Made once per process.
@@ -310,6 +343,7 @@ impl Renderer {
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
         env.add_filter("day", |at: JValue| day(&text(&at)));
+        env.add_filter("moment", |at: JValue| moment(&text(&at)));
         env.add_filter("duration", |ms: JValue| duration(&ms));
         env.add_filter("initial", |name: JValue| initial(&text(&name)));
         Ok(Self { env, translate })
@@ -326,6 +360,14 @@ impl Renderer {
             return title.to_owned();
         }
         key.map(|key| self.t(key)).unwrap_or_default()
+    }
+
+    /// A menu item's words, as the app says them: its key's, else its label.
+    pub(crate) fn menu_label(&self, item: &Value) -> String {
+        item["label_key"]
+            .as_str()
+            .and_then(|key| (self.translate)(key))
+            .unwrap_or_else(|| item["label"].as_str().unwrap_or_default().to_owned())
     }
 
     /// One block's HTML.
@@ -510,6 +552,16 @@ fn number(n: &JValue) -> Option<String> {
 /// The day of a timestamp (`2026-11-21T10:20:30Z` → `2026-11-21`).
 pub(crate) fn day(at: &str) -> String {
     at.get(..10).unwrap_or(at).to_owned()
+}
+
+/// The day and time of a timestamp, naming the zone it is written in
+/// (`2026-12-15T18:00:00Z` → `2026-12-15 18:00 UTC`): the hour alone
+/// would read as the event's own.
+pub(crate) fn moment(at: &str) -> String {
+    match at.get(11..16) {
+        Some(time) => format!("{} {time} UTC", day(at)),
+        None => day(at),
+    }
 }
 
 /// Formats milliseconds as `m:ss` or `h:mm:ss` for video duration pills.

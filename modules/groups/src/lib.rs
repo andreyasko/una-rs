@@ -284,6 +284,12 @@ impl Module for GroupsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::deletion::ProfileDeletionChecks>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::RowActions>();
         r.settings::<GroupsSettings>();
         r.job::<DeleteGroup>();
         r.job::<ForgetMember>();
@@ -427,12 +433,10 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
         "/groups",
         true,
     ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "groups.view",
-        "One group's card.",
-        "/groups/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>("groups.view", "One group's card.", "/groups/{id}", false)
+            .item_of("groups.list"),
+    );
     r.form(FormSpec::new::<api::NewGroup>(
         "groups.new",
         "Create a group.",

@@ -24,6 +24,7 @@ import { focusRow, Rows } from '../notifications/list';
 import { unreadIds } from '../notifications/logic';
 import { Members } from '../notifications/members';
 import { failure, held, load, loadOlder, older, open, phase, read, readAll, settle, showWaiting } from '../notifications/store';
+import { Wait, Busy } from '../ui/wait';
 
 export function Notifications(): JSX.Element {
     return (
@@ -109,7 +110,7 @@ function Page(): JSX.Element {
                     </div>
                 </Match>
                 <Match when={phase() !== 'ready'}>
-                    <div class="card" aria-busy="true" />
+                    <Wait class="card" />
                 </Match>
                 <Match when={held().shown.length === 0}>
                     <p class="card muted" data-ui="notifications-empty">
@@ -138,7 +139,7 @@ function Page(): JSX.Element {
                         aria-disabled={older() === 'loading' ? 'true' : undefined}
                         onClick={() => void loadOlder().then((id) => focusRow(root, id))}
                     >
-                        {t(older() === 'loading' ? 'web.pending' : 'web.notifications.older')}
+                        {older() === 'loading' ? <Busy>{t('web.pending')}</Busy> : t('web.notifications.older')}
                     </button>
                 </div>
             </Show>

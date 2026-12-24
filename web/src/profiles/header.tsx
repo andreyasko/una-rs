@@ -31,17 +31,19 @@ import type { Me } from '../app/api';
 import { viaWorker } from '../app/realtime';
 import { holdView, keepView } from '../app/views';
 import { patient } from '../app/chunks';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
-import { useLocation } from '../app/router';
+import type { Where } from '../app/router';
 import { OnIntent } from '../frame/intent';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { pageOf, sectionAt, sectionHref, type Section } from './address';
 import { after, asksFirst, friendActions, friendship, messageHref, shareUrl, type Action, type Counts, type Relation } from './logic';
 import './profiles.css';
+import { Wait } from '../ui/wait';
 
 const Editor = lazy(patient(() => import('./edit').then((m) => ({ default: m.ProfileEditor }))));
 const Confirm = lazy(patient(() => import('./ask').then((m) => ({ default: m.Confirm }))));
@@ -69,10 +71,12 @@ export type HeaderProps = {
     refresh: (then?: () => void) => void;
     /** Its connections as the page asked for them with this chunk (member/page.tsx, `prepare`), so the counts and the buttons are there when it is first drawn. */
     connections?: api.Connections | null;
+    /** Where the page is shown, which stays while the page after it is being fetched. */
+    at: Where;
 };
 
 export function ProfileHeader(props: HeaderProps): JSX.Element {
-    const location = useLocation();
+    const location = props.at;
     const [profile, setProfile] = createSignal(props.profile);
     const [stored, setLinks] = createSignal<api.Connections | null>(props.connections ?? null);
     // A follow or unfollow the server doesn't have yet (the outbox's: offline, before a reload, in another tab) is
@@ -165,13 +169,9 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
 
     const share = async () => {
         const url = shareUrl(window.location.origin, profile());
+        if (typeof navigator.share !== 'function') return copyLink(url);
         try {
-            if (typeof navigator.share === 'function') {
-                await navigator.share({ url, title: profile().display_name });
-                return;
-            }
-            await navigator.clipboard.writeText(url);
-            notify({ title: t('web.profile.link_copied'), kind: 'success' });
+            await navigator.share({ url, title: profile().display_name });
         } catch (e) {
             // Closed without sharing: nothing to say.
             if ((e as Error)?.name === 'AbortError') return;
@@ -235,7 +235,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             <Show
                 when={!editing()}
                 fallback={
-                    <Loading fallback={<div class="profile-editing" aria-busy="true" />}>
+                    <Loading fallback={<Wait class="profile-editing" />}>
                         <Editor profile={profile()} onClose={stopEdit} onProfile={setProfile} />
                     </Loading>
                 }
@@ -339,7 +339,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                     </div>
                 </header>
                 <Show when={!profile().restricted || mine()}>
-                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav>
+                    <nav class="profile-sections" aria-label={t('web.profile.sections')} data-ui="profile-sections" data-vt-nav data-vt-indicator="none">
                         <For each={nav}>
                             {(s) => (
                                 <a href={sectionHref(pageOf(location.pathname), s)} {...KEEP_SCROLL} data-section={s ?? 'timeline'} aria-current={section() === s ? 'page' : undefined}>

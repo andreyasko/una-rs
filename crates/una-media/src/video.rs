@@ -23,6 +23,7 @@ use una_core::Id;
 use una_kernel::{AppState, Job};
 
 use crate::api::StoredVariant;
+use crate::process::MAX_DECODE_BYTES;
 use crate::{MediaState, Storage};
 
 const POSTER_EDGE: u32 = 1_280;
@@ -35,7 +36,9 @@ pub(crate) struct ProcessVideo {
 
 impl Job for ProcessVideo {
     const KIND: &'static str = "media.process_video";
-    const MAX_ATTEMPTS: i32 = 2;
+    /// Only storage and the database fail a run (a video that can't be
+    /// transcoded is marked `failed`), so as many tries as an image's.
+    const MAX_ATTEMPTS: i32 = 8;
     const HEAVY: bool = true;
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
@@ -141,9 +144,11 @@ async fn store_variants(
     done: &Transcoded,
 ) -> anyhow::Result<BTreeMap<String, StoredVariant>> {
     let poster_bytes = tokio::fs::read(&done.poster).await?;
-    let poster = tokio::task::spawn_blocking(move || crate::thumbnail(&poster_bytes, POSTER_EDGE))
-        .await
-        .context("poster task failed")?;
+    let poster = tokio::task::spawn_blocking(move || {
+        crate::thumbnail(&poster_bytes, POSTER_EDGE, MAX_DECODE_BYTES)
+    })
+    .await
+    .context("poster task failed")?;
     let mut variants = BTreeMap::new();
     let mp4_key = format!("m/{}/video.mp4", media_id);
     let mut upload = BufWriter::new(storage.store.clone(), StorePath::from(mp4_key.as_str()));

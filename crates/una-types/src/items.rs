@@ -19,7 +19,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_social::kind::{self, NewItem, Requested, SortKey, StaffChange};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -188,10 +188,10 @@ fn active_manifest(state: &AppState, key: &str) -> una_core::Result<TypeManifest
     responses((status = 200, body = Vec<PublicTypeInfo>)),
 )]
 async fn list_public_types(
-    State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     _viewer: MaybeViewer,
 ) -> ApiResult<Json<Vec<PublicTypeInfo>>> {
-    Ok(Json(state.ext::<TypeRegistry>().list_enabled()))
+    Ok(Json(type_registry.list_enabled()))
 }
 
 /// Returns the published schema for one runtime content type.
@@ -205,12 +205,11 @@ async fn list_public_types(
     ),
 )]
 async fn get_public_type(
-    State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     _viewer: MaybeViewer,
     Path(key): Path<String>,
 ) -> ApiResult<Json<PublicTypeInfo>> {
-    let manifest = state
-        .ext::<TypeRegistry>()
+    let manifest = type_registry
         .get(&key)
         .filter(|m| !m.disabled)
         .ok_or(Error::not_found("type"))?;
@@ -229,14 +228,12 @@ async fn get_public_type(
 )]
 async fn list_items(
     State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     viewer: MaybeViewer,
     Path(key): Path<String>,
     Query(query): Query<TypeItemsQuery>,
 ) -> ApiResult<Json<Page<TypeItemView>>> {
-    let _ = state
-        .ext::<TypeRegistry>()
-        .get(&key)
-        .ok_or(Error::not_found("type"))?;
+    let _ = type_registry.get(&key).ok_or(Error::not_found("type"))?;
     let page = PageRequest {
         cursor: query.cursor,
         limit: query.limit,
@@ -286,20 +283,19 @@ async fn list_items(
 )]
 async fn create_item(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
     Valid(req): Valid<NewTypeItem>,
 ) -> ApiResult<(StatusCode, Json<TypeItemView>)> {
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     let manifest = active_manifest(&state, &key)?;
     let raw_data: Value = serde_json::from_str(&req.data_json)
         .map_err(|e| Error::invalid("data_json", "malformed", e.to_string()))?;

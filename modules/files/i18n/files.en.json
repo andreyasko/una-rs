@@ -11,5 +11,6 @@
   "settings.files.about": "Documents and other files to download.",
   "form.files.moderate_new_files": "Approve new files first",
   "form.files.moderate_new_files.help": "New files wait for a moderator before others can see them.",
-  "form.files.max_per_upload": "Files per upload"
+  "form.files.max_per_upload": "Files per upload",
+  "row_menu.media_row": "On each photo, video and file in their lists and blocks, and on an album's photos and videos: what a right-click on a row offers. The menu on each one's own page offers the same, so an action taken out here is gone there too."
 }

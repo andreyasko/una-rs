@@ -21,6 +21,7 @@ const DEMO_SHOWN: Shown = {
     counts: { reactions: 12, comments: 4, reposts: 1, views: 88, score: 24 },
     may: null,
     mine: { reaction: null, vote: null, favorited: false },
+    actions: [],
     marks: [],
     event: null,
     whole: false,

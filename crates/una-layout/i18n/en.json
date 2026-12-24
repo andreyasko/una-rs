@@ -261,5 +261,6 @@
   "problem.invalid_key": "Use lowercase letters, digits, dots and underscores.",
   "problem.unknown_action": "No action of this name acts on this menu's rows.",
   "problem.duplicate_action": "The menu has this action already.",
-  "problem.too_deep": "An action menu's items have no sub-items."
+  "problem.too_deep": "An action menu's items have no sub-items.",
+  "problem.saved_views_full": "You keep as many saved views as you may. Delete one to save another."
 }

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use anyhow::Context;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use una_kernel::outbound;
 
 use super::{Device, Outcome, PushConfig, PushMessage, PushProvider};
 
@@ -149,15 +150,15 @@ impl PushProvider for OneSignal {
     /// id or key, OneSignal failing) is an error, which the job tries
     /// again, and never counts against the device.
     async fn send(&self, device: &Device, msg: &PushMessage) -> anyhow::Result<Outcome> {
-        let response = self
+        let request = self
             .client
             .post(&self.url)
             .header(
                 reqwest::header::AUTHORIZATION,
                 format!("Key {}", self.api_key),
             )
-            .json(&Self::body(&self.app_id, device, msg))
-            .send()
+            .json(&Self::body(&self.app_id, device, msg));
+        let response = outbound::send(request)
             .await
             .map_err(reqwest::Error::without_url)
             .context("OneSignal couldn't be reached")?;

@@ -15,7 +15,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 use una_core::{Error, Id, Result};
 use una_identity::MaybeViewer;
-use una_kernel::http::{ApiResult, ApiRouter, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ApiRouter, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, BlockSpec};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -66,6 +66,9 @@ pub struct BlockError {
 pub struct ResolvedBlock {
     pub id: Id,
     pub kind: String,
+    /// The block's own title. The discussions list beside its categories is
+    /// titled by the one the address chooses, and with no title of its own by
+    /// the category it shows, or by "All discussions" (`title_key`).
     pub title: String,
     pub title_key: Option<String>,
     /// A line under the title; `description_key` is the catalog's words
@@ -88,6 +91,39 @@ pub struct ResolvedBlock {
     pub error: Option<BlockError>,
     /// How it's drawn per screen (Studio's Pages builder).
     pub design: BlockDesign,
+    /// For a block that filters a list (the discussions' categories): the
+    /// page its links go to, adding their value to the query. The page it's
+    /// on when that shows the list, the list's own page when not.
+    pub target: Option<String>,
+    /// The params the page's address sets on this block (`sort`,
+    /// `category`): what a client may offer to filter and order it by, or a facet.
+    /// Empty when the block keeps its own (`url_overrides` off), and never
+    /// one the page's path already gives it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub address: Vec<String>,
+    /// What the block itself sets of the params in `address` (Popular's
+    /// `sort` and `period`): the view the page is, which a changed list is
+    /// told apart from and reset to.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub preset: BTreeMap<String, Value>,
+    /// The section's views of this list: each tab whose page holds the same
+    /// list, with what that list sets of the params in `address`. A list
+    /// changed until it is one of them is that view, at its path. (Not
+    /// `views`: a held page's version leaves every `views` out, as a count.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub section_views: Vec<SectionView>,
+    /// The page's `?q=` searches this list, together with what `address`
+    /// sets. It is no part of a view, so not one of `address`.
+    pub searchable: bool,
+}
+
+/// One of a section's views of a list (`ResolvedBlock::section_views`).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct SectionView {
+    /// The tab's path: `/discussions/popular`.
+    pub path: String,
+    /// What the view's list sets of the params the address may change.
+    pub params: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -160,6 +196,12 @@ pub struct ResolvedPage {
     /// How the page sits on each screen (`padding`, `gap`); absent: the client's default.
     #[serde(skip_serializing_if = "crate::model::PageDesign::is_default")]
     pub design: crate::model::PageDesign,
+    /// Where an item's page leads back to, nearest last: the section that
+    /// holds the list the item is one of and the item's category in it, or
+    /// the group it was posted in (docs/list-navigation.md). The item itself
+    /// isn't in it: it is the page's own heading. Empty on other pages.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub up: Vec<HeaderBreadcrumb>,
     /// A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
     /// holds it at as a `page` in the change stream, which answers the page again only when it is different.
     pub version: String,
@@ -348,7 +390,180 @@ async fn fill_cells(
         })
         .collect();
     place(&mut cells, rows, filled, side_fallback)?;
+    point_facets(state, &mut cells, filling.path);
+    title_lists(state, &mut cells);
     Ok(cells)
+}
+
+/// The way back from an item's page (`ResolvedPage::up`): the first block
+/// that shows one item of a list (`BlockSpec::item_of`) and answered.
+async fn item_up(
+    state: &AppState,
+    cache: &LayoutCache,
+    roles: &una_acl::RoleSet,
+    cells: &[Cell],
+) -> Result<Vec<HeaderBreadcrumb>> {
+    let specs = state.blocks();
+    let Some((list, data)) = cells.iter().flat_map(|c| &c.blocks).find_map(|block| {
+        let list = specs.iter().find(|s| s.kind == block.kind)?.item_of?;
+        Some((list, block.data.as_ref()?))
+    }) else {
+        return Ok(Vec::new());
+    };
+    // An item in a group leads back to the group, whose page lists it. A
+    // feed's activity says it of the item it is about.
+    let group = data["context_id"]
+        .as_str()
+        .or_else(|| data["object"]["context_id"].as_str());
+    if let Some(group) = group.and_then(|id| id.parse::<i64>().ok()) {
+        let group = Id::from_raw(group);
+        let found = una_identity::load_profiles_by_ids(state, &[group]).await?;
+        return Ok(found
+            .into_iter()
+            .map(|g| HeaderBreadcrumb {
+                label: g.display_name,
+                label_key: None,
+                path: Some(format!("/groups/{}", g.id)),
+            })
+            .collect());
+    }
+    let Some(home) = list_home(state, cache, roles, list) else {
+        return Ok(Vec::new());
+    };
+    let section = home.section.as_deref().and_then(|s| cache.page_section(s));
+    let (label, label_key) = match section {
+        Some(s) if !s.title.is_empty() || s.title_key.is_some() => (s.title, s.title_key),
+        _ => (home.title.clone(), home.title_key.clone()),
+    };
+    let mut up = vec![HeaderBreadcrumb {
+        label,
+        label_key,
+        path: Some(home.uri.clone()),
+    }];
+    // Its category, when the list has a facet that filters by it.
+    let faceted = specs
+        .iter()
+        .any(|s| s.facet.is_some_and(|f| f.list == list));
+    if faceted
+        && let (Some(id), Some(name)) = (
+            data["category"]["id"].as_str(),
+            data["category"]["name"].as_str(),
+        )
+    {
+        up.push(HeaderBreadcrumb {
+            label: name.to_owned(),
+            label_key: None,
+            path: Some(format!("{}?category={id}", home.uri)),
+        });
+    }
+    Ok(up)
+}
+
+/// The page a list lives on: the one at the list's own address (`/posts`)
+/// when it shows the list, or else the shortest address of a section's page
+/// that shows it in its main column, or any page's (the feed's is in no
+/// section); never a profile's or a group's, whose
+/// address has a placeholder, nor one the viewer may not open.
+fn list_home(
+    state: &AppState,
+    cache: &LayoutCache,
+    roles: &una_acl::RoleSet,
+    list: &str,
+) -> Option<PageRow> {
+    let endpoint = state.blocks().iter().find(|s| s.kind == list)?.endpoint;
+    let pages = cache.pages();
+    let showing: Vec<&PageRow> = pages
+        .iter()
+        .filter(|p| !p.uri.contains('{') && allows(p.visible_to.as_deref(), roles))
+        .filter(|p| {
+            cache
+                .blocks(p.id)
+                .iter()
+                .any(|b| b.kind == list && b.cell == "main")
+        })
+        .collect();
+    showing
+        .iter()
+        .find(|p| p.uri == endpoint)
+        .or_else(|| {
+            showing
+                .iter()
+                .min_by_key(|p| (p.section.is_none(), p.uri.len(), p.id))
+        })
+        .map(|p| (*p).clone())
+}
+
+/// The param a facet's links set.
+const FACET_PARAM: &str = "category";
+
+/// Where each facet's links go: this page when it shows the facet's list,
+/// wherever on it, the list's own page when not. So the categories work
+/// beside the list in any cell, and still lead somewhere without it.
+fn point_facets(state: &AppState, cells: &mut [Cell], path: &str) {
+    let kinds: Vec<String> = cells
+        .iter()
+        .flat_map(|c| c.blocks.iter().map(|b| b.kind.clone()))
+        .collect();
+    for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+        let Some(facet) = state
+            .blocks()
+            .iter()
+            .find(|spec| spec.kind == block.kind)
+            .and_then(|spec| spec.facet)
+        else {
+            continue;
+        };
+        let here = kinds.iter().any(|kind| kind == facet.list);
+        block.target = Some(if here { path } else { facet.home }.to_owned());
+    }
+}
+
+/// Titles each list whose facet asks for it (`Facet::all`) by what the facet
+/// has chosen, as its own lit row says it: the category's name, or "All
+/// discussions". A title an admin gave the block stands until the address chooses a category.
+fn title_lists(state: &AppState, cells: &mut [Cell]) {
+    let specs = state.blocks();
+    for spec in specs.iter() {
+        let Some((facet, all)) = spec.facet.and_then(|f| Some((f, f.all?))) else {
+            continue;
+        };
+        let values = cells
+            .iter()
+            .flat_map(|c| &c.blocks)
+            .find(|b| b.kind == spec.kind)
+            .and_then(|b| b.data.clone());
+        // With none to choose, clients draw no categories to explain the title.
+        let Some(Value::Array(values)) = values.filter(|v| v != &Value::Array(Vec::new())) else {
+            continue;
+        };
+        for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+            if block.kind != facet.list || !block.address.iter().any(|n| n == FACET_PARAM) {
+                continue;
+            }
+            let chosen = block.endpoint.as_deref().and_then(|endpoint| {
+                let (_, mut query) = split_query(endpoint);
+                query.remove(FACET_PARAM)
+            });
+            let own = !block.title.is_empty() || block.title_key.is_some();
+            let preset = block.preset.get(FACET_PARAM).and_then(Value::as_str);
+            if own && chosen.as_deref() == preset {
+                continue;
+            }
+            let name = chosen.as_deref().and_then(|id| {
+                values
+                    .iter()
+                    .find(|v| v["id"].as_str() == Some(id))
+                    .and_then(|v| v["name"].as_str())
+            });
+            if let Some(name) = name {
+                block.title = name.to_owned();
+                block.title_key = None;
+            } else if chosen.is_none() {
+                block.title = String::new();
+                block.title_key = Some(all.to_owned());
+            }
+        }
+    }
 }
 
 /// Puts the blocks, filled in `rows`' order, into their cells.
@@ -428,13 +643,13 @@ fn is_sign_in_form(block: &BlockRow) -> bool {
 )]
 async fn resolve(
     State(state): State<AppState>,
+    Ext(cache): Ext<LayoutCache>,
     Extension(api): Extension<ApiRouter>,
     viewer: MaybeViewer,
     Query(query): Query<ResolveQuery>,
 ) -> ApiResult<axum::response::Response> {
     let (path, asked) = split_query(&query.path);
     let parts = segments(path).ok_or(Error::not_found("page"))?;
-    let cache = state.ext::<LayoutCache>();
     // Guests all get the same page: answer them from memory for a while.
     // Not for query strings, which would let anyone fill the memory.
     let ttl = Duration::from_secs(u64::from(
@@ -477,6 +692,7 @@ async fn resolve(
     let shown = shown_blocks(&cache, page.id, splash.is_some(), &roles, query.platform);
     let filling = Filling {
         viewer: &viewer,
+        path,
         captured: &params,
         asked: &asked,
         platform: query.platform,
@@ -488,12 +704,15 @@ async fn resolve(
         &page.design,
         viewer.0.is_none(),
     );
-    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &shown).await?;
+    let mut cells =
+        fill_cells(&state, &api, &filling, layout, design.side_fallback, &shown).await?;
     let (submenu, header) = if splash.is_some() {
         (page.submenu, None)
     } else {
         resolve_header(&state, &cache, &viewer, query.platform, &page)
     };
+    point_views(&cache, &mut cells, header.as_ref());
+    let up = item_up(&state, &cache, &roles, &cells).await?;
     let resolved = ResolvedPage {
         id: page.id,
         uri: page.uri,
@@ -507,6 +726,7 @@ async fn resolve(
         submenu,
         header,
         design,
+        up,
         version: String::new(),
     };
     let body = Bytes::from(
@@ -523,14 +743,13 @@ async fn resolve(
 fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<String, String>)> {
     pages
         .iter()
-        .cloned()
         .filter_map(|p| {
             let pattern = Pattern::parse(&p.uri).ok()?;
             let captured = pattern.matches(parts)?;
             Some((pattern.specificity(), p, captured))
         })
         .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
-        .map(|(_, p, captured)| (p, captured))
+        .map(|(_, p, captured)| (p.clone(), captured))
 }
 
 /// The page `/` shows the viewer when no page has that address itself: the
@@ -649,6 +868,8 @@ async fn profile_page(
 #[derive(Clone, Copy)]
 struct Filling<'a> {
     viewer: &'a MaybeViewer,
+    /// The requested path, without its query string.
+    path: &'a str,
     captured: &'a BTreeMap<String, String>,
     asked: &'a BTreeMap<String, String>,
     platform: Platform,
@@ -665,6 +886,7 @@ async fn fill(
 ) -> Result<Option<Shown>> {
     let Filling {
         viewer,
+        path: _,
         captured,
         asked,
         platform,
@@ -684,6 +906,11 @@ async fn fill(
         data: None,
         error: None,
         design: row.design.clone(),
+        target: None,
+        address: Vec::new(),
+        preset: BTreeMap::new(),
+        section_views: Vec::new(),
+        searchable: false,
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -718,22 +945,14 @@ async fn fill(
             };
             let with_path = with_captures(spec, params, captured);
             from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
-            let mut params = with_path.params;
-            // Each value of the query string the block takes, if it fits.
-            for (name, value) in asked {
-                let one = BTreeMap::from([(name.clone(), value.clone())]);
-                let tried = with_captures(spec, params.clone(), &one).params;
-                if tried != params && spec.normalize(Value::Object(tried.clone())).is_ok() {
-                    params = tried;
-                }
+            if row.url_overrides {
+                block.address = address(spec, &with_path);
+                block.preset = only(&with_path.params, &block.address);
             }
-            let url = spec
-                .normalize(Value::Object(params))
-                .ok()
-                .and_then(|normalized| match normalized {
-                    Value::Object(map) => endpoint_url(spec.endpoint, &map).ok(),
-                    _ => None,
-                });
+            block.searchable = row.url_overrides && spec.searchable;
+            let words = searched(&block, asked);
+            let params = with_query(spec, row.url_overrides, with_path, asked);
+            let url = data_url(spec, params, words);
             match url {
                 // A captured value that doesn't fit the type: no such item.
                 None => block.error = Some(failed(StatusCode::NOT_FOUND, "not_found")),
@@ -756,6 +975,89 @@ async fn fill(
     Ok(Some(Shown { block, from_path }))
 }
 
+/// Where a data block's data is read: its endpoint with `params` and the
+/// `words` it is searched for, or `None` when a value doesn't fit.
+fn data_url(
+    spec: &BlockSpec,
+    params: serde_json::Map<String, Value>,
+    words: Option<String>,
+) -> Option<String> {
+    let Value::Object(mut map) = spec.normalize(Value::Object(params)).ok()? else {
+        return None;
+    };
+    map.extend(words.map(|q| ("q".to_owned(), Value::String(q))));
+    endpoint_url(spec.endpoint, &map).ok()
+}
+
+/// The words the page's `?q=` searches `block`'s list for. Too few or too
+/// many are left out, as every value that doesn't fit is.
+fn searched(block: &ResolvedBlock, asked: &BTreeMap<String, String>) -> Option<String> {
+    let q = asked.get("q").filter(|_| block.searchable)?;
+    una_core::search_words(Some(q)).ok().flatten()
+}
+
+/// A block's parameters with the values of the query string it takes,
+/// each only if the block still fits with it. A block that lets the URL
+/// override it (`url_overrides`) has its own values of the params its kind
+/// lets the address set (`BlockSpec::address`) replaced, or removed by an
+/// empty one; the rest only have their unset parameters filled. Values
+/// taken from the path stay, so `/groups/7/discussions?context=8` still
+/// lists group 7's.
+fn with_query(
+    spec: &BlockSpec,
+    url_overrides: bool,
+    with_path: Filled,
+    asked: &BTreeMap<String, String>,
+) -> serde_json::Map<String, Value> {
+    let Filled {
+        mut params,
+        implicit,
+        placeholders,
+    } = with_path;
+    if asked.is_empty() {
+        return params;
+    }
+    let schema = spec.schema();
+    let fits = |tried: &serde_json::Map<String, Value>| {
+        spec.normalize(Value::Object(tried.clone())).is_ok()
+    };
+    for (name, value) in asked {
+        let from_path = implicit.contains(name) || placeholders.iter().any(|(key, _)| key == name);
+        let settable = url_overrides && spec.address.contains(&name.as_str());
+        let tried = if settable && !from_path && schema["properties"].get(name).is_some() {
+            let mut tried = params.clone();
+            if value.is_empty() {
+                tried.remove(name);
+            } else {
+                tried.insert(name.clone(), typed(&schema, name, value));
+            }
+            tried
+        } else {
+            let one = BTreeMap::from([(name.clone(), value.clone())]);
+            with_captures(spec, params.clone(), &one).params
+        };
+        if tried != params && fits(&tried) {
+            params = tried;
+        }
+    }
+    params
+}
+
+/// A param's value as an address writes it: always a word there, and the
+/// flag it is where the kind's `schema` wants one.
+pub(crate) fn typed(schema: &Value, name: &str, value: &str) -> Value {
+    let types = &schema["properties"][name]["type"];
+    let flag = types == "boolean"
+        || types
+            .as_array()
+            .is_some_and(|types| types.iter().any(|t| t == "boolean"));
+    match value {
+        "true" if flag => Value::Bool(true),
+        "false" if flag => Value::Bool(false),
+        _ => Value::String(value.to_owned()),
+    }
+}
+
 /// A block's parameters with values from the page's path.
 pub(crate) struct Filled {
     pub(crate) params: serde_json::Map<String, Value>,
@@ -763,6 +1065,125 @@ pub(crate) struct Filled {
     pub(crate) implicit: Vec<String>,
     /// Parameters written as `"{segment}"`, with what was written.
     pub(crate) placeholders: Vec<(String, Value)>,
+}
+
+/// The settings the page's address sets on a block: those its kind lets it
+/// set, less those the path gives.
+fn address(spec: &BlockSpec, filled: &Filled) -> Vec<String> {
+    spec.address
+        .iter()
+        .filter(|name| {
+            !filled.implicit.iter().any(|n| n == *name)
+                && !filled.placeholders.iter().any(|(n, _)| n == *name)
+        })
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
+/// The params the address may set on the list of the section page at
+/// `path` (its first list whose `url_overrides` is on); none when the path
+/// is no such page, or one about something (`/people/{id}`).
+pub(crate) fn list_at(state: &AppState, path: &str) -> Option<ListAt> {
+    let cache = state.ext::<LayoutCache>();
+    let pages = cache.pages();
+    let (page, captured) = find_page(&pages, &segments(path)?)?;
+    if !captured.is_empty() {
+        return None;
+    }
+    let address = cache.blocks(page.id).iter().find_map(|row| {
+        let Some(Kind::Data(spec)) = row.url_overrides.then(|| kind(state, &row.kind)).flatten()
+        else {
+            return None;
+        };
+        (!spec.address.is_empty()).then(|| spec.address.iter().map(|n| (*n).to_owned()).collect())
+    })?;
+    Some(ListAt {
+        page: page.id,
+        address,
+        submenu: effective_submenu(&cache, &page),
+    })
+}
+
+/// The list a page's address changes ([`list_at`]): what the address may set, and the tabs the page shows.
+pub(crate) struct ListAt {
+    pub page: Id,
+    pub address: Vec<String>,
+    pub submenu: Option<String>,
+}
+
+/// The submenu a page shows as tabs: its own, else its section's, unless its header hides them.
+fn effective_submenu(cache: &LayoutCache, page: &PageRow) -> Option<String> {
+    if page.design.header.submenu_disabled {
+        return None;
+    }
+    page.submenu.clone().or_else(|| {
+        page.section
+            .as_deref()
+            .and_then(|s| cache.page_section(s))
+            .and_then(|s| s.submenu.clone())
+    })
+}
+
+/// The values of `params` named in `names`.
+fn only(params: &serde_json::Map<String, Value>, names: &[String]) -> BTreeMap<String, Value> {
+    names
+        .iter()
+        .filter_map(|name| Some((name.clone(), params.get(name)?.clone())))
+        .collect()
+}
+
+/// Fills in each list's `section_views` from the page's tabs: a tab is a view of the
+/// list when its page holds a list of the same kind that the address may
+/// change. Read from the layout in memory, so it costs no query.
+fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&ResolvedPageHeader>) {
+    let Some(header) = header else {
+        return;
+    };
+    // Most pages have no such list: they needn't look at their tabs' pages.
+    if cells
+        .iter()
+        .flat_map(|c| &c.blocks)
+        .all(|b| b.address.is_empty())
+    {
+        return;
+    }
+    let pages = cache.pages();
+    let tabs: Vec<(&str, Vec<BlockRow>)> = header
+        .tabs
+        .iter()
+        .filter_map(|tab| {
+            let Target::Route { path } = &tab.link.target else {
+                return None;
+            };
+            // A tab with a query (Groups' `?show=mine`) is a page's filter, not a view of its own.
+            if path.contains('?') {
+                return None;
+            }
+            let (page, _) = find_page(&pages, &segments(path)?)?;
+            Some((path.as_str(), cache.blocks(page.id)))
+        })
+        .collect();
+    for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
+        if block.address.is_empty() {
+            continue;
+        }
+        block.section_views = tabs
+            .iter()
+            .filter_map(|(path, rows)| {
+                let row = rows
+                    .iter()
+                    .find(|row| row.kind == block.kind && row.url_overrides)?;
+                let params = match &row.params {
+                    Value::Object(map) => only(map, &block.address),
+                    _ => BTreeMap::new(),
+                };
+                Some(SectionView {
+                    path: (*path).to_owned(),
+                    params,
+                })
+            })
+            .collect();
+    }
 }
 
 /// A parameter written as `"{name}"` takes the path segment `name`, so a
@@ -1058,6 +1479,7 @@ pub struct PagePreviewRequest {
 )]
 async fn preview(
     State(state): State<AppState>,
+    Ext(cache): Ext<LayoutCache>,
     Extension(api): Extension<ApiRouter>,
     admin: una_identity::Viewer,
     Json(request): Json<PagePreviewRequest>,
@@ -1092,11 +1514,11 @@ async fn preview(
     let rows = preview_block_rows(page, stored, &roles, request.platform);
     let filling = Filling {
         viewer: &viewer,
+        path: path.unwrap_or(&page.uri),
         captured: &params,
         asked: &asked,
         platform: request.platform,
     };
-    let cache = state.ext::<LayoutCache>();
     let stored_design = page.design.clone().unwrap_or_default().normalized();
     let (layout, design) = effective_layout(
         &cache,
@@ -1105,7 +1527,7 @@ async fn preview(
         &stored_design,
         viewer.0.is_none(),
     );
-    let cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &rows).await?;
+    let mut cells = fill_cells(&state, &api, &filling, layout, design.side_fallback, &rows).await?;
     let preview_row = PageRow {
         id: Id::from_raw(0),
         uri: page.uri.clone(),
@@ -1121,6 +1543,8 @@ async fn preview(
         design: stored_design,
     };
     let (submenu, header) = resolve_header(&state, &cache, &viewer, request.platform, &preview_row);
+    point_views(&cache, &mut cells, header.as_ref());
+    let up = item_up(&state, &cache, &roles, &cells).await?;
     Ok(Json(ResolvedPage {
         id: Id::from_raw(0),
         uri: page.uri.clone(),
@@ -1134,6 +1558,7 @@ async fn preview(
         submenu,
         header,
         design,
+        up,
         version: String::new(),
     }))
 }
@@ -1169,6 +1594,7 @@ fn preview_block_rows(
                 .as_ref()
                 .map(|p| p.iter().map(|p| p.as_str().to_owned()).collect()),
             design: b.design.clone().normalized(),
+            url_overrides: b.url_overrides,
         })
         .filter(|b| {
             allows(b.visible_to.as_deref(), roles) && on_platform(b.platforms.as_deref(), platform)
@@ -1235,13 +1661,7 @@ fn resolve_header(
 ) -> (Option<String>, Option<ResolvedPageHeader>) {
     let sec = page.section.as_deref().and_then(|s| cache.page_section(s));
     let ph = &page.design.header;
-    let effective_submenu = (!ph.submenu_disabled)
-        .then(|| {
-            page.submenu
-                .clone()
-                .or_else(|| sec.as_ref().and_then(|s| s.submenu.clone()))
-        })
-        .flatten();
+    let effective_submenu = effective_submenu(cache, page);
     let configured = sec.is_some()
         || effective_submenu.is_some()
         || page.actions_menu.is_some()

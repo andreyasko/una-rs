@@ -3,13 +3,14 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_files::{AlbumPlacement, FileItem};
+use una_identity::row_actions::lists;
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -173,11 +174,15 @@ pub(crate) async fn load_album(
     id: Id,
     with_text: bool,
 ) -> Result<Album> {
-    kind::visible(state, ctx, &SPEC, id).await?;
-    view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
+    let opened = kind::opened(state, ctx, &SPEC, id).await?;
+    let mut album = view::hydrate(state, ctx, view::rows(state, &[id]).await?, with_text)
         .await?
         .pop()
-        .ok_or(Error::not_found("album"))
+        .ok_or(Error::not_found("album"))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut album.actions, &[]);
+    }
+    Ok(album)
 }
 
 /// Creates an album, with its first photos and videos when given.
@@ -191,6 +196,7 @@ pub(crate) async fn load_album(
 )]
 async fn create_album(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedAlbum { input, text }): Valid<NewAlbum>,
@@ -210,15 +216,13 @@ async fn create_album(
         },
     )
     .await?;
-    state
-        .ext::<Acl>()
-        .consume(
-            state.db(),
-            viewer.account_id,
-            &viewer.roles,
-            permissions::CREATE,
-        )
-        .await?;
+    acl.consume(
+        state.db(),
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
@@ -408,13 +412,7 @@ async fn delete_album(
     )
     .await?;
     una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
-    sqlx::query!(
-        "UPDATE content SET state = 'deleted', updated_at = now()
-         WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)",
-        id.get(),
-    )
-    .execute(&mut *tx)
-    .await?;
+    crate::delete_items(&mut tx, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -450,6 +448,16 @@ async fn add_items(
     sqlx::query!("SELECT id FROM albums WHERE id = $1 FOR UPDATE", id.get())
         .fetch_one(&mut *tx)
         .await?;
+    // Then its shared row, as an edit does: an album taken down since it was
+    // read takes its new photos along.
+    let moderation = sqlx::query_scalar!(
+        r#"SELECT moderation AS "moderation: Moderation" FROM content
+           WHERE id = $1 AND state <> 'deleted' FOR NO KEY UPDATE"#,
+        id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("content"))?;
     let used = sqlx::query!(
         r#"SELECT count(*) AS "n!", COALESCE(max(f.album_position) + 1, 0) AS "next!"
            FROM file_items f JOIN content c ON c.id = f.id
@@ -463,7 +471,7 @@ async fn add_items(
         album_id: id,
         audience: item.audience,
         context_id: item.context_id,
-        moderation: item.moderation,
+        moderation,
         comments_enabled: item.comments_enabled,
         first_position: used.next,
     };
@@ -476,6 +484,6 @@ async fn add_items(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    let items = una_files::items(&state, &ctx, &ids).await?;
+    let items = una_files::items(&state, &ctx, &ids, lists::ALBUM_ITEMS).await?;
     Ok((StatusCode::CREATED, Json(items)))
 }

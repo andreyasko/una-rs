@@ -11,7 +11,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -423,6 +423,7 @@ async fn check_compatibility(
 )]
 async fn publish_manifest(
     State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -506,7 +507,7 @@ async fn publish_manifest(
         .await?
         .ok_or(Error::not_found("type manifest"))?;
     tx.commit().await?;
-    state.ext::<TypeRegistry>().reload(&state).await?;
+    type_registry.reload(&state).await?;
     Ok(Json(published))
 }
 
@@ -571,6 +572,7 @@ async fn discard_manifest(
 )]
 async fn set_disabled(
     State(state): State<AppState>,
+    Ext(type_registry): Ext<TypeRegistry>,
     viewer: Viewer,
     ip: ClientIp,
     Path(key): Path<String>,
@@ -610,7 +612,7 @@ async fn set_disabled(
         .await?
         .ok_or(Error::not_found("type manifest"))?;
     tx.commit().await?;
-    state.ext::<TypeRegistry>().reload(&state).await?;
+    type_registry.reload(&state).await?;
     Ok(Json(info))
 }
 

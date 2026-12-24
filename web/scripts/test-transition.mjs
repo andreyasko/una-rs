@@ -1,7 +1,7 @@
 // The view transition helper's decisions (src/app/transition.ts, docs/web-transitions.md): when a change animates
 // (the API, reduced motion, a hidden tab), that the update is the draw and runs once, that a view still loading is
 // swapped without a transition and the draw that comes in time has its own, that one runs at a time, that names stay
-// unique, that the update's errors pass through and the transition's own never do, and a section's direction.
+// unique, that a page drawn later is scrolled when it is drawn, that the update's errors pass through and the transition's own never do, and a section's direction.
 // Against a stand-in document whose startViewTransition runs the update a moment later, as a browser does.
 //
 //   node scripts/test-transition.mjs
@@ -43,7 +43,7 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
         visibilityState: hidden ? 'hidden' : 'visible',
         busy: false,
         querySelector(sel) {
-            if (sel === 'main div[aria-busy="true"]:empty') return this.busy ? {} : null;
+            if (sel === 'main div[aria-busy="true"]:is(:empty, :has(> .ui-wait))') return this.busy ? {} : null;
             throw new Error(`unexpected selector ${sel}`);
         },
         querySelectorAll(sel) {
@@ -223,6 +223,33 @@ test('to a page drawn later from a held copy, the address changes at once and th
     await later();
 });
 
+test('a page drawn later is scrolled when it is drawn, once, and the one being left is not', async () => {
+    for (const reduce of [false, true]) {
+        stage({ reduce });
+        globalThis.location = { pathname: '/discussions/7', search: '' };
+        globalThis.history = { state: { i: 2 } };
+        const stop = T.drawsLater(() => true);
+        let scrolled = 0;
+        T.go(() => {}, 1, new El(), () => scrolled++);
+        assert.equal(scrolled, 0, 'the page being left stays where its reader is');
+        assert.equal(T.landed(), true);
+        assert.equal(T.landed(), false, 'once');
+        assert.equal(scrolled, 1);
+        // A newer navigation's scroll stands in for one whose page never came.
+        T.go(() => {}, 1, new El(), () => (scrolled += 10));
+        T.go(() => {}, 1, new El(), () => (scrolled += 100));
+        T.landed();
+        assert.equal(scrolled, 101);
+        stop();
+        // Drawn with its address: scrolled with it.
+        T.go(() => {}, 1, new El(), () => (scrolled = -1));
+        await later(5);
+        assert.equal(scrolled, -1);
+        T.swap(() => {}, 'same');
+        await later(5);
+    }
+});
+
 test('a draw while a transition animates waits for its end, so what it shows is never replaced under it', async () => {
     const s = stage();
     await T.swap(() => {}, 'forward');
@@ -304,6 +331,9 @@ test('a section’s direction and axis follow its navigator’s item order and r
     assert.equal(T.sectionDir('/people/1'), 'back');
     assert.equal(T.sectionDir('/people/1/about'), null, 'the current one');
     assert.equal(T.sectionDir('/people/2'), null, 'not a section');
+    // Through history, only a navigator whose current item is the page being left: an item's page marks its section's.
+    assert.equal(T.navMove('/people/1', undefined, '/people/1/about')?.dir, 'back');
+    assert.equal(T.navMove('/people/1', undefined, '/people/1/about/more'), null);
 
     // Vertical navigator (e.g. desktop rail or settings sidebar): items stacked by Y produce axis 'y'.
     const vert = s.el();

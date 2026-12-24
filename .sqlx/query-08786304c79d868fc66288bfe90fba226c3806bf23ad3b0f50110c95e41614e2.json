@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invites SET revoked_at = now()\n           WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)\n           RETURNING inviter_id AS \"inviter_id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inviter_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "invites",
+            "name": "inviter_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "08786304c79d868fc66288bfe90fba226c3806bf23ad3b0f50110c95e41614e2"
+}

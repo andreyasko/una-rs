@@ -9,8 +9,9 @@ use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Valid};
 use una_kernel::{AppState, publish};
+use una_social::categories::{self, Counted};
 use una_social::kind;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -27,7 +28,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(create_post))
         .routes(routes!(get_post, update_post, delete_post))
         .routes(routes!(revisions))
-        .routes(routes!(categories))
+        .routes(routes!(list_categories))
         .routes(routes!(create_category))
         .routes(routes!(update_category, delete_category))
 }
@@ -233,12 +234,16 @@ pub(crate) async fn load_post(
     id: Id,
     with_body: bool,
 ) -> Result<Post> {
-    kind::visible(state, ctx, &SPEC, id).await?;
+    let opened = kind::opened(state, ctx, &SPEC, id).await?;
     let rows = view::rows(state, &[id]).await?;
-    view::hydrate(state, ctx, rows, with_body)
+    let mut post = view::hydrate(state, ctx, rows, with_body)
         .await?
         .pop()
-        .ok_or(Error::not_found("post"))
+        .ok_or(Error::not_found("post"))?;
+    if !opened.take_part {
+        una_social::rows::for_reading(&mut post.actions, &[]);
+    }
+    Ok(post)
 }
 
 /// Writes a post. It's published at once unless it's a draft, scheduled,
@@ -253,6 +258,7 @@ pub(crate) async fn load_post(
 )]
 async fn create_post(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Valid(CheckedPost { input, text }): Valid<NewPost>,
@@ -278,7 +284,6 @@ async fn create_post(
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
     check_category(&state, input.category_id).await?;
-    let acl = state.ext::<Acl>();
     acl.consume(
         state.db(),
         viewer.account_id,
@@ -686,14 +691,40 @@ async fn revisions(
     Ok(Json(revisions))
 }
 
-/// Post categories, in display order.
-#[utoipa::path(get, path = "/posts/categories", tag = "posts", operation_id = "listPostCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<Category>)))]
-async fn categories(State(state): State<AppState>) -> ApiResult<Json<Vec<Category>>> {
-    Ok(Json(
-        sqlx::query_as!(Category, r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories ORDER BY position, name"#)
-            .fetch_all(state.db().ro())
-            .await?,
-    ))
+/// A category as the list of them gives it, with how much is in it.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ListedPostCategory)]
+pub struct ListedCategory {
+    #[serde(flatten)]
+    category: Category,
+    #[serde(flatten)]
+    counted: Counted,
+}
+
+const TABLES: categories::Tables = categories::Tables {
+    kind: KIND,
+    categories: "post_categories",
+    items: "posts",
+    latest: "i.id DESC",
+};
+
+/// Post categories, in display order, with how many posts the viewer would
+/// find in each.
+#[utoipa::path(get, path = "/posts/categories", tag = "posts", operation_id = "listPostCategories", security((), ("session" = []), ("bearer" = [])), responses((status = 200, body = Vec<ListedCategory>)))]
+async fn list_categories(
+    State(state): State<AppState>,
+    viewer: MaybeViewer,
+) -> ApiResult<Json<Vec<ListedCategory>>> {
+    let ctx = ViewerCtx::load(&state, &viewer).await?;
+    let all = sqlx::query_as!(Category, r#"SELECT id AS "id: Id", slug::text AS "slug!", name FROM post_categories ORDER BY position, name"#)
+        .fetch_all(state.db().ro())
+        .await?;
+    let counts = categories::counts(&state, &ctx, TABLES).await?;
+    let listed = |category: Category| ListedCategory {
+        counted: counts.get(&category.id).copied().unwrap_or_default(),
+        category,
+    };
+    Ok(Json(all.into_iter().map(listed).collect()))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

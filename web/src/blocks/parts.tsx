@@ -5,11 +5,12 @@
  * snapshot guardrail (scripts/test-blocks.mjs, docs/web-public.md) holds
  * each component and its template to one tree; change both together.
  */
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { profilePath } from '../app/embedded';
-import { t } from '../app/i18n';
+import { backToApp } from '../app/back';
+import { has, t } from '../app/i18n';
 import { CardGlyph } from '../cards/glyphs';
 
 export type BlockDesign = Schemas['BlockDesign'];
@@ -23,8 +24,21 @@ export type Block = {
     heading?: boolean;
     design?: BlockDesign | null;
     endpoint?: string | null;
+    /** Where a facet's links go: the page it's on when that shows its list, else the list's own page. */
+    target?: string | null;
+    /** The params the page's address sets on it (`sort`, `category`): what the list's Display menu offers. */
+    address?: string[];
+    /** What the page's own view sets of `address`, and the section's views of the list (lists/views.tsx). */
+    preset?: Record<string, unknown>;
+    views?: { path: string; params: Record<string, unknown> }[];
+    /** Whether the page's `?q=` searches the list (lists/search.tsx). */
+    searchable?: boolean;
+    /** The page's header shows the list's views, so the list draws no bar of its own. */
+    hosted?: boolean;
     compact?: boolean;
     full?: boolean;
+    /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
+    endless?: boolean;
 };
 export type BlockProps = { block: Block; search?: string; basePath?: string };
 
@@ -86,29 +100,42 @@ export function mediaSrc(m: Media | null | undefined, size: string): string {
 /** The renderers that draw a list, which say so when it has nothing (as templates/macros.html's frame does). */
 const LISTS = new Set(['post_list', 'album_list', 'event_list', 'media_list', 'discussion_list', 'profiles']);
 
-export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; children: JSX.Element }): JSX.Element {
+/**
+ * `empty`, what a list shows in place of "Nothing here yet" when it has nothing (lists/empty.tsx); `count`, how many
+ * rows it shows now, where that can differ from what the server answered (the last one deleted).
+ */
+export function Frame(props: { block: Block; renderer: string; surface?: 'card' | 'canvas'; empty?: JSX.Element; count?: number; children: JSX.Element }): JSX.Element {
     const d = () => props.block.design;
-    const empty = () => LISTS.has(props.renderer) && (props.block.data as { items?: unknown[] } | null)?.items?.length === 0;
+    const answered = () => (props.block.data as { items?: unknown[] } | null)?.items?.length;
+    const empty = () => LISTS.has(props.renderer) && answered() !== undefined && (props.count ?? answered()) === 0;
+    // Chosen in its frame, or hidden on desktop; else a kind has its own.
+    const padding = () => {
+        const design = d();
+        if (design?.frame?.padding === false || design?.padding_hidden_on?.includes('desktop')) return 'off';
+        return design?.frame ? 'on' : undefined;
+    };
     const isCanvas = () => {
-        if (props.block.compact) return false;
         const design = d();
         if (design?.frame?.bg === true) return false;
+        // A side column's block is a card whatever its kind, unless its frame has none.
         return (
-            props.surface === 'canvas' ||
+            (props.surface === 'canvas' && !props.block.compact) ||
             design?.frame?.bg === false ||
             design?.bg_hidden_on?.includes('desktop') === true
         );
     };
     const hideTitle = () =>
         d()?.frame?.title === false || d()?.title_hidden_on?.includes('desktop') === true;
+    const heading = createMemo(() => !!props.block.heading);
     const titleEl = () =>
-        props.block.heading ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
+        heading() ? <h1 class="block-title">{props.block.title}</h1> : <h2 class="block-title">{props.block.title}</h2>;
 
     return (
         <section
             class={`block block-${props.renderer}`}
             data-kind={props.block.kind}
             data-surface={isCanvas() ? 'canvas' : undefined}
+            data-padding={padding()}
             data-full={props.block.full ? 'true' : undefined}
             data-compact={props.block.compact ? 'true' : undefined}
         >
@@ -126,17 +153,26 @@ export function Frame(props: { block: Block; renderer: string; surface?: 'card' 
             </Show>
             {props.children}
             <Show when={empty()}>
-                <p class="block-empty muted" data-ui="block-empty">
-                    {t('web.block.empty')}
-                </p>
+                {props.empty ?? (
+                    <p class="block-empty muted" data-ui="block-empty">
+                        {t('web.block.empty')}
+                    </p>
+                )}
             </Show>
         </section>
     );
 }
 
-export function Avatar(props: { p: { avatar?: string | null } }): JSX.Element {
+export function Avatar(props: { p: { avatar?: string | null; display_name?: string | null } }): JSX.Element {
     return (
-        <Show when={props.p.avatar}>
+        <Show
+            when={props.p.avatar}
+            fallback={
+                <span class="avatar-monogram" aria-hidden="true">
+                    {initial(props.p.display_name)}
+                </span>
+            }
+        >
             <img class="avatar" src={`${props.p.avatar}?size=thumb`} alt="" width="40" height="40" />
         </Show>
     );
@@ -161,26 +197,26 @@ export function CardAvatar(props: { p: { avatar?: string | null; display_name?: 
     );
 }
 
+/** A guest's votes, and a member's until the list's controls come: the live capsule's shape and size, so nothing shifts when it is swapped in. */
 export function ScoreStatic(props: { score: number }): JSX.Element {
     return (
-        <span class="score-capsule compact static" data-ui="score-capsule">
-            <span class="score-static-icon">
-                <CardGlyph name="up" size={14} />
+        <span class="button-group pill bordered score-capsule compact static" data-ui="score-capsule">
+            <span class="button ghost icon mini" aria-hidden="true">
+                <CardGlyph name="up" size={16} />
             </span>
             <span class="score-value" data-ui="score">
                 {props.score}
             </span>
-            <span class="score-static-icon">
-                <CardGlyph name="down" size={14} />
+            <span class="button ghost icon mini" aria-hidden="true">
+                <CardGlyph name="down" size={16} />
             </span>
         </span>
     );
 }
 
-export function Byline(props: { p: Profile | null | undefined; at: string | null | undefined; href?: string | null }): JSX.Element {
-    const when = () => (
-        <time datetime={props.at ?? ''}>{day(props.at ?? '')}</time>
-    );
+/** Who and when. The date is the server's, a plain day, unless a member's page words it (`when`). */
+export function Byline(props: { p: Profile | null | undefined; at: string | null | undefined; href?: string | null; when?: JSX.Element }): JSX.Element {
+    const when = () => props.when ?? <time datetime={props.at ?? ''}>{day(props.at ?? '')}</time>;
     return (
         <p class="byline">
             <Show when={props.p}>
@@ -244,5 +280,45 @@ export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element
                 </div>
             </Show>
         </article>
+    );
+}
+
+/**
+ * An item's way back, in its page's header (member/page-header.tsx; docs/list-navigation.md, "An item's way back"),
+ * the twin of crates/una-web/templates/up_bar.html: Back, and the places the item is in (`ResolvedPage.up`, nearest
+ * last). Back goes back in history when the reader came from inside the app, so the list is as they left it; opened
+ * from outside, it goes to the nearest place instead, as its link says. A phone shows the nearest place alone. A
+ * place not named yet (the page is still asked for) is Back's alone.
+ */
+type Crumb = Schemas['HeaderBreadcrumb'];
+
+const labelOf = (c: Crumb) => c.label || (c.label_key && has(c.label_key) ? t(c.label_key) : (c.label_key ?? ''));
+
+export function UpBar(props: { up: Crumb[]; size?: 'mini' | 'small' }): JSX.Element {
+    const named = () => props.up.filter((c) => labelOf(c));
+    const nearest = () => props.up[props.up.length - 1]?.path ?? '/';
+    const back = (e: MouseEvent) => {
+        const delta = backToApp();
+        if (delta === null || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        history.go(delta);
+    };
+    return (
+        <nav class="up-bar" data-ui="item-up" aria-label={t('web.page.breadcrumbs')}>
+            <a class={`button ghost ${props.size ?? 'small'} icon up-back`} href={nearest()} data-ui="item-back" aria-label={t('web.item.back')} onClick={back}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                </svg>
+            </a>
+            <ol class="up-crumbs">
+                <For each={named()}>
+                    {(c) => (
+                        <li class="up-crumb">
+                            <a class="page-head-crumb" href={c.path ?? '/'}>{labelOf(c)}</a>
+                        </li>
+                    )}
+                </For>
+            </ol>
+        </nav>
     );
 }

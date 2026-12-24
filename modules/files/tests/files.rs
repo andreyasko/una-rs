@@ -392,3 +392,37 @@ async fn posting_into_a_group_needs_membership(pool: PgPool) {
         .await;
     assert_eq!(in_group.body["items"].as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn lists_are_searched_by_words(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let add = async |path: &str, name: &str, bytes: &[u8], audience: &str| {
+        let media = upload(&app, &ana, name, bytes).await;
+        let made = app
+            .post(
+                path,
+                &ana.auth,
+                json!({ "media_ids": [media], "audience": audience }),
+            )
+            .await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    };
+    add("/api/v1/photos", "beach.jpg", &jpeg(), "public").await;
+    add("/api/v1/photos", "hills.jpg", &jpeg(), "public").await;
+    add("/api/v1/photos", "beach at home.jpg", &jpeg(), "private").await;
+    add("/api/v1/files", "beach rules.pdf", &pdf(), "public").await;
+    let found = async |who: &Auth, path: &str| {
+        let page = app.get(&format!("/api/v1/{path}"), who).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        titles(&page.body)
+    };
+    assert_eq!(found(&bob.auth, "photos?q=bea").await, ["beach"]);
+    assert_eq!(
+        found(&ana.auth, "photos?q=bea").await,
+        ["beach at home", "beach"]
+    );
+    assert_eq!(found(&bob.auth, "files?q=beach").await.len(), 1);
+    assert!(found(&bob.auth, "files?q=hills").await.is_empty());
+    assert!(found(&bob.auth, "videos?q=beach").await.is_empty());
+}

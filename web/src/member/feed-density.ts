@@ -1,6 +1,7 @@
 /**
- * Full / Compact feed view preference (`bx-tl-feed-unit` = `'compact' | 'default'`),
- * synced across tabs via `storage` events, plus compact thumbnail extraction.
+ * How a reader has a page's main feed drawn (member/feed.tsx): as cards, or as the rows of a list (`compact`, the
+ * value UNA keeps under `bx-tl-feed-unit`, `'compact' | 'default'`), the same in every tab; and the picture a row shows.
+ * A side column's feed is always its narrow rows, and the app-wide density (app/theme.ts) is another thing.
  */
 import { createSignal } from 'solid-js';
 import { recall, remember } from '../app/storage';
@@ -31,7 +32,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     });
 }
 
-/** First image, video poster, or link preview image URL for compact feed preview cards. */
+/** A row's picture: the first image, a video's poster, or a link's preview image. */
 export function compactThumb(shown: Shown): string | null {
     for (const m of shown.media) {
         if (m.kind === 'image') {

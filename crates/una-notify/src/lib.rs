@@ -25,7 +25,7 @@ pub mod prefs;
 pub mod push;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use about::NotificationItem;
@@ -61,6 +61,14 @@ impl Module for NotifyModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_identity::SessionDevices>();
+        r.requires::<una_mail::Branding>();
+        r.requires::<una_mail::Composers>();
+        r.requires::<una_realtime::SyncSources>();
+        r.requires::<una_social::kind::Paths>();
         extensions(r);
         r.job::<email::SendEmails>();
         r.job::<push::send::FanOut>();
@@ -375,7 +383,6 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
 /// sends them: the channels every recipient gets a kind on are read in one
 /// query per kind, not one per recipient.
 pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyhow::Result<()> {
-    let mut recipients: HashMap<&'static str, Vec<Id>> = HashMap::new();
     for note in &notes {
         // A kind is declared with what it carries (`Registrar::notification`),
         // which is how the API document describes `data` to clients.
@@ -398,12 +405,14 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
                 note.kind
             );
         }
-        if note.recipient != note.actor {
-            recipients
-                .entry(note.kind)
-                .or_default()
-                .push(note.recipient);
-        }
+    }
+    let notes = undelivered(state, event, notes).await?;
+    let mut recipients: HashMap<&'static str, Vec<Id>> = HashMap::new();
+    for note in &notes {
+        recipients
+            .entry(note.kind)
+            .or_default()
+            .push(note.recipient);
     }
     let mut channels: HashMap<(&'static str, Id), i16> = HashMap::new();
     for (kind, ids) in recipients {
@@ -412,9 +421,6 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
         }
     }
     for note in notes {
-        if note.recipient == note.actor {
-            continue;
-        }
         let bits = channels
             .get(&(note.kind, note.recipient))
             .copied()
@@ -422,6 +428,40 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
         write(state, event, note, bits).await?;
     }
     Ok(())
+}
+
+/// The notes `event` still has to write: not an actor's to itself, and not
+/// ones to a recipient it reached before. A job that failed far into a
+/// fan-out would otherwise read again what each of those may see, and may
+/// never get to the rest; the insert in [`write`] is what keeps a delivery
+/// from happening twice. Standing kinds keep no record to go by.
+async fn undelivered(
+    state: &AppState,
+    event: Id,
+    mut notes: Vec<Note>,
+) -> anyhow::Result<Vec<Note>> {
+    let describers = state.ext::<outgoing::Describers>();
+    notes.retain(|n| n.recipient != n.actor);
+    let recorded: Vec<i64> = notes
+        .iter()
+        .filter(|n| !describers.has(n.kind))
+        .map(|n| n.recipient.get())
+        .collect();
+    if recorded.is_empty() {
+        return Ok(notes);
+    }
+    let reached: HashSet<Id> = sqlx::query_scalar!(
+        r#"SELECT recipient_id AS "id: Id" FROM notification_deliveries
+           WHERE event_id = $1 AND recipient_id = ANY($2)"#,
+        event.get(),
+        &recorded,
+    )
+    .fetch_all(state.db().rw())
+    .await?
+    .into_iter()
+    .collect();
+    notes.retain(|n| describers.has(n.kind) || !reached.contains(&n.recipient));
+    Ok(notes)
 }
 
 /// Writes one note on `channels`, if the recipient may see what it's about.

@@ -10,7 +10,7 @@
  */
 import { createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { get, type Schemas } from '../app/api';
+import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
@@ -19,10 +19,12 @@ import { me } from '../app/session';
 import { ChoiceControl } from '../ui/form-controls';
 import { Tabs } from '../ui/tabs';
 import { may } from './access';
+import { sendEach } from './bulk';
 import { FormDialog } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
 import { ManageActions, ManageBulkBar, ManageThumb, type ManageAction } from './manage';
 import { Workflows } from './workflows';
+import { Busy } from '../ui/wait';
 
 type Job = Schemas['AdminJob'];
 type JobDetail = Schemas['AdminJobDetail'];
@@ -126,6 +128,8 @@ function JobQueue(): JSX.Element {
             setItems(more ? [...items(), ...page.items] : page.items);
             setNext(page.next_cursor ?? null);
             setLoaded(true);
+            // The rows picked may not be in this list, also one picked while it was on its way.
+            if (!more) setSelected(new Set<string>());
         } catch (e) {
             if (ask === listSeq) setError(e);
         } finally {
@@ -145,6 +149,7 @@ function JobQueue(): JSX.Element {
     const changeFilters = (patch: Partial<Filters>) => {
         const f: Filters = { ...filters(), ...patch };
         setFilters(f);
+        setSelected(new Set<string>());
         const search = queryParams(f).toString();
         history.replaceState(history.state, '', `${location.pathname}${search ? `?${search}` : ''}`);
         setOpen(null);
@@ -279,22 +284,23 @@ function JobQueue(): JSX.Element {
         const all = selectable();
         setSelected(selected().size === all.length && all.length > 0 ? new Set<string>() : new Set(all.map((j) => j.id)));
     };
-    const retrySelected = () => {
+    /** A write for every job picked. One that fails leaves the others done, so the list is asked for again. */
+    const actOnSelected = (write: (id: string) => Promise<unknown>, done: string) => {
         const ids = [...selected()];
         if (ids.length === 0) return;
         void runAction(async () => {
-            await Promise.all(ids.map((id) => send('POST', `/admin/jobs/${encodeURIComponent(id)}/retry`)));
-            notify({ title: t('web.studio.jobs.retry_done'), kind: 'success' });
+            let written = 0;
+            const failure = await sendEach(ids, (id) => write(id).then(() => written++));
+            if (failure) {
+                // The confirm dialog closed before any went through: nothing changed, and the rows stay picked.
+                if (written || !(failure.error instanceof Problem && failure.error.dismissed)) await refreshAll();
+                throw failure.error;
+            }
+            notify({ title: done, kind: 'success' });
         });
     };
-    const forgetSelected = () => {
-        const ids = [...selected()];
-        if (ids.length === 0) return;
-        void runAction(async () => {
-            await Promise.all(ids.map((id) => send('DELETE', `/admin/jobs/${encodeURIComponent(id)}`)));
-            notify({ title: t('web.studio.jobs.forget_done'), kind: 'success' });
-        });
-    };
+    const retrySelected = () => actOnSelected((id) => send('POST', `/admin/jobs/${encodeURIComponent(id)}/retry`), t('web.studio.jobs.retry_done'));
+    const forgetSelected = () => actOnSelected((id) => send('DELETE', `/admin/jobs/${encodeURIComponent(id)}`), t('web.studio.jobs.forget_done'));
 
     const narrowed = () => !!(filters().status || filters().kind);
 
@@ -463,7 +469,7 @@ function JobQueue(): JSX.Element {
 
             <ProblemNote error={error()} ui="jobs-error" />
 
-            <Show when={loaded()} fallback={<div class="card" aria-busy="true">{t('web.pending')}</div>}>
+            <Show when={loaded()} fallback={<div class="card" aria-busy="true"><Busy>{t('web.pending')}</Busy></div>}>
                 <Show when={items().length > 0} fallback={<p class="card muted" data-ui="jobs-empty">{t('web.studio.jobs.empty')}</p>}>
                     <ManageBulkBar count={selected().size} onClear={() => setSelected(new Set<string>())}>
                         <button type="button" class="button primary small" data-ui="jobs-bulk-retry" aria-disabled={acting() ? 'true' : undefined} onClick={retrySelected}>

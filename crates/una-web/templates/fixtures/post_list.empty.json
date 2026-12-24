@@ -1,0 +1,13 @@
+{
+  "words": {
+    "web.lists.display": "Display",
+    "web.block.empty": "Nothing here yet"
+  },
+  "block": {
+    "kind": "posts.list",
+    "title": "Posts",
+    "endpoint": "/api/v1/posts",
+    "address": ["sort", "category", "featured", "period"],
+    "data": { "items": [], "next_cursor": null }
+  }
+}

@@ -9,6 +9,7 @@
 //! - [`http`]: problem-details errors and extractors for module handlers.
 //! - [`layout`]: block and form types for server-driven pages.
 //! - [`profile_type`]: types of profile and where their pages are.
+//! - [`telemetry`] and [`trace`]: logs, metrics and OpenTelemetry spans.
 
 mod builtin;
 pub mod cache;
@@ -38,6 +39,7 @@ pub mod rate;
 pub mod settings;
 mod state;
 pub mod telemetry;
+pub mod trace;
 pub mod workflow;
 mod workflow_ops;
 
@@ -56,9 +58,9 @@ pub use idempotency::{ActsAsNow, KeyOwner, SessionCheck};
 pub use jobs::{Enqueue, Job, JobStatus};
 pub use kernel::{Kernel, KernelOptions, Roles};
 pub use layout::{
-    AudienceHint, BlockSpec, FieldCondition, FieldEntry, FieldHint, FieldLink, FormAdditions,
-    FormChoice, FormExtension, FormMethod, FormNotice, FormRequest, FormSpec, ItemListParams,
-    ItemParams, ListParams, NoParams, NoticeLink, Widget,
+    AudienceHint, BlockSpec, Facet, FieldCondition, FieldEntry, FieldHint, FieldLink,
+    FormAdditions, FormChoice, FormExtension, FormMethod, FormNotice, FormRequest, FormSpec,
+    ItemListParams, ItemParams, ListParams, NoParams, NoticeLink, Widget,
 };
 pub use module::{Manifest, Module, Modules, Registrar, Registry, migrator};
 pub use node::IdSource;

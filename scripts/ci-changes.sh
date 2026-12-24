@@ -91,6 +91,15 @@ while IFS= read -r path; do
         crates/una-sync-core/*|crates/una-sync-sqlite/*|crates/una-sync-wasm/*|scripts/build-sync-core.sh)
             rust=true; sync_core=true; web=true; image=true ;;
 
+        # The core as a native library: the sync-core job generates its Swift and
+        # Kotlin bindings. The server doesn't link it.
+        crates/una-sync-ffi/*)
+            rust=true; sync_core=true ;;
+
+        # Only the desktop app, a workspace of its own, links this one.
+        crates/una-sync-host/*)
+            rust=true ;;
+
         # Server/web boundary crates and embedded assets affect both Rust and web.
         crates/una-web/*|crates/una-api/*|crates/una-server/*|bin/una/*|openapi.json)
             rust=true; site=true; web=true; image=true ;;
@@ -98,6 +107,14 @@ while IFS= read -r path; do
         # Other Rust workspace crates, modules, migrations, sqlx caches, config/docs guarded by Rust tests.
         crates/*|modules/*|load/fanout/*|migrations/*|.sqlx/*|una.example.toml|docs/operations.md|docs/realtime.asyncapi.yaml|scripts/sqlx-prepare.sh)
             rust=true; site=true; image=true ;;
+
+        # Compiled into una-server (`una docs`, `una skills sync`).
+        .agents/skills/*|docs/access-model.md|docs/api-changelog.md|docs/code-style.md|docs/sync-design.md|docs/upgrade.md)
+            rust=true; site=true; image=true ;;
+
+        # A test holds it to naming every skill.
+        AGENTS.md)
+            rust=true ;;
 
         # External site example only needs the site lane.
         examples/site/*)

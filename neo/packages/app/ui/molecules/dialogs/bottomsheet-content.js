@@ -80,10 +80,13 @@ export default function ElementBottomSheetContent(props) {
     const windowHeight = useWindowHeight();
     if (!isOpen && !keepMounted) return null;
 
-    if (bottomSheetData?.modal) {
+    // A request for a modal, or a host that draws every sheet as one (Android without native sheets).
+    if (bottomSheetData && (bottomSheetData.modal || props.modal)) {
         return (
             <Modal
                 title={bottomSheetData.title}
+                // A sheet the host turned into a modal rises from the bottom, as the sheet would.
+                position={bottomSheetData.modal ? undefined : 'bottom'}
                 onVisible={true}
                 onClose={() => {
                     setBottomSheetData(false)
@@ -95,6 +98,7 @@ export default function ElementBottomSheetContent(props) {
             >
                 <View className='w-full ' style={{ maxHeight: windowHeight - 100 }}>
                     <ScrollView className=' w-full'>
+                        {bottomSheetData.header}
                         {bottomSheetData.content}
                         {bottomSheetData.footer}
                     </ScrollView>

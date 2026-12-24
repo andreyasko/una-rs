@@ -8,14 +8,16 @@ use serde::Serialize;
 use una_content::{Audience, ViewerCtx};
 use una_core::{Id, Result};
 use una_identity::Profile;
+use una_identity::row_actions::{DISCUSSION_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
 use una_social::ItemViewer;
 use una_social::kind::{self, Needs, Subject};
 use utoipa::ToSchema;
 
-use crate::SPEC;
 use crate::categories::Tree;
+use crate::rows::Facts;
+use crate::{SPEC, permissions};
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CategoryRef {
@@ -91,6 +93,10 @@ pub struct Discussion {
     pub last_activity_at: DateTime<Utc>,
     /// Absent for guests.
     pub viewer: Option<ViewerState>,
+    /// What the row's menu (`discussion_row`, which Studio edits) offers the
+    /// viewer, in its order: none for guests.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<RowAction>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -199,6 +205,40 @@ async fn personal(state: &AppState, profile: Id, ids: &[i64]) -> Result<HashMap<
         .collect())
 }
 
+/// What the rows' menu (`discussion_row`) offers the viewer, and what
+/// decides it on a row beyond the row and the viewer's state. Reads nothing.
+struct Menu {
+    shared: una_social::rows::Menu,
+    staff: bool,
+}
+
+impl Menu {
+    fn new(state: &AppState, ctx: &ViewerCtx, loaded: &kind::Loaded<'_>) -> Self {
+        Self {
+            shared: una_social::rows::Menu::new(state, ctx, DISCUSSION_ROW, lists::DISCUSSIONS),
+            staff: loaded.allows(permissions::MODERATE),
+        }
+    }
+
+    fn decide(&self, r: &Row, v: &ViewerState, own: bool) -> Vec<RowAction> {
+        if self.shared.offered.is_empty() {
+            return Vec::new();
+        }
+        let facts = Facts {
+            item: self.shared.facts(&v.item, own, r.featured),
+            moderates: v.can_moderate,
+            pinned: r.pinned,
+            locked: r.locked,
+            resolvable: r.resolvable,
+            resolved: r.resolved,
+            subscribed: v.subscribed,
+            seen: v.seen,
+            unread: v.unread_replies,
+        };
+        self.shared.decide(&facts, r.id, own)
+    }
+}
+
 /// Turns rows into discussions with authors, categories and the viewer's
 /// state, in a fixed number of queries.
 pub(crate) async fn hydrate(
@@ -225,13 +265,17 @@ pub(crate) async fn hydrate(
         }
         None => HashMap::new(),
     };
+    let menu = Menu::new(state, ctx, &loaded);
+    let staff = menu.staff;
 
     Ok(rows
         .into_iter()
         .map(|r| {
             let subject = r.subject();
             let can_moderate = loaded.moderates(&SPEC, &subject);
-            let viewer_state = loaded.viewer(&SPEC, &subject, !r.locked).map(|item| {
+            let viewer_state = loaded.viewer(&SPEC, &subject, !r.locked).map(|mut item| {
+                // A locked discussion is edited by staff alone, as `PATCH` decides.
+                item.can_edit &= staff || !r.locked;
                 let mine = personal_state.remove(&r.id);
                 ViewerState {
                     item,
@@ -241,6 +285,11 @@ pub(crate) async fn hydrate(
                     can_moderate,
                 }
             });
+            let own = loaded.owns(&subject);
+            let actions = viewer_state
+                .as_ref()
+                .map(|v| menu.decide(&r, v, own))
+                .unwrap_or_default();
             Discussion {
                 id: r.id,
                 title: r.title,
@@ -280,6 +329,7 @@ pub(crate) async fn hydrate(
                 }),
                 last_activity_at: r.last_activity_at,
                 viewer: viewer_state,
+                actions,
                 created_at: r.created_at,
                 updated_at: r.updated_at,
             }

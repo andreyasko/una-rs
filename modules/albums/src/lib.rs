@@ -23,6 +23,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{ALBUM_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
     AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, Manifest,
     Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
@@ -68,6 +69,11 @@ impl Module for AlbumsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<AlbumsSettings>();
         install_kind(r);
         declare_permissions(r);
@@ -86,6 +92,13 @@ impl Module for AlbumsModule {
 fn install_kind(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(AlbumCards));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare_menu(RowMenuSpec {
+                name: ALBUM_ROW,
+                subject: subjects::CONTENT,
+                lists: &[lists::ALBUMS],
+            });
         state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::AlbumsExport))?;
@@ -129,18 +142,25 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "albums.list",
-        "Albums, by author or group, in an order.",
-        "/albums",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "albums.view",
-        "One album with its description.",
-        "/albums/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "albums.list",
+            "Albums, by author or group, in an order.",
+            "/albums",
+            true,
+        )
+        .address_params(&["sort", "featured", "period"])
+        .searchable(),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "albums.view",
+            "One album with its description.",
+            "/albums/{id}",
+            false,
+        )
+        .item_of("albums.list"),
+    );
     r.block(BlockSpec::new::<ItemListParams>(
         "albums.items",
         "An album's photos and videos, in order.",
@@ -195,8 +215,22 @@ fn forms(r: &mut Registrar<'_>) {
     ));
 }
 
+/// Marks an album's photos and videos deleted, as they go with it.
+pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    sqlx::query!(
+        "UPDATE content SET state = 'deleted', updated_at = now()
+         WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND state <> 'deleted'",
+        album.get(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// An album approved in the shared queue is announced, and its media,
-/// held with it, are approved too.
+/// held with it, are approved too. One rejected or deleted through a report
+/// takes them along: each has a page of its own, which reads its own state
+/// and not the album's.
 struct AlbumModeration;
 
 impl una_social::ModerationHooks for AlbumModeration {
@@ -215,6 +249,34 @@ impl una_social::ModerationHooks for AlbumModeration {
             .execute(&mut *conn)
             .await?;
             Ok(true)
+        })
+    }
+
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(delete_items(conn, item.id))
+    }
+
+    fn rejected<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE content SET moderation = 'rejected', updated_at = now()
+                 WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)
+                   AND state <> 'deleted' AND moderation <> 'rejected'",
+                item.id.get()
+            )
+            .execute(conn)
+            .await?;
+            Ok(())
         })
     }
 }

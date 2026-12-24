@@ -280,7 +280,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approves or rejects a pending digest-bound agent tool call. */
+        /**
+         * Approves or rejects a pending digest-bound agent tool call.
+         * @description An approved call runs once, before this answers. One that uses the admin
+         *     API runs with the permissions of whoever approved it, who must hold the
+         *     one it needs. `run_error` says why the tool failed, if it did.
+         */
         post: operations["decideAgentApproval"];
         delete?: never;
         options?: never;
@@ -1294,6 +1299,33 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/layout/tabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Makes a tab for everyone from the tab at `path`: a page like that tab's,
+         *     its list showing `params`, at the section's path and `slug`, and the
+         *     tab's item after the submenu's others.
+         */
+        post: operations["createListTab"];
+        /**
+         * Takes the tab at `path` away: its item is turned off, which Studio's
+         *     menus can turn on again, and its page stays, so a link to it still opens.
+         *     A section's first tab stays (`422` naming `path`, `first_tab`).
+         */
+        delete: operations["removeListTab"];
+        options?: never;
+        head?: never;
+        /** Renames the tab at `path`, or changes what its list shows. */
+        patch: operations["updateListTab"];
         trace?: never;
     };
     "/admin/modules": {
@@ -3218,9 +3250,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Discussions the viewer may see. With the default listing (no filter,
-         *     sorted by activity or recency) the first page starts with the pinned
-         *     discussions, which then don't appear again further down.
+         * Discussions the viewer may see. With the default listing (no filter or
+         *     words, sorted by activity or recency) the first page starts with the pinned
+         *     discussions, up to `max_pinned`, which then don't appear again further down.
          */
         get: operations["listDiscussions"];
         put?: never;
@@ -3243,8 +3275,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Categories the viewer may see, in display order. Build the tree from
-         *     `parent_id`.
+         * Categories the viewer may see, in display order, with how many discussions
+         *     they would find in each. Build the tree from `parent_id`.
          */
         get: operations["listDiscussionCategories"];
         put?: never;
@@ -5082,6 +5114,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/saved-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The acting profile's views, every section's. */
+        get: operations["listSavedViews"];
+        put?: never;
+        /** Saves a view of a section's list for the acting profile. */
+        post: operations["createSavedView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/saved-views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes one of the acting profile's views. */
+        delete: operations["deleteSavedView"];
+        options?: never;
+        head?: never;
+        /** Renames one of the acting profile's views, or changes what it sets. */
+        patch: operations["updateSavedView"];
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -5779,7 +5847,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Post categories, in display order. */
+        /**
+         * Post categories, in display order, with how many posts the viewer would
+         *     find in each.
+         */
         get: operations["listPostCategories"];
         put?: never;
         post?: never;
@@ -7200,9 +7271,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             decided_at: string | null;
+            /**
+             * @description Why the run the call belongs to failed or was stopped: for an approved
+             *     call, what its tool answered.
+             */
+            run_error: string | null;
         };
         /** @enum {string} */
-        AgentApprovalStatus: "pending" | "approved" | "rejected" | "cancelled";
+        AgentApprovalStatus: "pending" | "running" | "approved" | "rejected" | "cancelled";
         AgentChanges: {
             name?: string | null;
             description?: string | null;
@@ -7323,6 +7399,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["AlbumStats"];
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`album_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -7589,6 +7670,14 @@ export interface components {
             platforms?: components["schemas"]["Platform"][] | null;
             /** @description How it's drawn per screen; absent for the default frame. */
             design?: components["schemas"]["BlockDesign"];
+            /**
+             * @description The page's address may change its settings: a value of the query
+             *     string (`?sort=recent`) replaces the block's own, which are then
+             *     defaults, and an empty one (`?filter=`) removes it. Values taken
+             *     from the path never change. Off: the query only fills settings the
+             *     block leaves unset.
+             */
+            url_overrides?: boolean;
             enabled?: boolean;
         };
         BlockType: {
@@ -7651,6 +7740,20 @@ export interface components {
             /** @description Sanitized HTML, for kinds whose whole body belongs in a feed. */
             body_html: string | null;
         };
+        /** @description How many of a category's items the viewer may see. */
+        CategoryCount: {
+            /**
+             * Format: int64
+             * @description Its items the viewer may see, those of its subcategories too, up to
+             *     99. The tab, filters and words of a list don't change it.
+             */
+            count: number;
+            /**
+             * @description There are more, or may be, as only a category's latest 500 are looked
+             *     through: show the count with a plus, and nothing for a count of 0.
+             */
+            count_more: boolean;
+        };
         CategoryRef: {
             id: components["schemas"]["Id"];
             slug: string;
@@ -7662,7 +7765,7 @@ export interface components {
             blocks: components["schemas"]["ResolvedBlock"][];
         };
         /** @description An entity that changed, or a tombstone for one the viewer may no longer see. */
-        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"];
+        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"] | components["schemas"]["SavedViewsChange"];
         ChangeEmailRequest: {
             email: string;
             /**
@@ -8386,6 +8489,11 @@ export interface components {
              */
             last_activity_at: string;
             viewer: components["schemas"]["ViewerState"] | null;
+            /**
+             * @description What the row's menu (`discussion_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -8562,6 +8670,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["EventStats"];
             viewer: components["schemas"]["EventViewer"] | null;
+            /**
+             * @description What the row's menu (`event_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -8999,6 +9112,11 @@ export interface components {
             featured: boolean;
             stats: components["schemas"]["FileStats"];
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`media_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -9413,6 +9531,12 @@ export interface components {
             /** Format: date-time */
             published_at: string | null;
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the item's menu (`feed_row`, which Studio edits) offers the
+             *     viewer, in its order, editing and deleting as the item's own module
+             *     decides them: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
         };
         /**
          * @description Where a client reads the count it shows on a menu item. No count needs
@@ -9616,6 +9740,25 @@ export interface components {
             /** @description Every value of the list, each once, in the order they are to show. */
             values: string[];
         };
+        /** @description A tab as made or changed. */
+        ListTab: {
+            page_id: components["schemas"]["Id"];
+            path: string;
+        };
+        /** @description A change to the tab at `path`: what it is called, what its list shows, or both. */
+        ListTabChange: {
+            /** @example /discussions/popular */
+            path: string;
+            name?: string | null;
+            /**
+             * @description Replaces what its list shows of the params the address may set, as
+             *     [`NewListTab::params`]. On a section's first tab this is the list's
+             *     default view, its display included.
+             */
+            params?: {
+                [key: string]: string;
+            } | null;
+        };
         /** @description New entries at the top of a list the client shows. */
         ListUpdate: {
             /** @description Newer than the head sent, newest first, each with its `version`. */
@@ -9628,6 +9771,10 @@ export interface components {
          * @enum {string}
          */
         ListView: "row";
+        /** @description A category as the list of them gives it, with how much is in it. */
+        ListedDiscussionCategory: components["schemas"]["DiscussionCategory"] & components["schemas"]["CategoryCount"];
+        /** @description A category as the list of them gives it, with how much is in it. */
+        ListedPostCategory: components["schemas"]["PostCategory"] & components["schemas"]["CategoryCount"];
         LoginRequest: {
             email: string;
             password: string;
@@ -10381,6 +10528,30 @@ export interface components {
             /** @description Its first values, in order; at most 200. */
             values?: components["schemas"]["NewListValue"][];
         };
+        /** @description A new tab for everyone, made from the tab at `path`. */
+        NewListTab: {
+            /**
+             * @description The tab it is made from: its page is copied.
+             * @example /discussions/popular
+             */
+            path: string;
+            /** @example Top this year */
+            name: string;
+            /**
+             * @description The last part of its path, beside the tab's: `top-this-year` makes
+             *     `/discussions/top-this-year`. Lowercase letters, digits and `-`, with a
+             *     letter, so it can't be an item's id.
+             * @example top-this-year
+             */
+            slug: string;
+            /**
+             * @description What its list shows: a value for each param the page's list lets the
+             *     address set, empty for the list's own default.
+             */
+            params?: {
+                [key: string]: string;
+            };
+        };
         NewListValue: {
             /** @description `^[A-Za-z0-9_-]{1,64}$`: what profiles store, fixed once added. */
             value: string;
@@ -10559,6 +10730,14 @@ export interface components {
              *     their paid time ends (UNA's "immediate").
              */
             immediate?: boolean;
+        };
+        NewSavedView: {
+            /** @description The section page whose list it changes: `/discussions`. */
+            path: string;
+            name: string;
+            params?: {
+                [key: string]: string;
+            };
         };
         NewStudioCategory: {
             /**
@@ -10965,7 +11144,7 @@ export interface components {
         };
         /**
          * @description Container max-width for a page (`auto` picks by column count: 768px for
-         *     single, 1080px for two columns, 1280px for three columns).
+         *     single, 1280px for two or three columns).
          * @enum {string}
          */
         PageWidth: "auto" | "narrow" | "standard" | "wide" | "full";
@@ -11558,6 +11737,11 @@ export interface components {
             /** Format: int32 */
             revision: number;
             viewer: components["schemas"]["ItemViewer"] | null;
+            /**
+             * @description What the row's menu (`post_row`, which Studio edits) offers the
+             *     viewer, in its order: none for guests.
+             */
+            actions?: components["schemas"]["RowAction"][];
             /** Format: date-time */
             published_at: string | null;
             /** Format: date-time */
@@ -11641,7 +11825,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -12033,7 +12217,7 @@ export interface components {
         ResolveRequest: {
             action: components["schemas"]["ReportResolution"];
         };
-        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
+        ResolvedBlock: components["schemas"]["AgentsChatBlock"] | components["schemas"]["AlbumsItemsBlock"] | components["schemas"]["AlbumsListBlock"] | components["schemas"]["AlbumsViewBlock"] | components["schemas"]["DiscussionsCategoriesBlock"] | components["schemas"]["DiscussionsListBlock"] | components["schemas"]["DiscussionsParticipantsBlock"] | components["schemas"]["DiscussionsViewBlock"] | components["schemas"]["EventsAttendeesBlock"] | components["schemas"]["EventsListBlock"] | components["schemas"]["EventsViewBlock"] | components["schemas"]["FieldsProfileInfoBlock"] | components["schemas"]["FilesListBlock"] | components["schemas"]["FilesViewBlock"] | components["schemas"]["GroupsListBlock"] | components["schemas"]["GroupsViewBlock"] | components["schemas"]["IdentityDashboardBlock"] | components["schemas"]["IdentityPeopleBlock"] | components["schemas"]["IdentityProfileBlock"] | components["schemas"]["IdentitySessionsBlock"] | components["schemas"]["InvitesMineBlock"] | components["schemas"]["LayoutFormBlock"] | components["schemas"]["LayoutIntroBlock"] | components["schemas"]["LayoutMenuBlock"] | components["schemas"]["LayoutTextBlock"] | components["schemas"]["NotifyListBlock"] | components["schemas"]["NotifySettingsBlock"] | components["schemas"]["PhotosListBlock"] | components["schemas"]["PhotosViewBlock"] | components["schemas"]["PostsCategoriesBlock"] | components["schemas"]["PostsListBlock"] | components["schemas"]["PostsViewBlock"] | components["schemas"]["SearchContentBlock"] | components["schemas"]["SearchProfilesBlock"] | components["schemas"]["SocialCommentsBlock"] | components["schemas"]["TimelineFeedPostBlock"] | components["schemas"]["TimelineForYouBlock"] | components["schemas"]["TimelineHomeBlock"] | components["schemas"]["TimelineHotBlock"] | components["schemas"]["TimelinePostBlock"] | components["schemas"]["TimelineProfileBlock"] | components["schemas"]["TimelinePublicBlock"] | components["schemas"]["VideosListBlock"] | components["schemas"]["VideosViewBlock"];
         ResolvedPage: {
             id: components["schemas"]["Id"];
             /** @description The pattern that matched, such as `/posts/{id}`. */
@@ -12063,6 +12247,13 @@ export interface components {
             header: components["schemas"]["ResolvedPageHeader"] | null;
             /** @description How the page sits on each screen (`padding`, `gap`); absent: the client's default. */
             design?: components["schemas"]["PageDesign"];
+            /**
+             * @description Where an item's page leads back to, nearest last: the section that
+             *     holds the list the item is one of and the item's category in it, or
+             *     the group it was posted in (docs/list-navigation.md). The item itself
+             *     isn't in it: it is the page's own heading. Empty on other pages.
+             */
+            up?: components["schemas"]["HeaderBreadcrumb"][];
             /**
              * @description A digest of the page as this viewer is answered it (`una_realtime::view_version`): the version a client
              *     holds it at as a `page` in the change stream, which answers the page again only when it is different.
@@ -12265,7 +12456,7 @@ export interface components {
             name: string;
             /** @description The module that declared it. */
             module: string;
-            /** @description What it acts on: `profile` or `group`. */
+            /** @description What it acts on: `profile`, `group` or `content`. */
             subject: string;
             /** @description The lists it shows in; empty for every list of its subject. */
             lists: string[];
@@ -12287,6 +12478,11 @@ export interface components {
         RowMenuInfo: {
             name: string;
             subject: string;
+            /**
+             * @description The lists that show it; empty for every list of its subject. It
+             *     holds the actions of its subject that show in one of them.
+             */
+            lists: string[];
         };
         RunInfo: {
             id: components["schemas"]["Id"];
@@ -12313,6 +12509,47 @@ export interface components {
              * @default
              */
             input?: string;
+        };
+        /** @description A view a member saved of a section's list. */
+        SavedView: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description The section page it was saved on, as its tab links to it:
+             *     `/discussions`.
+             */
+            path: string;
+            name: string;
+            /**
+             * @description What the list shows in it: a value for each param the page's address
+             *     may change, empty for none. A client opens it at the section's tab
+             *     nearest to it, with what differs from that tab in the query, so a
+             *     change an admin makes to a tab leaves the view as it was saved.
+             */
+            params: {
+                [key: string]: string;
+            };
+            /**
+             * @description The tabs the page at `path` shows (`ResolvedPage.submenu`), read from
+             *     the layout as it is now: a client shows the view among them. `null`
+             *     when that page shows none or is gone.
+             */
+            submenu: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SavedViewChange: {
+            name?: string | null;
+            /** @description Replaces what the view sets. */
+            params?: {
+                [key: string]: string;
+            } | null;
+        };
+        /**
+         * @description The acting profile's views, every section's, in the order it saved
+         *     them: at most [`MAX_SAVED_VIEWS`].
+         */
+        SavedViews: {
+            items: components["schemas"]["SavedView"][];
         };
         /**
          * @description A screen a block, or a part of its frame, can be hidden on: the web's
@@ -12365,6 +12602,15 @@ export interface components {
             gap_hidden_on?: components["schemas"]["Screen"][];
             /** @default null */
             guest_layout?: components["schemas"]["GuestLayoutOverride"] | null;
+        };
+        /** @description One of a section's views of a list (`ResolvedBlock::section_views`). */
+        SectionView: {
+            /** @description The tab's path: `/discussions/popular`. */
+            path: string;
+            /** @description What the view's list sets of the params the address may change. */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * @description Who an item with the audience `selected` is shown to, as its author
@@ -13128,6 +13374,11 @@ export interface components {
              * @enum {string}
              */
             kind: "agents.chat";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13154,6 +13405,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13162,6 +13446,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.items";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13188,6 +13477,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13196,6 +13518,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13222,6 +13549,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13230,6 +13590,11 @@ export interface components {
              * @enum {string}
              */
             kind: "albums.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13256,6 +13621,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -13264,6 +13662,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.categories";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13286,10 +13689,43 @@ export interface components {
             endpoint: string | null;
             paged: boolean;
             /** @description The endpoint's response body: the block's first page. */
-            data: components["schemas"]["DiscussionCategory"][] | null;
+            data: components["schemas"]["ListedDiscussionCategory"][] | null;
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -13298,6 +13734,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13324,6 +13765,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -13332,6 +13806,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.participants";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13358,6 +13837,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13366,6 +13878,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussions.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13392,6 +13909,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -13400,6 +13950,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.attendees";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13426,6 +13981,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -13434,6 +14022,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13460,6 +14053,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13468,6 +14094,11 @@ export interface components {
              * @enum {string}
              */
             kind: "events.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13494,6 +14125,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -13502,6 +14166,11 @@ export interface components {
              * @enum {string}
              */
             kind: "fields.profile_info";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13528,6 +14197,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -13536,6 +14238,11 @@ export interface components {
              * @enum {string}
              */
             kind: "files.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13562,6 +14269,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -13570,6 +14310,11 @@ export interface components {
              * @enum {string}
              */
             kind: "files.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13596,6 +14341,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -13604,6 +14382,11 @@ export interface components {
              * @enum {string}
              */
             kind: "groups.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13630,6 +14413,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13638,6 +14454,11 @@ export interface components {
              * @enum {string}
              */
             kind: "groups.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13664,6 +14485,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -13672,6 +14526,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.dashboard";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13698,6 +14557,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -13706,6 +14598,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.people";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13732,6 +14629,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -13740,6 +14670,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.profile";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13766,6 +14701,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -13774,6 +14742,11 @@ export interface components {
              * @enum {string}
              */
             kind: "identity.sessions";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13800,6 +14773,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -13808,6 +14814,11 @@ export interface components {
              * @enum {string}
              */
             kind: "invites.mine";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13834,6 +14845,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -13842,6 +14886,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.form";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13868,6 +14917,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -13876,6 +14958,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.intro";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13902,6 +14989,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -13910,6 +15030,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.menu";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13936,6 +15061,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -13944,6 +15102,11 @@ export interface components {
              * @enum {string}
              */
             kind: "layout.text";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -13970,6 +15133,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -13978,6 +15174,11 @@ export interface components {
              * @enum {string}
              */
             kind: "notify.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14004,6 +15205,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -14012,6 +15246,11 @@ export interface components {
              * @enum {string}
              */
             kind: "notify.settings";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14038,6 +15277,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -14046,6 +15318,11 @@ export interface components {
              * @enum {string}
              */
             kind: "photos.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14072,6 +15349,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14080,6 +15390,11 @@ export interface components {
              * @enum {string}
              */
             kind: "photos.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14106,6 +15421,111 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
+        };
+        PostsCategoriesBlock: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posts.categories";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
+            title: string;
+            title_key: string | null;
+            /**
+             * @description A line under the title; `description_key` is the catalog's words
+             *     for it, shown when this is empty.
+             */
+            description: string;
+            description_key: string | null;
+            /** @description A small icon before the title, on its line (UNA's "Title icon"). */
+            icon: string | null;
+            /**
+             * @description A larger icon in a tile before the title and the description
+             *     (UNA's "Header icon").
+             */
+            header_icon: string | null;
+            /**
+             * @description The path the data came from, starting with `/api/v1` and with its
+             *     query; for paged blocks, fetch more by adding `cursor`.
+             */
+            endpoint: string | null;
+            paged: boolean;
+            /** @description The endpoint's response body: the block's first page. */
+            data: components["schemas"]["ListedPostCategory"][] | null;
+            error: components["schemas"]["BlockError"] | null;
+            /** @description How it's drawn per screen (Studio's Pages builder). */
+            design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -14114,6 +15534,11 @@ export interface components {
              * @enum {string}
              */
             kind: "posts.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14140,6 +15565,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14148,6 +15606,11 @@ export interface components {
              * @enum {string}
              */
             kind: "posts.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14174,6 +15637,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -14182,6 +15678,11 @@ export interface components {
              * @enum {string}
              */
             kind: "search.content";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14208,6 +15709,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -14216,6 +15750,11 @@ export interface components {
              * @enum {string}
              */
             kind: "search.profiles";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14242,6 +15781,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -14250,6 +15822,11 @@ export interface components {
              * @enum {string}
              */
             kind: "social.comments";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14276,6 +15853,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -14284,6 +15894,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.feed_post";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14310,6 +15925,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -14318,6 +15966,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.for_you";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14344,6 +15997,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -14352,6 +16038,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.home";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14378,6 +16069,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -14386,6 +16110,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.hot";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14412,6 +16141,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -14420,6 +16182,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.post";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14446,6 +16213,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -14454,6 +16254,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.profile";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14480,6 +16285,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -14488,6 +16326,11 @@ export interface components {
              * @enum {string}
              */
             kind: "timeline.public";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14514,6 +16357,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -14522,6 +16398,11 @@ export interface components {
              * @enum {string}
              */
             kind: "videos.list";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14548,6 +16429,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -14556,6 +16470,11 @@ export interface components {
              * @enum {string}
              */
             kind: "videos.view";
+            /**
+             * @description The block's own title. The discussions list beside its categories is
+             *     titled by the one the address chooses, and with no title of its own by
+             *     the category it shows, or by "All discussions" (`title_key`).
+             */
             title: string;
             title_key: string | null;
             /**
@@ -14582,6 +16501,39 @@ export interface components {
             error: components["schemas"]["BlockError"] | null;
             /** @description How it's drawn per screen (Studio's Pages builder). */
             design: components["schemas"]["BlockDesign"];
+            /**
+             * @description For a block that filters a list (the discussions' categories): the
+             *     page its links go to, adding their value to the query. The page it's
+             *     on when that shows the list, the list's own page when not.
+             */
+            target: string | null;
+            /**
+             * @description The params the page's address sets on this block (`sort`,
+             *     `category`): what a client may offer to filter and order it by, or a facet.
+             *     Empty when the block keeps its own (`url_overrides` off), and never
+             *     one the page's path already gives it.
+             */
+            address?: string[];
+            /**
+             * @description What the block itself sets of the params in `address` (Popular's
+             *     `sort` and `period`): the view the page is, which a changed list is
+             *     told apart from and reset to.
+             */
+            preset?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The section's views of this list: each tab whose page holds the same
+             *     list, with what that list sets of the params in `address`. A list
+             *     changed until it is one of them is that view, at its path. (Not
+             *     `views`: a held page's version leaves every `views` out, as a count.)
+             */
+            section_views?: components["schemas"]["SectionView"][];
+            /**
+             * @description The page's `?q=` searches this list, together with what `address`
+             *     sets. It is no part of a view, so not one of `address`.
+             */
+            searchable: boolean;
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {
@@ -15024,6 +16976,24 @@ export interface components {
              *     like `getActivity`'s answer). Absent on tombstones.
              */
             data: components["schemas"]["ResolvedPage"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
+        /** @description The acting profile's saved views of the sections' lists, as `listSavedViews` answers them, named by the profile. */
+        SavedViewsChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "saved_views";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["SavedViews"] | null;
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
@@ -16376,6 +18346,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, also for a permission the tool needs and the viewer lacks. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -19882,6 +21862,156 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createListTab: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewListTab"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTab"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `uri_taken`: a page has that path. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeListTab: {
+        parameters: {
+            query: {
+                /** @description The tab's path: `/discussions/popular`. */
+                path: string;
+            };
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `not_found`: the page shows no such tab. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateListTab: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTabChange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTab"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `not_found`: the page shows no such tab. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listModules: {
         parameters: {
             query?: never;
@@ -23206,9 +25336,18 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured albums, in the order asked for. */
+                featured?: boolean;
+                /** @description Only albums published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only albums in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only albums with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -25803,11 +27942,18 @@ export interface operations {
             query?: {
                 sort?: "activity" | "recent" | "top" | "popular" | "featured";
                 filter?: "unreplied" | "unresolved" | "resolved" | "subscribed" | "partaken" | "unread";
+                /** @description Only discussions started within this long. */
+                period?: "day" | "week" | "month" | "year";
                 /** @description This category and its subcategories. */
                 category?: components["schemas"]["Id"];
                 /** @description Only discussions in this group. */
                 context?: components["schemas"]["Id"];
                 author?: components["schemas"]["Id"];
+                /**
+                 * @description Only discussions with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -25921,7 +28067,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DiscussionCategory"][];
+                    "application/json": components["schemas"]["ListedDiscussionCategory"][];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -27423,9 +29569,18 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -30967,6 +33122,172 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listSavedViews: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViews"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSavedView"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`: the viewer's roles may not save views (`layout.save_views`). */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `saved_views_full`: the profile keeps as many as it may. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSavedView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewChange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listSessions: {
         parameters: {
             query?: never;
@@ -32460,9 +34781,18 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -32832,10 +35162,19 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured posts, in the order asked for. */
+                featured?: boolean;
+                /** @description Only posts published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 category?: components["schemas"]["Id"];
                 /** @description Only posts in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only posts with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -32940,7 +35279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PostCategory"][];
+                    "application/json": components["schemas"]["ListedPostCategory"][];
                 };
             };
             /** @description Not Modified: the copy named by `If-None-Match` is current. */
@@ -35351,9 +37690,18 @@ export interface operations {
         parameters: {
             query?: {
                 sort?: "recent" | "updated" | "popular" | "top" | "featured";
+                /** @description Only the featured items, in the order asked for. */
+                featured?: boolean;
+                /** @description Only items published within this long. */
+                period?: "day" | "week" | "month" | "year";
                 author?: components["schemas"]["Id"];
                 /** @description Only items in this group. */
                 context?: components["schemas"]["Id"];
+                /**
+                 * @description Only items with these words in their text, 2 to 200 characters; the
+                 *     last may be the start of a word.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };

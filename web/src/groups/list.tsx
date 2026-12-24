@@ -29,6 +29,7 @@ import type { After } from '../rows/logic';
 import { addPage, joined, type Group, type Paged } from './model';
 import { keepGroup } from './store';
 import './groups.css';
+import { Busy } from '../ui/wait';
 
 type Block = { kind: string; title: string; data: unknown; endpoint?: string | null; design?: Schemas['BlockDesign'] | null; full?: boolean };
 
@@ -162,7 +163,7 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean; h
                 </div>
                 {/* A site whose Groups section has no tabs of its own: All and Yours here instead. */}
                 <Show when={!props.hasHeaderTabs}>
-                    <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="chip">
+                    <nav class="u-tabs group-tabs" data-variant="capsule" aria-label={t('web.groups.list.lists')} data-ui="group-list-tabs" data-vt-nav data-vt-indicator="none">
                         <a class="u-tab" href="/groups" data-show="all" aria-current={mineShown() ? undefined : 'page'}>
                             <span>{t('web.groups.list.all')}</span>
                         </a>
@@ -200,7 +201,7 @@ export function GroupBrowser(props: { block: Block; hasHeaderCreate?: boolean; h
                 <Show when={!mineShown() && list()?.next}>
                     <div class="feed-more">
                         <button type="button" class="button" data-ui="group-list-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more()}>
-                            {loading() ? t('web.feed.loading') : t('web.groups.more')}
+                            {loading() ? <Busy>{t('web.feed.loading')}</Busy> : t('web.groups.more')}
                         </button>
                     </div>
                 </Show>

@@ -22,6 +22,7 @@ import { ChoiceControl } from '../ui/form-controls';
 import { may } from './access';
 import { FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
+import { Busy } from '../ui/wait';
 
 type RevisionSummary = Schemas['ConfigRevisionSummary'];
 type RevisionDetail = Schemas['ConfigRevisionDetail'];
@@ -456,7 +457,7 @@ export function Revisions(props: {
                                             <div class="job-detail stack" data-ui="revision-detail">
                                                 <Show when={state() && 'loading' in state()!}>
                                                     <p class="muted" aria-busy="true">
-                                                        {t('web.pending')}
+                                                        <Busy>{t('web.pending')}</Busy>
                                                     </p>
                                                 </Show>
                                                 <Show when={state() && 'error' in state()!}>

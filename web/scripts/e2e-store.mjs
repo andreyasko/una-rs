@@ -15,9 +15,21 @@ import { browserClient } from './e2e-sync.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Every tab records the layout shifts no input caused, and the view transitions it ran, from before its first script. */
-const PRELUDE = `window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime), moved: (e.sources || []).map((x) => (x.node && x.node.nodeType === 1 ? x.node.tagName.toLowerCase() + (x.node.dataset.ui ? '[' + x.node.dataset.ui + ']' : '') + ' ' + JSON.stringify([x.previousRect.y, x.currentRect.y, x.previousRect.height, x.currentRect.height]) : '?')) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
+/**
+ * Every tab records the layout shifts no input caused, the view transitions it ran and how long the store took to
+ * answer each view it was asked for (src/sync/protocol.ts's `read` and `answer`), from before its first script.
+ */
+const PRELUDE = `window.__reads = []; { const post = BroadcastChannel.prototype.postMessage; const heard = new WeakSet(); BroadcastChannel.prototype.postMessage = function (m) { if (m?.t === 'read' && m.what?.view) { if (!heard.has(this)) { heard.add(this); this.addEventListener('message', ({ data: a }) => { const read = a?.t === 'answer' && window.__reads.find((r) => r.tab === a.to && r.id === a.id); if (read) { read.ms = performance.now() - read.at; read.had = a.data !== null; } }); } window.__reads.push({ tab: m.tab, id: m.id, view: m.what.view, at: performance.now(), ms: null, had: null }); } return post.call(this, m); }; }
+window.__shifts = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shifts.push({ value: e.value, at: Math.round(e.startTime), moved: (e.sources || []).map((x) => (x.node && x.node.nodeType === 1 ? x.node.tagName.toLowerCase() + (x.node.dataset.ui ? '[' + x.node.dataset.ui + ']' : '') + ' ' + JSON.stringify([x.previousRect.y, x.currentRect.y, x.previousRect.height, x.currentRect.height]) : '?')) }); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
 window.__vt = []; if (document.startViewTransition) { const start = document.startViewTransition.bind(document); document.startViewTransition = (arg) => { const t = start(arg); const rec = { types: [...(arg && arg.types ? arg.types : [])], at: performance.now(), ready: 'pending' }; window.__vt.push(rec); t.ready.then(() => (rec.ready = 'ok'), (e) => (rec.ready = String(e && e.name))); return t; }; }`;
+
+/**
+ * How long the store has, by view, before the network is asked as well: STORE_ALONE_MS and STORE_READ_MS in
+ * src/member/page.tsx, and src/messages/store.ts's 100, a millisecond less for the timer's own grain.
+ */
+const STORE_HAS_MS = { page: 14, connections: 99, messages: 99 };
+/** Times a page is opened again when the store had it and answered too late: a CI machine's worker can be that slow. */
+const TRIES = 3;
 
 /** What a page shows once drawn, by what it is. */
 export const DRAWN = {
@@ -172,7 +184,7 @@ export async function storeChecks(t) {
      * A page opened before, reached by a link after a reload (the tab's memory is gone; the store isn't): the requests
      * made until a second after it is drawn, the time to drawn and the bytes.
      */
-    async function again(tab, path, drawn) {
+    async function openedAgain(tab, path, drawn) {
         await tab.go('/');
         await tab.until(DRAWN.home, 10_000);
         await tab.joined();
@@ -180,7 +192,7 @@ export async function storeChecks(t) {
         // The leader's catch-up from the kept cursor (5.2), which now holds the kept views too.
         const caught = await tab.js(`(performance.getEntriesByName('una-sync-caught')[0]?.detail ?? null)`).catch(() => null);
         const since = Date.now();
-        await tab.js(`window.__vt = []`);
+        await tab.js(`window.__vt = []; window.__reads.length = 0`);
         const ms = await tab.js(`(async () => {
             const t0 = performance.now();
             const seen = new Promise((r) => { const done = () => ${drawn}; const o = new MutationObserver(() => { if (done()) { o.disconnect(); r(performance.now() - t0); } }); o.observe(document.body, { subtree: true, childList: true, attributes: true }); setTimeout(() => { o.disconnect(); r(-1); }, 8000); });
@@ -190,7 +202,27 @@ export async function storeChecks(t) {
         await sleep(1500);
         const made = madeBy(tab, since);
         const transitions = await tab.js(`window.__vt.map((v) => ({ types: v.types, ready: v.ready }))`);
-        return { ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')} ${r.status}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions, caught };
+        return { ms, requests: made.length, urls: made.map((r) => `${r.method} ${r.url.replace(BASE, '')} ${r.status}`), bytes: made.reduce((n, r) => n + (r.bytes || 0), 0), transitions, caught, reads: await tab.js(`window.__reads.map(({ view, ms, had }) => ({ view, ms: ms && Math.round(ms * 10) / 10, had }))`) };
+    }
+    /**
+     * `openedAgain`, once more when the network was asked only because the store, which had the page, answered after
+     * the time it is given: by design both are asked then. A page the store didn't have, or one asked of the network
+     * though the store answered in time, is what the checks are for, and isn't tried again.
+     */
+    async function again(tab, what, path, drawn) {
+        for (let tries = 1; ; tries++) {
+            const n = { ...(await openedAgain(tab, path, drawn)), tries };
+            const late = n.reads.some((r) => r.had && r.ms >= STORE_HAS_MS[r.view]);
+            if (!late || tries === TRIES || fromStore(what, n)) return n;
+        }
+    }
+    /** What an open page tells una-rs once it has been in view a second (src/member/seen.ts): asks for nothing. */
+    const SAID = /^(POST|PUT) \S*\/(content\/\d+\/view|discussions\/\d+\/read)\b/;
+    /** Whether a page opened with no request for its data (a conversation: for its messages). */
+    function fromStore(what, n) {
+        // Data: what the API answers, not a picture of the page (a file the page shows, `/api/v1/files/...`).
+        const asked = n.urls.filter((u) => u.includes('/api/v1/') && !u.includes('/api/v1/files/') && !SAID.test(u));
+        return n.ms >= 0 && (what === 'conversation' ? !asked.some((u) => /\/messages\?/.test(u)) : asked.length === 0);
     }
 
     // ---------- Who and what ----------
@@ -222,7 +254,7 @@ export async function storeChecks(t) {
     for (const [what, path] of Object.entries(targets)) numbers[what] = await back(home, path, DRAWN[what]);
     console.log(`[store] Back: ${JSON.stringify(numbers)}`);
     const reloaded = {};
-    for (const [what, path] of Object.entries(targets)) reloaded[what] = await again(home, path, DRAWN[what]);
+    for (const [what, path] of Object.entries(targets)) reloaded[what] = await again(home, what, path, DRAWN[what]);
     console.log(`[store] After a reload: ${JSON.stringify(reloaded)}`);
     if (process.env.MEASURE) {
         for (const [what, n] of Object.entries(numbers)) check(s, `measured: Back to the ${what}`, n.there && n.ms >= 0, n);
@@ -240,16 +272,14 @@ export async function storeChecks(t) {
     // ---------- Back draws at once from what is kept, with no request, the transition once ----------
     for (const [what, n] of Object.entries(numbers)) {
         // At once: with no request, in the one transition Back starts; as the transitions' check allows, a plain swap
-        // only when the page drew later than READY_MS (150 ms), which CI's slower Linux runner's first Back can.
+        // only when the page drew later than READY_MS (300 ms), which CI's slower Linux runner's first Back can.
         const once = n.transitions.length === 1 && n.transitions[0].ready === 'ok' && n.transitions[0].types.includes('back');
-        const swapped = n.transitions.length === 0 && n.ms > 150;
+        const swapped = n.transitions.length === 0 && n.ms > 300;
         check(s, `Back to the ${what} makes no request and draws at once, its view transition running once`, n.there && n.requests === 0 && n.ms >= 0 && n.ms < 1000 && (once || swapped), n);
     }
     for (const [what, n] of Object.entries(reloaded)) {
-        // Data: what the API answers, not a picture of the page (a file the page shows, `/api/v1/files/...`).
-        const api = n.urls.filter((u) => u.includes('/api/v1/') && !u.includes('/api/v1/files/'));
-        if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no request for its data`, n.ms >= 0 && api.length === 0, n);
-        else check(s, 'after a reload, a link to the conversation draws its messages from the store: no request for them', n.ms >= 0 && !api.some((u) => /\/messages\?/.test(u)), n);
+        if (what !== 'conversation') check(s, `after a reload, a link to the ${what} draws it from the store: no request for its data`, fromStore(what, n), n);
+        else check(s, 'after a reload, a link to the conversation draws its messages from the store: no request for them', fromStore(what, n), n);
     }
 
     // ---------- A change made elsewhere meanwhile comes from the stream ----------
@@ -267,7 +297,7 @@ export async function storeChecks(t) {
         await home.until(DRAWN.item, 5000);
         const came = await home.until(`document.querySelector('[data-ui="thread"]')?.textContent.includes(${JSON.stringify(words)}) || !!document.querySelector('[data-ui="thread-new"]')`, 6000);
         await sleep(800);
-        const asked = reqs(home, since, /\/api\/v1\/(layout|content)\//);
+        const asked = reqs(home, since, /\/api\/v1\/(layout|content)\//).filter((r) => !SAID.test(r));
         check(s, 'a comment made elsewhere while the item was left comes with Back from the stream (the page held as a view), with no request for the page or its comments', came && asked.length === 0, { came, asked });
     }
     {

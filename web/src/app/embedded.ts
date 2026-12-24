@@ -48,6 +48,12 @@ export function holdPage(path: string, page: ResolvedPage) {
     first = { path, page };
 }
 
+/** What a member's page needs loaded for its first view (member/page.tsx), once that chunk is in. */
+export const firstView: { ready?: (page: ResolvedPage, path: string) => Promise<unknown> } = {};
+
+/** Settles once the page held for the first view can be drawn at once, so the one una-rs rendered goes straight to it. */
+export const heldReady = () => first?.page && firstView.ready?.(first.page, first.path);
+
 /** The branding the rendered page carried, once. */
 export function takeBranding(): Branding | undefined {
     const b = guest?.branding ?? undefined;

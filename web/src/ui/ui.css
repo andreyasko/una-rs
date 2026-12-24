@@ -38,12 +38,10 @@
 .ui-menu-item[data-destructive][data-highlighted] { background: var(--danger-soft); color: var(--danger-text); }
 .ui-menu-item[aria-current='page'], .ui-menu-item[data-current],
 .ui-menu-item[aria-current='page'][data-highlighted], .ui-menu-item[data-current][data-highlighted] { background: var(--accent-soft); color: var(--accent-strong); }
-/* When attachGlider owns hover/keyboard highlight (`[data-glider]` attribute, never wiped by reactive className), items stay transparent so fills never double. */
-[data-glider] .ui-menu-item:not([aria-current='page'], [data-current])[data-highlighted] { background: transparent; }
-[data-glider] .ui-menu-item[data-destructive][data-highlighted] { background: transparent; color: var(--danger-text); }
-.ui-menu[data-glider]:has(> .ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active) > .u-menu-glider { background: var(--row-press); }
-.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive])[data-highlighted] :is(.u-menu-row-chip, .u-count) { background: var(--chip-hover); color: var(--fg); }
-.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):active :is(.u-menu-row-chip, .u-count) { background: var(--chip-press); color: var(--fg); }
+/* The highlight that slides behind the items (app/glider.ts) is their fill; a press by finger, which it doesn't follow, is their own. */
+:root[data-glide] .ui-menu-item:not([aria-current='page'], [data-current])[data-highlighted] { background: transparent; }
+:root[data-glide] .ui-menu-item[data-destructive][data-highlighted] { background: transparent; color: var(--danger-text); }
+.ui-menu-item:not([aria-current='page'], [data-current], [data-destructive]):is([data-highlighted], :active) :is(.u-menu-row-chip, .u-count) { color: var(--fg); }
 .ui-menu-item[data-pending] { opacity: 0.6; }
 .ui-menu-text { display: grid; flex: 1 1 auto; min-inline-size: 0; }
 .ui-menu-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -55,7 +53,7 @@
 
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
 .ui-menu { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
-.ui-menu > :not(.nav-indicator, .u-menu-glider) { position: relative; z-index: 1; }
+.ui-menu > :not(.nav-indicator) { position: relative; z-index: 1; }
 .ui-menu-account { inline-size: var(--menu-width); max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
 /* The sidebar's Create menu (frame/create-menu.tsx): every kind a site has, unscrolled where there's room. */
 .ui-menu-create { max-block-size: min(640px, var(--available-height, 640px)); }
@@ -84,6 +82,15 @@
 .ui-popover { padding: var(--space-4); inline-size: min(300px, calc(100vw - 32px)); }
 /* Room for a list (the bell's quick view): taller, and it scrolls inside. */
 .ui-popover.wide { inline-size: min(380px, calc(100vw - 32px)); max-block-size: min(560px, var(--available-height, 560px)); }
+/* The reactions over their button (reaction-picker.tsx): a round bar of 44 px (40 compact) buttons with a large emoji
+   each, which grows a little under the pointer. */
+.ui-popup.reaction-picker { min-inline-size: 0; padding: 6px; border-radius: var(--radius-full); overflow: visible; }
+.reaction-picker-bar { display: flex; gap: 2px; max-inline-size: calc(100vw - 48px); }
+.reaction-picker-bar > .button.icon { flex: 0 1 var(--control-md); min-inline-size: 0; font-size: calc(var(--control-md) - 16px); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon:hover > span { scale: 1.2; }
+    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon > span { transition: scale var(--dur-fast) var(--ease); }
+}
 .ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); color: var(--fg); }
 
 /* Dialogs. */
@@ -142,7 +149,7 @@
 .ui-chip-toggle-group { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Toggles sit 2px apart: their hit areas grow only up and down, or each would take its neighbour's clicks. 28px wide already clears 24px (WCAG 2.5.8). */
 .ui-toolbar .button.icon::after { inset-inline: 0; }
-.ui-toolbar .button.icon.mini { --icon: 16px; border-radius: calc(6px * var(--radius-scale, 1)); }
+.ui-toolbar .button.icon.mini { border-radius: var(--radius-control-xs); }
 .ui-toggle-icon { display: inline-grid; place-items: center; }
 
 /* Toasts. */
@@ -373,24 +380,27 @@
 .ui-segmented {
     position: relative; display: inline-flex; align-items: center; block-size: var(--control-sm); padding: 4px; gap: 2px; isolation: isolate;
     max-inline-size: 100%; overflow-x: auto; scrollbar-width: none;
-    /* UNA's segmented track: the ink at 5%, 10 px scaled corners, a white plate. */
+    /* UNA's segmented track: the ink at 5%, a small control's corners, a white plate 4 px in whose corners are the
+       track's less that gap, so the two are concentric. */
     background: color-mix(in srgb, var(--fg) 5%, transparent); border: 0; border-radius: var(--radius-control-sm);
 }
 .ui-segmented-indicator {
     position: absolute; z-index: -1;
     top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
     width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height);
-    background: var(--surface); border-radius: calc(6px * var(--radius-scale, 1)); box-shadow: var(--shadow-1);
+    background: var(--surface); border-radius: calc(var(--radius-control-sm) - 4px); box-shadow: var(--shadow-1);
     transition: top var(--dur) var(--ease), left var(--dur) var(--ease), width var(--dur) var(--ease), height var(--dur) var(--ease);
 }
 .ui-segmented-indicator[data-activation-direction='none'] { transition: none; }
 .ui-segmented-item {
     flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
     border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--text-s); line-height: 20px; font-weight: 500;
-    padding: 0 var(--control-pad-sm); block-size: calc(var(--control-sm) - 8px); border-radius: calc(6px * var(--radius-scale, 1)); cursor: pointer;
+    padding: 0 var(--control-pad-sm); block-size: calc(var(--control-sm) - 8px); border-radius: calc(var(--radius-control-sm) - 4px); cursor: pointer;
     transition: color var(--dur-fast);
 }
 .ui-segmented-item svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); flex: none; }
+/* An icon alone is a square of the item's height. */
+.ui-segmented-item[data-icon-only] { padding: 0; inline-size: calc(var(--control-sm) - 8px); }
 .ui-segmented-item[data-checked] { color: var(--fg); }
 /* Inside the ring's 3px of padding, which clips what overflows: the focus ring is drawn inside the item. */
 .ui-segmented-item:focus-visible { outline-offset: -2px; }

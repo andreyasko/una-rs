@@ -74,7 +74,8 @@ let asking = 0;
 export async function loadNavigation(signal?: AbortSignal): Promise<void> {
     const mine = ++asking;
     const n = await get<Navigation>('/layout/navigation', signal);
-    if (mine === asking) setNavigation(n);
+    // The same menus again (asked when the tab comes back) draw nothing anew: a row under the pointer stays that row.
+    if (mine === asking && JSON.stringify(n) !== JSON.stringify(navigation())) setNavigation(n);
 }
 
 /** The navigation as the browser kept it, for a page opened offline (app/offline.tsx); an answer later replaces it. */

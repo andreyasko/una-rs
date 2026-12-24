@@ -15,6 +15,7 @@ mod api;
 mod browse;
 pub mod events;
 mod export;
+mod schedule;
 mod view;
 
 use std::collections::HashMap;
@@ -22,14 +23,17 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use una_content::{Card, CardSource, Cards, ItemPublished};
+use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
+use una_identity::row_actions::{POST_ROW, RowMenuSpec, lists, subjects};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Job, Manifest, Module,
-    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, publish, roles,
+    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module, NoParams,
+    PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
+
+use crate::schedule::PublishDue;
 
 pub const KIND: &str = "post";
 
@@ -66,6 +70,12 @@ impl Module for PostsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_content::Contexts>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<PostsSettings>();
         install_kind(r);
         declare_permissions(r);
@@ -85,6 +95,13 @@ impl Module for PostsModule {
 fn install_kind(r: &mut Registrar<'_>) {
     r.install(|state: AppState| async move {
         state.ext::<Cards>().install(KIND, Arc::new(PostCards));
+        state
+            .ext::<una_identity::RowActions>()
+            .declare_menu(RowMenuSpec {
+                name: POST_ROW,
+                subject: subjects::CONTENT,
+                lists: &[lists::POSTS],
+            });
         state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::PostsExport))?;
@@ -151,18 +168,34 @@ fn declare_permissions(r: &mut Registrar<'_>) {
 }
 
 fn blocks_and_forms(r: &mut Registrar<'_>) {
-    r.block(BlockSpec::new::<browse::ListBlock>(
-        "posts.list",
-        "Published posts, by author, category or group, in an order.",
-        "/posts",
-        true,
-    ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "posts.view",
-        "One post with its body.",
-        "/posts/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<browse::ListBlock>(
+            "posts.list",
+            "Published posts, by author, category or group, in an order.",
+            "/posts",
+            true,
+        )
+        .address_params(&["sort", "category", "featured", "period"])
+        .searchable(),
+    );
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "posts.view",
+            "One post with its body.",
+            "/posts/{id}",
+            false,
+        )
+        .item_of("posts.list"),
+    );
+    r.block(
+        BlockSpec::new::<NoParams>(
+            "posts.categories",
+            "The post categories, as a filter of the posts list.",
+            "/posts/categories",
+            false,
+        )
+        .facet_of("posts.list", "/posts"),
+    );
     r.form(FormSpec::new::<api::NewPost>(
         "posts.new",
         "Write a post.",
@@ -285,40 +318,5 @@ impl SettingsGroup for PostsSettings {
                 "Must be 1 to 100.",
             )])
         }
-    }
-}
-
-/// Publishes scheduled posts whose time has come.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-struct PublishDue;
-
-impl Job for PublishDue {
-    const KIND: &'static str = "posts.publish_due";
-
-    async fn run(self, state: AppState) -> anyhow::Result<()> {
-        let mut tx = state.db().rw().begin().await?;
-        let due = sqlx::query!(
-            r#"UPDATE content SET state = 'published', published_at = publish_at, updated_at = now()
-               WHERE id IN (
-                   SELECT id FROM content
-                   WHERE kind = 'post' AND state = 'scheduled' AND publish_at <= now()
-                   ORDER BY publish_at LIMIT 500 FOR UPDATE SKIP LOCKED
-               )
-               RETURNING id, author_id, anonymous, context_id, moderation::text AS "moderation!""#
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        for post in due.iter().filter(|p| p.moderation == "approved") {
-            let event = ItemPublished::new(
-                KIND,
-                Id::from_raw(post.id),
-                Id::from_raw(post.author_id),
-                post.anonymous,
-                post.context_id.map(Id::from_raw),
-            );
-            publish(&mut tx, state.ids(), &event).await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
 }

@@ -13,6 +13,7 @@
 // Words are compared with the catalog the server serves (`t.words`), which
 // scripts/e2e.mjs holds to the tree's: nothing is stood in.
 
+import { reactionChecks } from './e2e-reactions.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -293,52 +294,117 @@ export async function composeChecks(t) {
     await js(`${q(react)}.focus()`);
     await key('Enter');
     const reacted = await until(`${q(react)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="react-count"]`)}?.textContent.trim() === '1'`, 6000);
-    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await until(`${q(react)}.getAttribute('aria-busy') !== 'true'`, 6000);
     const one = (await social()).stats.reactions;
     check(s, 'the bar is a named group; Enter on the reaction reacts, and the count follows the server', group[0] === 'group' && group[1] && group[2] === 'false' && reacted && one === 1, { group, reacted, server: one });
     await key('Enter');
     const unreacted = await until(`${q(react)}.getAttribute('aria-pressed') === 'false' && !${q(`${bar} [data-ui="react-count"]`)}`, 6000);
-    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await until(`${q(react)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'pressed again, the reaction is taken away and the count with it', unreacted && (await social()).stats.reactions === 0, { unreacted });
 
-    // The other kinds, by keyboard.
-    await js(`${q(`${bar} [data-ui="react-more"]`)}.focus()`);
-    await key('Enter');
-    await until(ui('react-kinds'), 3000);
+    // The other kinds, over the page: by keyboard.
+    const picker = ui('react-kinds');
+    const idle = () => until(`${q(react)}.getAttribute('aria-busy') !== 'true'`, 6000);
+    await js(`${q(react)}.focus()`);
+    await key('ArrowDown');
+    await until(`${picker} && document.activeElement?.dataset.kind`, 4000);
     const firstKind = await js(`document.activeElement?.dataset.kind`);
-    await key('Tab');
+    await key('ArrowRight');
     const secondKind = await js(`document.activeElement?.dataset.kind`);
     await key('Enter');
-    const loved = await until(`${q(react)}.dataset.kind === 'love' && ${q(react)}.getAttribute('aria-pressed') === 'true'`, 6000);
-    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const loved = await until(`${q(react)}.dataset.kind === 'love' && ${q(react)}.getAttribute('aria-pressed') === 'true' && !${picker}`, 6000);
+    await idle();
     const mine = (await social()).mine.reaction;
-    check(s, 'the other reactions open by keyboard, focus goes into them, and one is chosen', firstKind === 'like' && secondKind === 'love' && loved && mine === 'love' && !(await js(`!!${ui('react-kinds')}`)), { firstKind, secondKind, mine, focus: await focused() });
-    await js(`${q(`${bar} [data-ui="react-more"]`)}.focus()`);
-    await key('Enter');
-    await until(ui('react-kinds'), 3000);
+    check(s, 'ArrowDown on the reaction opens the others, focus goes into them, an arrow moves it, and one is chosen', firstKind === 'like' && secondKind === 'love' && loved && mine === 'love', { firstKind, secondKind, mine, focus: await focused() });
+    await js(`${q(react)}.focus()`);
+    await key('ArrowUp');
+    const onGiven = await until(`${picker} && document.activeElement?.dataset.kind === 'love'`, 4000);
     await key('Escape');
-    check(s, 'Escape closes the reactions and gives focus back to their button', !(await js(`!!${ui('react-kinds')}`)) && (await js(`document.activeElement?.dataset.ui`)) === 'react-more', await focused());
+    const shut = await until(`!${picker}`, 3000);
+    check(s, 'opened again, focus is on the one given; Escape closes them and gives focus back to the button', onGiven && shut && (await js(`document.activeElement === ${q(react)}`)), { onGiven, shut, focus: await focused() });
+
+    // By pointer: resting on the button opens them, passing over it doesn't, and nothing in the bar moves.
+    const middle = (sel) => js(`(() => { const e = ${q(sel)}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const mouse = (type, [x, y], more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+    const boxes = () => js(`JSON.stringify([...${q(bar)}.querySelectorAll('button, a')].filter((e) => !e.closest('[data-ui="react-kinds"]')).map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }))`);
+    const away = [5, 5];
+    await js(`document.activeElement?.blur()`);
+    await mouse('mouseMoved', away);
+    const at = await middle(react);
+    const still = await boxes();
+    await mouse('mouseMoved', at);
+    await sleep(150);
+    await mouse('mouseMoved', away);
+    await sleep(700);
+    check(s, 'a pointer passing over the reaction opens nothing', !(await js(`!!${picker}`)));
+    await mouse('mouseMoved', at);
+    await sleep(150);
+    const early = await js(`!!${picker}`);
+    const rested = await until(picker, 3000);
+    const during = await boxes();
+    const over = await js(`(() => { const p = ${picker}?.getBoundingClientRect(), b = ${q(react)}.getBoundingClientRect(); return p && { above: p.bottom <= b.top, near: b.top - p.bottom < 16, in: p.left >= 0 && p.right <= innerWidth }; })()`);
+    const unfocused = await js(`!${picker}?.contains(document.activeElement)`);
+    check(s, 'resting on it opens the others over the page, after a moment, and the bar stays as it was, focus where it was', !early && rested && during === still && over?.above && over.near && over.in && unfocused, { early, rested, still, during, over, unfocused });
+    // On the way to one of them it stays; chosen, it is given and the bar closes.
+    const wow = await middle('[data-ui="react-kinds"] [data-kind="wow"]');
+    for (const f of [0.3, 0.6, 1]) await mouse('mouseMoved', [at[0] + (wow[0] - at[0]) * f, at[1] + (wow[1] - at[1]) * f]);
+    await sleep(500);
+    const stayed = await js(`!!${picker}`);
+    await mouse('mousePressed', wow, { button: 'left', clickCount: 1 });
+    await mouse('mouseReleased', wow, { button: 'left', clickCount: 1 });
+    const wowed = await until(`${q(react)}.dataset.kind === 'wow' && !${picker}`, 6000);
+    await idle();
+    check(s, 'it stays while the pointer goes to it, and a press gives that reaction', stayed && wowed && (await social()).mine.reaction === 'wow', { stayed, wowed });
+    await mouse('mouseMoved', away);
+    await sleep(100);
+    await mouse('mouseMoved', at);
+    const reopened = await until(picker, 3000);
+    await mouse('mouseMoved', away);
+    check(s, 'it closes a moment after the pointer leaves', reopened && (await until(`!${picker}`, 3000)), { reopened });
+    // The page has been open long enough for its own view to be counted, and was read again after the reaction.
+    const put = await js(`(() => { const r = ${q(react)}.getBoundingClientRect(); return { y: r.y + r.height / 2, counts: !!document.querySelector('[data-ui="item-view"] [data-ui="item-counts"]') }; })()`);
+    check(s, 'the actions stay where they were once the viewer’s own view is counted: no line comes in above them', Math.abs(put.y - at[1]) < 1, { was: at[1], ...put });
+
+    // By touch: a long press opens them and its lift takes nothing back; a tap is a press.
+    const touch = (type, point) => send('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: point[0], y: point[1] }] : [] });
+    await touch('touchStart', at);
+    const heldOpen = await until(picker, 3000);
+    await touch('touchEnd');
+    await sleep(400);
+    const afterLift = await js(`({ open: !!${picker}, kind: ${q(react)}.dataset.kind })`);
+    check(s, 'a long press opens them, and lifting the finger neither closes them nor takes the reaction back', heldOpen && afterLift.open && afterLift.kind === 'wow', { heldOpen, ...afterLift });
+    await clickOn('[data-ui="react-kinds"] [data-kind="love"]');
+    await until(`${q(react)}.dataset.kind === 'love' && !${picker}`, 6000);
+    await idle();
+    await mouse('mouseMoved', away);
 
     // A refusal: what was shown comes back, and a toast says why.
     stop = await intercept([{ urlPattern: `*/api/v1/content/${item}/reaction` }], (p) => problem(p, 403, 'permission_denied'));
     await js(`document.querySelectorAll('[data-ui="toast"]').length`);
     await clickOn(react);
-    await until(`${q(react)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await until(`${q(react)}.getAttribute('aria-busy') !== 'true'`, 6000);
     await stop();
     const rolled = await js(`({ pressed: ${q(react)}.getAttribute('aria-pressed'), kind: ${q(react)}.dataset.kind, count: ${q(`${bar} [data-ui="react-count"]`)}?.textContent.trim() })`);
     await until(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['problem.permission_denied'])}))`, 4000);
     const why = await js(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['problem.permission_denied'])}))`);
     check(s, 'a refused reaction is taken back to what it was, and a toast says why', rolled.pressed === 'true' && rolled.kind === 'love' && rolled.count === '1' && why && (await social()).mine.reaction === 'love', { ...rolled, why });
 
+    await reactionChecks(t, { react, picker, item, middle, mouse, touch, away, idle, q, intercept, go_on, social });
+
+    // One style for them all: the same height, corners and edge.
+    const looks = await js(`JSON.stringify([...${q(bar)}.querySelectorAll('.button-group.pill, .button.pill')].map((e) => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return [r.height, parseFloat(c.borderTopLeftRadius) >= r.height / 2, [c, getComputedStyle(e, '::after')].some((x) => x.borderTopWidth === '1px')]; }))`);
+    const drawn = JSON.parse(looks);
+    check(s, 'every action of the bar is a bordered pill of one height', drawn.length >= 5 && drawn.every((d) => d[0] === drawn[0][0] && d[1] && d[2]), drawn);
+
     // Save and repost.
     await clickOn(`${bar} [data-ui="favorite"]`);
-    const saved = await until(`${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const saved = await until(`${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="favorite"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'Save marks the item, here and on the server', saved && (await social()).mine.favorite === true, { saved });
     await clickOn(`${bar} [data-ui="repost"]`);
-    const reposted = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="repost-count"]`)}?.textContent.trim() === '1' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const reposted = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'true' && ${q(`${bar} [data-ui="repost-count"]`)}?.textContent.trim() === '1' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     const repostsNow = (await social()).stats.reposts;
     await clickOn(`${bar} [data-ui="repost"]`);
-    const undone = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'false' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    const undone = await until(`${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-pressed') === 'false' && ${q(`${bar} [data-ui="repost"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'Repost reposts and counts; pressed again, the repost is undone', reposted && repostsNow === 1 && undone && (await social()).stats.reposts === 0, { reposted, repostsNow, undone });
     await clickOn(`${bar} [data-ui="menu-trigger"]`);
     await until(q('[data-ui="menu-item"]'), 4000);
@@ -399,7 +465,7 @@ export async function composeChecks(t) {
     await clickOn(`${row} > .thread-comment [data-ui="react"]`);
     const commentReacted = await until(`${q(`${row} > .thread-comment [data-ui="react-count"]`)}?.textContent.trim() === '1'`, 6000);
     // The count shows before the server has answered; the server is asked once the write has settled, as for the item above.
-    await until(`${q(`${row} > .thread-comment [data-ui="react"]`)}.getAttribute('aria-disabled') !== 'true'`, 6000);
+    await until(`${q(`${row} > .thread-comment [data-ui="react"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'a comment takes a reaction, counted by the server', commentReacted && (await api('GET', `/content/${first.id}/social`, undefined, writer.token)).stats.reactions === 1, { commentReacted });
 
     // Deleting a comment.

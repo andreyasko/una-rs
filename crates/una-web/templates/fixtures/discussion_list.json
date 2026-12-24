@@ -1,8 +1,15 @@
 {
-  "words": {},
+  "words": {
+    "web.lists.display": "Display"
+  },
   "block": {
     "kind": "discussions.list",
     "title": "Discussions",
+    "address": [
+      "sort",
+      "category"
+    ],
+    "endpoint": "/api/v1/discussions",
     "data": {
       "items": [
         {
@@ -27,7 +34,7 @@
           "audience": "public",
           "selected": null,
           "context_id": null,
-          "category": null,
+          "category": { "id": "41", "slug": "ideas", "name": "Ideas", "icon": "sparkles" },
           "pinned": false,
           "locked": false,
           "resolvable": false,

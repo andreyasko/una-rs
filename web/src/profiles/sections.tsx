@@ -26,14 +26,17 @@ import { get, Problem, type Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { arrive } from '../app/transition';
+import { dropped } from '../member/store';
 // The layout's own list components, by the kinds of their blocks: through the registry, whose chunk the member's
 // page has already loaded (importing one of its modules alone would split it off the guests' takeover).
 import { BLOCKS } from '../blocks/registry';
 import * as api from './api';
 import { CONTENT_KINDS, sectionHref, type ContentKind, type Section } from './address';
+import { closed, heldPages } from './held';
 import { sectionPath } from './logic';
 import { PeopleList } from './people-list';
 import './profiles.css';
+import { Wait, Busy } from '../ui/wait';
 
 const KEEP_SCROLL = { noscroll: '' } as Record<string, string>;
 
@@ -99,13 +102,8 @@ const keyOf = (r: Row): string => r.id ?? r.profile?.id ?? '';
 type Page = { items: Row[]; next_cursor: string | null };
 
 /** First page held per (profile, section, kind) so tab switches draw real rows synchronously inside the section slide, then refresh quietly. */
-const HELD_MAX = 24;
-const held = new Map<string, Page>();
-function rememberPage(key: string, page: Page) {
-    held.delete(key);
-    held.set(key, page);
-    if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
-}
+const held = heldPages<Page>(24);
+dropped.add(held.forget);
 
 /** One section's list, page by page. */
 function Paged(props: { profile: string; section: Section; kind: ContentKind }): JSX.Element {
@@ -125,10 +123,11 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
         const cold = !pressed && !cached;
         if (pressed || cold) setLoading(true);
         setFailed(null);
+        const era = held.era();
         const req = get<Page>(path);
         const apply = (page: Page) => {
             if (!pressed) {
-                rememberPage(cacheKey, page);
+                held.keep(cacheKey, page, era);
                 setItems(page.items);
             } else {
                 const seen = new Set(items().map(keyOf));
@@ -143,6 +142,12 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
             setDone(true);
         };
         const fail = (e: unknown) => {
+            // The rows held are no longer the viewer's to see: they go, rather than stay beside the refusal.
+            if (!pressed && e instanceof Problem && closed(e.status)) {
+                held.drop(cacheKey);
+                setItems([]);
+                setNext(null);
+            }
             // A kind whose module is off has no list: nothing to show.
             if (e instanceof Problem && e.status === 404 && props.section === 'content') setNext(null);
             else setFailed(e);
@@ -187,7 +192,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
     return (
         <div class="profile-list" data-ui="profile-list" data-list={props.section === 'content' ? props.kind : props.section} aria-busy={loading() ? 'true' : undefined} ref={(el: HTMLDivElement) => (list = el)}>
             <Show when={loading() && !done()}>
-                <div aria-busy="true" />
+                <Wait size={20} />
             </Show>
             <p class="visually-hidden" role="status" aria-live="polite">
                 {said()}
@@ -204,7 +209,7 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
             <Show when={next() || (failed() && !items().length)}>
                 <div class="feed-more">
                     <button type="button" class="button" data-ui="profile-list-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => loading() || void more(true)}>
-                        {loading() ? t('web.feed.loading') : failed() ? t('web.retry') : t('web.profile.list.more')}
+                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : failed() ? t('web.retry') : t('web.profile.list.more')}
                     </button>
                 </div>
             </Show>

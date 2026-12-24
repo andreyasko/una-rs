@@ -67,6 +67,7 @@ impl Module for ContentModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
         for (key, description) in [
             (
                 permissions::VIEW_UNPUBLISHED,
@@ -294,6 +295,22 @@ struct CheckedRow {
 /// stays even if the rest of the request fails. One query for everyone
 /// else, as before.
 pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<ContentMeta> {
+    Ok(opened(state, viewer, id).await?.item)
+}
+
+/// An item [`visible`] opens, and whether the viewer may also take part in
+/// it ([`visible_to_take_part`]).
+#[derive(Debug, Clone)]
+pub struct Opened {
+    pub item: ContentMeta,
+    /// Seen as lists show it: not only opened for reading by
+    /// `content.view_unpublished`, report access or an elevation.
+    pub take_part: bool,
+}
+
+/// [`visible`], also answering whether the viewer may take part in the
+/// item, from the same query.
+pub async fn opened(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Opened> {
     let hidden = || Error::not_found("content");
     let Checked {
         item,
@@ -302,8 +319,18 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
         reported,
     } = check(state.db(), viewer, id).await?.ok_or_else(hidden)?;
     if seen || unpublished {
-        return Ok(item);
+        return Ok(Opened {
+            item,
+            take_part: seen,
+        });
     }
+    // What report access or an elevation opens is read, never taken part in.
+    let read = |item| {
+        Ok(Opened {
+            item,
+            take_part: false,
+        })
+    };
     if item.state == ContentState::Deleted {
         return Err(hidden());
     }
@@ -324,7 +351,7 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
         }
         .write_in(&mut conn, state.ids())
         .await?;
-        return Ok(item);
+        return read(item);
     }
     if let Some(elevation) = &viewer.private {
         una_acl::elevation::record_read(
@@ -337,7 +364,7 @@ pub async fn visible(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Con
             serde_json::json!({ "kind": item.kind }),
         )
         .await?;
-        return Ok(item);
+        return read(item);
     }
     Err(hidden())
 }
@@ -523,7 +550,10 @@ pub async fn insert(conn: &mut PgConnection, id: Id, new: &NewContent) -> Result
 }
 
 /// Limits who may see items to `roles` (on top of their audience), or
-/// lifts the limit with `None`. Staff and authors always see their items.
+/// lifts the limit with `None`. Besides holders of a listed role only the
+/// author sees them: lists make no exception for staff, who open one by id
+/// only through an open report or an elevation, each read audited
+/// ([`visible`]).
 pub async fn set_allowed_roles(
     conn: &mut PgConnection,
     ids: &[Id],

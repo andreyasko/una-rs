@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_core::{Error, Id};
-use una_kernel::http::{ApiResult, ClientIp, Json, Problem};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Problem};
 use una_kernel::{AppState, publish, rate};
 use una_mail::SendEmail;
 use utoipa::ToSchema;
@@ -98,6 +98,7 @@ pub struct Registered {
 )]
 pub(crate) async fn register(
     State(state): State<AppState>,
+    Ext(checks): Ext<SignupChecks>,
     ip: ClientIp,
     headers: HeaderMap,
     Json(request): Json<RegisterRequest>,
@@ -110,7 +111,6 @@ pub(crate) async fn register(
     rate::hit(state.db(), &format!("register:ip:{}", ip.key()), 10, HOUR).await?;
     let password = request.password.clone();
     let signup = Signup::check(&state, &settings, request.into(), ip)?;
-    let checks = state.ext::<SignupChecks>();
     checks.check(&state, &signup.attempt).await?;
     let password_hash = crypto::hash_password(password).await?;
 
@@ -482,6 +482,7 @@ pub enum LoginResult {
 )]
 pub(crate) async fn login(
     State(state): State<AppState>,
+    Ext(identity): Ext<Identity>,
     ip: ClientIp,
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
@@ -513,13 +514,12 @@ pub(crate) async fn login(
     .await?;
 
     let account = service::find_account_by_email(state.db(), &request.email).await?;
-    let identity = state.ext::<Identity>();
     let check = crypto::verify_password(
         request.password.clone(),
         account.as_ref().and_then(|a| a.password_hash.clone()),
         identity.dummy_hash.clone(),
     )
-    .await;
+    .await?;
     let account = match (account, check) {
         (Some(account), PasswordCheck::Valid | PasswordCheck::ValidNeedsRehash)
             if account.status != AccountStatus::Deleted =>

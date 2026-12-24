@@ -13,7 +13,11 @@ data
 api
 parity
 docs
-# Compiled into the server: `una upgrade --check` prints its sections.
+# Compiled into the server: `una docs` prints them.
+!docs/access-model.md
+!docs/api-changelog.md
+!docs/code-style.md
+!docs/sync-design.md
 !docs/upgrade.md
 .github
 deploy

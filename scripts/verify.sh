@@ -10,7 +10,7 @@
 #   scripts/verify.sh [--all] [--skip <lane>[,<lane>...]] [--full-e2e] [--dry-run]
 #
 # Lanes:
-#   ci-scripts  scripts/test-ci-scripts.sh (+ actionlint if installed)
+#   ci-scripts  test-ci-scripts.sh, check-doc-links.mjs (+ actionlint if installed)
 #   fmt-lint    cargo fmt --all --check && cargo clippy --workspace --all-targets
 #   sqlx        scripts/sqlx-prepare.sh --check
 #   rust-tests  cargo nextest run --workspace (or cargo test)
@@ -142,17 +142,20 @@ lane_reason_to_skip() {
     return 1
 }
 
+# The caller turns errexit off to read a lane's status, so every command but
+# the last needs its own `|| return`; without it a later one hides its failure.
 run_lane_cmd() {
     local lane="$1"
     case "$lane" in
         ci-scripts)
-            scripts/test-ci-scripts.sh
+            scripts/test-ci-scripts.sh || return
+            node scripts/check-doc-links.mjs || return
             if command -v actionlint >/dev/null 2>&1; then
                 actionlint .github/workflows/ci.yml
             fi
             ;;
         fmt-lint)
-            cargo fmt --all --check
+            cargo fmt --all --check || return
             cargo clippy --workspace --all-targets --locked -- -D warnings
             ;;
         sqlx)
@@ -166,27 +169,27 @@ run_lane_cmd() {
             fi
             ;;
         openapi)
-            cargo run --quiet --locked -p una -- openapi --out openapi.json
+            cargo run --quiet --locked -p una -- openapi --out openapi.json || return
             git diff --exit-code openapi.json
             ;;
         upgrade)
             detect_pg_docker
-            cargo build --locked -p una
+            cargo build --locked -p una || return
             PG_ADMIN_URL="${PG_ADMIN_URL:-postgres://una:una@localhost:55432/postgres}" \
                 scripts/ci-upgrade-check.sh
             ;;
         web)
-            (cd web && npm run typecheck && npm run build)
+            (cd web && npm run typecheck && npm run build) || return
             if [ -f target/sync-core/lean/pkg/sync_bg.wasm ] && ! command -v wasm-bindgen >/dev/null 2>&1; then
-                scripts/build-sync-core.sh --prebuilt target/sync-core/lean/pkg
+                scripts/build-sync-core.sh --prebuilt target/sync-core/lean/pkg || return
             else
-                scripts/build-sync-core.sh
+                scripts/build-sync-core.sh || return
             fi
             (cd web && npm run check-build && npm test && npm run budget -- --require-sync)
             ;;
         e2e)
             detect_pg_docker
-            cargo build --locked -p una
+            cargo build --locked -p una || return
             if [ -n "${PG_DOCKER:-}" ] && [ -z "${PSQL:-}" ]; then
                 export PSQL="docker exec -i $PG_DOCKER psql"
             fi

@@ -13,6 +13,7 @@ import { IconToggle, IconToggleGroup, ToolBar, ToolBarSep, type IconToggleOption
 import { AVATAR_SPECIMENS } from './sections/avatars';
 import { BUTTON_SPECIMENS } from './sections/buttons';
 import { CARD_SPECIMENS } from './sections/cards';
+import { EFFECT_SPECIMENS } from './sections/effects';
 import { FRAME_SPECIMENS } from './sections/frame';
 import { INPUT_SPECIMENS } from './sections/inputs';
 import { OVERLAY_SPECIMENS } from './sections/overlays';
@@ -20,6 +21,7 @@ import { REFERENCE_SPECIMENS } from './sections/reference';
 import { SIZING_SPECIMENS } from './sections/sizing';
 import { TAB_SPECIMENS } from './sections/tabs';
 import { TOKEN_SPECIMENS } from './sections/tokens';
+import { VIEW_SPECIMENS } from './sections/views';
 import { WEBMCP_SPECIMENS } from './sections/webmcp';
 import type { SectionId, SpecimenMeta } from './specimen';
 import './showcase.css';
@@ -41,8 +43,10 @@ const TABS: TabDef[] = [
     { id: 'avatars', label: 'Avatars', path: '/ui/avatars' },
     { id: 'cards', label: 'Cards', path: '/ui/cards' },
     { id: 'overlays', label: 'Overlays', path: '/ui/overlays' },
+    { id: 'effects', label: 'Effects', path: '/ui/effects' },
     { id: 'frame', label: 'Frame', path: '/ui/frame' },
     { id: 'tokens', label: 'Tokens', path: '/ui/tokens' },
+    { id: 'views', label: 'Views', path: '/ui/views' },
 ];
 
 const ALL_SPECIMENS: SpecimenMeta[] = [
@@ -56,8 +60,10 @@ const ALL_SPECIMENS: SpecimenMeta[] = [
     ...AVATAR_SPECIMENS,
     ...CARD_SPECIMENS,
     ...OVERLAY_SPECIMENS,
+    ...EFFECT_SPECIMENS,
     ...FRAME_SPECIMENS,
     ...TOKEN_SPECIMENS,
+    ...VIEW_SPECIMENS,
 ];
 
 const CompactIcon = () => (
@@ -247,7 +253,11 @@ export function UiShowcase(): JSX.Element {
                     }
                 >
                     <For each={visible()}>
-                        {(item) => <section class="ui-lab-section">{item.render()}</section>}
+                        {(item) => (
+                            <section class="ui-lab-section">
+                                {item.render()}
+                            </section>
+                        )}
                     </For>
                 </Show>
             </div>

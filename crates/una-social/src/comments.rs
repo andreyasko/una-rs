@@ -12,7 +12,7 @@ use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx, pus
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -552,6 +552,7 @@ async fn edit_comment(
 )]
 async fn delete_comment(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -566,11 +567,13 @@ async fn delete_comment(
     let target = una_content::load(&mut tx, target_id)
         .await?
         .ok_or(Error::not_found("content"))?;
-    let moderator = state
-        .ext::<Acl>()
-        .allows(&viewer.roles, permissions::MODERATE);
+    let moderator = acl.allows(&viewer.roles, permissions::MODERATE);
     if !(ctx.owns(comment.author_id) || ctx.owns(target.author_id) || moderator) {
         return Err(Error::forbidden("permission_denied").into());
+    }
+    if !mark_deleted(&mut tx, &state, id).await? {
+        // Someone else's delete came first: answered as one after it is.
+        return Err(Error::not_found("content").into());
     }
     // Staff deleting a comment neither theirs nor on their item is audited
     // with the delete; the item's author tidying their own thread isn't.
@@ -586,38 +589,6 @@ async fn delete_comment(
         )
         .await?;
     }
-    una_content::set_state(&mut tx, id, ContentState::Deleted).await?;
-    let parent = sqlx::query_scalar!(
-        r#"SELECT parent_id AS "id: Id" FROM comments WHERE id = $1"#,
-        id.get()
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if let Some(parent) = parent {
-        sqlx::query!(
-            "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
-            parent.get()
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    sqlx::query!(
-        "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
-        target_id.get()
-    )
-    .execute(&mut *tx)
-    .await?;
-    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target.kind) {
-        let change = CommentChange {
-            comment_id: id,
-            target_id,
-            parent_id: parent,
-            author_id: comment.author_id,
-        };
-        hooks.deleted(&state, &mut tx, change).await?;
-    }
-    // A placeholder it answered goes once nothing answers it.
-    prune_placeholders(&mut tx, &state, parent).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -633,46 +604,84 @@ pub(crate) async fn answered(conn: &mut sqlx::PgConnection, id: Id) -> Result<bo
     .await?)
 }
 
-/// A comment being deleted for good, as [`delete_for_good`] needs it.
-pub(crate) struct Gone {
-    pub(crate) change: CommentChange,
-    pub(crate) target_kind: String,
-    /// It still counts in its item's and its parent's counts (it wasn't
-    /// deleted before).
-    pub(crate) counted: bool,
-}
-
-/// Deletes a comment's row for good, its replies that are deleted with it,
-/// after taking it out of the counts and its item's module as a delete
-/// does when it still counts: first marked deleted, so the module finds
-/// what came before it.
-pub(crate) async fn delete_for_good(
+/// Marks comment `id` deleted, as every delete does that leaves its row: out
+/// of the counts and its item's module ([`uncount`]), and a placeholder it
+/// answered goes once nothing answers it. Answers whether it did, which it
+/// doesn't when the comment is already deleted.
+pub(crate) async fn mark_deleted(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
-    gone: &Gone,
-) -> Result<()> {
-    let change = gone.change;
-    if gone.counted {
-        una_content::set_state(&mut *conn, change.comment_id, ContentState::Deleted).await?;
-        if let Some(parent) = change.parent_id {
-            sqlx::query!(
-                "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
-                parent.get()
-            )
-            .execute(&mut *conn)
-            .await?;
-        }
+    id: Id,
+) -> Result<bool> {
+    let Some(change) = uncount(&mut *conn, state, id).await? else {
+        return Ok(false);
+    };
+    prune_placeholders(conn, state, change.parent_id).await?;
+    Ok(true)
+}
+
+/// Sets a comment's state to deleted and takes it out of its parent's and
+/// its item's counts, then tells the item's module, which finds what came
+/// before it. `None`, with nothing changed, when it is deleted already:
+/// under its lock, so of two deletes at once only the first counts.
+async fn uncount(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    id: Id,
+) -> Result<Option<CommentChange>> {
+    // No stronger than the update below takes: erasing marks holds the
+    // item's counters when it asks for a comment's row to stay
+    // (`lock_counters`), and this asks for those counters after the row.
+    let row = sqlx::query!(
+        r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
+                  c.author_id AS "author_id: Id", t.kind AS target_kind
+           FROM content c JOIN comments cm ON cm.id = c.id JOIN content t ON t.id = cm.target_id
+           WHERE c.id = $1 AND c.state <> 'deleted'
+           FOR NO KEY UPDATE OF c"#,
+        id.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    una_content::set_state(&mut *conn, id, ContentState::Deleted).await?;
+    if let Some(parent) = row.parent_id {
         sqlx::query!(
-            "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
-            change.target_id.get()
+            "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
+            parent.get()
         )
         .execute(&mut *conn)
         .await?;
-        if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&gone.target_kind) {
-            hooks.deleted(state, &mut *conn, change).await?;
-        }
     }
-    sqlx::query!("DELETE FROM content WHERE id = $1", change.comment_id.get())
+    sqlx::query!(
+        "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
+        row.target_id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    let change = CommentChange {
+        comment_id: id,
+        target_id: row.target_id,
+        parent_id: row.parent_id,
+        author_id: row.author_id,
+    };
+    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&row.target_kind) {
+        hooks.deleted(state, conn, change).await?;
+    }
+    Ok(Some(change))
+}
+
+/// Deletes a comment's row for good, its replies that are deleted with it,
+/// after taking it out of the counts and its item's module when a delete
+/// before hasn't.
+pub(crate) async fn delete_for_good(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    id: Id,
+) -> Result<()> {
+    uncount(&mut *conn, state, id).await?;
+    sqlx::query!("DELETE FROM content WHERE id = $1", id.get())
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -689,12 +698,8 @@ pub(crate) async fn prune_placeholders(
 ) -> Result<()> {
     while let Some(id) = parent {
         let row = sqlx::query!(
-            r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
-                      c.author_id AS "author_id: Id", c.state::text <> 'deleted' AS "counted!",
-                      t.kind AS target_kind
-               FROM comments cm JOIN content c ON c.id = cm.id JOIN content t ON t.id = cm.target_id
-               WHERE cm.id = $1 AND cm.erased_at IS NOT NULL
-               FOR UPDATE OF cm"#,
+            r#"SELECT parent_id AS "parent_id: Id" FROM comments
+               WHERE id = $1 AND erased_at IS NOT NULL FOR UPDATE"#,
             id.get(),
         )
         .fetch_optional(&mut *conn)
@@ -705,17 +710,7 @@ pub(crate) async fn prune_placeholders(
         if answered(&mut *conn, id).await? {
             return Ok(());
         }
-        let gone = Gone {
-            change: CommentChange {
-                comment_id: id,
-                target_id: row.target_id,
-                parent_id: row.parent_id,
-                author_id: row.author_id,
-            },
-            target_kind: row.target_kind,
-            counted: row.counted,
-        };
-        delete_for_good(&mut *conn, state, &gone).await?;
+        delete_for_good(&mut *conn, state, id).await?;
         parent = row.parent_id;
     }
     Ok(())

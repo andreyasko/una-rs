@@ -11,7 +11,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -698,12 +698,12 @@ impl Validate for NewMessage {
 )]
 async fn send_message(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path(id): Path<Id>,
     Valid(input): Valid<NewMessage>,
 ) -> ApiResult<(StatusCode, Json<Message>)> {
     let me = viewer.require_profile()?;
-    let acl = state.ext::<Acl>();
     acl.check(&viewer.roles, permissions::SEND)?;
     let settings = state.settings().get::<MessagesSettings>();
     let mut conn = state.db().rw().acquire().await?;
@@ -1091,11 +1091,11 @@ async fn list_reactions(State(state): State<AppState>, _viewer: Viewer) -> Json<
 )]
 async fn react(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     Path((id, emoji)): Path<(Id, String)>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let acl = state.ext::<Acl>();
     acl.check(&viewer.roles, permissions::REACT)?;
     let settings = state.settings().get::<MessagesSettings>();
     let emoji = reaction_of(&settings.reactions, &emoji)

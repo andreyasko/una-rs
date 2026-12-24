@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use una_admin::{audit_in, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
 
@@ -279,6 +279,7 @@ pub(super) async fn list_agents(
 )]
 pub(super) async fn create_agent(
     State(state): State<AppState>,
+    Ext(event_agents): Ext<EventAgents>,
     viewer: Viewer,
     ip: ClientIp,
     Json(input): Json<NewAgent>,
@@ -339,7 +340,7 @@ pub(super) async fn create_agent(
     .await?;
     tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
-    state.ext::<EventAgents>().reload(&state).await?;
+    event_agents.reload(&state).await?;
     Ok((StatusCode::CREATED, Json(agent_info(&state, id).await?)))
 }
 
@@ -350,6 +351,7 @@ pub(super) async fn create_agent(
 )]
 pub(super) async fn update_agent(
     State(state): State<AppState>,
+    Ext(event_agents): Ext<EventAgents>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -413,7 +415,7 @@ pub(super) async fn update_agent(
     .await?;
     tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
-    state.ext::<EventAgents>().reload(&state).await?;
+    event_agents.reload(&state).await?;
     if config.name != current.name {
         una_identity::rename_service_profile(&state, current.profile_id, &config.name).await?;
     }
@@ -424,6 +426,7 @@ pub(super) async fn update_agent(
 #[utoipa::path(delete, path = "/admin/agents/{id}", tag = "agents", operation_id = "deleteAgent", extensions(("x-una-permission" = json!(["studio.configuration"]))), params(("id" = Id, Path)), responses((status = 204)))]
 pub(super) async fn delete_agent(
     State(state): State<AppState>,
+    Ext(event_agents): Ext<EventAgents>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
@@ -447,7 +450,7 @@ pub(super) async fn delete_agent(
     .await?;
     tx.commit().await?;
     // Other nodes hear the announcement; this one reloads now.
-    state.ext::<EventAgents>().reload(&state).await?;
+    event_agents.reload(&state).await?;
     una_identity::delete_service_profile(&state, agent.profile_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

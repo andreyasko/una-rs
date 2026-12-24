@@ -25,6 +25,7 @@ import { olderPath } from '../member/model';
 import * as api from './api';
 import { PeopleList } from './people-list';
 import './profiles.css';
+import { Busy } from '../ui/wait';
 
 type Page = { items: api.ProfileRow[]; next_cursor: string | null };
 
@@ -92,7 +93,11 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
         }, 300);
     };
 
-    const surface = () => (!props.compact && props.design?.frame?.bg !== true ? 'canvas' : undefined);
+    // As blocks/parts.tsx's Frame: with no card in the main column unless its frame has one, and in a side column a card unless it has none.
+    const surface = () => {
+        const [bg, off] = [props.design?.frame?.bg, props.design?.bg_hidden_on?.includes('desktop') === true];
+        return bg !== true && (!props.compact || bg === false || off) ? 'canvas' : undefined;
+    };
     const hideTitle = () => props.design?.frame?.title === false || props.design?.title_hidden_on?.includes('desktop') === true;
 
     return (
@@ -137,7 +142,7 @@ export function People(props: { title: string; endpoint: string | null; data: Pa
                             <Show when={next()}>
                                 <div class="feed-more">
                                     <button type="button" class="button" data-ui="people-more" aria-disabled={loading() ? 'true' : undefined} onClick={() => void more()}>
-                                        {loading() ? t('web.feed.loading') : t('web.profile.list.more')}
+                                        {loading() ? <Busy>{t('web.feed.loading')}</Busy> : t('web.profile.list.more')}
                                     </button>
                                 </div>
                             </Show>

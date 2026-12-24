@@ -19,7 +19,7 @@ import { problemText } from '../app/problems';
 import { profileHref } from '../blocks/parts';
 import { PersonRow } from '../rows/person-row';
 import { Sheet } from '../ui/dialog';
-import { glyph, kindName } from './actions';
+import { glyph, kindName } from './react-button';
 import * as api from './api';
 import { tabsOf, type Tab } from './state';
 

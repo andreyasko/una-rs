@@ -19,6 +19,7 @@ mod browse;
 mod dashboard;
 pub mod events;
 mod export;
+mod rows;
 mod view;
 
 use std::collections::HashMap;
@@ -71,8 +72,15 @@ impl Module for EventsModule {
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<una_content::Cards>();
+        r.requires::<una_identity::DashboardSources>();
+        r.requires::<una_identity::RowActions>();
+        r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_social::ModerationRegistry>();
         r.settings::<EventsSettings>();
         install_kind(r);
+        rows::install(r);
         declare_permissions(r);
         blocks(r);
         forms(r);
@@ -140,12 +148,15 @@ fn blocks(r: &mut Registrar<'_>) {
         "/events",
         true,
     ));
-    r.block(BlockSpec::new::<ItemParams>(
-        "events.view",
-        "One event with its description.",
-        "/events/{id}",
-        false,
-    ));
+    r.block(
+        BlockSpec::new::<ItemParams>(
+            "events.view",
+            "One event with its description.",
+            "/events/{id}",
+            false,
+        )
+        .item_of("events.list"),
+    );
     r.block(BlockSpec::new::<ItemListParams>(
         "events.attendees",
         "Who's going to an event, or may go.",

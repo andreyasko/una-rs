@@ -280,7 +280,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approves or rejects a pending digest-bound agent tool call. */
+        /**
+         * Approves or rejects a pending digest-bound agent tool call.
+         * @description An approved call runs once, before this answers. One that uses the admin
+         *     API runs with the permissions of whoever approved it, who must hold the
+         *     one it needs. `run_error` says why the tool failed, if it did.
+         */
         post: operations["decideAgentApproval"];
         delete?: never;
         options?: never;
@@ -7168,9 +7173,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             decided_at: string | null;
+            /**
+             * @description Why the run the call belongs to failed or was stopped: for an approved
+             *     call, what its tool answered.
+             */
+            run_error: string | null;
         };
         /** @enum {string} */
-        AgentApprovalStatus: "pending" | "approved" | "rejected" | "cancelled";
+        AgentApprovalStatus: "pending" | "running" | "approved" | "rejected" | "cancelled";
         AgentChanges: {
             name?: string | null;
             description?: string | null;
@@ -18143,6 +18153,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied`, also for a permission the tool needs and the viewer lacks. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {

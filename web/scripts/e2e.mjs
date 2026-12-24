@@ -8,7 +8,8 @@
 //
 // E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
 // the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), a list's rows in each block frame
-// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), Studio 2FA sign-in and chunk load, and zero
+// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), a page's columns and their edges (scripts/e2e-columns.mjs;
+// E2E_ONLY=columns alone), Studio 2FA sign-in and chunk load, and zero
 // CSP/uncaught errors.
 // E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
 // E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
@@ -88,6 +89,7 @@ import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
 import { frameChecks } from './e2e-frames.mjs';
+import { columnChecks } from './e2e-columns.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
 
@@ -851,6 +853,14 @@ if (process.env.E2E_ONLY === 'frames') {
     await frameScenarios();
     await finish();
 }
+/** A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), in the owner's session; they stay in it. */
+const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
+if (process.env.E2E_ONLY === 'columns') {
+    await clearSession();
+    await signInAs(admin, { code: true });
+    await columnScenarios();
+    await finish();
+}
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, member, other });
 if (process.env.E2E_ONLY === 'profiles') {
@@ -1067,6 +1077,7 @@ if (process.env.E2E_ONLY === 'smoke') {
         await signInAs(admin, { code: true });
         await hoverScenarios();
         await frameScenarios();
+        await columnScenarios();
         await go('/');
         const link = await until(ui('nav-studio'), 8000);
         check(s, 'Studio shows in the bar for an admin', link, link);
@@ -3034,13 +3045,17 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     check(s, '⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code and no UI SDK', !afterKeys.includes(PALETTE_CHUNK) && !afterKeys.some((c) => UI_CHUNKS.includes(c)), afterKeys.filter((c) => c.endsWith('.js') && !first.includes(c)).join(', ') || 'nothing new');
     // Folding: icons alone, kept by this browser, the page's column wider.
     const wide = await js(`Math.round(document.querySelector('main').getBoundingClientRect().width)`);
-    await clickOn('[data-ui="rail-toggle"]');
+    await until(`${ui('rail-edge')}`, 5000);
+    const footRows = await js(`[...document.querySelectorAll('[data-ui="rail"] .rail-foot > *')].map((e) => e.dataset.ui)`);
+    check(s, "the sidebar's foot has no row that folds it: its edge does", !footRows.includes('rail-toggle') && footRows[0] === 'palette-open', footRows);
+    await clickOn('[data-ui="rail-edge"]');
     await sleep(400);
-    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-toggle')}.getAttribute('aria-expanded'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
-    check(s, 'the rail folds to icons: the page gets the room, the toggle says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === 'false' && folded[2] === 'icons', { before: wide, after: folded });
+    const folded = await js(`[Math.round(document.querySelector('main').getBoundingClientRect().width), ${ui('rail-edge')}.getAttribute('aria-valuetext'), localStorage.getItem('una.rail'), !!document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')?.getBoundingClientRect().width]`);
+    check(s, 'the rail folds to icons: the page gets the room, the edge says so, and this browser keeps it', folded[0] > wide + 100 && folded[1] === words['web.nav.collapse'] && folded[2] === 'icons', { before: wide, after: folded });
     await go('/');
     const kept = await js(`document.querySelector('.shell')?.hasAttribute('data-folded')`);
-    await clickOn('[data-ui="rail-toggle"]');
+    await until(`${ui('rail-edge')}`, 5000);
+    await clickOn('[data-ui="rail-edge"]');
     check(s, 'folded after a reload, before the rail has loaded (its room is the frame\'s)', kept, kept);
     // The edge (frame/rail-edge.tsx): a press folds and unfolds, a drag sets the width from 200 to 360 px, which this
     // browser keeps before the rail's chunk comes, and a drag well under 200 folds it.
@@ -3083,8 +3098,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     await viewport(768, 800);
     await go('/');
     await until(`${ui('rail')}?.querySelector('a')`, 5000);
-    const tablet = await js(`[getComputedStyle(${ui('rail-toggle')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
-    check(s, '768: the rail is icons alone, and its fold button is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
+    await until(`${ui('rail-edge')}`, 5000);
+    const tablet = await js(`[getComputedStyle(${ui('rail-edge')}).display, getComputedStyle(document.querySelector('[data-ui="rail"] .nav-item[href="/"] .nav-label')).position]`);
+    check(s, '768: the rail is icons alone, and its edge, which folds it, is hidden', tablet[0] === 'none' && tablet[1] === 'absolute', tablet);
     await viewport(1280, 800);
 
     // Phones: the bar, four items and More; a member-only item isn't there for a guest.
@@ -4205,6 +4221,7 @@ await transitionScenarios(admin);
 // (scripts/e2e-frames.mjs), in the owner's session ----------
 await hoverScenarios();
 await frameScenarios();
+await columnScenarios();
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
 {

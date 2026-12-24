@@ -1388,13 +1388,33 @@ export async function transitionChecks(ctx) {
         await listFlow(ctx, { ready, records, one, has, unique });
 
         // ---------- An item's Back (docs/list-navigation.md): past its own #fragment moves, to the list as it was ----------
-        const talk = await api('POST', '/discussions', { title: 'A discussion to go back from', body_html: '<p>Its body.</p>' }, me.token);
+        const [filed] = await api('GET', '/discussions/categories', undefined, me.token);
+        const talk = await api('POST', '/discussions', { title: 'A discussion to go back from', body_html: '<p>Its body.</p>', category_id: filed.id }, me.token);
         await ready('/discussions?sort=recent', `a[href="/discussions/${talk.id}"]`);
         await clickOn(`a[href="/discussions/${talk.id}"]`);
         const inItem = await until(`location.pathname === '/discussions/${talk.id}' && document.querySelector('[data-ui="item-back"]')`, 8000);
         // The way back is the page's header, over both columns: above the item, not under it.
         const above = await js(`(() => { const u = document.querySelector('.page-head [data-ui="item-up"]')?.getBoundingClientRect(), i = document.querySelector('[data-ui="item-view"]')?.getBoundingClientRect(); return u && i && { bottom: Math.round(u.bottom), item: Math.round(i.top), left: Math.round(i.left - u.left) }; })()`);
         check(S, 'an item’s way back is in the page’s header, above the item', !!above && above.bottom <= above.item, above);
+        // Each place has its icon before its name, in its link: its page's, as the sidebar draws it, and its category's, as
+        // the categories' list does. The guests' HTML has them too.
+        const inside = (svg) => `${svg}?.innerHTML.replace(/ class="[^"]*"/g, '')`;
+        const drawn = `(() => {
+            const at = [...document.querySelectorAll('[data-ui="item-up"] .up-crumb > a')].map((a) => {
+                const icon = a.querySelector(':scope > svg'), name = a.querySelector(':scope > span'), i = icon?.getBoundingClientRect(), n = name.getBoundingClientRect();
+                return { name: name.textContent, drawn: ${inside('icon')} ?? null, size: i ? Math.round(i.width) : 0, apart: i ? Math.round(n.left - i.right) : null, level: !!i && Math.abs(i.top + i.height / 2 - (n.top + n.height / 2)) <= 1 };
+            });
+            return at.length === 2 && { at, side: ${inside(`document.querySelector('nav a[href="/discussions"] svg.icon')`)} ?? null, arrow: Math.round(document.querySelector('[data-ui="item-back"] svg').getBoundingClientRect().width) };
+        })()`;
+        await until(drawn, 4000);
+        const places = await js(drawn);
+        const guestPlaces = (await fetch(API.replace(/\/api\/v1$/, '') + `/discussions/${talk.id}`, { headers: { accept: 'text/html' } }).then((r) => r.text())).match(/<a class="page-head-crumb"[^>]*><svg/g)?.length;
+        check(
+            S,
+            'each place in an item’s way back has its icon before its name, the section’s as the sidebar’s, as large as Back’s, in the guests’ HTML too',
+            !!places && places.at[1].name === filed.name && places.at[0].drawn === places.side && places.at.every((p) => p.drawn && p.size === places.arrow && p.apart === 8 && p.level) && guestPlaces === 2,
+            { places, guestPlaces },
+        );
         await clickOn('[data-ui="item-view"] a[href="#comments"]');
         await sleep(300);
         await js(`window.__vts.length = 0`);

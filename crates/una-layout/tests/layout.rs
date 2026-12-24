@@ -4311,6 +4311,41 @@ async fn every_list_offers_what_suits_its_module(pool: PgPool) {
     assert_eq!(up[0]["path"], "/posts");
     assert_eq!(up[1]["path"], format!("/posts?category={guides}"));
     assert_eq!(up[1]["label"], "Guides");
+    // With the icon the list's page has; a post's category has none.
+    assert_eq!(up[0]["icon"], "file-text");
+    assert_eq!(up[1]["icon"], Value::Null);
+    // A discussion's category has its own, or the folder its list draws.
+    for (slug, icon, shown) in [
+        ("news", json!("megaphone"), "megaphone"),
+        ("plain", Value::Null, "folder"),
+    ] {
+        let category = app
+            .post(
+                "/api/v1/admin/discussions/categories",
+                &boss.auth,
+                json!({ "slug": slug, "name": slug, "icon": icon }),
+            )
+            .await
+            .body;
+        let talk = app
+            .post(
+                "/api/v1/discussions",
+                &boss.auth,
+                json!({ "title": "Why", "body_html": "<p>x</p>", "audience": "public", "category_id": category["id"] }),
+            )
+            .await
+            .body;
+        let item = page(
+            resolve(
+                &app,
+                &Auth::None,
+                &format!("/discussions/{}", talk["id"].as_str().unwrap()),
+            )
+            .await,
+        );
+        assert_eq!(item["up"][0]["icon"], "messages-square", "{item}");
+        assert_eq!(item["up"][1]["icon"], shown, "{item}");
+    }
     // A list page has none.
     assert!(posts["up"].is_null());
 
@@ -4926,5 +4961,75 @@ async fn admins_make_change_and_take_away_a_sections_tabs(pool: PgPool) {
         .await
         .status,
         StatusCode::NOT_FOUND
+    );
+}
+
+/// The categories beside the discussions come as a padded card with no
+/// title, on each of the section's own pages; the posts' keep theirs.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_discussions_categories_come_as_a_card_with_no_title(pool: PgPool) {
+    let app = app(&pool).await;
+    for uri in [
+        "/discussions",
+        "/discussions/popular",
+        "/discussions/unanswered",
+    ] {
+        let page = resolve(&app, &Auth::None, uri).await;
+        assert_eq!(
+            block(&page.body, "discussions.categories")["design"]["frame"],
+            json!({ "title": false, "bg": true, "padding": true }),
+            "{uri}"
+        );
+    }
+    let posts = resolve(&app, &Auth::None, "/posts").await;
+    assert!(block(&posts.body, "posts.categories")["design"]["frame"].is_null());
+}
+
+/// An upgrade gives that frame to every tab of the section, an admin's own
+/// too, and leaves a block whose look or title somebody chose as it was.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_categories_frame_leaves_what_admins_chose(pool: PgPool) {
+    const MIGRATION: &str =
+        include_str!("../../../migrations/20261224000127_layout_discussions_categories_frame.sql");
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO pages (id, uri, layout, title, section)
+        VALUES (900001, '/discussions/this-week', 'sidebar_left', 'This week', 'discussions'),
+               (900002, '/discussions/named', 'sidebar_left', 'Named', 'discussions'),
+               (900003, '/elsewhere', 'sidebar_left', 'Elsewhere', NULL);
+        INSERT INTO page_blocks (id, page_id, cell, position, kind, title, title_key, design)
+        VALUES (900001, 900001, 'side', 0, 'discussions.categories', '', 'block.categories', '{}'),
+               (900002, 900002, 'side', 0, 'discussions.categories', 'Topics', NULL, '{}'),
+               (900003, 900003, 'side', 0, 'discussions.categories', '', 'block.categories', '{}');
+        UPDATE page_blocks SET design = '{"frame": null, "more_path": null}' WHERE id = 9;
+        UPDATE page_blocks SET design = '{"frame": null, "bg_hidden_on": ["desktop"]}' WHERE id = 340;
+        UPDATE page_blocks SET design = '{"frame": {"title": true, "bg": false, "padding": true}}' WHERE id = 342;
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(MIGRATION).execute(&pool).await.unwrap();
+    let designs: Vec<(i64, Value)> = sqlx::query_as(
+        "SELECT id, design->'frame' FROM page_blocks
+         WHERE kind = 'discussions.categories' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|(id, frame): (i64, Option<Value>)| (id, frame.unwrap_or(Value::Null)))
+    .collect();
+    let card = json!({ "title": false, "bg": true, "padding": true });
+    assert_eq!(
+        designs,
+        [
+            (9, card.clone()),
+            (340, Value::Null),
+            (342, json!({ "title": true, "bg": false, "padding": true })),
+            (900001, card),
+            (900002, Value::Null),
+            (900003, Value::Null),
+        ]
     );
 }

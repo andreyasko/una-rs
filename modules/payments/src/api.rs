@@ -445,8 +445,8 @@ async fn list_subscriptions(
     let after: Option<SubscriptionCursor> = request.after()?;
     let rows = sqlx::query_as!(
         subscriptions::SubscriptionRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
-                  item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
+        r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                  profile_id AS "profile_id: Id", item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                   period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
                   current_period_end, trial_end, created_at, ended_at, starts_at
            FROM payment_subscriptions

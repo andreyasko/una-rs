@@ -264,6 +264,8 @@
     "web.notifications.kind.groups.join_requested": "{actor}: запрос на присоединение к вашей группе",
     "web.notifications.kind.invites.joined": "{actor} теперь на сайте — по вашему приглашению",
     "web.notifications.kind.other": "Новое уведомление: {kind}",
+    "web.notifications.kind.payments.charge_failed": "Не удалось списать оплату: {title}",
+    "web.notifications.kind.payments.renewal_ahead": "Скоро спишется оплата за подписку «{title}»",
     "web.notifications.kind.social.comment": "{actor}: новый комментарий к вашему контенту",
     "web.notifications.kind.social.mentioned": "{actor}: вас упомянули",
     "web.notifications.kind.social.reacted": "{actor}: новая реакция на ваш контент — {reaction}",

@@ -10887,7 +10887,7 @@ export interface components {
              */
             failed_jobs: number;
         };
-        Notification: components["schemas"]["DiscussionsReplyNotification"] | components["schemas"]["GraphBefriendedNotification"] | components["schemas"]["GraphFollowedNotification"] | components["schemas"]["GraphFriendRequestedNotification"] | components["schemas"]["GroupsApprovedNotification"] | components["schemas"]["GroupsInvitedNotification"] | components["schemas"]["GroupsJoinRequestedNotification"] | components["schemas"]["InvitesJoinedNotification"] | components["schemas"]["SocialCommentNotification"] | components["schemas"]["SocialMentionedNotification"] | components["schemas"]["SocialReactedNotification"] | components["schemas"]["SocialReplyNotification"] | components["schemas"]["TimelineRepostedNotification"];
+        Notification: components["schemas"]["DiscussionsReplyNotification"] | components["schemas"]["GraphBefriendedNotification"] | components["schemas"]["GraphFollowedNotification"] | components["schemas"]["GraphFriendRequestedNotification"] | components["schemas"]["GroupsApprovedNotification"] | components["schemas"]["GroupsInvitedNotification"] | components["schemas"]["GroupsJoinRequestedNotification"] | components["schemas"]["InvitesJoinedNotification"] | components["schemas"]["PaymentsChargeFailedNotification"] | components["schemas"]["PaymentsRenewalAheadNotification"] | components["schemas"]["SocialCommentNotification"] | components["schemas"]["SocialMentionedNotification"] | components["schemas"]["SocialReactedNotification"] | components["schemas"]["SocialReplyNotification"] | components["schemas"]["TimelineRepostedNotification"];
         /** @description A kind of notification with the site's defaults for each channel. */
         NotificationDefault: {
             kind: string;
@@ -16852,6 +16852,85 @@ export interface components {
             object_id: components["schemas"]["Id"] | null;
             item: components["schemas"]["NotificationItem"] | null;
             data: components["schemas"]["NoData"];
+            read: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description `data` of a `payments.charge_failed` notification. */
+        ChargeFailedNotice: {
+            subscription_id: components["schemas"]["Id"];
+            /** @description What it was sold as. */
+            title: string;
+            /**
+             * Format: int64
+             * @description What the charge was for, in the currency's minor unit.
+             */
+            amount: number;
+            /** @description ISO 4217. */
+            currency: string;
+        };
+        /** @description A charge of the recipient's subscription failed; it will be tried again. */
+        PaymentsChargeFailedNotification: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "payments.charge_failed";
+            actor: components["schemas"]["Profile"] | null;
+            /**
+             * Format: int32
+             * @description How many actors this notification stands for.
+             */
+            actors: number;
+            object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
+            data: components["schemas"]["ChargeFailedNotice"];
+            read: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description `data` of a `payments.renewal_ahead` notification. */
+        RenewalAheadNotice: {
+            subscription_id: components["schemas"]["Id"];
+            /** @description What it was sold as. */
+            title: string;
+            /**
+             * Format: int64
+             * @description What will be charged, in the currency's minor unit.
+             */
+            amount: number;
+            /** @description ISO 4217. */
+            currency: string;
+            /** Format: date-time */
+            charges_at: string;
+            /**
+             * @description It is the first charge: a free trial, or the wait for other paid
+             *     time to end, is over then.
+             */
+            first: boolean;
+        };
+        /** @description The recipient's subscription will soon be charged. */
+        PaymentsRenewalAheadNotification: {
+            id: components["schemas"]["Id"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "payments.renewal_ahead";
+            actor: components["schemas"]["Profile"] | null;
+            /**
+             * Format: int32
+             * @description How many actors this notification stands for.
+             */
+            actors: number;
+            object_id: components["schemas"]["Id"] | null;
+            item: components["schemas"]["NotificationItem"] | null;
+            data: components["schemas"]["RenewalAheadNotice"];
             read: boolean;
             /** Format: date-time */
             created_at: string;

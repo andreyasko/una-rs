@@ -5,6 +5,7 @@ pub mod clock;
 pub mod cursor;
 pub mod error;
 pub mod id;
+pub mod money;
 pub mod search;
 pub mod validate;
 
@@ -12,6 +13,7 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use cursor::{Cursor, Page, PageRequest};
 pub use error::{Error, FieldError, Result};
 pub use id::{Id, IdGenerator, NoId};
+pub use money::format_money;
 pub use search::search_words;
 pub use validate::Validate;
 

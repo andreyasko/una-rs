@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', r.id::text, 'order', r.order_id::text, 'amount', r.amount,\n                       'currency', r.currency, 'status', r.status,\n                       'created_at', r.created_at\n                   ) ORDER BY r.id), '[]') AS \"rows!\"\n                   FROM payment_refunds r JOIN payment_orders o ON o.id = r.order_id\n                   WHERE o.account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f7e81b3f86be2cd733d5597e222f6d92494fa26266ba67010fce983b6a9abfd3"
+}

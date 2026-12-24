@@ -18,7 +18,8 @@
  * the comment it is about in view: `#comment-{id}`, or
  * `#comment-{id}-in-{parent}` for a reply, so the thread can open the
  * replies it is among (`anchor`, `commentAt`). An item it can't name leads
- * nowhere: the row is plain.
+ * nowhere: the row is plain. One about the reader's own subscription
+ * leads to Settings > Payments.
  *
  * **Grouping** is the API's: unread notifications about the same thing are
  * one row whose `actors` counts who it stands for and whose `actor` is the
@@ -45,6 +46,7 @@ const key = (kind: string) => `web.notifications.kind.${kind}`;
 const seg = (id: string): string => encodeURIComponent(id);
 const person = (n: Notification): string | null => (n.actor ? profilePath({ id: seg(n.actor.id), kind: n.actor.kind }) : null);
 const group = (id: string): string => `/groups/${seg(id)}`;
+const PAYMENTS = '/settings/payments';
 /** A path on this site, as an answer may name one: `/`, then no second `/` or `\`, and only a path's characters. */
 const sitePath = (path: string | null | undefined): string | null => (typeof path === 'string' && /^\/(?![/\\])[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/.test(path) ? path : null);
 
@@ -77,6 +79,9 @@ export const KINDS: { [K in Kind]: (n: Of<K>) => Line } = {
     'social.reacted': (n) => ({ key: key(n.kind), args: { reaction: n.data.kind }, worded: { reaction: `reaction.${n.data.kind}` }, href: item(n) }),
     'social.mentioned': (n) => ({ key: key(n.kind), href: item(n) }),
     'timeline.reposted': (n) => ({ key: key(n.kind), href: item(n) }),
+    // The site's own, about the reader's subscription: where it is, with its next charge and Cancel.
+    'payments.charge_failed': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS }),
+    'payments.renewal_ahead': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS }),
 };
 
 /** `social.comment` → `social.notification.comment.label`, the name its module gives the kind (settings show it). */

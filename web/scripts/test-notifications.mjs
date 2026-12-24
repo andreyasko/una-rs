@@ -53,6 +53,8 @@ const DATA = {
     'social.reply': { comment_id: '9' },
     'social.reacted': { kind: 'like' },
     'timeline.reposted': { activity_id: '3' },
+    'payments.charge_failed': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR' },
+    'payments.renewal_ahead': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR', charges_at: at(0), first: false },
 };
 /** What the API says a notification is about, as the reader may see it now: a post with a comment on it. */
 const ITEM = { id: '40', kind: 'post', path: '/posts/40', title: 'Tea in the garden', comment_id: '9', comment_parent_id: null };
@@ -118,6 +120,9 @@ const byUnknown = href('graph.followed', { actor: { ...actor, kind: 'robot' } })
 expect('and of a type the app doesn’t know at the old address, which una-rs redirects', byUnknown === '/profiles/77', byUnknown);
 expect('with no actor there is nowhere to lead', href('graph.followed', { actor: null }) === null, href('graph.followed', { actor: null }));
 expect('group notifications lead to the group', ['groups.invited', 'groups.join_requested', 'groups.approved'].every((k) => href(k) === '/groups/5'), href('groups.invited'));
+const PAYMENT_KINDS = ['payments.charge_failed', 'payments.renewal_ahead'];
+const site = { actor: null };
+expect("the site's own notices of a subscription lead to the reader's payments, and name what it is", PAYMENT_KINDS.every((k) => href(k, site) === '/settings/payments' && sentence(note(1, k, site), 'en').text.includes('Patron') && sentence(note(1, k, site), 'en').cut === null), PAYMENT_KINDS.map((k) => sentence(note(1, k, site), 'en').text));
 const ITEM_KINDS = ['discussions.reply', 'social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'];
 expect('one about an item leads to its page as the API names it, with the comment in view', ITEM_KINDS.every((k) => href(k, { item: ITEM }) === '/posts/40#comment-9'), href('social.comment', { item: ITEM }));
 const reply = { ...ITEM, comment_id: '11', comment_parent_id: '9' };

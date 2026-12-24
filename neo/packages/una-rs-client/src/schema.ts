@@ -9386,8 +9386,8 @@ export interface components {
         Invite: {
             id: components["schemas"]["Id"];
             /**
-             * @description Where it was emailed; `null` for a link to share, and once whoever
-             *     joined by it deleted their account.
+             * @description Where it was emailed; `null` for a link to share, and once the account
+             *     with that address, or the one that joined by it, is deleted.
              */
             email: string | null;
             status: components["schemas"]["InviteStatus"];

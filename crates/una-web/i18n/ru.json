@@ -1670,6 +1670,7 @@
     "web.cover_crop.title": "Настройка обложки",
     "web.cover_crop.help": "Перетащите изображение или нажмите на то, что должно быть в центре. Двигать его можно и клавишами со стрелками.",
     "web.cover_crop.stage": "Положение изображения",
+    "web.cover_crop.at": "{across}% слева, {down}% сверху",
     "web.cover_crop.zoom": "Масштаб",
     "web.cover_crop.zoom_in": "Увеличить",
     "web.cover_crop.zoom_out": "Уменьшить",

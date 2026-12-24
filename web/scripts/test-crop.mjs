@@ -5,7 +5,7 @@
 //   node scripts/test-crop.mjs
 
 import assert from 'node:assert/strict';
-import { centred, cut, drawnAs, held, MAX_WIDTH, MAX_ZOOM, moved, placed, RATIO, renamed, START, zoomed } from '../src/compose/crop-model.ts';
+import { along, centred, cut, drawnAs, held, MAX_WIDTH, MAX_ZOOM, moved, opaque, placed, RATIO, renamed, START, zoomed } from '../src/compose/crop-model.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -87,6 +87,19 @@ test('a press brings what was pressed to the middle', () => {
     const size = { width: 900, height: 1200 };
     const view = centred(size, START, { x: 0.5, y: 0.8 });
     assert.ok(near(placed(size, START).top - placed(size, view).top, 30));
+});
+
+test('where the frame is along the picture is said from edge to edge, and as the middle where there is nowhere to go', () => {
+    const size = { width: 900, height: 1200 };
+    assert.deepEqual(along(size, START), { x: 50, y: 50 });
+    assert.deepEqual(along(size, moved(size, START, { x: 0, y: 9 })), { x: 50, y: 0 });
+    assert.deepEqual(along(size, moved(size, START, { x: 0, y: -9 })), { x: 50, y: 100 });
+    assert.deepEqual(along(size, moved(size, zoomed(size, START, 2), { x: -9, y: 9 })), { x: 100, y: 0 });
+});
+
+test('a picture with one see-through pixel is not opaque', () => {
+    assert.ok(opaque(new Uint8ClampedArray([1, 2, 3, 255, 0, 0, 0, 255])));
+    assert.ok(!opaque(new Uint8ClampedArray([1, 2, 3, 255, 0, 0, 0, 254])));
 });
 
 test('a kind that may be see-through is drawn as WebP, the rest as JPEG, and the name says which it became', () => {

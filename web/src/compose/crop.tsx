@@ -4,7 +4,8 @@
  * is loaded when a picture is chosen.
  *
  * `ask` answers the part that was kept, as a file to upload, or null when the person gave up: what was there stays. A
- * file this browser can't read as a picture is answered as it is, for una-rs to say what is wrong with it.
+ * file this browser can't read as a picture is answered as it is, for una-rs to say what is wrong with it, and so is an
+ * SVG, which una-rs doesn't take: drawn, a small one would become a blurred cover instead.
  */
 import { createSignal, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -34,7 +35,7 @@ export function coverCrop(): CoverCrop {
         const picture = new Image();
         picture.src = URL.createObjectURL(file);
         const release = () => URL.revokeObjectURL(picture.src);
-        const read = picture.decode().then(
+        const read = file.type === 'image/svg+xml' ? Promise.resolve(false) : picture.decode().then(
             () => picture.naturalWidth > 0 && picture.naturalHeight > 0,
             () => false,
         );

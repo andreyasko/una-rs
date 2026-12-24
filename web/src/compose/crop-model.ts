@@ -57,6 +57,13 @@ export function placed(size: Size, view: View): { left: number; top: number; wid
     return { left: (0.5 - view.x / width) * 100, top: (0.5 - view.y / height) * 100, width: 100 / width, height: 100 / height };
 }
 
+/** How far the frame is along the picture, in whole per cent: 0 at its left or top edge, 100 at the other, 50 where there is nowhere to go. */
+export function along(size: Size, view: View): Point {
+    const { left, top, width, height } = placed(size, view);
+    const part = (start: number, whole: number) => (whole - 100 < 1e-6 ? 50 : Math.abs(Math.round((start / (100 - whole)) * 100)));
+    return { x: part(left, width), y: part(top, height) };
+}
+
 /** The part of the picture to keep, in its pixels, and the size to draw it at, never larger than it is. */
 export function cut(size: Size, view: View): { from: { x: number; y: number } & Size; to: Size } {
     const part = seen(size, view.zoom);
@@ -72,7 +79,13 @@ export function cut(size: Size, view: View): { from: { x: number; y: number } & 
 const KINDS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' };
 
 /** What to draw a cropped picture as: WebP for a kind that may be see-through, else JPEG. */
-export const drawnAs = (type: string): string => (/^image\/(png|webp|gif|avif|svg\+xml)$/.test(type) ? 'image/webp' : 'image/jpeg');
+export const drawnAs = (type: string): string => (/^image\/(png|webp|gif|avif)$/.test(type) ? 'image/webp' : 'image/jpeg');
+
+/** Whether nothing in these pixels (red, green, blue, alpha) is see-through. */
+export function opaque(pixels: Uint8ClampedArray): boolean {
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i]! < 255) return false;
+    return true;
+}
 
 /** The picture's name with the ending of what it was drawn as: a browser that can't write WebP writes PNG. */
 export const renamed = (name: string, type: string): string => `${name.replace(/\.[^.]*$/, '') || 'cover'}.${KINDS[type] ?? 'jpg'}`;

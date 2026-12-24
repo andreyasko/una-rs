@@ -78,7 +78,7 @@ import { groupChecks } from './e2e-groups.mjs';
 import { formChecks } from './e2e-forms.mjs';
 import { layoutChecks } from './e2e-layout.mjs';
 import { linksChecks } from './e2e-links.mjs';
-import { memberApp } from './e2e-member.mjs';
+import { memberApp, png } from './e2e-member.mjs';
 import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
@@ -2285,6 +2285,26 @@ await signUpScenarios();
     await confirmIfAsked();
     const built = await until(`${ui('builder')}?.dataset.page === ${JSON.stringify(uri)}`, 8000);
     check(s, 'pages: New page makes one and opens its builder', built, await js('location.pathname'));
+    // Its header's cover is placed in its frame before it goes up, as every cover is (docs/web-controls.md, "Placing a cover").
+    const coverSent = sent.length;
+    const chooseCover = async () => {
+        await js(`(() => { const b = atob('${png(600, 900, [40, 120, 90]).toString('base64')}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], 'page.png', { type: 'image/png' }));
+            const input = document.querySelector('[data-ui="header-settings"] input[type="file"]'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await until(ui('cover-crop-stage'), 8000);
+        await sleep(400);
+    };
+    const uploadsSent = () => sent.slice(coverSent).filter((r) => r.method === 'POST' && /\/uploads/.test(r.url)).length;
+    await chooseCover();
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    const givenUp = { sent: uploadsSent(), cover: await js(`!!${ui('header-cover-clear')}`), focus: await js(`document.activeElement?.dataset.ui`) };
+    await chooseCover();
+    await clickOn('[data-ui="cover-crop-apply"]');
+    const placed = await until(`${ui('header-cover-clear')} && !${ui('cover-crop-stage')}`, 8000);
+    check(s, 'pages: a cover is placed in its frame before it is uploaded, and given up, none is', placed && uploadsSent() === 1 && givenUp.sent === 0 && !givenUp.cover && givenUp.focus === 'header-cover-upload', { placed, sent: uploadsSent(), givenUp });
+    await clickOn('[data-ui="header-cover-clear"]');
+    await until(`!${ui('header-cover-clear')}`, 4000);
     const types = await api('GET', '/admin/layout/blocks', undefined, admin.token);
     const text = types.find((b) => b.kind === 'layout.text') ?? types[0];
     for (const [n, title] of [[1, 'First'], [2, 'Second']]) {

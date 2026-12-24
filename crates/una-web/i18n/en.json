@@ -1670,6 +1670,7 @@
     "web.cover_crop.title": "Adjust cover",
     "web.cover_crop.help": "Drag the picture, or press the part you want in the middle. The arrow keys move it too.",
     "web.cover_crop.stage": "Position of the picture",
+    "web.cover_crop.at": "{across}% from the left, {down}% from the top",
     "web.cover_crop.zoom": "Zoom",
     "web.cover_crop.zoom_in": "Zoom in",
     "web.cover_crop.zoom_out": "Zoom out",

@@ -9,7 +9,7 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { Prompt } from '../ui/dialog';
 import { Glyph } from '../ui/glyphs';
-import { centred, cut, drawnAs, MAX_ZOOM, moved, placed, renamed, START, zoomed, type Point, type View } from './crop-model';
+import { along, centred, cut, drawnAs, MAX_ZOOM, moved, opaque, placed, renamed, START, zoomed, type Point, type View } from './crop-model';
 import './crop.css';
 
 /** Less movement than this is a press, not a drag. */
@@ -18,6 +18,9 @@ const SLOP = 5;
 const STEP = 0.02;
 const ZOOM_STEP = 0.25;
 const QUALITY = 0.9;
+
+/** Safari's own event for a trackpad's pinch, which TypeScript's DOM library lacks. */
+type Gesture = Event & { scale: number; clientX: number; clientY: number };
 
 /** The part of the picture in the frame, as a file; null when this browser couldn't draw it. */
 async function drawn(file: File, picture: HTMLImageElement, view: View): Promise<File | null> {
@@ -29,7 +32,11 @@ async function drawn(file: File, picture: HTMLImageElement, view: View): Promise
     if (!context) return null;
     context.imageSmoothingQuality = 'high';
     context.drawImage(picture, from.x, from.y, from.width, from.height, 0, 0, to.width, to.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, drawnAs(file.type), QUALITY));
+    const written = (type: string) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, QUALITY));
+    const type = drawnAs(file.type);
+    let blob = await written(type);
+    // Safari can't write WebP and answers PNG: a photo would be several times as large, and una-rs's copies of it too.
+    if (blob && blob.type !== type && opaque(context.getImageData(0, 0, to.width, to.height).data)) blob = await written('image/jpeg');
     return blob && new File([blob], renamed(file.name, blob.type), { type: blob.type });
 }
 
@@ -40,6 +47,8 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
     const [busy, setBusy] = createSignal(false);
     const [wrong, setWrong] = createSignal(false);
     const [shown, setShown] = createSignal<View>(START);
+    /** Where an arrow key took it, said by a screen reader; not while it is dragged. */
+    const [said, setSaid] = createSignal('');
     // The view as it is now: a signal's new value isn't read back before the next flush, and a pointer moves more often.
     let view = START;
     let applying = false;
@@ -73,7 +82,11 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         const step = e.shiftKey ? STEP * 5 : STEP;
         const by: Record<string, Point> = { ArrowLeft: { x: -step, y: 0 }, ArrowRight: { x: step, y: 0 }, ArrowUp: { x: 0, y: -step }, ArrowDown: { x: 0, y: step } };
-        if (by[e.key]) show(moved(size, view, by[e.key]));
+        if (by[e.key]) {
+            show(moved(size, view, by[e.key]));
+            const { x, y } = along(size, view);
+            setSaid(t('web.cover_crop.at', { across: x, down: y }));
+        }
         else if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP);
         else if (e.key === '-' || e.key === '_') zoomBy(-ZOOM_STEP);
         else return;
@@ -97,7 +110,8 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
             return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.hypot((a.x - b.x) * box.width, (a.y - b.y) * box.height) };
         };
         const press = (e: PointerEvent) => {
-            if (e.button !== 0 || down.size === 2) return;
+            // A Mac's Ctrl+click is its right click.
+            if (e.button !== 0 || (e.pointerType === 'mouse' && e.ctrlKey) || down.size === 2) return;
             el.setPointerCapture(e.pointerId);
             down.set(e.pointerId, at(e));
             // A second finger makes it a pinch: neither is a press.
@@ -105,6 +119,11 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
         };
         const move = (e: PointerEvent) => {
             if (!down.has(e.pointerId)) return;
+            // Let go where the page wasn't told, as in a menu opened meanwhile: it isn't held any more.
+            if (e.pointerType === 'mouse' && e.buttons === 0) {
+                if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+                return release(e);
+            }
             if (from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < SLOP) return;
             from = null;
             el.setAttribute('data-dragging', '');
@@ -126,6 +145,16 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
             // A trackpad's pinch comes as a wheel with Ctrl, in smaller steps.
             show(zoomed(size, view, view.zoom * Math.exp(-e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.002)), at(e)));
         };
+        // Safari says a trackpad's pinch its own way, and enlarges the page unless told not to. An iPhone's two fingers
+        // come this way as well as through the pointers above, which have them already.
+        let start = 1;
+        const gesture = (e: Event) => {
+            const { type, scale, clientX, clientY } = e as Gesture;
+            e.preventDefault();
+            if (type === 'gesturestart') start = view.zoom;
+            else if (!down.size) show(zoomed(size, view, start * scale, at({ clientX, clientY })));
+        };
+        for (const type of ['gesturestart', 'gesturechange']) el.addEventListener(type, gesture, { passive: false });
         el.addEventListener('pointerdown', press);
         el.addEventListener('pointermove', move);
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(type, release);
@@ -154,6 +183,9 @@ export function CropDialog(props: { file: File; picture: HTMLImageElement; opene
                         style={(({ left, top, width, height }) => ({ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }))(placed(size, shown()))}
                     />
                 </div>
+                <span class="visually-hidden" role="status" data-ui="cover-crop-at">
+                    {said()}
+                </span>
                 <div class="cover-crop-zoom" role="group" aria-label={t('web.cover_crop.zoom')}>
                     <button type="button" class="button icon small" data-ui="cover-crop-out" aria-label={t('web.cover_crop.zoom_out')} aria-disabled={least() ? 'true' : undefined} onClick={() => zoomBy(-ZOOM_STEP)}>
                         <Glyph name="minus" />

@@ -348,12 +348,14 @@ frame is 16:9, the shape every card gives a cover, and always filled.
 - **Apply** draws what is in the frame and uploads that: 16:9, at most
   2,000 px wide and never larger than it was, upright whatever way the photo
   was taken, without its metadata. A JPEG stays one; a kind that can be
-  see-through becomes WebP (PNG where a browser can't write it). A moving GIF
+  see-through becomes WebP; where a browser can't write that (Safari), JPEG, or
+  PNG when something in it is see-through. A moving GIF
   becomes a still, as una-rs's own copies of one are.
 - **Cancel, Escape and the close icon** send nothing: the cover there was
   stays, and focus goes back to the button that chose the picture.
 - A file the browser can't open as a picture goes up as it is, so that una-rs
-  says what is wrong with it.
+  says what is wrong with it; so does an SVG, which una-rs doesn't take.
+- A screen reader is told how far along the picture an arrow key took it.
 - A page's header is a band, wider than 16:9 on most screens: it shows the
   middle of the frame.
 - **The code.** `coverCrop()` (`web/src/compose/crop.tsx`) gives whoever

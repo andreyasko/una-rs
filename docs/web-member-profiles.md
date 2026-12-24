@@ -126,8 +126,8 @@ and the cover apply at once, as NEO does (an upload is made the profile's
 as soon as it is in, or taken off with Remove), so Cancel then reads Done.
 A tab followed meanwhile closes the form.
 A newer copy of the page that comes meanwhile (the profile changed elsewhere, or
-its picture here) is put in place under the editor, which stays with what is
-written in it, as a group's settings do.
+its picture here) waits until the editor is closed, which stays with what is
+written in it, as a group's settings do; then the page is drawn from it.
 
 | | For | Against |
 |---|---|---|

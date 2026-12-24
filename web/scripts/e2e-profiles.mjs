@@ -303,9 +303,18 @@ export async function profileChecks(t) {
     await js(`${q('[data-ui="profile-editor"] [name="about"]')}.focus(); ${q('[data-ui="profile-editor"] [name="about"]')}.select()`);
     await typeText('Half written');
     await api('PATCH', `/profiles/${readerId}`, { about: 'From another device.' }, reader.token);
+    // Back to the tab: what it holds is checked, and the newer copy comes.
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     const wentAway = await until(`${q('[data-ui="profile-editor"] [name="about"]')}?.value !== 'Half written'`, 3000);
     check(s, 'a profile changed elsewhere while it is edited leaves the editor open, with what was written in it', !wentAway, await js(`${q('[data-ui="profile-editor"] [name="about"]')}?.value ?? null`));
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    const caughtUp = await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'From another device.'`, 4000);
+    check(s, 'and closed, the page shows what came meanwhile, focus back on Edit profile', caughtUp && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { caughtUp, focus: await focused() });
     await api('PATCH', `/profiles/${readerId}`, { about: 'Reads the check.' }, reader.token);
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await until(`${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'Reads the check.'`, 6000);
+    await clickOn('[data-ui="profile-edit"]');
+    await until(ui('profile-avatar-pick'), 8000);
     const bytes = png(64, 64, [40, 120, 200]).toString('base64');
     await js(`(() => { const b = atob('${bytes}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
         const dt = new DataTransfer(); dt.items.add(new File([a], 'face.png', { type: 'image/png' }));
@@ -362,6 +371,14 @@ export async function profileChecks(t) {
     const wheeled = await crop();
     const beneath = (c) => [(first.stage.x + 40 - c.picture.x) / c.picture.w, (first.stage.y + 40 - c.picture.y) / c.picture.h];
     check(s, 'dragged, the picture follows the pointer; the wheel zooms, what is under the pointer staying there, and it is never stretched', near(dragged.picture.y - first.picture.y, 60) && near(dragged.picture.x, first.picture.x) && wheeled.picture.w > dragged.picture.w * 1.2 && beneath(wheeled).every((v, i) => near(v, beneath(dragged)[i], 0.01)) && [dragged, wheeled].every((c) => filled(c) && unstretched(c)), { first, dragged, wheeled });
+    // Let go where the page isn't told, as in a menu opened meanwhile: the picture isn't stuck to the pointer.
+    await mouse('mousePressed', ...middle, { button: 'left', buttons: 1, clickCount: 1 });
+    await mouse('mouseMoved', middle[0] + 60, middle[1] + 60);
+    await mouse('mouseMoved', middle[0] + 90, middle[1] + 90);
+    await sleep(100);
+    const letGo = await crop();
+    await mouse('mouseReleased', middle[0] + 90, middle[1] + 90, { button: 'left', clickCount: 1 });
+    check(s, 'a drag whose end the page was not told of is over: the picture does not follow the bare pointer', near(letGo.picture.x, wheeled.picture.x) && near(letGo.picture.y, wheeled.picture.y), { wheeled: wheeled.picture, letGo: letGo.picture });
     // Two fingers spread to twice as far apart zoom to twice as large; one finger's press brings what it pressed to the middle.
     await clickOn('[data-ui="cover-crop-cancel"]');
     await until(`!${ui('cover-crop-stage')}`, 4000);
@@ -394,6 +411,7 @@ export async function profileChecks(t) {
     for (let i = 0; i < 45; i++) await key('ArrowUp');
     await sleep(100);
     const lower = await crop();
+    const told = await textOf('[data-ui="cover-crop-at"]');
     from = sent.length;
     await clickOn('[data-ui="cover-crop-apply"]');
     await until(`${q('[data-ui="profile-header"] > .page-cover img')} && !${ui('profile-cover-progress')} && !${ui('cover-crop-stage')}`, 10000);
@@ -401,7 +419,7 @@ export async function profileChecks(t) {
     const kept = await js(`(async () => { const i = new Image(); i.src = ${JSON.stringify(await coverNow())}; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
         const at = (y) => [...x.getImageData(i.naturalWidth / 2, y, 1, 1).data].slice(0, 3); return { size: [i.naturalWidth, i.naturalHeight], top: at(5), bottom: at(i.naturalHeight - 5) }; })()`);
     const blue = ([r, , b]) => b > 150 && r < 80;
-    check(s, 'by keyboard it is zoomed and moved, and what Apply keeps is what the frame showed: 16:9, its lower part, no larger than it was', closer.percent === '150%' && lower.percent === '100%' && near(lower.picture.y + lower.picture.h, lower.stage.y + lower.stage.h) && kept.size[0] === 900 && kept.size[1] === 506 && blue(kept.top) && blue(kept.bottom) && writes(from).length === 2, { closer: closer.percent, lower, kept, sent: writes(from).map((r) => [r.method, r.url]) });
+    check(s, 'by keyboard it is zoomed and moved, a screen reader told where to, and what Apply keeps is what the frame showed: 16:9, its lower part, no larger than it was', closer.percent === '150%' && lower.percent === '100%' && near(lower.picture.y + lower.picture.h, lower.stage.y + lower.stage.h) && told === fill('web.cover_crop.at', { across: 50, down: 100 }) && kept.size[0] === 900 && kept.size[1] === 506 && blue(kept.top) && blue(kept.bottom) && writes(from).length === 2, { closer: closer.percent, lower, told, kept, sent: writes(from).map((r) => [r.method, r.url]) });
     await clickOn('[data-ui="profile-edit-cancel"]');
     await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
     await go(`/people/${readerId}`);

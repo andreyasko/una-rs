@@ -415,6 +415,7 @@ function Answered(props: { me: Me }): JSX.Element {
         ahead = undefined;
         arrive(prepared, () => {
             if (mine !== turn) return done?.();
+            behind = null;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
             const cur = state();
@@ -460,9 +461,31 @@ function Answered(props: { me: Me }): JSX.Element {
      * what is written in it. Its own change of a picture is one the stream answers with a newer copy, too.
      */
     const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
+    /** What came for the page shown while it was edited, drawn once that is over (`catchUp`). */
+    let behind: State | null = null;
+    /** The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn. */
+    const catchUp = (then?: () => void): boolean => {
+        const next = behind;
+        behind = null;
+        if (!next || next.path !== state().path || going !== next.path) return false;
+        // What has focus (the tab that closed it, or the heading of what it shows) is drawn anew with the page: it keeps it.
+        const on = document.activeElement?.closest('main') ? document.activeElement : null;
+        const href = on?.getAttribute('href');
+        draw(next, turn, () => {
+            then?.();
+            if (!on || document.activeElement !== document.body) return;
+            const again = (href && document.querySelector<HTMLElement>(`main a[href="${CSS.escape(href)}"]`)) || document.querySelector<HTMLElement>('main h1');
+            if (!again) return;
+            if (again.localName === 'h1') again.tabIndex = -1;
+            again.focus({ preventScroll: true });
+        });
+        return true;
+    };
     /** A newer copy of the page `held` shows: drawn anew when its blocks changed, unless it is being edited, else put in place. `done` as `draw`'s. */
     const anew = (held: State, page: ResolvedPage, mine: number, done?: () => void) => {
-        if (!held.page || (shape(page) !== shape(held.page) && !editor())) return draw({ path: held.path, page }, mine, undefined, done);
+        const other = !held.page || shape(page) !== shape(held.page);
+        if (other && !editor()) return draw({ path: held.path, page }, mine, undefined, done);
+        behind = other ? { path: held.path, page } : null;
         setLatest(page);
         for (const cell of page.cells) {
             for (const b of cell.blocks as Block[]) {
@@ -502,6 +525,7 @@ function Answered(props: { me: Me }): JSX.Element {
     const ask = (path: string, then?: () => void, inPlace = false) => {
         const mine = ++turn;
         going = path;
+        behind = null;
         askPage(path).then(
             (page) => {
                 if (mine !== turn) return;
@@ -650,7 +674,7 @@ function Answered(props: { me: Me }): JSX.Element {
                                 flush();
                                 then?.();
                             }, true)
-                        } />}
+                        } catchUp={catchUp} />}
             </Show>
         </Show>
     );
@@ -740,7 +764,7 @@ const hostsItems = (page: ResolvedPage) => blocksOf(page, false).some((b) => b.k
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void }): JSX.Element {
+function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void; catchUp: (then?: () => void) => boolean }): JSX.Element {
     /** Where the page is shown, which isn't yet the browser's address while the page is being left (`Answered`). */
     const location: Where = {
         get pathname() {
@@ -824,7 +848,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         setEditing(false);
         const back = () => queueMicrotask(() => editing() || document.querySelector<HTMLElement>('[data-ui="profile-edit"]')?.focus());
         if (saved) props.refresh(back);
-        else back();
+        else if (!props.catchUp(back)) back();
     };
     // Another of its tabs, or Back to one, shows what it leads to: the editor is left as by Cancel (a picture it changed
     // is there already, `onProfile`).
@@ -832,6 +856,13 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         () => location.pathname + location.search,
         (now, was) => {
             if (was !== undefined && was !== now) setEditing(false);
+        },
+    );
+    // Whatever closed it (a tab, Back), and a group's settings left: what came meanwhile is drawn.
+    createEffect(
+        () => editing() || groupSection() === 'settings',
+        (now, was) => {
+            if (was && !now) props.catchUp();
         },
     );
     // An event's comments shown in place, by a link on its page: the page starts with them, as their tab's does. The

@@ -180,10 +180,15 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         }
     };
     const crop = coverCrop();
+    /** Covers chosen and not placed yet: sent now, the form would go without them. */
+    const [placing, setPlacing] = createSignal(0);
     /** Files chosen for a field. A cover replaces the one there only once it is placed: given up, that one stays. */
     const choose = async (field: Field, picked: File[]) => {
         if (field.name !== COVER || !picked[0]) return attach(field, picked);
+        setPlacing((n) => n + 1);
         const cover = await crop.ask(picked[0], root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`));
+        if (gone) return;
+        setPlacing((n) => n - 1);
         if (cover) attach(field, [cover]);
     };
     const drop = (field: Field, a: Attachment, focus = true) => {
@@ -193,7 +198,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         if (focus) queueMicrotask(() => root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`)?.focus());
     };
     const all = () => Object.values(files()).flat();
-    const uploading = () => all().some((a) => a.task);
+    const uploading = () => placing() > 0 || all().some((a) => a.task);
     const failed = () => all().some((a) => a.error);
     /** Where files dropped or pasted in the editor go: the form's field of several uploads. */
     const attachments = fields.find((f) => f.widget === 'media' && f.many) ?? null;

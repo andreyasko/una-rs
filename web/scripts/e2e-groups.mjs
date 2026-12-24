@@ -433,17 +433,26 @@ export async function groupChecks(t) {
     await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
     const unnamed = await groupNow((g) => g.handle === null);
     check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":null}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
-    // Opened from the group's own page, and changed by another admin meanwhile: the stream says so, and the form stays with what is written in it.
-    await go(`/groups/${unnamed.id}`);
+    // Opened by links, as the stream holds a page drawn once its link is up, and changed by another admin meanwhile: the stream says so, and the form stays with what is written in it.
+    await go('/groups?q=circle');
+    const card = `[data-ui="group-list"] .name[href="/groups/${unnamed.id}"]`;
+    await until(q(card), 8000);
+    await sleep(1500);
+    await clickOn(card);
     await until(q('[data-ui="group-sections"] a[data-section="settings"]'), 8000);
     await clickOn('[data-ui="group-sections"] a[data-section="settings"]');
     await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
-    const described = unnamed.description;
+    const described = unnamed.about;
     await typeInto('[data-ui="group-form"] input[name="handle"]', 'halfwritten');
-    await api('PATCH', `/groups/${unnamed.id}`, { description: 'From another admin.' }, owner.token);
+    await api('PATCH', `/groups/${unnamed.id}`, { about: 'From another admin.' }, owner.token);
+    // Back to the tab: what it holds is checked, and the newer copy comes.
+    await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     const wentAway = await until(`${q('[data-ui="group-form"] input[name="handle"]')}?.value !== 'halfwritten'`, 3000);
     check(s, 'a group changed elsewhere while its settings are open leaves them open, with what was written in them', !wentAway, await js(`${q('[data-ui="group-form"] input[name="handle"]')}?.value ?? null`));
-    await api('PATCH', `/groups/${unnamed.id}`, { description: described }, owner.token);
+    await clickOn('[data-ui="group-sections"] a[data-section="about"]');
+    const caughtUp = await until(`!${ui('group-form')} && document.querySelector('main').textContent.includes('From another admin.')`, 4000);
+    check(s, 'and left, the page shows what came meanwhile, focus still in it', caughtUp && (await js(`!!document.activeElement?.closest('main')`)), { caughtUp, focus: await focused() });
+    await api('PATCH', `/groups/${unnamed.id}`, { about: described ?? '' }, owner.token);
 
     // A new group, then deleting it.
     // A new group is the layout's form page, as every other kind's is (docs/web-member-forms.md).

@@ -663,9 +663,12 @@ How A5 built it (22 November):
   deleted before this had theirs let go by a migration (docs/upgrade.md,
   "pictures of deleted profiles").
 - **Imports keep deletions (24 December).** A profile deleted here on its
-  own stays deleted on every later import, and nothing its deletion took is
-  brought for it again (`people::gone` in the importer is the one test of
-  it). An account a full import deletes, as UNA no longer has it, loses what
+  own stays deleted on every later import, and its fields, ties,
+  memberships, levels, marks and pictures aren't brought again
+  (`people::gone` in the importer is the one test of it). What it wrote is
+  not covered: items erased with `delete_content`, here or by `POST
+  /me/delete`, leave no row to tell by, and a later import brings them
+  back while UNA has them. An account a full import deletes, as UNA no longer has it, loses what
   one deleted by its member does: both go through
   `una_identity::deletion::erase_accounts_in`, which takes the email, the
   password, the second factor and the sessions, hides the profiles, erases

@@ -68,7 +68,10 @@ values, follows, friendships and requests either way, the mutes it made,
 its memberships and bans in groups, its levels, its reactions, votes,
 favorites and poll votes, its reactions to messages and saved ones, and its
 pictures. Each is counted `deleted_in_una_rs`. The same goes for the
-profiles of an account deleted here, and of one a full run deleted.
+profiles of an account deleted here, and of one a full run deleted. What
+they wrote isn't covered: items erased with `delete_content` leave no row
+here, and an import that reads UNA's copy again (`--full`, or when UNA
+changes it) brings them back. Delete them in UNA too. Messages stay erased.
 
 An account UNA no longer has is deleted by a full run as `POST /me/delete`
 deletes one, by the same code: its email, password, second factor, links to

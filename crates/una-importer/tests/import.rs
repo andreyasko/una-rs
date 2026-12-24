@@ -13050,6 +13050,7 @@ async fn an_account_una_dropped_is_erased(pool: PgPool) {
     busy_in_una(&source, BROOK, &BUSIER).await;
     for full in [false, true] {
         import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(told().await, once, "full: {full}");
         app.kernel.run_pending().await.unwrap();
         nothing_left("on a later run").await;
     }
@@ -13061,6 +13062,7 @@ async fn an_account_una_dropped_is_erased(pool: PgPool) {
         .await;
     for full in [false, true] {
         import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(told().await, once, "back in UNA, full: {full}");
         app.kernel.run_pending().await.unwrap();
         nothing_left("with the account back in UNA").await;
         assert_eq!(account().await, erased);

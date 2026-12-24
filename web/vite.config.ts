@@ -5,13 +5,12 @@ import solid from '@solidjs/vite-plugin';
 /**
  * Writes `una-web.json` beside the build: what una-rs reads from it besides
  * the files themselves (crates/una-web). `script_hashes` are the CSP hashes
- * of the inline scripts in index.html, which una-rs adds to `script-src`;
- * there are none today, and an inline script added later is allowed by its
- * hash with no change to the server: index.html has one, the theme
- * bootstrap. `first_load` is the entry chunk and what it imports
- * statically, which scripts/budget.mjs measures; the chunk graph, with
- * each chunk's source modules, goes to `.vite/una-chunks.json` for
- * scripts/check-build.mjs.
+ * of the inline scripts in index.html, which una-rs adds to `script-src`:
+ * index.html has one, the theme bootstrap, and another would be allowed by
+ * its hash with no change to the server. `first_load` is the entry chunk
+ * and what it imports statically, which scripts/budget.mjs measures; the
+ * chunk graph, with each chunk's source modules, goes to
+ * `.vite/una-chunks.json` for scripts/check-build.mjs.
  */
 function unaManifest(): Plugin {
     return {

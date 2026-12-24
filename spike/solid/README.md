@@ -1,6 +1,6 @@
 # Solid 2 web spike
 
-A throwaway spike for [docs/web-solid-evaluation.md](../../docs/web-solid-evaluation.md). Not part of the workspace or CI.
+A throwaway spike for [docs/history/web-solid-evaluation.md](../../docs/history/web-solid-evaluation.md). Not part of the workspace or CI.
 
 - `web/`: the Solid 2 app (TanStack Router 2 RC, Vite 8). `npm install && npx vite build`.
 - `server/`: axum serving `web/dist`, rendering `/posts/{id}` with minijinja, forwarding `/api` to `una serve`.

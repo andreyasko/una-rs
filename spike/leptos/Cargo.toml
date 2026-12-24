@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# Not part of una-rs's workspace: a throwaway spike (docs/web-solid-evaluation.md).
+# Not part of una-rs's workspace: a throwaway spike (docs/history/web-solid-evaluation.md).
 [workspace]
 
 [lib]

@@ -6,12 +6,13 @@
 import { For, lazy, Loading } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Popover } from '../ui/popover';
+import { patient } from '../app/chunks';
 import { catalog, languages, t } from '../app/i18n';
 import { setTheme, theme, type Theme } from '../app/theme';
 import { changeLanguage } from './display-tools';
 
 // Its own chunk, loaded from here and from Settings, so the first load names neither.
-const AccessChoices = lazy(() => import('./access').then((m) => ({ default: m.AccessChoices })));
+const AccessChoices = lazy(patient(() => import('./access').then((m) => ({ default: m.AccessChoices }))));
 
 const THEMES: Theme[] = ['system', 'light', 'dark'];
 

@@ -25,6 +25,7 @@ import { createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { send } from '../app/send';
+import { copyText } from '../app/copy';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText } from '../app/problems';
@@ -378,12 +379,7 @@ function AgentList(props: { providers: ReturnType<typeof load<Provider[]>> }): J
                                 <button
                                     type="button"
                                     class="button"
-                                    onClick={() =>
-                                        void navigator.clipboard?.writeText(k().key).then(
-                                            () => notify({ title: t('web.studio.agents.copied'), kind: 'success' }),
-                                            () => notify({ title: t('web.studio.agents.copy_failed'), kind: 'error' }),
-                                        )
-                                    }
+                                    onClick={() => void copyText(k().key, t('web.studio.agents.copied'), t('web.studio.agents.copy_failed'))}
                                 >
                                     {t('web.studio.agents.copy')}
                                 </button>

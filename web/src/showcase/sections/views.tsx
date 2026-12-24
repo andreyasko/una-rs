@@ -5,6 +5,7 @@
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { wrote } from '../../app/clipboard';
 import { notify } from '../../app/notify';
 import { ContextArea, ContextMenu, createContextMenu, type MenuEntry } from '../../ui/menu';
 import { Prompt } from '../../ui/dialog';
@@ -312,8 +313,8 @@ function ViewsMock(props: { module: Module }): JSX.Element {
     };
     const onTabAction = async (value: string, v: View) => {
         if (value === 'copy') {
-            await navigator.clipboard?.writeText(location.origin + address(m, v, resolve(m, v))).catch(() => {});
-            notify({ kind: 'success', title: 'Link copied' });
+            const copied = await wrote(navigator.clipboard, location.origin + address(m, v, resolve(m, v)));
+            notify(copied ? { kind: 'success', title: 'Link copied' } : { kind: 'error', title: "The link couldn't be copied" });
         } else if (value === 'favorite') setFaves((f) => (f.includes(v.id) ? f.filter((x) => x !== v.id) : [...f, v.id]));
         else if (value === 'edit' || value === 'duplicate' || value === 'delete') {
             setDraft(value === 'duplicate' ? `${v.name} copy` : v.name);

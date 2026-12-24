@@ -58,8 +58,6 @@ export const people = (q: string) => get<Schemas['Profile'][]>(`/search/profiles
  * the network is back when there is none, drawn meanwhile from what the writer kept (`meta`).
  */
 export const queueMessage = (c: string, body: unknown, meta: unknown) => queue<Message>('POST', `/conversations/${id(c)}/messages`, body, { meta });
-/** Sends a message with the key it was written with; the same key again is the same message. */
-export const sendMessage = (c: string, body: unknown, key: string) => send<Message>('POST', `/conversations/${id(c)}/messages`, body, key);
 /** Starts a conversation with its first message, keyed as a message is. */
 export const start = (body: unknown, key: string) => send<Conversation>('POST', '/conversations', body, key);
 export const edit = (m: string, text: string) => send<Message>('PATCH', `/messages/${id(m)}`, { text });
@@ -76,8 +74,6 @@ export const removeMember = (c: string, profile: string) => send('DELETE', `/con
 export const clear = (c: string) => send<Conversation>('POST', `/conversations/${id(c)}/clear`);
 /** Leaves a group or a talk, hides a direct conversation until its next message. */
 export const leave = (c: string) => send('DELETE', `/conversations/${id(c)}`);
-export const openGroupChat = (g: string) => send<Conversation>('PUT', `/groups/${id(g)}/conversation`);
-export const openEventChat = (e: string) => send<Conversation>('PUT', `/events/${id(e)}/conversation`);
 
 /** Says the viewer is typing: once, no key, no retry; a failure is nobody's business. */
 export function typing(c: string): void {

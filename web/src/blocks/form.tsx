@@ -9,6 +9,7 @@
  */
 import { createSignal, lazy, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { newBuild, pressed } from '../app/chunks';
 import { t } from '../app/i18n';
 import { Frame, type BlockProps } from './parts';
 
@@ -33,6 +34,8 @@ function NoticeText(props: { notice: Notice }): JSX.Element {
     return <>{parts().map((part) => (typeof part === 'string' ? part : <a href={webPath(part.path)}>{t(part.label_key)}</a>))}</>;
 }
 
+/** What signing in needs, asked for by the first press. */
+const live = pressed(() => import('../landing/sign-in-live'));
 const Live = lazy(() => import('../landing/sign-in-live').then((m) => ({ default: m.TwoFactor })));
 
 export function Form(props: BlockProps): JSX.Element {
@@ -47,12 +50,19 @@ export function Form(props: BlockProps): JSX.Element {
         setBusy(true);
         setError(null);
         try {
-            const live = await import('../landing/sign-in-live');
-            const step = await live.signIn(String(form.get('email') ?? '').trim(), String(form.get('password') ?? ''));
-            if (step.status === 'two_factor_required') setChallenge(step.challenge);
-            else live.home();
-        } catch (err) {
-            setError((await import('../landing/sign-in-live')).problem(err));
+            const code = await live.get().catch(() => null);
+            if (!code) {
+                // Said here, not in a toast, whose own code may not come either. For a new build the frame's reload says it.
+                if (!(await newBuild())) setError(t('web.problem.network'));
+                return;
+            }
+            try {
+                const step = await code.signIn(String(form.get('email') ?? '').trim(), String(form.get('password') ?? ''));
+                if (step.status === 'two_factor_required') setChallenge(step.challenge);
+                else code.home();
+            } catch (err) {
+                setError(code.problem(err));
+            }
         } finally {
             setBusy(false);
         }

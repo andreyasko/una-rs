@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# Not part of una-rs's workspace: a throwaway spike (docs/web-client-candidates.md).
+# Not part of una-rs's workspace: a throwaway spike (docs/history/web-client-candidates.md).
 [workspace]
 
 [dependencies]

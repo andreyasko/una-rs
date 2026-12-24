@@ -197,9 +197,9 @@ pub(crate) async fn admin_view(conn: &mut PgConnection, id: Id) -> Result<AdminO
 }
 
 /// Refunds `amount` of a paid order (all that is left when `None`) for
-/// `by`, from Studio. A refund the provider never answered is sent again
-/// with its own key, whatever is asked now, so it can't refund twice.
-/// Answers the order as it now is.
+/// `by`, from Studio. A refund the provider never answered is looked for
+/// there and sent again with its own key only if it wasn't made, whatever
+/// is asked now, so it can't refund twice. Answers the order as it now is.
 pub(crate) async fn refund(
     state: &AppState,
     by: (Id, ClientIp),
@@ -216,7 +216,28 @@ pub(crate) async fn refund(
     if order.status != "paid" {
         return Err(Error::conflict("not_refundable"));
     }
-    let (refund, amount, reason) = open(state, &mut tx, &order, by.0, input).await?;
+    let sending = open(state, &mut tx, &order, by.0, input).await?;
+    let refund = sending.id;
+    // Audited with the refund it opens: an answer may never come.
+    let details = json!({
+        "refund": refund, "amount": sending.amount, "currency": order.currency,
+        "reason": sending.reason, "sent_again": sending.again,
+    });
+    let subject = Subject {
+        account: order.account_id,
+        profile: order.profile_id,
+        item: None,
+    };
+    audit_about_in(
+        &mut tx,
+        state,
+        by,
+        "payments.refund",
+        &id.to_string(),
+        details,
+        subject,
+    )
+    .await?;
     tx.commit().await?;
     let payment = match (&order.payment_ref, &order.invoice_ref) {
         (Some(payment), _) => Some(payment.clone()),
@@ -227,19 +248,31 @@ pub(crate) async fn refund(
         fail(db, refund).await?;
         return Err(Error::conflict("payment_unknown"));
     };
-    let made = stripe
-        .create_refund(&NewRefund {
-            refund,
-            order: id,
-            payment_intent: &payment,
-            amount,
-            currency: &order.currency,
-            reason: reason.as_deref(),
-        })
-        .await;
-    let remote = match made {
+    // Stripe forgets a key after a day, so one sent before is looked for.
+    let made = if sending.again {
+        stripe.refund_made(&payment, refund).await?
+    } else {
+        None
+    };
+    let sent = match made {
+        Some(remote) => Ok(remote),
+        None => {
+            stripe
+                .create_refund(&NewRefund {
+                    refund,
+                    order: id,
+                    payment_intent: &payment,
+                    amount: sending.amount,
+                    currency: &order.currency,
+                    reason: sending.reason.as_deref(),
+                })
+                .await
+        }
+    };
+    let remote = match sent {
         Ok(remote) => remote,
-        // Unanswered: it stays `opening`, and is sent again with its key.
+        // Unanswered: it stays `opening`, and the next request goes on
+        // with it.
         Err(e @ Error::Unavailable { .. }) => return Err(e),
         Err(e) => {
             fail(db, refund).await?;
@@ -258,28 +291,18 @@ pub(crate) async fn refund(
     .execute(&mut *tx)
     .await?;
     apply(state, &mut tx, &order, Some(refund), &remote).await?;
-    let details = json!({
-        "amount": amount, "currency": order.currency, "reason": reason,
-        "status": RefundStatus::of_remote(remote.status.as_deref()),
-    });
-    let subject = Subject {
-        account: order.account_id,
-        profile: order.profile_id,
-        item: None,
-    };
-    audit_about_in(
-        &mut tx,
-        state,
-        by,
-        "payments.refund",
-        &id.to_string(),
-        details,
-        subject,
-    )
-    .await?;
     let view = admin_view(&mut tx, id).await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// A refund to send to the provider.
+struct Sending {
+    id: Id,
+    amount: i64,
+    reason: Option<String>,
+    /// It was sent before, and never answered.
+    again: bool,
 }
 
 /// The refund to send for `order`: one the provider never answered, else
@@ -290,7 +313,7 @@ async fn open(
     order: &OrderRow,
     by: Id,
     input: NewOrderRefund,
-) -> Result<(Id, i64, Option<String>)> {
+) -> Result<Sending> {
     let opening = sqlx::query!(
         r#"SELECT id AS "id: Id", amount, reason FROM payment_refunds
            WHERE order_id = $1 AND status = 'opening' ORDER BY id LIMIT 1"#,
@@ -299,7 +322,12 @@ async fn open(
     .fetch_optional(&mut *conn)
     .await?;
     Ok(match opening {
-        Some(r) => (r.id, r.amount, r.reason),
+        Some(r) => Sending {
+            id: r.id,
+            amount: r.amount,
+            reason: r.reason,
+            again: true,
+        },
         None => {
             let left = order.amount - order.refunded_amount;
             if left <= 0 {
@@ -328,7 +356,12 @@ async fn open(
             )
             .execute(&mut *conn)
             .await?;
-            (refund, amount, reason.map(str::to_owned))
+            Sending {
+                id: refund,
+                amount,
+                reason: reason.map(str::to_owned),
+                again: false,
+            }
         }
     })
 }
@@ -393,7 +426,10 @@ pub(crate) async fn apply(
     Ok(())
 }
 
-/// Saves what the provider says of one refund of `order`.
+/// Saves what the provider says of one refund of `order`. What it says may
+/// have been read before something newer was saved (an answer slower than
+/// the refund's event, two events at once), so a refund the provider ended
+/// stays ended, and one that went through is never on its way again.
 async fn record(
     state: &AppState,
     tx: &mut PgConnection,
@@ -407,7 +443,13 @@ async fn record(
         Some(id) => {
             sqlx::query!(
                 "UPDATE payment_refunds
-                 SET provider_ref = $2, status = $3, amount = $4, updated_at = now()
+                 SET provider_ref = $2, amount = $4, updated_at = now(),
+                     status = CASE
+                         WHEN provider_ref IS NOT NULL AND status IN ('failed', 'canceled')
+                             THEN status
+                         WHEN status = 'succeeded' AND $3 IN ('pending', 'requires_action')
+                             THEN status
+                         ELSE $3 END
                  WHERE id = $1 AND order_id = $5",
                 id.get(),
                 remote.id,
@@ -429,7 +471,14 @@ async fn record(
                                           status, reason)
              VALUES ($1, $2, 'stripe', $3, $4, $5, $6, $7)
              ON CONFLICT (provider, provider_ref) WHERE provider_ref IS NOT NULL
-             DO UPDATE SET status = EXCLUDED.status, amount = EXCLUDED.amount, updated_at = now()",
+             DO UPDATE SET amount = EXCLUDED.amount, updated_at = now(),
+                 status = CASE
+                     WHEN payment_refunds.status IN ('failed', 'canceled')
+                         THEN payment_refunds.status
+                     WHEN payment_refunds.status = 'succeeded'
+                         AND EXCLUDED.status IN ('pending', 'requires_action')
+                         THEN payment_refunds.status
+                     ELSE EXCLUDED.status END",
             state.new_id()?.get(),
             order.id.get(),
             remote.id,
@@ -483,55 +532,16 @@ pub(crate) async fn sync(state: &AppState, reference: &str) -> Result<()> {
     let payments = state.ext::<Payments>();
     let stripe = payments.stripe()?;
     let remote = stripe.refund(reference).await?;
-    let db = state.db().rw();
-    let named = remote
-        .metadata
-        .get("una_order")
-        .and_then(|o| o.parse::<Id>().ok());
-    let mut order = match named {
-        Some(id) => {
-            sqlx::query_scalar!(
-                r#"SELECT id AS "id: Id" FROM payment_orders
-               WHERE id = $1 AND provider = 'stripe' AND status = 'paid'"#,
-                id.get(),
-            )
-            .fetch_optional(db)
-            .await?
-        }
-        None => None,
-    };
-    if order.is_none()
-        && let Some(payment) = &remote.payment_intent
-    {
-        order = sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM payment_orders
-               WHERE provider = 'stripe' AND payment_ref = $1"#,
-            payment,
-        )
-        .fetch_optional(db)
-        .await?;
-        if order.is_none()
-            && let Some(invoice) = stripe.invoice_of_payment(payment).await?
-        {
-            order = sqlx::query_scalar!(
-                r#"UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2)
-                   WHERE provider = 'stripe' AND invoice_ref = $1
-                   RETURNING id AS "id: Id""#,
-                invoice,
-                payment,
-            )
-            .fetch_optional(db)
-            .await?;
-        }
-    }
-    let Some(order) = order else {
+    let Some(order) = order_of(state, stripe, &remote).await? else {
         return Ok(());
     };
-    let mut tx = db.begin().await?;
+    let mut tx = state.db().rw().begin().await?;
     let Some(row) = orders::load(&mut tx, order, true).await? else {
         return Ok(());
     };
-    if row.status != "paid" {
+    // A payment that didn't match its order has a refund too, made in the
+    // provider's dashboard.
+    if row.status != "paid" && row.failure.as_deref() != Some("paid_mismatch") {
         return Ok(());
     }
     let local = remote
@@ -541,4 +551,73 @@ pub(crate) async fn sync(state: &AppState, reference: &str) -> Result<()> {
     apply(state, &mut tx, &row, local, &remote).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The order whose payment `remote` gives back: the one una-rs named when
+/// it asked for the refund, or the one with its payment, or with the
+/// invoice that payment paid. The provider's events come in any order, so
+/// a payment una-rs hasn't been told of is settled first: dropping its
+/// refund would give what was bought for nothing.
+async fn order_of(
+    state: &AppState,
+    stripe: &stripe::Stripe,
+    remote: &stripe::Refund,
+) -> Result<Option<Id>> {
+    let db = state.db().rw();
+    if let Some(named) = remote
+        .metadata
+        .get("una_order")
+        .and_then(|o| o.parse::<Id>().ok())
+    {
+        let order = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Id" FROM payment_orders
+               WHERE id = $1 AND provider = 'stripe' AND status = 'paid'"#,
+            named.get(),
+        )
+        .fetch_optional(db)
+        .await?;
+        if order.is_some() {
+            return Ok(order);
+        }
+    }
+    let Some(payment) = &remote.payment_intent else {
+        return Ok(None);
+    };
+    if let Some(order) = with_payment(db, payment).await? {
+        return Ok(Some(order));
+    }
+    if let Some(invoice) = stripe.invoice_of_payment(payment).await? {
+        if let Some(order) = with_invoice(db, &invoice, payment).await? {
+            return Ok(Some(order));
+        }
+        subscriptions::renew(state, &invoice).await?;
+        return with_invoice(db, &invoice, payment).await;
+    }
+    if let Some(order) = stripe.order_of_payment(payment).await? {
+        orders::settle(state, order, false).await?;
+    }
+    with_payment(db, payment).await
+}
+
+async fn with_payment(db: &sqlx::PgPool, payment: &str) -> Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM payment_orders
+           WHERE provider = 'stripe' AND payment_ref = $1"#,
+        payment,
+    )
+    .fetch_optional(db)
+    .await?)
+}
+
+/// The order of `invoice`, which keeps the payment that paid it.
+async fn with_invoice(db: &sqlx::PgPool, invoice: &str, payment: &str) -> Result<Option<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2)
+           WHERE provider = 'stripe' AND invoice_ref = $1
+           RETURNING id AS "id: Id""#,
+        invoice,
+        payment,
+    )
+    .fetch_optional(db)
+    .await?)
 }

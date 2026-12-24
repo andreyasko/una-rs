@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\" FROM payment_orders\n               WHERE provider = 'stripe' AND payment_ref = $1",
+  "query": "SELECT id AS \"id: Id\" FROM payment_orders\n           WHERE provider = 'stripe' AND payment_ref = $1",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "de7380a73d45cbaa69cd73906fa35c0f75ca9d43d644a98ba3d172fc606b748f"
+  "hash": "8dd5468a50fb2d8acc5890466ffbdece326e858b89b900c251ffe58ae0d5d691"
 }

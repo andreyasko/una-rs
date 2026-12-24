@@ -9296,7 +9296,7 @@
             "description": "Not Found."
           },
           "409": {
-            "description": "`not_refundable`: not paid; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.",
+            "description": "`not_refundable`: not paid, or `paid_mismatch`, whose payment is refunded at the provider; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9326,7 +9326,7 @@
             }
           },
           "503": {
-            "description": "`payments_off`; `payment_provider_unavailable`: try again, and the same refund is sent.",
+            "description": "`payments_off`; `payment_provider_unavailable`: the refund may have been made; try again, and the same one goes on.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -30530,7 +30530,7 @@
             "description": "Not Found."
           },
           "409": {
-            "description": "`subscription_ended`.",
+            "description": "`subscription_ended`; `replaced`: a role bought since waits for its end.",
             "content": {
               "application/problem+json": {
                 "schema": {

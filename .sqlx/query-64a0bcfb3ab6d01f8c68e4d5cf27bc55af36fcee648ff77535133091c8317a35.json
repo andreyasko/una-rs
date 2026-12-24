@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM profile_roles\n                          WHERE profile_id = $1 AND role = $2 AND expires_at IS NULL)\n              AND NOT EXISTS (SELECT 1 FROM role_terms\n                              WHERE profile_id = $1 AND role = $2 AND ends_at IS NULL\n                                AND ended_at IS NULL AND NOT queued) AS \"granted!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "granted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "64a0bcfb3ab6d01f8c68e4d5cf27bc55af36fcee648ff77535133091c8317a35"
+}

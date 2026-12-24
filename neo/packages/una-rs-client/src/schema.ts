@@ -22544,7 +22544,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `not_refundable`: not paid; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it. */
+            /** @description `not_refundable`: not paid, or `paid_mismatch`, whose payment is refunded at the provider; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -22564,7 +22564,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `payments_off`; `payment_provider_unavailable`: try again, and the same refund is sent. */
+            /** @description `payments_off`; `payment_provider_unavailable`: the refund may have been made; try again, and the same one goes on. */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -34692,7 +34692,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `subscription_ended`. */
+            /** @description `subscription_ended`; `replaced`: a role bought since waits for its end. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];

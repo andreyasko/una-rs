@@ -38,6 +38,10 @@ struct Fake {
     refunds_down: bool,
     /// Make refunds, then answer with a 503, as if the answer was lost.
     refunds_lost: bool,
+    /// Make refunds, then answer with something that can't be read.
+    refunds_garbled: bool,
+    /// Answer refunds as Stripe does while the same key is being worked on.
+    refunds_in_use: bool,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -174,7 +178,8 @@ async fn stripe() -> (Shared, String) {
                 .delete(delete_subscription),
         )
         .route("/v1/invoices/{id}", get(read_invoice))
-        .route("/v1/refunds", post(create_refund))
+        .route("/v1/refunds", post(create_refund).get(list_refunds))
+        .route("/v1/payment_intents/{id}", get(read_payment))
         .route("/v1/refunds/{id}", get(read_refund))
         .route("/v1/invoice_payments", get(invoice_payments))
         .with_state(fake.clone());
@@ -244,6 +249,14 @@ async fn create_refund(
             Json(json!({ "error": { "type": "api_error" } })),
         );
     }
+    if fake.refunds_in_use {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": {
+                "type": "idempotency_error", "code": "idempotency_key_in_use",
+            } })),
+        );
+    }
     let key = headers["idempotency-key"].to_str().unwrap().to_owned();
     if let Some(id) = fake.refund_keys.get(&key) {
         return (StatusCode::OK, Json(fake.refunds[id].clone()));
@@ -270,7 +283,46 @@ async fn create_refund(
             Json(json!({ "error": { "type": "api_error" } })),
         );
     }
+    if fake.refunds_garbled {
+        return (StatusCode::OK, Json(json!("<html>")));
+    }
     (StatusCode::OK, Json(refund))
+}
+
+/// The refunds of a PaymentIntent.
+async fn list_refunds(
+    State(fake): State<Shared>,
+    axum::extract::Query(query): axum::extract::Query<HashMap<String, String>>,
+) -> Json<Value> {
+    let fake = fake.lock().unwrap();
+    let data: Vec<&Value> = fake
+        .refunds
+        .values()
+        .filter(|r| r["payment_intent"] == json!(query["payment_intent"]))
+        .collect();
+    Json(json!({ "object": "list", "data": data }))
+}
+
+/// A checkout's PaymentIntent, with the metadata its checkout gave it.
+async fn read_payment(
+    State(fake): State<Shared>,
+    Path(id): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    let fake = fake.lock().unwrap();
+    let paid = fake
+        .sessions
+        .values()
+        .find(|s| s["payment_intent"] == json!(id));
+    match paid {
+        Some(session) => {
+            let order = &session["form"]["payment_intent_data[metadata][una_order]"];
+            let payment = json!({
+                "id": id, "object": "payment_intent", "metadata": { "una_order": order },
+            });
+            (StatusCode::OK, Json(payment))
+        }
+        None => missing(),
+    }
 }
 
 async fn read_refund(
@@ -2284,4 +2336,429 @@ async fn a_refund_that_fails_after_a_full_one_gives_nothing_back(pool: PgPool) {
     );
     app.sync().await;
     assert_eq!(held(&app, ana.profile_id, "premium").await, after);
+}
+
+/// How many refunds in Studio the audit log names `by` for.
+async fn refunds_audited(app: &TestApp, by: &Member) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM admin_audit
+           WHERE action = 'payments.refund' AND account_id = $1"#,
+        by.account_id.get()
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap()
+}
+
+/// Tells una-rs of `refund` as Stripe has it now.
+async fn refund_event(app: &TestApp, fake: &Shared, event: &str, kind: &str, refund: &str) {
+    let object = fake.lock().unwrap().refunds[refund].clone();
+    let status = object_event(app, event, kind, object).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// Moves the profile's hold on premium and its terms `days` into the past,
+/// as if that time had gone by.
+async fn days_pass(app: &TestApp, profile: Id, days: i32) {
+    let db = app.state().db().rw();
+    sqlx::query!(
+        "UPDATE profile_roles SET expires_at = expires_at - make_interval(days => $2)
+         WHERE profile_id = $1",
+        profile.get(),
+        days,
+    )
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE role_terms SET starts_at = starts_at - make_interval(days => $2),
+                               ends_at = ends_at - make_interval(days => $2)
+         WHERE profile_id = $1",
+        profile.get(),
+        days,
+    )
+    .execute(db)
+    .await
+    .unwrap();
+    app.sync().await;
+}
+
+/// An admin's grant of `role` until `days` from now, or for good.
+async fn grant(app: &TestApp, admin: &Member, profile: Id, role: &str, days: Option<i32>) {
+    sqlx::query!(
+        "INSERT INTO profile_roles (profile_id, role, expires_at, granted_by)
+         VALUES ($1, $2, now() + make_interval(days => $3), $4)
+         ON CONFLICT (profile_id, role) DO UPDATE SET expires_at = EXCLUDED.expires_at",
+        profile.get(),
+        role,
+        days,
+        admin.account_id.get(),
+    )
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    app.sync().await;
+}
+
+/// Days from now the hold on `role` runs.
+async fn days_held(app: &TestApp, profile: Id, role: &str) -> i64 {
+    let end = held(app, profile, role).await.unwrap().unwrap();
+    ((end - Utc::now()).num_minutes() + 720) / 1_440
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_whose_answer_says_nothing_certain_is_never_made_twice(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let id = buy(&app, &fake, &ana, premium, "evt_1").await;
+
+    // Another request is sending the same refund: this one isn't refused.
+    fake.lock().unwrap().refunds_in_use = true;
+    let busy = refund(&app, &boss, id, json!({ "amount": 300 })).await;
+    assert_eq!(
+        busy.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        busy.body
+    );
+    fake.lock().unwrap().refunds_in_use = false;
+
+    // Made, but the answer can't be read.
+    fake.lock().unwrap().refunds_garbled = true;
+    let garbled = refund(&app, &boss, id, json!({ "amount": 300 })).await;
+    assert_eq!(
+        garbled.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        garbled.body
+    );
+    fake.lock().unwrap().refunds_garbled = false;
+
+    let sent = refund(&app, &boss, id, json!({ "amount": 300 })).await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
+    assert_eq!(sent.body["order"]["refunded_amount"], 300);
+    assert_eq!(sent.body["refunds"].as_array().unwrap().len(), 1);
+    assert_eq!(fake.lock().unwrap().refunds.len(), 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_unanswered_refund_stripe_made_isnt_made_again_once_its_key_is_forgotten(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let id = buy(&app, &fake, &ana, premium, "evt_1").await;
+
+    fake.lock().unwrap().refunds_lost = true;
+    let lost = refund(&app, &boss, id, json!({ "amount": 400 })).await;
+    assert_eq!(lost.status, StatusCode::SERVICE_UNAVAILABLE);
+    fake.lock().unwrap().refunds_lost = false;
+    // A day later, Stripe has forgotten the key.
+    fake.lock().unwrap().refund_keys.clear();
+
+    let again = refund(&app, &boss, id, json!({ "amount": 400 })).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["order"]["refunded_amount"], 400);
+    assert_eq!(fake.lock().unwrap().refunds.len(), 1, "refunded once");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_is_audited_when_it_is_asked_for(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let id = buy(&app, &fake, &ana, premium, "evt_1").await;
+
+    // The answer never comes, and the refund's event settles it.
+    fake.lock().unwrap().refunds_lost = true;
+    let lost = refund(&app, &boss, id, json!({ "amount": 400 })).await;
+    assert_eq!(lost.status, StatusCode::SERVICE_UNAVAILABLE);
+    refund_event(&app, &fake, "evt_r", "refund.created", "re_test_1").await;
+    let view = app
+        .get(&format!("/api/v1/admin/payment-orders/{id}"), &boss.auth)
+        .await;
+    assert_eq!(view.body["order"]["refunded_amount"], 400, "{}", view.body);
+    assert_eq!(refunds_audited(&app, &boss).await, 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_that_failed_doesnt_go_back_to_an_older_answer(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let id = buy(&app, &fake, &ana, premium, "evt_1").await;
+    refund(&app, &boss, id, json!({ "amount": 400 })).await;
+
+    // What was read of it before the bank refused it is applied last.
+    for (event, status, refunded) in [
+        ("evt_1r", "pending", 400),
+        ("evt_2r", "failed", 0),
+        ("evt_3r", "succeeded", 0),
+        ("evt_4r", "pending", 0),
+    ] {
+        fake.lock().unwrap().refunds.get_mut("re_test_1").unwrap()["status"] = json!(status);
+        refund_event(&app, &fake, event, "refund.updated", "re_test_1").await;
+        let view = app
+            .get(&format!("/api/v1/admin/payment-orders/{id}"), &boss.auth)
+            .await;
+        assert_eq!(
+            view.body["order"]["refunded_amount"], refunded,
+            "after {status}: {}",
+            view.body
+        );
+        let expected = if refunded > 0 { "succeeded" } else { "failed" };
+        assert_eq!(
+            view.body["refunds"][0]["status"], expected,
+            "after {status}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_told_before_its_checkout_settles_leaves_nothing_given(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, premium).await;
+    pay(&fake, &session);
+    let re = dashboard_refund(&fake, &format!("pi_{session}"), 999);
+    refund_event(&app, &fake, "evt_1", "refund.created", &re).await;
+    event(&app, "evt_2", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    app.sync().await;
+    let order = order(&app, &ana, id).await;
+    assert_eq!(order["status"], "paid", "{order}");
+    assert_eq!(order["refunded_amount"], 999, "{order}");
+    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+
+    // The same for a subscription, whose payment leads to its invoice.
+    let monthly = price_of(&app, &boss, monthly()).await;
+    let ben = app.member("ben").await;
+    let (id, session) = checkout(&app, &ben, monthly).await;
+    let sub = subscribe(&fake, &session);
+    let invoice = fake.lock().unwrap().subscriptions[&sub]["latest_invoice"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let re = dashboard_refund(&fake, &format!("pi_{invoice}"), 999);
+    refund_event(&app, &fake, "evt_3", "refund.created", &re).await;
+    event(&app, "evt_4", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    app.sync().await;
+    let order = self::order(&app, &ben, id).await;
+    assert_eq!(order["refunded_amount"], 999, "{order}");
+    assert!(!held_now(held(&app, ben.profile_id, "premium").await));
+    assert_eq!(
+        fake.lock().unwrap().subscriptions[&sub]["status"],
+        "canceled"
+    );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_mismatched_payment_refunded_at_stripe_shows_as_refunded(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, premium).await;
+    pay(&fake, &session);
+    change(&fake, &session, |s| s["amount_total"] = json!(500));
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+
+    // What was charged isn't the order's amount, so Studio doesn't guess it.
+    let refused = refund(&app, &boss, id, json!({})).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    assert_eq!(refused.body["code"], "not_refundable");
+
+    let re = dashboard_refund(&fake, &format!("pi_{session}"), 500);
+    refund_event(&app, &fake, "evt_2", "refund.created", &re).await;
+    let view = app
+        .get(&format!("/api/v1/admin/payment-orders/{id}"), &boss.auth)
+        .await;
+    assert_eq!(view.body["failure"], "paid_mismatch", "{}", view.body);
+    assert_eq!(view.body["order"]["refunded_amount"], 500, "{}", view.body);
+    assert_eq!(view.body["refunds"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn refunding_one_of_two_purchases_for_good_leaves_the_other(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let good = price(&app, &boss, "premium", Value::Null).await;
+    let monthly = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    // Three tabs: a month and the role for good, twice, all paid.
+    let mut orders = Vec::new();
+    for price in [good, good, monthly] {
+        orders.push(checkout(&app, &ana, price).await);
+    }
+    for (n, (_, session)) in orders.iter().enumerate() {
+        pay(&fake, session);
+        let evt = format!("evt_{n}");
+        event(&app, &evt, "checkout.session.completed", session, None).await;
+        app.kernel.run_pending().await.unwrap();
+    }
+    assert_eq!(held(&app, ana.profile_id, "premium").await, Some(None));
+
+    // The month added nothing, and either purchase for good stands alone.
+    for (order, _) in [&orders[2], &orders[0]] {
+        let refunded = refund(&app, &boss, *order, json!({ "reason": "duplicate" })).await;
+        assert_eq!(refunded.status, StatusCode::OK, "{}", refunded.body);
+        app.sync().await;
+        assert_eq!(held(&app, ana.profile_id, "premium").await, Some(None));
+    }
+    refund(&app, &boss, orders[1].0, json!({})).await;
+    app.sync().await;
+    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_never_takes_what_an_admin_granted(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    gold(&app).await;
+    let boss = admin(&app).await;
+    let monthly = price(&app, &boss, "premium", month()).await;
+    let good = price(&app, &boss, "premium", Value::Null).await;
+
+    // Granted for good while the checkout was open: the month adds nothing.
+    let ana = app.member("ana").await;
+    let (id, session) = checkout(&app, &ana, monthly).await;
+    grant(&app, &boss, ana.profile_id, "premium", None).await;
+    pay(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    refund(&app, &boss, id, json!({})).await;
+    app.sync().await;
+    assert_eq!(held(&app, ana.profile_id, "premium").await, Some(None));
+
+    // Bought for good over a grant with an end: the grant is left.
+    let ben = app.member("ben").await;
+    grant(&app, &boss, ben.profile_id, "premium", Some(100)).await;
+    let id = buy(&app, &fake, &ben, good, "evt_2").await;
+    assert_eq!(held(&app, ben.profile_id, "premium").await, Some(None));
+    refund(&app, &boss, id, json!({})).await;
+    app.sync().await;
+    assert_eq!(days_held(&app, ben.profile_id, "premium").await, 100);
+
+    // A waiting term that started under a longer grant gave nothing.
+    let cyd = app.member("cyd").await;
+    buy(&app, &fake, &cyd, monthly, "evt_3").await;
+    let gold = price(&app, &boss, "gold", month()).await;
+    let waits = buy(&app, &fake, &cyd, gold, "evt_4").await;
+    grant(&app, &boss, cyd.profile_id, "gold", Some(100)).await;
+    sqlx::query!(
+        "UPDATE role_terms SET starts_at = now() - interval '1 second',
+                               ends_at = now() + interval '30 days'
+         WHERE order_id = $1",
+        waits.get()
+    )
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    sqlx::query!("UPDATE jobs SET run_at = now() WHERE kind = 'payments.start_term'")
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    run_lapse(&app).await;
+    assert!(!term_of(&app, waits).await.0, "started");
+    refund(&app, &boss, waits, json!({})).await;
+    app.sync().await;
+    assert_eq!(days_held(&app, cyd.profile_id, "gold").await, 100);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_term_behind_a_refunded_one_of_its_role_moves_up(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    gold(&app).await;
+    let boss = admin(&app).await;
+    let premium = price_of(
+        &app,
+        &boss,
+        json!({ "role": "premium", "amount": 999, "currency": "eur",
+                "period": { "unit": "day", "count": 30 } }),
+    )
+    .await;
+    let ana = app.member("ana").await;
+    let first = buy(&app, &fake, &ana, premium, "evt_1").await;
+    let second = buy(&app, &fake, &ana, premium, "evt_2").await;
+    // Then an admin adds forty days: a hundred in all.
+    grant(&app, &boss, ana.profile_id, "premium", Some(100)).await;
+
+    refund(&app, &boss, first, json!({})).await;
+    app.sync().await;
+    assert_eq!(days_held(&app, ana.profile_id, "premium").await, 70);
+
+    // The second term runs now. Ten days in, twenty of it are left, and no
+    // more than those go.
+    days_pass(&app, ana.profile_id, 10).await;
+    refund(&app, &boss, second, json!({})).await;
+    app.sync().await;
+    assert_eq!(days_held(&app, ana.profile_id, "premium").await, 40);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_role_bought_after_a_cancelled_trial_starts_now(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    gold(&app).await;
+    let boss = admin(&app).await;
+    let trial = price_of(
+        &app,
+        &boss,
+        json!({ "role": "premium", "amount": 999, "currency": "eur", "period": month(),
+                "recurring": true, "trial_days": 90 }),
+    )
+    .await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let gold = price(&app, &boss, "gold", month()).await;
+    let ana = app.member("ana").await;
+    let (_, session) = checkout(&app, &ana, trial).await;
+    subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    let id = subscriptions(&app, &ana).await["items"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cancelled = app
+        .post(
+            &format!("/api/v1/payments/subscriptions/{id}/cancel"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.body);
+
+    // A month of premium, then gold: gold waits for the month, not for the
+    // ninety days the trial would have run.
+    buy(&app, &fake, &ana, premium, "evt_2").await;
+    let waits = buy(&app, &fake, &ana, gold, "evt_3").await;
+    let starts = sqlx::query_scalar!(
+        "SELECT starts_at FROM role_terms WHERE order_id = $1",
+        waits.get()
+    )
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap();
+    let premium_end = held(&app, ana.profile_id, "premium")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(near(starts, premium_end), "{starts} {premium_end}");
 }

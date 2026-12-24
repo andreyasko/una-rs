@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_roles SET expires_at = expires_at - make_interval(days => $2)\n         WHERE profile_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "34e511bcd920f4ecb22960f9a7e519b6f018a890e80a7682c7187df40fa7e7e2"
+}

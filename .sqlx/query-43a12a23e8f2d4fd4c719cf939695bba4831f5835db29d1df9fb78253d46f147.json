@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_roles\n         SET expires_at = GREATEST(now(), expires_at - ($3::timestamptz - $4::timestamptz))\n         WHERE profile_id = $1 AND role = $2 AND expires_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43a12a23e8f2d4fd4c719cf939695bba4831f5835db29d1df9fb78253d46f147"
+}

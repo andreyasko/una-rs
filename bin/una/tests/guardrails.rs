@@ -2477,9 +2477,10 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "modules/payments/src/terms.rs",
-        5,
-        "a profile's paid terms: whether the role a term gave is still held, and taking back \
-         from that role's hold what a refunded or replaced term gave",
+        8,
+        "a profile's paid terms: whether the role a term gave is still held, whether it was held \
+         for good before a term was added, and taking back from that role's hold what a refunded \
+         or replaced term gave",
     ),
 ];
 

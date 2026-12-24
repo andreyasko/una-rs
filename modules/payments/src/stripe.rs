@@ -200,6 +200,14 @@ pub(crate) struct InvoicePaymentRef {
     pub(crate) payment_intent: Option<String>,
 }
 
+/// What una-rs reads of a PaymentIntent.
+#[derive(Debug, Clone, Deserialize)]
+struct Payment {
+    /// `una_order` when a checkout of una-rs's made it.
+    #[serde(default)]
+    metadata: std::collections::HashMap<String, String>,
+}
+
 /// A refund to ask Stripe for.
 pub(crate) struct NewRefund<'a> {
     /// The refund's id here: its idempotency key and metadata.
@@ -469,6 +477,43 @@ impl Stripe {
         self.send(request).await
     }
 
+    /// The refund of `payment_intent` that was made for `refund` here, if
+    /// Stripe made one: a payment has few refunds, all in one page.
+    pub(crate) async fn refund_made(
+        &self,
+        payment_intent: &str,
+        refund: Id,
+    ) -> Result<Option<Refund>> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/v1/refunds", self.api),
+            [
+                ("payment_intent", path_id(payment_intent)?),
+                ("limit", "100"),
+            ],
+        )
+        .map_err(|e| Error::Internal(e.into()))?;
+        let made: List<Refund> = self.send(self.client.get(url)).await?;
+        let refund = refund.to_string();
+        Ok(made
+            .data
+            .into_iter()
+            .find(|r| r.metadata.get("una_refund") == Some(&refund)))
+    }
+
+    /// The order whose checkout made a one-off payment, if una-rs's did.
+    pub(crate) async fn order_of_payment(&self, payment_intent: &str) -> Result<Option<Id>> {
+        let request = self.client.get(format!(
+            "{}/v1/payment_intents/{}",
+            self.api,
+            path_id(payment_intent)?
+        ));
+        let payment: Payment = self.send(request).await?;
+        Ok(payment
+            .metadata
+            .get("una_order")
+            .and_then(|o| o.parse().ok()))
+    }
+
     /// The PaymentIntent that paid `invoice`: an invoice carries none of
     /// its own since API version 2025-03-31, and may be paid in parts, of
     /// which this is the first that was paid.
@@ -506,6 +551,10 @@ impl Stripe {
             .find_map(|p| p.invoice))
     }
 
+    /// Sends a call. `payment_provider_unavailable` means Stripe may have
+    /// done what it was asked: it never answered, its answer couldn't be
+    /// read, or it is still working on a call with the same key. Any other
+    /// error means it refused.
     async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
         let request = request
             .bearer_auth(&self.key)
@@ -517,10 +566,8 @@ impl Stripe {
         let status = response.status();
         if status.is_success() {
             return response.json().await.map_err(|e| {
-                Error::Internal(
-                    anyhow::Error::new(e.without_url())
-                        .context("Stripe answered something else than was asked for"),
-                )
+                tracing::error!(error = %e.without_url(), "Stripe's answer couldn't be read");
+                unavailable()
             });
         }
         let error = response.json::<StripeError>().await.ok().map(|e| e.error);
@@ -531,7 +578,10 @@ impl Stripe {
             code = code.as_deref().unwrap_or(""),
             "Stripe refused a call"
         );
-        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        if status.is_server_error()
+            || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || status == reqwest::StatusCode::CONFLICT
+        {
             Err(unavailable())
         } else {
             Err(Error::Internal(anyhow::anyhow!(

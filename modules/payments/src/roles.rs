@@ -8,9 +8,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
-use una_acl::{
-    Acl, Record, Subject, Term, check_sellable, hold_profile_role_until_in, prolong_profile_role_in,
-};
+use una_acl::{Acl, Record, Subject, Term, check_sellable};
 use una_admin::{audit_in, permissions as admin, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::Viewer;
@@ -20,7 +18,7 @@ use utoipa::ToSchema;
 
 use crate::orders::Period;
 use crate::stripe;
-use crate::terms::{self, Ended};
+use crate::terms::{self, Ended, Give};
 use crate::{Buyer, Offer, Refunded, Sale, Seller, TrialEnded};
 
 pub(crate) const KIND: &str = "roles.price";
@@ -633,16 +631,17 @@ impl Seller for RoleSeller {
                 (Some(l), None) if !replace && (l.role != role || l.queued) => l.ends_at,
                 _ => None,
             };
-            let given = match (sale.until, waits_for) {
-                (Some(until), _) => hold_profile_role_until_in(conn, profile, &role, until).await?,
+            let what = match (sale.until, waits_for) {
+                (Some(until), _) => Give::Until(until),
                 (None, Some(starts_at)) => {
                     let given =
                         terms::queue(conn, state, order, &role, sale.term, starts_at).await?;
                     audit_delivered(conn, state, sale.order, profile, &role, &given, true).await?;
                     return Ok(());
                 }
-                (None, None) => prolong_profile_role_in(conn, profile, &role, sale.term).await?,
+                (None, None) => Give::Add(sale.term),
             };
+            let given = terms::give(conn, profile, &role, what).await?;
             sqlx::query!(
                 "INSERT INTO role_terms (order_id, profile_id, role, starts_at, ends_at)
                  VALUES ($1, $2, $3, $4, $5)",
@@ -671,10 +670,10 @@ impl Seller for RoleSeller {
             if terms::lock_profile(conn, profile).await.is_err() {
                 return Ok(());
             }
-            let Some((holder, term)) = terms::of_order(conn, refunded.order).await? else {
+            let ended = terms::end(conn, refunded.order, Ended::Refunded).await?;
+            let Some((holder, term)) = ended else {
                 return Ok(());
             };
-            terms::end(conn, holder, &term, Ended::Refunded).await?;
             Record {
                 action: "payments.role_taken_back",
                 target: refunded.order.to_string(),
@@ -707,6 +706,7 @@ impl Seller for RoleSeller {
             )
             .fetch_optional(&mut *conn)
             .await?;
+            terms::trial_ended(conn, ended.subscription).await?;
             if let Some(role) = ended_role {
                 Record {
                     action: "payments.trial_ended",

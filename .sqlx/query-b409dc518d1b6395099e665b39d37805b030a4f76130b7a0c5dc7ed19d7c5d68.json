@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT order_id AS \"order: Id\", role, starts_at, ends_at, queued\n           FROM role_terms\n           WHERE profile_id = $1 AND role <> $2 AND ended_at IS NULL\n             AND (ends_at IS NULL OR ends_at > now())\n           ORDER BY order_id\n           FOR UPDATE",
+  "query": "SELECT profile_id AS \"profile: Id\", role, starts_at, ends_at, queued\n           FROM role_terms WHERE order_id = $1 AND ended_at IS NULL FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "order: Id",
+        "name": "profile: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "role_terms",
-            "name": "order_id"
+            "name": "profile_id"
           }
         }
       },
@@ -61,8 +61,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -73,5 +72,5 @@
       false
     ]
   },
-  "hash": "02528dbf955cc884fcb32370a98a43ec1b241449bb3cc44dd18687eacdf8dd03"
+  "hash": "b409dc518d1b6395099e665b39d37805b030a4f76130b7a0c5dc7ed19d7c5d68"
 }

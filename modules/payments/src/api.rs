@@ -410,9 +410,9 @@ async fn get_admin_order(
     responses(
         (status = 200, body = AdminOrder),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`not_refundable`: not paid; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_refundable`: not paid, or `paid_mismatch`, whose payment is refunded at the provider; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`out_of_range`: more than is left.", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "`payments_off`; `payment_provider_unavailable`: try again, and the same refund is sent.", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "`payments_off`; `payment_provider_unavailable`: the refund may have been made; try again, and the same one goes on.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn refund_order(
@@ -499,7 +499,7 @@ async fn cancel_subscription(
     responses(
         (status = 200, body = Subscription),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`subscription_ended`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`subscription_ended`; `replaced`: a role bought since waits for its end.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`payments_off`, `payment_provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]

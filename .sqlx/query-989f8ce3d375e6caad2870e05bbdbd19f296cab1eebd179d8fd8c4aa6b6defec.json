@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2)\n                   WHERE provider = 'stripe' AND invoice_ref = $1\n                   RETURNING id AS \"id: Id\"",
+  "query": "UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2)\n           WHERE provider = 'stripe' AND invoice_ref = $1\n           RETURNING id AS \"id: Id\"",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "1dba78dc4b723bd1d9c39fe910cbcd6b3258e6bd311c2719c66824e1db80bb5d"
+  "hash": "989f8ce3d375e6caad2870e05bbdbd19f296cab1eebd179d8fd8c4aa6b6defec"
 }

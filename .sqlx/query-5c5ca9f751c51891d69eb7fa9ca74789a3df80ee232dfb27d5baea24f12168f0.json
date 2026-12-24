@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_refunds\n                 SET provider_ref = $2, amount = $4, updated_at = now(),\n                     status = CASE\n                         WHEN provider_ref IS NOT NULL AND status IN ('failed', 'canceled')\n                             THEN status\n                         WHEN status = 'succeeded' AND $3 IN ('pending', 'requires_action')\n                             THEN status\n                         ELSE $3 END\n                 WHERE id = $1 AND order_id = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c5ca9f751c51891d69eb7fa9ca74789a3df80ee232dfb27d5baea24f12168f0"
+}

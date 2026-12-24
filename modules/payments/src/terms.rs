@@ -22,7 +22,6 @@ use crate::subscriptions;
 /// A term that runs or waits.
 #[derive(Debug, Clone)]
 pub(crate) struct Running {
-    pub(crate) order: Id,
     pub(crate) role: String,
     pub(crate) starts_at: DateTime<Utc>,
     /// `None` for good.
@@ -38,6 +37,8 @@ pub(crate) enum Ended {
     Replaced,
     /// It was due to start and its role could no longer be given.
     Refused,
+    /// A trial its buyer cancelled.
+    Cancelled,
 }
 
 impl Ended {
@@ -46,6 +47,7 @@ impl Ended {
             Self::Refunded => "refunded",
             Self::Replaced => "replaced",
             Self::Refused => "refused",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -70,16 +72,16 @@ pub(crate) async fn lock_profile(conn: &mut PgConnection, profile: Id) -> Result
 pub(crate) async fn latest(conn: &mut PgConnection, profile: Id) -> Result<Option<Running>> {
     let row = sqlx::query_as!(
         Running,
-        r#"SELECT t.order_id AS "order: Id", t.role, t.starts_at, t.ends_at, t.queued
-           FROM role_terms t
-           WHERE t.profile_id = $1 AND t.ended_at IS NULL
-             AND (t.ends_at IS NULL OR t.ends_at > now())
-             AND (t.queued OR EXISTS (
-                     SELECT 1 FROM profile_roles r
-                     WHERE r.profile_id = t.profile_id AND r.role = t.role
-                       AND (r.expires_at IS NULL OR r.expires_at > now())))
-           ORDER BY t.ends_at DESC NULLS FIRST, t.starts_at DESC
-           LIMIT 1"#,
+        "SELECT t.role, t.starts_at, t.ends_at, t.queued
+         FROM role_terms t
+         WHERE t.profile_id = $1 AND t.ended_at IS NULL
+           AND (t.ends_at IS NULL OR t.ends_at > now())
+           AND (t.queued OR EXISTS (
+                   SELECT 1 FROM profile_roles r
+                   WHERE r.profile_id = t.profile_id AND r.role = t.role
+                     AND (r.expires_at IS NULL OR r.expires_at > now())))
+         ORDER BY t.ends_at DESC NULLS FIRST, t.starts_at DESC
+         LIMIT 1",
         profile.get(),
     )
     .fetch_optional(conn)
@@ -128,56 +130,146 @@ pub(crate) async fn queue(
     Ok(Prolonged { starts_at, ends_at })
 }
 
-/// Takes back what is left of `term` from now, in the caller's
-/// transaction, the profile locked: a queued term never starts; a running
-/// one shortens the hold by what remains of it, so time given otherwise
-/// (another term, an admin) stays; one for good ends with the profile's
-/// other terms of the role, or now.
-pub(crate) async fn end(
+/// What a term gives: time after the hold's end, or the hold until a
+/// moment (a subscription's period, or a term that waited).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Give {
+    Add(Term),
+    Until(DateTime<Utc>),
+}
+
+/// Gives the profile `role`, and answers what that added, which is what a
+/// refund takes back. Over a hold for good a term adds nothing, and ends
+/// where it starts; a purchase for good beside another for good counts, so
+/// that either may be refunded and the other stands.
+pub(crate) async fn give(
     conn: &mut PgConnection,
     profile: Id,
-    term: &Running,
+    role: &str,
+    what: Give,
+) -> Result<Prolonged> {
+    let granted_for_good = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM profile_roles
+                          WHERE profile_id = $1 AND role = $2 AND expires_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM role_terms
+                              WHERE profile_id = $1 AND role = $2 AND ends_at IS NULL
+                                AND ended_at IS NULL AND NOT queued) AS "granted!""#,
+        profile.get(),
+        role,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let given = match what {
+        Give::Add(term) => prolong_profile_role_in(conn, profile, role, term).await?,
+        Give::Until(until) => hold_profile_role_until_in(conn, profile, role, until).await?,
+    };
+    let counts = matches!(what, Give::Add(Term::Lifetime)) && !granted_for_good;
+    Ok(Prolonged {
+        starts_at: given.starts_at,
+        ends_at: if counts {
+            given.ends_at
+        } else {
+            given.ends_at.or(Some(given.starts_at))
+        },
+    })
+}
+
+/// Takes back what is left of an order's term from now, in the caller's
+/// transaction, the profile locked: a queued term never starts; a running
+/// one shortens the hold by what remains of it, and the role's terms after
+/// it move up by as much, so time given otherwise (another term, an admin)
+/// stays; one for good leaves the hold it was bought over and the
+/// profile's other terms of the role. Answers whose term it was, and the
+/// term; `None` for one that ended before or never was.
+pub(crate) async fn end(
+    conn: &mut PgConnection,
+    order: Id,
     why: Ended,
-) -> Result<()> {
-    if !term.queued {
-        match term.ends_at {
-            Some(end) => {
-                let from = term.starts_at.max(Utc::now());
-                if end > from {
-                    sqlx::query!(
-                        "UPDATE profile_roles
-                         SET expires_at = GREATEST(now(), expires_at - ($3::timestamptz - $4::timestamptz))
-                         WHERE profile_id = $1 AND role = $2 AND expires_at IS NOT NULL",
-                        profile.get(),
-                        term.role,
-                        end,
-                        from,
-                    )
-                    .execute(&mut *conn)
-                    .await?;
-                }
-            }
-            None => {
-                sqlx::query!(
-                    "UPDATE profile_roles
-                     SET expires_at = GREATEST(now(), COALESCE(
-                             (SELECT max(ends_at) FROM role_terms
-                              WHERE profile_id = $1 AND role = $2 AND order_id <> $3
-                                AND ended_at IS NULL AND NOT queued), now()))
-                     WHERE profile_id = $1 AND role = $2 AND expires_at IS NULL",
-                    profile.get(),
-                    term.role,
-                    term.order.get(),
-                )
-                .execute(&mut *conn)
-                .await?;
-            }
+) -> Result<Option<(Id, Running)>> {
+    let Some((profile, term)) = of_order(conn, order).await? else {
+        return Ok(None);
+    };
+    match term.ends_at {
+        _ if term.queued => {}
+        Some(end) => shorten(conn, profile, &term, end).await?,
+        None => {
+            sqlx::query!(
+                "UPDATE profile_roles
+                 SET expires_at = GREATEST(now(), $4::timestamptz,
+                         (SELECT max(ends_at) FROM role_terms
+                          WHERE profile_id = $1 AND role = $2 AND order_id <> $3
+                            AND ended_at IS NULL AND NOT queued))
+                 WHERE profile_id = $1 AND role = $2 AND expires_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM role_terms
+                                   WHERE profile_id = $1 AND role = $2 AND order_id <> $3
+                                     AND ends_at IS NULL AND ended_at IS NULL AND NOT queued)",
+                profile.get(),
+                term.role,
+                order.get(),
+                term.starts_at,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
     }
     sqlx::query!(
         "UPDATE role_terms SET ended_at = now(), ended_why = $2 WHERE order_id = $1",
-        term.order.get(),
+        order.get(),
         why.as_str(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(Some((profile, term)))
+}
+
+/// Takes what is left of a running `term`, which ends at `end`, from the
+/// hold and from the dates of the role's terms after it.
+async fn shorten(
+    conn: &mut PgConnection,
+    profile: Id,
+    term: &Running,
+    end: DateTime<Utc>,
+) -> Result<()> {
+    let from = term.starts_at.max(Utc::now());
+    if end <= from {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE profile_roles
+         SET expires_at = GREATEST(now(), expires_at - ($3::timestamptz - $4::timestamptz))
+         WHERE profile_id = $1 AND role = $2 AND expires_at IS NOT NULL",
+        profile.get(),
+        term.role,
+        end,
+        from,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE role_terms
+         SET starts_at = starts_at - ($3::timestamptz - $4::timestamptz),
+             ends_at = ends_at - ($3::timestamptz - $4::timestamptz)
+         WHERE profile_id = $1 AND role = $2 AND starts_at >= $3
+           AND ended_at IS NULL AND NOT queued",
+        profile.get(),
+        term.role,
+        end,
+        from,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Ends the term of a trial its buyer cancelled, which took the role back
+/// itself, so that nothing bought later waits for the trial's end.
+pub(crate) async fn trial_ended(conn: &mut PgConnection, subscription: Id) -> Result<()> {
+    sqlx::query!(
+        "UPDATE role_terms SET ended_at = now(), ended_why = $2
+         WHERE order_id = (SELECT order_id FROM payment_subscriptions WHERE id = $1)
+           AND ended_at IS NULL",
+        subscription.get(),
+        Ended::Cancelled.as_str(),
     )
     .execute(conn)
     .await?;
@@ -193,10 +285,8 @@ pub(crate) async fn replace_others(
     (order, profile): (Id, Id),
     role: &str,
 ) -> Result<()> {
-    let others = sqlx::query_as!(
-        Running,
-        r#"SELECT order_id AS "order: Id", role, starts_at, ends_at, queued
-           FROM role_terms
+    let others = sqlx::query_scalar!(
+        r#"SELECT order_id AS "order: Id" FROM role_terms
            WHERE profile_id = $1 AND role <> $2 AND ended_at IS NULL
              AND (ends_at IS NULL OR ends_at > now())
            ORDER BY order_id
@@ -206,8 +296,8 @@ pub(crate) async fn replace_others(
     )
     .fetch_all(&mut *conn)
     .await?;
-    for term in &others {
-        end(conn, profile, term, Ended::Replaced).await?;
+    for other in &others {
+        end(conn, *other, Ended::Replaced).await?;
     }
     let live = sqlx::query_scalar!(
         "SELECT provider_ref FROM payment_subscriptions
@@ -222,7 +312,7 @@ pub(crate) async fn replace_others(
         subscriptions::cancel_later(conn, state, reference).await?;
     }
     if !others.is_empty() || !live.is_empty() {
-        let ended: Vec<String> = others.iter().map(|t| t.order.to_string()).collect();
+        let ended: Vec<String> = others.iter().map(Id::to_string).collect();
         Record {
             action: "payments.roles_replaced",
             target: order.to_string(),
@@ -284,10 +374,10 @@ pub(crate) async fn start(state: &AppState, order: Id) -> Result<()> {
     }
     let Some(term) = sqlx::query_as!(
         Running,
-        r#"SELECT order_id AS "order: Id", role, starts_at, ends_at, queued
-           FROM role_terms
-           WHERE order_id = $1 AND queued AND ended_at IS NULL AND starts_at <= now()
-           FOR UPDATE"#,
+        "SELECT role, starts_at, ends_at, queued
+         FROM role_terms
+         WHERE order_id = $1 AND queued AND ended_at IS NULL AND starts_at <= now()
+         FOR UPDATE",
         order.get(),
     )
     .fetch_optional(&mut *tx)
@@ -297,17 +387,17 @@ pub(crate) async fn start(state: &AppState, order: Id) -> Result<()> {
     };
     if let Err(e) = check_sellable(&state.ext::<Acl>(), &term.role) {
         tracing::error!(order = %order, error = %e, "a queued term's role can no longer be given");
-        end(&mut tx, profile, &term, Ended::Refused).await?;
+        end(&mut tx, order, Ended::Refused).await?;
         tx.commit().await?;
         return Ok(());
     }
-    let given = match term.ends_at {
-        Some(end) => hold_profile_role_until_in(&mut tx, profile, &term.role, end).await?,
-        None => prolong_profile_role_in(&mut tx, profile, &term.role, Term::Lifetime).await?,
-    };
+    let what = term.ends_at.map_or(Give::Add(Term::Lifetime), Give::Until);
+    let given = give(&mut tx, profile, &term.role, what).await?;
     sqlx::query!(
-        "UPDATE role_terms SET queued = false WHERE order_id = $1",
-        order.get()
+        "UPDATE role_terms SET queued = false, starts_at = $2, ends_at = $3 WHERE order_id = $1",
+        order.get(),
+        given.starts_at,
+        given.ends_at,
     )
     .execute(&mut *tx)
     .await?;
@@ -328,10 +418,9 @@ pub(crate) async fn start(state: &AppState, order: Id) -> Result<()> {
 
 /// The term an order gave, if it runs, waits, or has passed, and wasn't
 /// ended before; locked for the caller's transaction.
-pub(crate) async fn of_order(conn: &mut PgConnection, order: Id) -> Result<Option<(Id, Running)>> {
+async fn of_order(conn: &mut PgConnection, order: Id) -> Result<Option<(Id, Running)>> {
     let row = sqlx::query!(
-        r#"SELECT order_id AS "order: Id", profile_id AS "profile: Id", role, starts_at, ends_at,
-                  queued
+        r#"SELECT profile_id AS "profile: Id", role, starts_at, ends_at, queued
            FROM role_terms WHERE order_id = $1 AND ended_at IS NULL FOR UPDATE"#,
         order.get(),
     )
@@ -341,7 +430,6 @@ pub(crate) async fn of_order(conn: &mut PgConnection, order: Id) -> Result<Optio
         (
             r.profile,
             Running {
-                order: r.order,
                 role: r.role,
                 starts_at: r.starts_at,
                 ends_at: r.ends_at,

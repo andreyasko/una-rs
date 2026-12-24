@@ -46,7 +46,7 @@ acl module, paid joins of groups); its code isn't ported.
 - **A payment that doesn't match its order is kept, not delivered.** A
   paid session whose amount, currency, mode or reference differs from the
   order fails it as `paid_mismatch` with the payment's id, for staff to
-  refund. Adaptive Pricing (the buyer paying in their own currency) keeps
+  refund in Stripe's dashboard. Adaptive Pricing (the buyer paying in their own currency) keeps
   the session's amount and currency the price's own, so it matches.
 - **A delivery that may succeed later is tried again.** If delivering a
   paid order fails for a reason that may pass (the database, ids), nothing
@@ -174,9 +174,13 @@ refunds that went through or may still into the order's
 - **A full refund takes back what the order gave.** Once the refunded
   amount reaches the order's, the seller takes back what is left of the
   order's term from now (`Seller::take_back`): a waiting term never
-  starts; a running one shortens the hold by what remains of it, so time
-  given by another term or an admin stays; one for good ends with the
-  profile's other terms of that role, or now. A subscription's order
+  starts; a running one shortens the hold by what remains of it, and
+  the role's terms bought after it move up by as much, so time given by
+  another term or an admin stays; one for good leaves the hold it was
+  bought over and the profile's other terms of that role, and changes
+  nothing beside another purchase for good. A term records what it
+  added: one paid for over a grant for good, or a longer one, added
+  nothing and takes nothing back. A subscription's order
   refunded in full also ends the subscription at once. The order gets
   `refunded_at`.
 - **A term waiting behind a refunded one keeps its start.** It starts
@@ -186,13 +190,17 @@ refunds that went through or may still into the order's
   the rest takes it back.
 - **A refund that fails afterwards gives nothing back.** Staff grant the
   role again if they want.
-- **An order with nothing to take back** (`paid_mismatch`, `undelivered`,
-  `duplicate_subscription`) is refunded the same way, money only.
+- **An order with nothing to take back** (`undelivered`,
+  `duplicate_subscription`) is refunded the same way, money only. A
+  `paid_mismatch` was charged something else than its order says, so
+  Studio doesn't refund it (`409 not_refundable`): staff refund the
+  payment in Stripe's dashboard, and its event records it on the order.
 - **Sent once.** A refund's id is its idempotency key at Stripe. One
-  Stripe never answered stays `opening`, and the next refund of that
-  order sends it again with the same key, whatever is asked, so a lost
-  answer can't refund twice. Stripe keeps a key for 24 hours, so staff
-  check the order in Stripe before sending one that has waited longer.
+  Stripe never answered, answered unreadably or is still working on stays
+  `opening`, and the next refund of that order goes on with it, whatever
+  is asked. Stripe forgets a key after a day, so it is first looked for
+  among the payment's refunds and sent again only if it isn't there: a
+  lost answer can't refund twice, however late it is asked again.
 - **Which payment.** A one-off order keeps its PaymentIntent. A
   subscription's order doesn't (an invoice carries none since Stripe's
   API version 2025-03-31): Studio's refund finds it through the
@@ -200,10 +208,13 @@ refunds that went through or may still into the order's
   its PaymentIntent, or through the invoice that payment paid.
 - **From Stripe.** `refund.created`, `refund.updated` and
   `refund.failed` queue `payments.sync_refund`, which reads the refund
-  back. Refunds of payments that aren't this site's are left.
+  back. Events come in any order: a refund of a checkout or renewal
+  una-rs hasn't settled yet settles it first, and one read before
+  something newer was recorded doesn't undo it. Refunds of payments that
+  aren't this site's are left.
 
-Each refund asked for in Studio is audited (`payments.refund`, about the
-buyer); a full refund (`payments.refunded`) and the term taken back
+Each refund asked for in Studio is audited as it is asked for, whether or
+not Stripe answers (`payments.refund`, about the buyer); a full refund (`payments.refunded`) and the term taken back
 (`payments.role_taken_back`) are audited too.
 
 Members list their orders (`listMyOrders`); Studio lists every order

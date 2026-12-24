@@ -374,6 +374,7 @@ export async function paymentChecks(t) {
     const pendingSays = await text('[data-ui="payment-order-row"][data-status="pending"] .u-pill');
     check(s, 'one whose payment may still be settling is not said to be unpaid', pendingSays === 'Payment not confirmed', pendingSays);
     await shot('settings-orders-1280-light');
+    const beside = await js(MENU);
     const [unknown, knew] = [await menuSlowly(true), await menuSlowly(false)];
     check(
         s,
@@ -381,6 +382,7 @@ export async function paymentChecks(t) {
         !unknown.first.includes('payments') && unknown.last.includes('payments:') && unknown.last.split(',').filter((x) => !x.startsWith('payments')).join() === unknown.first && unknown.drawnAt < 2000 && unknown.shifted < 0.001 && knew.first.includes('payments:') && knew.first === knew.last && knew.drawnAt < 2000 && knew.shifted < 0.001,
         { unknown, knew },
     );
+    check(s, 'the settings menu stands where it does beside a short section when the section beside it is long', beside === knew.first, { beside, short: knew.first });
     await go('/settings/payments');
     await has('[data-ui="payment-order-row"]');
     const absent = [await answering(404, '/payments/roles', '[data-ui="not-found"]'), await answering(404, '/settings/payments', '[data-ui="not-found"]')];

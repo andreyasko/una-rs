@@ -62,7 +62,7 @@
 
 @container settings (min-width: 720px) {
     .settings { grid-template-columns: 240px minmax(0, 1fr); }
-    .settings-list { position: sticky; inset-block-start: calc(var(--bar-height) + var(--space-4)); }
+    .settings-list { position: sticky; inset-block-start: var(--sticky-top); }
     /* Side by side, the vertical menu stays pinned while its active indicator glides and only the pane slides vertically. */
     :root[data-vt] .settings-list[data-vt-active] { view-transition-name: vt-settings-nav; }
 }

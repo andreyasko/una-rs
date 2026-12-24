@@ -759,6 +759,36 @@ fn display_name(row: &MySqlRow, column: &str, legacy: i64) -> String {
     name
 }
 
+/// A profile's status: suspended by its level (`suspended`) or as UNA has
+/// it.
+fn status(row: &MySqlRow, suspended: bool) -> &'static str {
+    match text(row, "una_status").as_str() {
+        _ if suspended => "suspended",
+        "pending" => "pending",
+        "suspended" => "suspended",
+        _ => "active",
+    }
+}
+
+/// Whether this is a group deleted here whose row is gone too: a group's
+/// goes once what was posted in it has (`una_groups`), a person's stays.
+/// Remembered and without a row, it isn't made again, and the rest of the
+/// run finds no group to put anything in. One whose row is still there is
+/// noted, so nothing new is posted in it either.
+fn group_deleted_here(import: &mut Import<'_>, b: &ProfileBatch<'_>, legacy: i64, id: Id) -> bool {
+    if b.table.kind != "group" {
+        return false;
+    }
+    let purged = import.id(Entity::Profile, legacy) == Some(id) && !b.held.contains_key(&id.get());
+    if purged || b.gone.contains(&id) {
+        import.deleted_groups.insert(legacy);
+    }
+    if purged {
+        import.leave_out(Entity::Profile, legacy);
+    }
+    purged
+}
+
 async fn profile(
     import: &mut Import<'_>,
     tx: &mut PgConnection,
@@ -775,6 +805,12 @@ async fn profile(
     } = b.table;
     import.report.counts(name).read += 1;
     let legacy = int(row, "una_profile_id");
+    let added = int(row, "added");
+    let id = Entity::Profile.id(legacy, added);
+    if group_deleted_here(import, b, legacy, id) {
+        import.report.note(name, "deleted_here");
+        return Ok(());
+    }
     let Some(account) = import.id(Entity::Account, int(row, "una_account_id")) else {
         import.report.skip(name, "no_account");
         return Ok(());
@@ -785,8 +821,6 @@ async fn profile(
         import.report.note(name, "deleted_here");
         return Ok(());
     }
-    let added = int(row, "added");
-    let id = Entity::Profile.id(legacy, added);
     // One deleted here on its own stays deleted, whatever UNA's copy says.
     // Remembered, so that what UNA has of it is known to be its.
     if b.gone.contains(&id) {
@@ -805,12 +839,7 @@ async fn profile(
         .links
         .get(&(module.to_owned(), int(row, "una_content_id")))
         .and_then(|uri| map::handle(uri));
-    let status = match text(row, "una_status").as_str() {
-        _ if b.suspended.contains(&legacy) => "suspended",
-        "pending" => "pending",
-        "suspended" => "suspended",
-        _ => "active",
-    };
+    let status = status(row, b.suspended.contains(&legacy));
     // A run that finds the profile as it is writes nothing.
     sqlx::query!(
                     "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, status, created_at, updated_at,
@@ -2246,6 +2275,10 @@ async fn member(
         return Ok(());
     }
     import.report.counts(name).read += 1;
+    if import.deleted_groups.contains(&group) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
     let (Some(group_id), Some(member_id)) = (
         import.id(Entity::Profile, group),
         import.id(Entity::Profile, member),

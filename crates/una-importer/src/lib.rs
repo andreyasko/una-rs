@@ -438,6 +438,8 @@ pub(crate) struct Import<'a> {
     pub(crate) report: Report,
     /// Imported groups by legacy profile id: their visibility.
     pub(crate) groups: HashMap<i64, &'static str>,
+    /// Of those, the groups deleted here, whose row may be gone already.
+    pub(crate) deleted_groups: HashSet<i64>,
     /// UNA's events as profiles (`sys_profiles` of type `bx_events`): the
     /// event's `bx_events_data` id by its profile id. An event is an item
     /// here, so what names it as a profile is told apart (see `events`).
@@ -480,6 +482,12 @@ pub(crate) struct Import<'a> {
 impl Import<'_> {
     pub(crate) fn id(&self, entity: Entity, legacy: i64) -> Option<Id> {
         self.ids.get(&(entity, legacy)).copied()
+    }
+
+    /// Leaves a row out of the rest of the run: nothing finds where it
+    /// went. What is remembered of it stays, for the next run.
+    pub(crate) fn leave_out(&mut self, entity: Entity, legacy: i64) {
+        self.ids.remove(&(entity, legacy));
     }
 
     /// Records where a legacy row went; written with the next `flush`.
@@ -687,6 +695,7 @@ async fn open<'a>(
             ..Report::default()
         },
         groups: HashMap::new(),
+        deleted_groups: HashSet::new(),
         event_profiles: HashMap::new(),
         profile_accounts: HashMap::new(),
         new_activities: Vec::new(),

@@ -331,12 +331,27 @@ async fn context_talks(
     }
     let modules = page_modules(import, &pages).await?;
     let found = context_items(import, &pages, &modules).await?;
+    let mut events = Vec::new();
     for (lot, page) in pages {
         let talk = match page {
             None => Err("context_talk"),
             Some((page, item)) => talk_of(import, &found, &modules, &page, item),
         };
+        if let Ok(ContextTalk {
+            context: Context::Event(event),
+            ..
+        }) = &talk
+        {
+            events.push(event.get());
+        }
         out.insert(lot, talk);
+    }
+    // An event deleted here takes its talk with it, and gets none.
+    let gone = crate::content::gone(import, &events).await?;
+    for talk in out.values_mut() {
+        if matches!(talk, Ok(t) if matches!(t.context, Context::Event(e) if gone.contains(&e))) {
+            *talk = Err("deleted_in_una_rs");
+        }
     }
     Ok(out)
 }
@@ -456,6 +471,10 @@ fn talk_of(
 ) -> Result<ContextTalk, &'static str> {
     match module_of(modules, page).as_deref() {
         Some("bx_groups") => match found.get(&("bx_groups", item)) {
+            // One deleted here, whether its row is gone yet or not.
+            Some((profile, ..)) if import.deleted_groups.contains(profile) => {
+                Err("deleted_in_una_rs")
+            }
             Some((profile, author, fans)) => import
                 .id(Entity::Profile, *profile)
                 .map(|group| ContextTalk {
@@ -2532,7 +2551,7 @@ async fn held_messages(
 
 /// What to do with each message. Conversations written in here take no new
 /// message from someone who isn't a member of them here: UNA's additions
-/// don't apply to them.
+/// don't apply to them. Nor is a new one brought of someone deleted here.
 async fn steps_of(
     import: &Import<'_>,
     module: Module,
@@ -2575,6 +2594,8 @@ async fn steps_of(
         .map(|r| (r.c, r.p))
         .collect()
     };
+    let authors: Vec<i64> = msgs.iter().map(|m| m.author.get()).collect();
+    let gone = crate::people::gone(pool, &authors).await?;
     Ok(msgs
         .iter()
         .map(|m| {
@@ -2583,7 +2604,9 @@ async fn steps_of(
                 held.get(&m.id).copied(),
                 (m.edited, m.deleted),
             );
-            if step == Step::Insert && diverged.contains(&m.conversation) {
+            if step == Step::Insert && gone.contains(&m.author) {
+                Step::Skip("deleted_in_una_rs")
+            } else if step == Step::Insert && diverged.contains(&m.conversation) {
                 Step::Skip("diverged_in_una_rs")
             } else if step == Step::Insert
                 && frozen.contains(&m.conversation.get())

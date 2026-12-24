@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -13066,5 +13067,342 @@ async fn an_account_una_dropped_is_erased(pool: PgPool) {
         app.kernel.run_pending().await.unwrap();
         nothing_left("with the account back in UNA").await;
         assert_eq!(account().await, erased);
+    }
+}
+
+/// UNA gets another row like the one whose `key` is `from`, under
+/// `to`, with `set` changed.
+async fn another(source: &Scratch, table: &str, key: &str, from: i64, to: i64, set: &str) {
+    source
+        .run(&format!(
+            "CREATE TEMPORARY TABLE another AS SELECT * FROM {table} WHERE {key} = {from};
+             UPDATE another SET {key} = {to}, {set};
+             INSERT INTO {table} SELECT * FROM another;
+             DROP TEMPORARY TABLE another"
+        ))
+        .await;
+}
+
+/// UNA's members go on with what Brook wrote, which was erased here:
+/// comments, marks, reports, a poll, a link, a photo in the album, a talk
+/// of the event and a repost. And Brook writes more.
+async fn on_erased_items_in_una(source: &Scratch) {
+    for change in [
+        // On Brook's post 2, and a reply there. On Ada's post 1: a reply to
+        // Brook's comment, which stays without its words, and one of
+        // Brook's.
+        "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 0, 2, 1, 0, 'How long does the rye take?', 1752000000),
+           (701, 700, 2, 3, 1, 'Two days.', 1752000001),
+           (702, 1, 1, 3, 1, 'It did.', 1752000002),
+           (703, 0, 1, 2, 0, 'One more from me.', 1752000003)",
+        // Brook's comment on Ada's photo is gone whole.
+        "INSERT INTO bx_photos_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 1, 1, 3, 1, 'Agreed.', 1752000004)",
+        "INSERT INTO bx_timeline_comments (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 0, 9, 1, 0, 'On a timeline post.', 1752000005)",
+        "INSERT INTO bx_posts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+           (700, 2, 3, 'love', 1, 1752000000)",
+        "INSERT INTO sys_cmts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+           (690, 690, 3, 'love', 1, 1752000000)",
+        "INSERT INTO bx_posts_scores_track (id, object_id, author_id, type, date) VALUES
+           (700, 2, 3, 'up', 1752000000)",
+        "INSERT INTO bx_posts_favorites_track (id, object_id, author_id, list_id, date) VALUES
+           (700, 2, 3, 0, 1752000000)",
+        "INSERT INTO bx_posts_reports_track (id, object_id, author_id, type, text, date) VALUES
+           (700, 2, 3, 'spam', '', 1752000000), (701, 1, 2, 'spam', 'From Brook.', 1752000000)",
+        "INSERT INTO bx_events_fans (id, initiator, content, mutual, added) VALUES
+           (700, 3, 14, 1, 1752000000), (701, 14, 3, 1, 1752000000)",
+        // An answer and a vote on the poll that went with post 2, and a
+        // new poll on post 9.
+        "INSERT INTO bx_posts_polls_answers (id, poll_id, title, `order`) VALUES
+           (702, 700, 'Barley', 3), (703, 701, 'Yes', 1)",
+        "INSERT INTO bx_posts_polls (id, author_id, content_id, text) VALUES (701, 2, 9, 'Shall we?')",
+        "INSERT INTO bx_posts_polls_answers_votes_track (id, object_id, author_id, value, date) VALUES
+           (700, 700, 3, 1, 1752000000)",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (700, 2, 1)",
+        "INSERT INTO bx_albums_files2albums (id, content_id, file_id, author, title, views, rate, votes, comments, featured, data, exif, `order`) VALUES
+           (700, 2, 1, 1, 'Late', 0, 0, 0, 0, 0, '', '', 9)",
+        "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+           (700, 'Supper', 'i=view-event-profile&id=12', 5, 1752000000, 1752000000, 2, '', 'custom', 0, 'erasederas')",
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES
+           (700, 3, 'One more from Brook', 1752000000, 2), (701, 3, 'And from Cyrus', 1752000001, 3)",
+    ] {
+        source.run(change).await;
+    }
+    let reposted = |id: i64| {
+        format!(
+            "content = 'a:4:{{s:4:\"type\";s:8:\"bx_posts\";s:6:\"action\";s:5:\"added\";s:9:\"object_id\";i:{id};s:5:\"rdata\";b:0;}}'"
+        )
+    };
+    for (table, from, to, set) in [
+        ("bx_timeline_events", 11, 700, reposted(2)),
+        (
+            "bx_timeline_events",
+            11,
+            701,
+            format!("{}, owner_id = 2, object_id = 2", reposted(8)),
+        ),
+        ("bx_timeline_events", 9, 702, String::new()),
+        ("bx_posts_posts", 2, 700, String::new()),
+        ("bx_forum_discussions", 2, 700, String::new()),
+        ("bx_events_data", 12, 700, String::new()),
+        ("bx_albums_albums", 2, 700, String::new()),
+        ("bx_videos_entries", 1, 700, String::new()),
+    ] {
+        let when = if table == "bx_timeline_events" {
+            "date = 1752000000"
+        } else {
+            "added = 1752000000, changed = 1752000000"
+        };
+        let set = if set.is_empty() {
+            when.to_owned()
+        } else {
+            format!("{when}, {set}")
+        };
+        another(source, table, "id", from, to, &set).await;
+    }
+}
+
+/// What a member erased here with their account (`delete_content`) stays
+/// erased while UNA still has it, whichever way the import runs. What
+/// UNA's members add to it is left out, as there is nothing here to hang it
+/// on, and so is what UNA has more of from the member.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_was_erased_here_stays_erased(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "content_erased", None).await;
+    for change in [
+        "INSERT INTO bx_posts_polls (id, author_id, content_id, text) VALUES (700, 2, 2, 'Which flour?')",
+        "INSERT INTO bx_posts_polls_answers (id, poll_id, title, `order`) VALUES
+           (700, 700, 'Rye', 1), (701, 700, 'Spelt', 2)",
+        // Ada's comment on Brook's post, which goes with it.
+        "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (690, 0, 2, 1, 0, 'Lovely crust.', 1751000000)",
+        "INSERT INTO sys_cmts_ids (id, system_id, cmt_id, author_id) VALUES (690, 1, 690, 1)",
+    ] {
+        source.run(change).await;
+    }
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let ids = async || -> HashSet<i64> {
+        sqlx::query_scalar("SELECT id FROM content")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect()
+    };
+    // Everything here of Brook's: words, files, what the importer remembers
+    // of each file, reposts, reports and messages.
+    let brooks = async || -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT c.kind::text || ' ' || c.id || ' ' || c.state || ' ' || (m.erased_at IS NOT NULL) || ' ' || m.body
+             FROM content c LEFT JOIN comments m ON m.id = c.id WHERE c.author_id = $1
+             UNION ALL SELECT 'media ' || id FROM media WHERE owner_id = $1
+             UNION ALL SELECT 'upload ' || i.id FROM import_ids i JOIN media m ON m.id = i.id
+                       WHERE i.entity = 'upload' AND m.owner_id = $1
+             UNION ALL SELECT 'activity ' || id FROM activities WHERE actor_id = $1
+             UNION ALL SELECT 'report ' || id FROM reports WHERE reporter_id = $1
+             UNION ALL SELECT 'message ' || id FROM messages WHERE author_id = $1 AND deleted_at IS NULL
+             ORDER BY 1",
+        )
+        .bind(member(BROOK))
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = ids().await;
+    let polls = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM polls")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let polls_before = polls().await;
+
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &brook,
+            serde_json::json!({ "current_password": "battery staple", "delete_content": true }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    let left = ids().await;
+    let erased: HashSet<i64> = before.difference(&left).copied().collect();
+    for id in [post(2), post(9), discussion(2), event(12)] {
+        assert!(erased.contains(&id), "{id}");
+    }
+    let kept = brooks().await;
+    let placeholders = kept.iter().filter(|r| r.contains(" true ")).count();
+    assert_eq!(placeholders, 3, "{kept:?}");
+    assert_eq!(polls().await, polls_before - 1);
+
+    // UNA has it all still: neither run brings any of it back.
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        let now = ids().await;
+        let back = erased.intersection(&now).count();
+        assert_eq!(back, 0, "full: {full}: {report}");
+        assert_eq!(brooks().await, kept, "full: {full}: {report}");
+    }
+
+    on_erased_items_in_una(&source).await;
+    // The replies to Brook's comments on others' items.
+    let new: HashSet<i64> = [
+        Entity::PostComment.id(702, 1_752_000_002).get(),
+        Entity::PhotoComment.id(700, 1_752_000_004).get(),
+    ]
+    .into();
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        balanced(&report);
+        app.kernel.run_pending().await.unwrap();
+        let now = ids().await;
+        let back: Vec<&i64> = erased.intersection(&now).collect();
+        assert!(back.is_empty(), "full: {full}: {back:?}: {report}");
+        assert_eq!(
+            now.difference(&left).copied().collect::<HashSet<_>>(),
+            new,
+            "full: {full}: {report}"
+        );
+        assert_eq!(brooks().await, kept, "full: {full}: {report}");
+        assert_eq!(polls().await, polls_before - 1, "full: {full}: {report}");
+        // Nothing is marked that has no words here to mark.
+        let marks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM reactions r JOIN content c ON c.id = r.target_id
+             WHERE c.kind = 'comment' AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.id = c.id)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(marks, 0, "full: {full}: {report}");
+        for entity in [
+            "post",
+            "discussion",
+            "event",
+            "album",
+            "video",
+            "feed_post",
+            "post_comment",
+            "feed_comment",
+            "reaction",
+            "vote",
+            "favorite",
+            "report",
+            "poll",
+            "poll_option",
+            "poll_vote",
+            "link",
+            "album_media",
+            "repost",
+            "talk",
+            "jot",
+        ] {
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+        // The reply to a comment that is there without its words is under
+        // it; the one to a comment that is gone stands alone.
+        let parents: Vec<Option<i64>> =
+            sqlx::query_scalar("SELECT parent_id FROM comments WHERE id = ANY($1) ORDER BY id")
+                .bind(new.iter().copied().collect::<Vec<_>>())
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            parents,
+            [Some(Entity::PostComment.id(1, 1_750_011_000).get()), None],
+            "full: {full}"
+        );
+    }
+}
+
+/// A group deleted here, whose row goes with what was posted in it, isn't
+/// made again, and what UNA has of it since is left out.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_deleted_here_stays_deleted(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "group_deleted", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let group: i64 =
+        sqlx::query_scalar("SELECT id FROM import_ids WHERE entity = 'profile' AND legacy_id = 9")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app.delete(&format!("/api/v1/groups/{group}"), &brook).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let there = async || -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM profiles WHERE id = $1),
+                    (SELECT count(*) FROM content) + (SELECT count(*) FROM conversations)",
+        )
+        .bind(group)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let since = "added = 1752000000, changed = 1752000000";
+    another(&source, "bx_posts_posts", "id", 3, 700, since).await;
+    another(
+        &source,
+        "bx_timeline_events",
+        "id",
+        9,
+        700,
+        "date = 1752000000",
+    )
+    .await;
+    for change in [
+        "UPDATE bx_groups_data SET group_name = 'Early Bakers', changed = 1752000000 WHERE id = 2",
+        "INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES
+           (700, 10, 9, 1, 1752000000), (701, 9, 10, 1, 1752000000)",
+        "INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (700, 10, 9, 1752000000)",
+        "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+           (700, 'Bakers', 'i=view-group-profile&id=2', 4, 1752000000, 1752000000, 2, '', 'custom', 0, 'groupgroup')",
+    ] {
+        source.run(change).await;
+    }
+    // Before the jobs have taken its row, and after.
+    for (purged, full) in [(false, false), (true, false), (true, true)] {
+        if purged {
+            app.kernel.run_pending().await.unwrap();
+        }
+        let before = there().await;
+        assert_eq!(before.0, i64::from(!purged));
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(there().await, before, "full: {full}: {report}");
+        assert_eq!(
+            counts(&report, "profile").notes.get("deleted_here"),
+            Some(&1),
+            "full: {full}: {report}"
+        );
+        for entity in ["post", "feed_post", "group_member", "talk"] {
+            // Timeline events are read once, but by a full run.
+            if entity == "feed_post" && purged && !full {
+                continue;
+            }
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
     }
 }

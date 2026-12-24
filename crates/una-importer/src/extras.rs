@@ -11,9 +11,11 @@
 //!   working. UNA's shareable links work any number of times; here every
 //!   invitation is used once, which the report notes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use sqlx::mysql::MySqlRow;
 use una_core::Id;
 
 use crate::map::Entity;
@@ -68,6 +70,62 @@ fn keyed(source: &Source, legacy: i64) -> i64 {
     source.key * 10_000_000_000 + legacy
 }
 
+/// Where the rows' `column` names something of `entity` brought before.
+fn remembered(
+    import: &Import<'_>,
+    entity: Entity,
+    source: &Source,
+    rows: &[MySqlRow],
+    column: &str,
+) -> Vec<i64> {
+    rows.iter()
+        .filter_map(|r| import.id(entity, keyed(source, int(r, column))))
+        .map(Id::get)
+        .collect()
+}
+
+/// Of the items the rows' `column` names, those deleted here.
+async fn gone_items(
+    import: &Import<'_>,
+    target: Entity,
+    rows: &[MySqlRow],
+    column: &str,
+) -> anyhow::Result<HashSet<Id>> {
+    let items: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| import.id(target, int(r, column)))
+        .map(Id::get)
+        .collect();
+    crate::content::gone(import, &items).await
+}
+
+/// Of the polls brought before, those with no row: taken off their item
+/// here, or erased with it. A full run forgets the ones it removes.
+async fn gone_polls(import: &Import<'_>, polls: &[i64]) -> anyhow::Result<HashSet<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT u.id AS "id!: Id" FROM UNNEST($1::bigint[]) AS u (id)
+           WHERE NOT EXISTS (SELECT 1 FROM polls p WHERE p.id = u.id)"#,
+        polls,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// Of the poll options brought before, those that went with their poll.
+async fn gone_options(conn: &mut PgConnection, options: &[i64]) -> anyhow::Result<HashSet<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT u.id AS "id!: Id" FROM UNNEST($1::bigint[]) AS u (id)
+           WHERE NOT EXISTS (SELECT 1 FROM poll_options o WHERE o.id = u.id)"#,
+        options,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = Entity::Poll.name();
     for source in &SOURCES {
@@ -91,6 +149,9 @@ pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
                 break;
             };
             after = last;
+            let items = gone_items(import, source.target, &rows, "content_id").await?;
+            let brought = remembered(import, Entity::Poll, source, &rows, "id");
+            let gone = gone_polls(import, &brought).await?;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
                 import.report.counts(name).read += 1;
@@ -99,6 +160,11 @@ pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
                     import.report.skip(name, "no_item");
                     continue;
                 };
+                let poll = import.id(Entity::Poll, legacy);
+                if items.contains(&item) || poll.is_some_and(|p| gone.contains(&p)) {
+                    import.report.skip(name, "deleted_in_una_rs");
+                    continue;
+                }
                 let question = clip(text(row, "text").trim(), 300);
                 if question.is_empty() {
                     import.report.skip(name, "empty");
@@ -155,6 +221,8 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
             break;
         };
         after = last;
+        let polls = remembered(import, Entity::Poll, source, &rows, "poll_id");
+        let gone = gone_polls(import, &polls).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
             import.report.counts(name).read += 1;
@@ -163,6 +231,10 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
                 import.report.skip(name, "no_poll");
                 continue;
             };
+            if gone.contains(&poll) {
+                import.report.skip(name, "deleted_in_una_rs");
+                continue;
+            }
             let title = clip(text(row, "title").trim(), 200);
             if title.is_empty() {
                 import.report.skip(name, "empty");
@@ -217,6 +289,8 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
             .map(Id::get)
             .collect();
         let gone = crate::people::gone(&mut *tx, &voters).await?;
+        let options = remembered(import, Entity::PollOption, source, &rows, "object_id");
+        let options = gone_options(&mut tx, &options).await?;
         for row in &rows {
             let option = import.id(Entity::PollOption, keyed(source, int(row, "object_id")));
             let voter = import.id(Entity::Profile, int(row, "author_id"));
@@ -224,7 +298,7 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
                 import.report.skip("poll_vote", "no_option_or_voter");
                 continue;
             };
-            if gone.contains(&voter) {
+            if gone.contains(&voter) || options.contains(&option) {
                 import.report.skip("poll_vote", "deleted_in_una_rs");
                 continue;
             }
@@ -329,6 +403,7 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 break;
             };
             after = last;
+            let gone = gone_items(import, source.target, &rows, "item_id").await?;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
                 import.report.counts("link").read += 1;
@@ -336,6 +411,10 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                     import.report.skip("link", "no_item");
                     continue;
                 };
+                if gone.contains(&item) {
+                    import.report.skip("link", "deleted_in_una_rs");
+                    continue;
+                }
                 let Some(url) = una_social::extract_urls(&text(row, "url"), 1).pop() else {
                     import.report.skip("link", "not_a_web_address");
                     continue;

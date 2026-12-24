@@ -538,3 +538,34 @@ A server on 0.6 didn't start with two such routes either: the router panicked, w
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/people/{id}/tabs/{tab}`, `/organizations/{id}/tabs/{tab}`, `/groups/{id}/tabs/{tab}`, `/events/{id}/attendees` and `/events/{id}/comments` (`una.example.toml` has the list). Left as it was, a member opening one of them is sent to `neo_url`, or told the page isn't here yet.
 - **A site that wants one of those pages at its old width** sets the page's width in Studio (Structure, Pages and menus).
 - **A module outside this repository** that provides contexts implements `ContextProvider::administers`, and a type of profile it declares can no longer have a section called `tabs`; one that members post into says `posted_into()`.
+
+## From 0.6: feature switches are enforced
+
+The feature switches in Studio's settings were told to clients only. Now the
+server holds to them: while comments, reactions, uploads or reports are off,
+every write of them answers `403 feature_off`, for staff too, from the first
+request after the upgrade. Reading, taking back one's own and moderating go
+on. Uploads off stops the site's own pictures as well: turn it on to change
+the logo. Check that what is off is meant to be off before upgrading:
+
+```sql
+SELECT value FROM settings WHERE key = 'feature_switches';
+```
+
+Two switches of that group enforced nothing and are gone from it. If the
+query shows either as `true`, the server says so in its log as it starts, and
+ignores it:
+
+- `invite_only_signup`: **sign-up is open**, as it was. To take only people
+  with an invitation, turn on "Invitation only" in Studio's Invitations
+  settings (`invite_only` of the group `invites`).
+- `member_agents_enabled`: who may chat with the site's agents is the
+  permission `agents.chat` of each role, and the agents module turned off
+  takes agents away from everyone.
+
+Saving the feature switches drops the old values. Sending either as `true` to
+`updateSettings` or in a configuration revision answers `422` with the field's
+code `moved`; a draft revision that turns one on has to be made again, and
+rolling back an older revision leaves them out. `GET /configuration/client`
+still has both, and they now say what holds: whether an account needs an
+invitation, and whether the agents module is on and agents aren't stopped.

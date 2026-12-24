@@ -6,45 +6,23 @@
 //
 //   BASE=http://localhost:8160 UNA_BIN=../target/debug/una node scripts/e2e.mjs [--json out.json] [--shots dir]
 //
-// E2E_ONLY=smoke runs a fast PR gate (~1 min): catalog, guest SSR/hydration/chunks, member feeds/gate,
-// the hover highlight (scripts/e2e-hover.mjs; E2E_ONLY=hover alone), a list's rows in each block frame
-// (scripts/e2e-frames.mjs; E2E_ONLY=frames alone), a page's columns and their edges (scripts/e2e-columns.mjs;
-// E2E_ONLY=columns alone), Studio 2FA sign-in and chunk load, and zero
-// CSP/uncaught errors.
-// E2E_ONLY=member runs the member app's scenarios alone (scripts/e2e-member.mjs: the gate, feeds, the item view),
-// E2E_ONLY=compose the composer's, the thread's and the bar's (scripts/e2e-compose.mjs), E2E_ONLY=groups the
-// groups' (scripts/e2e-groups.mjs), E2E_ONLY=forms the member pages' forms (scripts/e2e-forms.mjs), and E2E_ONLY=profiles a profile's page and People (scripts/e2e-profiles.mjs),
-// for work on them; the whole run is the check. Stage 4f's (scripts/e2e-links.mjs: links from notifications, polls,
-// who reacted) run inside the notifications scenario, as its member. E2E_ONLY=messages runs the messenger's
-// (scripts/e2e-messages.mjs), as the member, signed in once; in the whole run they follow the groups', as the owner,
-// with no sign-in of their own. E2E_ONLY=search runs the search page's (scripts/e2e-search.mjs) the same way, as the
-// member signed in once; in the whole run they follow the messenger's, as the owner, with no sign-in of their own.
-// E2E_ONLY=layout measures layout shift on a member's pages (scripts/e2e-layout.mjs), as the member signed in once;
-// E2E_ONLY=transitions checks the view transitions (scripts/e2e-transitions.mjs) the same way, and in the whole run
-// follows the layout's, as the owner.
-// E2E_ONLY=settings runs settings' (scripts/e2e-settings.mjs), making the provider scenario's two accounts first; in the
-// whole run they come last, as they end sessions and change how accounts sign in. E2E_ONLY=sync runs stage 5.1's
-// (scripts/e2e-sync.mjs: the sync worker's one socket for a member's tabs, the handover, the fallback), as the other
-// member, who signs in twice; in the whole run they come just before settings'. E2E_ONLY=offline runs stage 5.2's
-// (scripts/e2e-offline.mjs: the home, the notifications and the inbox opened with no network from the store, back
-// online, the wipe on sign-out, another member's store, another session, guests, a new build), as the other member and
-// then the writer, who sign in once each; in the whole run they come after sync's. E2E_ONLY=outbox runs stage 5.3's
-// (scripts/e2e-outbox.mjs: writes made offline shown at once, kept across a reload and in other tabs, and sent once
-// each; a worker ended mid-send, a lost answer, a refusal, an ended session, another account, signing out with writes
-// waiting, a tab without a worker), as the other member (who signs in twice) and the writer (once), after offline's.
-// E2E_ONLY=sign-up runs the sign-up page's and the pages its mail and a forgotten password lead to
-// (scripts/e2e-sign-up.mjs), as a guest who signs up; in the whole run they come after the guest's.
-// E2E_ONLY=store runs stage 5.4's (scripts/e2e-store.mjs: an item's, a profile's, a group's and a conversation's pages
-// kept in the store, Back to them with no request, offline with pending writes in place, tombstones, another profile),
-// as the writer, after outbox's.
+// Each scenario is a group (`if (group(…)) { … }`), listed with its checks and its shard in
+// scripts/e2e-shards.mjs. E2E_SHARD=<shard> runs one of the shards CI's web-e2e job is made of, E2E_ONLY=<group>[,…]
+// the groups named, for work on them, or a set (`smoke`); neither runs everything, one group after the other. A group
+// may run alone or after any others, so it takes no session for granted: `as(account)` signs the browser in unless it
+// is that account's already. The stages' scenarios are in files of their own, scripts/e2e-<group>.mjs: `member` the
+// member app's gate, feeds and item view; `compose` the composer's, the thread's and the bar's; `profiles` a
+// profile's page and People; `notifications` theirs, and links, polls and who reacted (e2e-links.mjs); `sync`,
+// `offline`, `outbox` and `store` stages 5.1 to 5.4's; `settings` comes last in the whole run, as it ends sessions
+// and changes how accounts sign in, and makes the provider scenario's two accounts where that didn't run.
 //
 // Accounts are few on purpose. una-rs takes ten sign-ups an hour from one address (`register:ip`) and ten
-// sign-ins in fifteen minutes for one email. The run makes seven accounts through the API (the member, the
+// sign-ins in fifteen minutes for one email, counted in the run's own database, so shards side by side share neither.
+// Every run makes seven accounts through the API (the member, the
 // other member, the owner, the editor, the staff member, the page editor, and the writer of stage 4's scenarios,
-// who is also the one notified) and the provider scenario two more and one refused attempt: ten. The owner signs
-// in eight times in the browser (eleven with --shots). A scenario that needs someone uses one of these: stage 4d's
-// profiles make no account and sign the other member in once (their fourth); the groups' scenario signs the other
-// member (their fifth) and the writer in once each, and goes back to the owner's session by its cookies.
+// who is also the one notified) and the provider scenario two more and one refused attempt: ten. A scenario that
+// needs someone uses one of these, and goes back to an earlier session by its cookies where it can: `--shots`' three
+// sign-ins more bring the owner to that limit in the whole run.
 //
 // scripts/e2e-server.sh starts that server on a fresh, seeded database and
 // runs this. The script makes its own accounts through the API on BASE (a
@@ -88,6 +66,7 @@ import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { storeChecks } from './e2e-store.mjs';
+import { EVERY_RUN, GROUPS, selected } from './e2e-shards.mjs';
 import { frameChecks } from './e2e-frames.mjs';
 import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
@@ -549,18 +528,19 @@ const alone = (method, h) => {
 };
 /**
  * Holds the next `method` request to a URL matching `urlPattern` (Fetch's pattern) until `release()`: `paused`
- * settles true once one is held, or false after `ms`. Anything else the pattern matches goes on.
+ * settles true once one is held, or false after `ms`. Anything else the pattern matches goes on, or with `every`
+ * is held too.
  */
-async function hold(method, urlPattern, ms = 8000) {
-    let held = null;
+async function hold(method, urlPattern, ms = 8000, { every = false } = {}) {
+    const held = [];
     let found;
     const paused = new Promise((r) => {
         found = r;
         setTimeout(() => r(false), ms);
     });
     const h = (p) => {
-        if (!held && p.request.method === method) {
-            held = p.requestId;
+        if (p.request.method === method && (every || !held.length)) {
+            held.push(p.requestId);
             found(true);
         } else void send('Fetch.continueRequest', { requestId: p.requestId });
     };
@@ -569,7 +549,7 @@ async function hold(method, urlPattern, ms = 8000) {
     return {
         paused,
         release: async () => {
-            if (held) await send('Fetch.continueRequest', { requestId: held });
+            for (const requestId of held) await send('Fetch.continueRequest', { requestId });
             await send('Fetch.disable');
             off('Fetch.requestPaused', h);
         },
@@ -597,10 +577,21 @@ async function key(k, { shift = false } = {}) {
 /** Types into the focused field, as a paste of text: what's typed isn't printed. */
 const typeText = (text) => send('Input.insertText', { text });
 async function clickOn(selector) {
+    // While a view transition runs, what is under the pointer is its picture of the page, and a press there is lost: on a
+    // busy machine the transition into a page can last until the first button pressed on it.
+    await until(`!document.documentElement.matches(':active-view-transition')`, 5000);
     // What is in a header stuck to the top is on screen already. Scrolling it to the middle only moves the page under
-    // it, which on a phone brings the top bar back and the header down, away from the point just measured.
+    // it, further each time it is measured, and on a phone brings the top bar back and the header down.
     const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; if (!e.closest('.page-head[data-compact]')) e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
     let r = await js(point);
+    // Pressed once it stands still: something drawn above it a moment later (an editor's toolbar, a picture) moves it from
+    // under the press.
+    for (let i = 0; r && i < 40; i++) {
+        await sleep(30);
+        const now = await js(point);
+        if (JSON.stringify(now) === JSON.stringify(r)) break;
+        r = now;
+    }
     if (!r) throw new Error('nothing to click: ' + selector);
     // A toast a step before left (bottom-right), or its region around it, can sit over a target at the page's
     // end, which can't be scrolled to the middle: close the toasts and wait until the target is clear, as a person would.
@@ -626,16 +617,35 @@ async function pick(field, value) {
     await clickOn(`[data-ui="select-popup"]:popover-open [role=option][data-value=${JSON.stringify(value)}]`);
     await until(`!${open}`, 3000);
 }
-/** What the UI SDK select inside `field` shows. */
-const picked = (field) => js(`document.querySelector(${JSON.stringify(`${field} .ui-select-value`)})?.textContent.trim() ?? null`);
+/** What the UI SDK select inside `field` shows; after a pick, once it shows `want`, which it does a moment after its popup went. */
+async function picked(field, want) {
+    const shown = `document.querySelector(${JSON.stringify(`${field} .ui-select-value`)})?.textContent.trim()`;
+    if (want) await until(`${shown} === ${JSON.stringify(want)}`, 5000);
+    return js(`${shown} ?? null`);
+}
 const FOCUSED = `(() => { const e = document.activeElement; if (!e || e === document.body) return 'body';
     const name = e.getAttribute('aria-label') || e.getAttribute('name') || e.labels?.[0]?.textContent.trim() || e.textContent.trim().slice(0, 30) || e.id;
     return (e.getAttribute('role') || e.tagName.toLowerCase()) + ':' + name; })()`;
 const focused = () => js(FOCUSED);
 const ui = (name) => `document.querySelector('[data-ui="${name}"]')`;
 
+/** The scenarios this run has (scripts/e2e-shards.mjs), and those it has opened. */
+const SELECTED = selected();
+const WHOLE = SELECTED.size === Object.keys(GROUPS).length;
+const opened = new Set();
+let current = null;
+/** Opens the scenario group `name`: whether this run has it. The checks after it are that group's, until the next. */
+function group(name) {
+    if (!GROUPS[name] || opened.has(name)) throw new Error(`The group ${name} is opened twice, or scripts/e2e-shards.mjs lacks it`);
+    opened.add(name);
+    current = name;
+    return SELECTED.has(name);
+}
+
 const results = [];
 function check(scenario, name, pass, observed) {
+    // A check outside its group would run in every shard, or in none.
+    if (!EVERY_RUN.includes(scenario) && !(SELECTED.has(current) && GROUPS[current].includes(scenario))) throw new Error(`A check of [${scenario}] in the group ${current}: scripts/e2e-shards.mjs has it elsewhere`);
     const o = typeof observed === 'string' ? observed : JSON.stringify(observed);
     results.push({ scenario, check: name, pass: !!pass, observed: o });
     console.log(`${pass ? 'PASS' : 'FAIL'}  [${scenario}] ${name}: ${o}`);
@@ -732,6 +742,9 @@ async function media({ dark = false, reduce = false } = {}) {
 async function go(path) {
     await js('window.__old = true').catch(() => {});
     requests.length = 0;
+    // A pointer left where the last press was would rest on whatever the new page draws there, and a link under it has
+    // its page asked for early (member/ahead.ts).
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await send('Page.navigate', { url: BASE + path });
     if (!(await until(`!window.__old && document.documentElement.dataset.ready !== undefined`, 10000))) throw new Error(`${path} did not load: ${errors.join(' | ')}`);
     await sleep(150);
@@ -763,6 +776,18 @@ async function signInAs(account, { code = false } = {}) {
 async function clearSession() {
     await send('Network.clearBrowserCookies');
 }
+/**
+ * The browser's session as `account`'s, for a scenario that goes on in one: kept when it is already, so that a whole
+ * run signs in no more often than it must, and signed in when a shard starts here or the scenario before was another's.
+ */
+async function as(account) {
+    account.id ??= (await api('GET', '/me', undefined, account.token)).account.id;
+    await go('/');
+    const now = await js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((m) => m?.account?.id ?? null)`);
+    if (now === account.id) return;
+    await clearSession();
+    await signInAs(account, { code: !!account.secret });
+}
 
 await viewport(1280, 800);
 await media();
@@ -788,154 +813,52 @@ const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
 // pass them with the keys shown as they are: this says so once, and nothing is stood in for what it lacks.
-{
+if (group('catalog')) {
     const tree = JSON.parse(readFileSync(new URL('../../crates/una-web/i18n/en.json', import.meta.url), 'utf8'));
     const lacking = Object.keys(tree).filter((k) => words[k] === undefined);
     check('catalog', "the server's catalog has every word of the tree's (crates/una-web/i18n): 0 keys stood in", lacking.length === 0, lacking.length ? `the binary lacks ${lacking.length} keys (${lacking.slice(0, 5).join(', ')}…): build it from this tree` : '0 keys stood in');
 }
 
-if (process.env.E2E_ONLY === 'member') {
-    await memberScenarios();
-    await finish();
-}
-if (process.env.E2E_ONLY === 'compose') {
-    await composeScenarios();
-    await finish();
-}
-if (process.env.E2E_ONLY === 'groups') {
-    await groupScenarios();
-    await finish();
-}
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
 const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
-if (process.env.E2E_ONLY === 'forms') {
-    await formScenarios();
-    await finish();
-}
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
-if (process.env.E2E_ONLY === 'messages') {
-    await signInAs(member);
-    await messageScenarios(member);
-    await finish();
-}
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
-if (process.env.E2E_ONLY === 'search') {
-    await signInAs(member);
-    await searchScenarios(member);
-    await finish();
-}
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
-if (process.env.E2E_ONLY === 'layout') {
-    await signInAs(member);
-    await layoutScenarios(member);
-    await finish();
-}
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
-if (process.env.E2E_ONLY === 'transitions') {
-    await signInAs(member);
-    await transitionScenarios(member);
-    await finish();
-}
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
 /** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
 const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
-if (process.env.E2E_ONLY === 'hover') {
-    await clearSession();
-    await signInAs(admin, { code: true });
-    await hoverScenarios();
-    await finish();
-}
 /** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
 const frameScenarios = () => frameChecks({ api, admin, confirmed, js, until, go, check, send, sleep, clickOn, viewport, base: BASE });
-if (process.env.E2E_ONLY === 'frames') {
-    await clearSession();
-    await signInAs(admin, { code: true });
-    await frameScenarios();
-    await finish();
-}
-/**
- * A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), and the sections' one
- * header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it.
- */
-const columnScenarios = async () => {
-    await columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
-    await sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
-};
-if (process.env.E2E_ONLY === 'columns') {
-    await clearSession();
-    await signInAs(admin, { code: true });
-    await columnScenarios();
-    await finish();
-}
+/** A page's columns, the gap between them and the edges that resize them (scripts/e2e-columns.mjs), in the owner's session; they stay in it. */
+const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, go, check, send, sleep, key, viewport });
+/** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
+const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
 const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, member, other });
-if (process.env.E2E_ONLY === 'profiles') {
-    await profileScenarios();
-    await finish();
-}
-/** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the other member, signed in by them; they end signed out. */
-const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: other, counterpart: member, writer, tag, BASE, CDP_PORT });
-if (process.env.E2E_ONLY === 'sync') {
-    await syncScenarios();
-    await finish();
-}
+/** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
+// Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
+const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
 /** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
 const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.3's scenarios (scripts/e2e-outbox.mjs): writes made offline, kept and sent once. They end signed out. */
 const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
-if (process.env.E2E_ONLY === 'outbox') {
-    await outboxScenarios();
-    await finish();
-}
 /** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
 // As the writer, whose sign-ins the whole run spends fewest of (one email signs in ten times in fifteen minutes).
 const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSession, words, me: writer, counterpart: member, tag, BASE, CDP_PORT });
-if (process.env.E2E_ONLY === 'store') {
-    await storeScenarios();
-    await finish();
-}
-if (process.env.E2E_ONLY === 'offline') {
-    await offlineScenarios();
-    await finish();
-}
 /**
  * Stage 4k's scenarios (scripts/e2e-settings.mjs), last in the whole run: they end sessions and change how accounts
  * sign in. `people` are the provider scenario's accounts (Ana, with two-factor; Bea, whose address isn't confirmed),
- * which it leaves here; run alone, they are made here as that scenario makes them.
+ * which it leaves here; where that scenario didn't run, they are made here as it makes them.
  */
 const people = {};
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
-if (process.env.E2E_ONLY === 'settings') {
-    if (IDP_PORT) {
-        const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };
-        const anaAccount = { token: (await providerSession(ana)).session.token, person: ana };
-        await twoFactor(anaAccount);
-        people.ana = { person: ana, account: anaAccount };
-        const bare = { sub: `bare-${tag}` };
-        const bareEmail = `web-e2e-bare-${tag}@example.test`;
-    people.bare = { person: { sub: `bare-${tag}` }, email: bareEmail };
-        const step = await providerSession(bare);
-        await api('POST', '/auth/external/complete', { token: step.token, display_name: 'Bea Bare', handle: `bea${tag}`, email: bareEmail });
-        people.bare = { person: bare, email: bareEmail };
-    }
-    await settingsScenarios();
-    await finish();
-}
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
 const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName: originalName });
-if (process.env.E2E_ONLY === 'sign-up') {
-    await signUpScenarios();
-    await finish();
-}
-
-if (process.env.E2E_ONLY === 'landing') {
-    await landingScenarios();
-    await finish();
-}
 
 // ---------- Guest ----------
 async function guestScenarios() {
@@ -1057,239 +980,8 @@ async function guestScenarios() {
     check(s, 'a wrong password shows problem.invalid_credentials from the catalog', wrong === words['problem.invalid_credentials'], wrong);
 }
 
-if (process.env.E2E_ONLY === 'smoke') {
-    await guestScenarios();
-    // Public SSR takeover check.
-    {
-        const s = 'public-smoke';
-        await clearSession();
-        const served = await fetch(BASE + '/updates');
-        const html = await served.text();
-        check(
-            s,
-            'una-rs renders /updates for guests: the feed in HTML and its data, cacheable by a CDN',
-            served.status === 200 && html.includes('data-public') && html.includes('class="block block-feed"') && html.includes('id="una-page"') && served.headers.get('cache-control')?.includes('s-maxage=60'),
-            { status: served.status, cache: served.headers.get('cache-control') },
-        );
-        const before = errors.length;
-        await go('/updates');
-        const took = await js(`[!document.querySelector('[data-public]'), document.querySelectorAll('.block-feed .activity').length]`);
-        const asked = requests.filter((u) => u.includes('/api/v1/layout/resolve'));
-        check(s, 'the app takes over /updates without refetching /layout/resolve or throwing', took[0] && took[1] > 0 && asked.length === 0 && errors.length === before, { took, asked: asked.length, errors: errors.slice(before) });
-    }
-    // Member gate, feeds, paging, realtime and item view.
-    await memberScenarios();
-    // Admin 2FA sign-in and Studio lazy chunk + 13 areas + Jobs overview.
-    {
-        const s = 'studio-smoke';
-        await clearSession();
-        await signInAs(admin, { code: true });
-        await hoverScenarios();
-        await frameScenarios();
-        await columnScenarios();
-        await go('/');
-        const link = await until(ui('nav-studio'), 8000);
-        check(s, 'Studio shows in the bar for an admin', link, link);
-        await clickOn('[data-ui="nav-studio"]');
-        await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
-        const apps = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
-        const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
-        const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
-        const chunks = await loadedChunks();
-        check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
-        // Custom Launcher categories + accessible app-to-category placement + cleanup.
-        await clickOn('[data-ui="launcher-customize"]');
-        await until(`${ui('new-category')}`, 5000);
-        await clickOn('[data-ui="new-category"]');
-        await until(`${ui('category-form')}`, 5000);
-        await js(`document.querySelector('[data-ui="category-form"] input[name=title]').focus()`);
-        await typeText('Operations');
-        await clickOn('[data-ui="category-form-submit"]');
-        const asked = await until(`${ui('confirm-form')} && document.activeElement?.getAttribute('name') === 'password'`, 6000);
-        if (asked) {
-            await typeText(admin.password);
-            await js(`document.querySelector('[data-ui="confirm-form"] input[name=code]').focus()`);
-            await typeText(await nextCode(admin));
-            await key('Enter');
-        }
-        const createdCat = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"]') && !document.querySelector('[data-ui="prompt"]') && !document.querySelector('[data-ui="tile-category"][data-area="jobs"]')?.closest('[inert]')`, 8000);
-        check(s, 'Customize creates a custom Launcher category (after confirming)', createdCat, createdCat);
-        await pick('[data-ui="tile-category"][data-area="jobs"]', 'operations');
-        const movedApp = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"] [data-area="jobs"]')`, 8000);
-        check(s, 'Customize moves an app into the custom category via its category picker', movedApp, movedApp);
-        await clickOn('[data-ui="launcher-customize"]');
-        const shownCat = await until(`document.querySelector('[data-ui="category-group"][data-category="operations"] [data-area="jobs"]')`, 5000);
-        check(s, 'Launcher displays the custom category with the moved app outside Customize mode', shownCat, shownCat);
-        await clickOn('[data-ui="launcher-customize"]');
-        await until(`document.querySelector('[data-ui="delete-category"][data-category="operations"]')`, 5000);
-        await clickOn('[data-ui="delete-category"][data-category="operations"]');
-        await until(`${ui('category-delete')}`, 5000);
-        await clickOn('[data-ui="category-delete-submit"]');
-        const deletedCat = await until(`!document.querySelector('[data-ui="customize-category"][data-category="operations"]') && document.querySelector('[data-ui="customize-category"][data-category="system"] [data-area="jobs"]')`, 8000);
-        check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
-        await clickOn('[data-ui="launcher-customize"]');
-        await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
-        await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
-        const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
-        check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
-        await clickOn('[role="tab"][data-value="workflows"]');
-        const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
-        check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
-        await clickOn('[data-ui="studio-switcher-trigger"]');
-        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
-        // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
-        // hover fill of its own.
-        const highlit = async (rows) => {
-            const out = [];
-            for (const n of [1, 2]) {
-                const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-                await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-                await sleep(350);
-                out.push(
-                    await js(`(() => {
-                        const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
-                        const host = row?.closest('[data-glider="on"]');
-                        if (!host) return null;
-                        const s = getComputedStyle(host, '::before');
-                        const [h, r] = [host.getBoundingClientRect(), row.getBoundingClientRect()];
-                        const [dx, dy = 0] = s.translate.split(' ').map(parseFloat);
-                        return { lit: s.opacity, own: getComputedStyle(row).backgroundColor, off: Math.round(Math.abs(h.x + host.clientLeft - host.scrollLeft + dx - r.x) + Math.abs(h.y + host.clientTop - host.scrollTop + dy - r.y) + Math.abs(parseFloat(s.width) - r.width)) };
-                    })()`),
-                );
-            }
-            return out;
-        };
-        const menus = { switcher: await highlit('.switcher-item') };
-        await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
-        await until(`${ui('settings-form')}`, 8000);
-        menus.settings = await highlit('.settings-groups a');
-        check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
-        await clickOn('[role="tab"][data-value="revisions"]');
-        const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
-        check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
-        await clickOn('[data-ui="revision-new"]');
-        await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
-        await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
-        await typeText('Smoke invite-only toggle');
-        await pick('[data-ui="revision-draft-switch"]', 'invite_only_signup');
-        await clickOn('[data-ui="revision-create-dialog-submit"]');
-        const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('invite_only_signup') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
-        await clickOn('[data-ui="revision-publish"]');
-        await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="revision-confirm-dialog-submit"]');
-        const revPublished = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r1') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Publishing a configuration revision advances current revision to r1', revPublished, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
-        await until(`document.querySelector('[data-ui="revision-rollback"]') && !document.querySelector('[data-ui="prompt"]')`, 5000);
-        await clickOn('[data-ui="revision-rollback"]');
-        await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="revision-confirm-dialog-submit"]');
-        const revRolled = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r2') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Rolling back a published revision appends r2 and restores prior state', revRolled, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
-        await clickOn('[data-ui="studio-switcher-trigger"]');
-        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/agents"]')`, 5000);
-        await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
-        const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
-        check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
-        await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
-        await clickOn('[data-ui="rule-new"]');
-        await until(`${ui('rule-create-dialog')}`, 5000);
-        await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="name"]').focus()`);
-        await typeText('Smoke deny feed');
-        await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="param"]').focus()`);
-        await typeText('post_to_feed');
-        await clickOn('[data-ui="rule-create-dialog-submit"]');
-        const ruleAdded = await until(`document.querySelector('[data-ui="agent-rule-row"][data-mode="enforced"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Oversight workbench compiles and displays a new enforced rule', ruleAdded, ruleAdded);
-        await clickOn('[data-ui="emergency-stop"]');
-        await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="emergency-stop-dialog-submit"]');
-        const stoppedBanner = await until(`${ui('emergency-stop-banner')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Global Emergency Stop engages immediately from Studio Oversight', stoppedBanner, stoppedBanner);
-        await clickOn('[data-ui="emergency-resume"]');
-        await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="emergency-stop-dialog-submit"]');
-        const resumed = await until(`!document.querySelector('[data-ui="emergency-stop-banner"]') && ${ui('emergency-stop')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Global Emergency Stop releases cleanly from Studio Oversight', resumed, resumed);
-        await clickOn('[data-ui="rule-delete"]');
-        await until(`${ui('rule-delete-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="rule-delete-dialog-submit"]');
-        await until(`!document.querySelector('[data-ui="agent-rule-row"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        await clickOn('[data-ui="studio-switcher-trigger"]');
-        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/fields"]')`, 5000);
-        await clickOn('[data-ui="switcher-app"][href="/studio/fields"]');
-        const fieldsReady = await until(`document.querySelectorAll('[data-ui="field-row"]').length > 0`, 8000);
-        check(s, 'Studio App Switcher jumps to Profile fields and loads standard fields', fieldsReady, { count: await js(`document.querySelectorAll('[data-ui="field-row"]').length`) });
-        await clickOn('[data-ui="field-new"]');
-        const fieldDialogOpen = await until(`${ui('field-form')} && !document.querySelector('[data-ui="field-form"]')?.closest('[inert]')`, 5000);
-        check(s, 'Studio Profile fields New field button opens editor dialog', fieldDialogOpen, fieldDialogOpen);
-        await key('Escape');
-        await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
-        await clickOn('[role="tab"][data-value="types"]');
-        // Until the last tab's panel has gone, it is still above this one, and the button is measured where it won't be.
-        const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')} && [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length === 1`, 8000);
-        check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);
-        await clickOn('[data-ui="type-new-draft"]');
-        await until(`${ui('type-draft-dialog')}`, 5000);
-        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="type_key"]').focus()`);
-        await typeText('job_listing');
-        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_en"]').focus()`);
-        await typeText('Job listing');
-        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_ru"]').focus()`);
-        await typeText('Вакансия');
-        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_en"]').focus()`);
-        await typeText('Job listings');
-        await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_ru"]').focus()`);
-        await typeText('Вакансии');
-        await clickOn('[data-ui="type-draft-dialog-submit"]');
-        const typeDrafted = await until(`(() => { const b = document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
-        check(s, 'Studio Custom types creates a zero-DDL TypeManifest draft', typeDrafted, typeDrafted);
-        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]');
-        await until(`${ui('type-confirm-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="type-confirm-dialog-submit"]');
-        const typePublished = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Studio Custom types publishes v1 by SHA-256 digest', typePublished, typePublished);
-        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"] [data-ui="type-toggle-disabled"]');
-        const typeDisabled = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"]')`, 8000);
-        check(s, 'Studio Custom types disables a published type without dropping data', typeDisabled, typeDisabled);
-        await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"] [data-ui="type-toggle-disabled"]');
-        await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="false"]')`, 8000);
-        await clickOn('[data-ui="studio-switcher-trigger"]');
-        await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/modules"]')`, 5000);
-        await clickOn('[data-ui="switcher-app"][href="/studio/modules"]');
-        await until(`document.querySelector('[role="tab"][data-value="packs"]')`, 8000);
-        await clickOn('[role="tab"][data-value="packs"]');
-        const packsReady = await until(`document.querySelector('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]')`, 8000);
-        check(s, 'Studio Modules opens App packs tab with starter recipes', packsReady, packsReady);
-        await clickOn('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]');
-        const packDrafted = await until(`(() => { const b = document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
-        check(s, 'Studio App packs stages job_board starter recipe as a draft', packDrafted, packDrafted);
-        await clickOn('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]');
-        await until(`${ui('pack-confirm-dialog-submit')}`, 5000);
-        await clickOn('[data-ui="pack-confirm-dialog-submit"]');
-        const packInstalled = await until(`document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="installed"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Studio App packs installs job_board v1 atomically by SHA-256 digest', packInstalled, packInstalled);
-        await clickOn('[role="tab"][data-value="signals"]');
-        const signalFromPack = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="job_listing_audit"]')`, 8000);
-        check(s, 'Studio Signals tab shows bundled job_listing_audit signal from installed App pack', signalFromPack, signalFromPack);
-        await clickOn('[data-ui="signal-new"]');
-        await until(`${ui('signal-create-dialog')}`, 5000);
-        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="signal_key"]').focus()`);
-        await typeText('smoke_audit');
-        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_en"]').focus()`);
-        await typeText('Smoke audit');
-        await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_ru"]').focus()`);
-        await typeText('Тестовый аудит');
-        await clickOn('[data-ui="signal-create-dialog-submit"]');
-        const signalCreated = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="smoke_audit"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
-        check(s, 'Studio Signals creates a budgeted declared signal', signalCreated, signalCreated);
-        await clearSession();
-    }
-    await finish();
-}
-
-await guestScenarios();
-await landingScenarios();
+if (group('guest')) await guestScenarios();
+if (group('landing')) await landingScenarios();
 
 /**
  * `/` is a page per audience (docs/web-frame.md, "The root page"): guests the landing at /home, members the page Studio
@@ -1323,10 +1015,10 @@ async function landingScenarios() {
 }
 
 // ---------- Sign-up, and the pages its mail and a forgotten password lead to ----------
-await signUpScenarios();
+if (group('sign-up')) await signUpScenarios();
 
 // ---------- Member: sign in, home, the menu, the profile switcher, sign out ----------
-{
+if (group('account')) {
     const s = 'member';
     await clearSession();
     await signInAs(member);
@@ -1468,8 +1160,9 @@ await signUpScenarios();
 }
 
 // ---------- A member without Studio permissions at /studio ----------
-{
+if (group('studio-denied')) {
     const s = 'studio-denied';
+    await clearSession();
     await signInAs(member);
     await go('/studio');
     await until(ui('not-found'));
@@ -1480,7 +1173,7 @@ await signUpScenarios();
 }
 
 // ---------- Another tab signs in as someone else: this one finds out on its next write ----------
-{
+if (group('two-tabs')) {
     const s = 'two-tabs';
     await clearSession();
     await signInAs(member);
@@ -1497,7 +1190,7 @@ await signUpScenarios();
 }
 
 // ---------- Pages una-rs renders for guests (docs/web-public.md) ----------
-{
+if (group('public')) {
     const s = 'public';
     await clearSession();
     const served = await fetch(BASE + '/updates');
@@ -1585,8 +1278,9 @@ await signUpScenarios();
 }
 
 // ---------- /me failing at boot (a restart): not taken for a guest ----------
-{
+if (group('me-unknown')) {
     const s = 'me-unknown';
+    await clearSession();
     await signInAs(admin, { code: true });
     let failing = true;
     const failMe = async (p) => {
@@ -1618,8 +1312,9 @@ await signUpScenarios();
 }
 
 // ---------- Admin: two-factor sign-in, Studio, tabs, the confirm dialog ----------
-{
+if (group('admin')) {
     const s = 'admin';
+    await clearSession();
     await go('/sign-in');
     await shot('sign-in-1280-light');
     await signInAs(admin, { code: true });
@@ -1764,7 +1459,7 @@ await signUpScenarios();
 }
 
 // ---------- Studio's areas, as the owner: each opened, a change in each ----------
-{
+if (group('studio-areas')) {
     const s = 'studio-areas';
     // A fresh session: the first admin write asks to confirm.
     await clearSession();
@@ -1921,11 +1616,11 @@ await signUpScenarios();
     await typeText('Gold');
     // Copy from starts at Member, and its popup works inside the dialog: a pick there is the role's.
     const memberTitle = (await api('GET', '/admin/roles', undefined, admin.token)).find((r) => r.key === 'member')?.title;
-    const copyStart = await picked('[data-ui="role-copy-from"]');
+    const copyStart = await picked('[data-ui="role-copy-from"]', memberTitle);
     await pick('[data-ui="role-copy-from"]', '');
-    const copyNothing = await picked('[data-ui="role-copy-from"]');
+    const copyNothing = await picked('[data-ui="role-copy-from"]', words['web.studio.roles.copy_nothing']);
     await pick('[data-ui="role-copy-from"]', 'member');
-    const copyBack = await picked('[data-ui="role-copy-from"]');
+    const copyBack = await picked('[data-ui="role-copy-from"]', memberTitle);
     const dialogKept = await js(`!!document.querySelector('[role=dialog] [data-ui="role-form"]')`);
     check(s, 'member roles: Copy from starts at Member, and its popup picks inside the dialog without closing it', copyStart === memberTitle && copyNothing === words['web.studio.roles.copy_nothing'] && copyBack === memberTitle && dialogKept, { memberTitle, copyStart, copyNothing, copyBack, dialogKept });
     // Storage that isn't a number is said at its field, and nothing is sent: NaN would go out as "no limit".
@@ -2000,7 +1695,7 @@ await signUpScenarios();
     const premium = await until(`document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
     const held = async () => (await api('GET', `/admin/accounts?q=${encodeURIComponent(member.email)}`, undefined, admin.token)).items[0];
     check(s, 'accounts: Give adds a member role, shown as a chip', premium && (await held()).roles.some((r) => r.role === 'premium'), (await held()).roles.map((r) => r.role));
-    const grantShows = await picked(`${card} [data-ui="grant-role"]`);
+    const grantShows = await picked(`${card} [data-ui="grant-role"]`, words['web.studio.accounts.choose']);
     check(s, 'accounts: once given, the role select is back on Choose', grantShows === words['web.studio.accounts.choose'], grantShows);
     await clickOn(`${card} [data-ui="role-chip"][data-role="premium"] [data-ui="revoke"]`);
     const noPremium = await until(`!document.querySelector('${card} [data-ui="role-chip"][data-role="premium"]')`, 6000);
@@ -2145,8 +1840,9 @@ await signUpScenarios();
 }
 
 // ---------- Studio's second batch, as the owner: languages, pages and menus, modules, agents ----------
-{
+if (group('studio-batch2')) {
     const s = 'studio-batch2';
+    await as(admin);
     await viewport(1280, 800);
     /** The confirm dialog, if this write asked for it: the owner's password and code. */
     const confirmIfAsked = async () => {
@@ -2248,7 +1944,7 @@ await signUpScenarios();
     const heldPick = await until(ui('leave'), 4000);
     await clickOn('[data-ui="leave-stay"]');
     await until(`!${ui('leave')}`, 3000);
-    const afterStay = [await picked('[data-ui="words-language"]'), await js(`${ui('words')}.dataset.locale`), await js('location.pathname')];
+    const afterStay = [await picked('[data-ui="words-language"]', russian), await js(`${ui('words')}.dataset.locale`), await js('location.pathname')];
     check(s, 'languages: Stay after picking another language puts the select back on the one shown', heldPick && !!russian && afterStay.join() === `${russian},ru,/studio/languages/ru`, { russian, afterStay });
     // The draft dropped: nothing is unsaved any more.
     // Pressed by script: the import's toast can sit over the row for a moment.
@@ -2927,7 +2623,7 @@ await signUpScenarios();
 }
 
 // ---------- A page editor, whose Studio role holds studio.structure alone ----------
-{
+if (group('studio-structure')) {
     const s = 'studio-structure';
     await clearSession();
     await signInAs(pager, { code: true });
@@ -2966,12 +2662,10 @@ await signUpScenarios();
     await until(ui('not-found'), 8000);
     const denied = await js(`document.querySelector('h1')?.textContent`);
     check(s, 'a plain member at /studio/pages is told Studio is not open to them, and loads no Studio code', denied === words['web.studio.denied.title'] && !(await loadedChunks()).includes(STUDIO_CHUNK), denied);
-    await clearSession();
-    await signInAs(admin, { code: true });
 }
 
 // ---------- An editor whose Studio role holds studio.content alone ----------
-{
+if (group('studio-content')) {
     const s = 'studio-content';
     await clearSession();
     await signInAs(editor, { code: true });
@@ -2991,13 +2685,10 @@ await signUpScenarios();
     const after = await loadedChunks();
     const permissionsChunk = chunkOf('src/studio/permissions.tsx');
     check(s, 'an area it doesn\'t open says so and loads none of its code', !after.includes(permissionsChunk), { closed: await js(`${ui('area-closed')}?.textContent`), loaded: after.filter((c) => !before.includes(c)) });
-    // The owner again, for the checks that follow.
-    await clearSession();
-    await signInAs(admin, { code: true });
 }
 
 // ---------- Staff whose member role holds admin.assign_roles, and no Studio role ----------
-{
+if (group('studio-staff')) {
     const s = 'studio-staff';
     await clearSession();
     await signInAs(staff, { code: true });
@@ -3009,8 +2700,213 @@ await signUpScenarios();
     await go('/studio/accounts');
     const listed = await until(`document.querySelector('[data-ui="account"]')`, 8000);
     check(s, 'and Accounts lists the accounts for them, as una-rs answers', listed, await js(`${ui('accounts-count')}?.textContent ?? null`));
-    await clearSession();
-    await signInAs(admin, { code: true });
+}
+
+// ---------- Studio's tools, as the owner: the launcher's own categories, jobs, revisions, agents' oversight, types, packs ----------
+if (group('studio-tools')) {
+    const s = 'studio-tools';
+    await as(admin);
+    await go('/');
+    const link = await until(ui('nav-studio'), 8000);
+    check(s, 'Studio shows in the bar for an admin', link, link);
+    await clickOn('[data-ui="nav-studio"]');
+    await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
+    const apps = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
+    const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
+    const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
+    const chunks = await loadedChunks();
+    check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+    // Custom Launcher categories + accessible app-to-category placement + cleanup.
+    await clickOn('[data-ui="launcher-customize"]');
+    await until(`${ui('new-category')}`, 5000);
+    await clickOn('[data-ui="new-category"]');
+    await until(`${ui('category-form')}`, 5000);
+    await js(`document.querySelector('[data-ui="category-form"] input[name=title]').focus()`);
+    await typeText('Operations');
+    await clickOn('[data-ui="category-form-submit"]');
+    const asked = await until(`${ui('confirm-form')} && document.activeElement?.getAttribute('name') === 'password'`, 6000);
+    if (asked) {
+        await typeText(admin.password);
+        await js(`document.querySelector('[data-ui="confirm-form"] input[name=code]').focus()`);
+        await typeText(await nextCode(admin));
+        await key('Enter');
+    }
+    const createdCat = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"]') && !document.querySelector('[data-ui="prompt"]') && !document.querySelector('[data-ui="tile-category"][data-area="jobs"]')?.closest('[inert]')`, 8000);
+    check(s, 'Customize creates a custom Launcher category (after confirming)', createdCat, createdCat);
+    await pick('[data-ui="tile-category"][data-area="jobs"]', 'operations');
+    const movedApp = await until(`document.querySelector('[data-ui="customize-category"][data-category="operations"] [data-area="jobs"]')`, 8000);
+    check(s, 'Customize moves an app into the custom category via its category picker', movedApp, movedApp);
+    await clickOn('[data-ui="launcher-customize"]');
+    const shownCat = await until(`document.querySelector('[data-ui="category-group"][data-category="operations"] [data-area="jobs"]')`, 5000);
+    check(s, 'Launcher displays the custom category with the moved app outside Customize mode', shownCat, shownCat);
+    await clickOn('[data-ui="launcher-customize"]');
+    await until(`document.querySelector('[data-ui="delete-category"][data-category="operations"]')`, 5000);
+    await clickOn('[data-ui="delete-category"][data-category="operations"]');
+    await until(`${ui('category-delete')}`, 5000);
+    await clickOn('[data-ui="category-delete-submit"]');
+    const deletedCat = await until(`!document.querySelector('[data-ui="customize-category"][data-category="operations"]') && document.querySelector('[data-ui="customize-category"][data-category="system"] [data-area="jobs"]')`, 8000);
+    check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
+    await clickOn('[data-ui="launcher-customize"]');
+    await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
+    await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
+    const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
+    check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+    await clickOn('[role="tab"][data-value="workflows"]');
+    const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
+    check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
+    await clickOn('[data-ui="studio-switcher-trigger"]');
+    await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
+    // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
+    // hover fill of its own.
+    const highlit = async (rows) => {
+        const out = [];
+        for (const n of [1, 2]) {
+            const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+            // Read once the row is lit and the fade and the slide are over, however long a busy machine takes to draw them.
+            await sleep(100);
+            await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.effect?.pseudoElement === '::before' && a.effect.target.matches('[data-glider]') && a.playState === 'running')`, 5000);
+            out.push(
+                await js(`(() => {
+                    const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
+                    const host = row?.closest('[data-glider="on"]');
+                    if (!host) return null;
+                    const s = getComputedStyle(host, '::before');
+                    const [h, r] = [host.getBoundingClientRect(), row.getBoundingClientRect()];
+                    const [dx, dy = 0] = s.translate.split(' ').map(parseFloat);
+                    return { lit: s.opacity, own: getComputedStyle(row).backgroundColor, off: Math.round(Math.abs(h.x + host.clientLeft - host.scrollLeft + dx - r.x) + Math.abs(h.y + host.clientTop - host.scrollTop + dy - r.y) + Math.abs(parseFloat(s.width) - r.width)) };
+                })()`),
+            );
+        }
+        return out;
+    };
+    const menus = { switcher: await highlit('.switcher-item') };
+    await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
+    await until(`${ui('settings-form')}`, 8000);
+    menus.settings = await highlit('.settings-groups a');
+    check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
+    await clickOn('[role="tab"][data-value="revisions"]');
+    const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
+    check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
+    await clickOn('[data-ui="revision-new"]');
+    await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
+    await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);
+    await typeText('Smoke uploads toggle');
+    await pick('[data-ui="revision-draft-switch"]', 'uploads_enabled');
+    await pick('[data-ui="revision-draft-enabled"]', 'false');
+    await clickOn('[data-ui="revision-create-dialog-submit"]');
+    const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
+    await clickOn('[data-ui="revision-publish"]');
+    await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="revision-confirm-dialog-submit"]');
+    const revPublished = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r1') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Publishing a configuration revision advances current revision to r1', revPublished, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
+    await until(`document.querySelector('[data-ui="revision-rollback"]') && !document.querySelector('[data-ui="prompt"]')`, 5000);
+    await clickOn('[data-ui="revision-rollback"]');
+    await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="revision-confirm-dialog-submit"]');
+    const revRolled = await until(`document.querySelector('[data-ui="revisions-current"]')?.textContent?.includes('r2') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Rolling back a published revision appends r2 and restores prior state', revRolled, await js(`document.querySelector('[data-ui="revisions-current"]')?.textContent`));
+    await clickOn('[data-ui="studio-switcher-trigger"]');
+    await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/agents"]')`, 5000);
+    await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
+    const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
+    check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+    await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
+    await clickOn('[data-ui="rule-new"]');
+    await until(`${ui('rule-create-dialog')}`, 5000);
+    await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="name"]').focus()`);
+    await typeText('Smoke deny feed');
+    await js(`document.querySelector('[data-ui="rule-create-dialog"] input[name="param"]').focus()`);
+    await typeText('post_to_feed');
+    await clickOn('[data-ui="rule-create-dialog-submit"]');
+    const ruleAdded = await until(`document.querySelector('[data-ui="agent-rule-row"][data-mode="enforced"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Oversight workbench compiles and displays a new enforced rule', ruleAdded, ruleAdded);
+    await clickOn('[data-ui="emergency-stop"]');
+    await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="emergency-stop-dialog-submit"]');
+    const stoppedBanner = await until(`${ui('emergency-stop-banner')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Global Emergency Stop engages immediately from Studio Oversight', stoppedBanner, stoppedBanner);
+    await clickOn('[data-ui="emergency-resume"]');
+    await until(`${ui('emergency-stop-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="emergency-stop-dialog-submit"]');
+    const resumed = await until(`!document.querySelector('[data-ui="emergency-stop-banner"]') && ${ui('emergency-stop')} && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Global Emergency Stop releases cleanly from Studio Oversight', resumed, resumed);
+    await clickOn('[data-ui="rule-delete"]');
+    await until(`${ui('rule-delete-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="rule-delete-dialog-submit"]');
+    await until(`!document.querySelector('[data-ui="agent-rule-row"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    await clickOn('[data-ui="studio-switcher-trigger"]');
+    await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/fields"]')`, 5000);
+    await clickOn('[data-ui="switcher-app"][href="/studio/fields"]');
+    const fieldsReady = await until(`document.querySelectorAll('[data-ui="field-row"]').length > 0`, 8000);
+    check(s, 'Studio App Switcher jumps to Profile fields and loads standard fields', fieldsReady, { count: await js(`document.querySelectorAll('[data-ui="field-row"]').length`) });
+    await clickOn('[data-ui="field-new"]');
+    const fieldDialogOpen = await until(`${ui('field-form')} && !document.querySelector('[data-ui="field-form"]')?.closest('[inert]')`, 5000);
+    check(s, 'Studio Profile fields New field button opens editor dialog', fieldDialogOpen, fieldDialogOpen);
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
+    await clickOn('[role="tab"][data-value="types"]');
+    // Until the last tab's panel has gone, it is still above this one, and the button is measured where it won't be.
+    const typesTabReady = await until(`${ui('studio-custom-types')} && ${ui('type-new-draft')} && [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length === 1`, 8000);
+    check(s, 'Studio Profile fields opens Custom types tab', typesTabReady, typesTabReady);
+    await clickOn('[data-ui="type-new-draft"]');
+    await until(`${ui('type-draft-dialog')}`, 5000);
+    await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="type_key"]').focus()`);
+    await typeText('job_listing');
+    await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_en"]').focus()`);
+    await typeText('Job listing');
+    await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="label_ru"]').focus()`);
+    await typeText('Вакансия');
+    await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_en"]').focus()`);
+    await typeText('Job listings');
+    await js(`document.querySelector('[data-ui="type-draft-dialog"] input[name="plural_ru"]').focus()`);
+    await typeText('Вакансии');
+    await clickOn('[data-ui="type-draft-dialog-submit"]');
+    const typeDrafted = await until(`(() => { const b = document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 8000);
+    check(s, 'Studio Custom types creates a zero-DDL TypeManifest draft', typeDrafted, typeDrafted);
+    await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="draft"] [data-ui="type-publish"]');
+    await until(`${ui('type-confirm-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="type-confirm-dialog-submit"]');
+    const typePublished = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Studio Custom types publishes v1 by SHA-256 digest', typePublished, typePublished);
+    await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-status="published"] [data-ui="type-toggle-disabled"]');
+    const typeDisabled = await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"]')`, 8000);
+    check(s, 'Studio Custom types disables a published type without dropping data', typeDisabled, typeDisabled);
+    await clickOn('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="true"] [data-ui="type-toggle-disabled"]');
+    await until(`document.querySelector('[data-ui="type-row"][data-type-key="job_listing"][data-disabled="false"]')`, 8000);
+    await clickOn('[data-ui="studio-switcher-trigger"]');
+    await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/modules"]')`, 5000);
+    await clickOn('[data-ui="switcher-app"][href="/studio/modules"]');
+    await until(`document.querySelector('[role="tab"][data-value="packs"]')`, 8000);
+    await clickOn('[role="tab"][data-value="packs"]');
+    const packsReady = await until(`document.querySelector('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]')`, 8000);
+    check(s, 'Studio Modules opens App packs tab with starter recipes', packsReady, packsReady);
+    await clickOn('[data-ui="pack-stage-recipe"][data-pack-key="job_board"]');
+    // The steps above left about a dozen notices, which show three at a time for four seconds each and reach up to the new
+    // row's Install: it can be pressed once they have gone.
+    const packDrafted = await until(`(() => { const b = document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 25_000);
+    check(s, 'Studio App packs stages job_board starter recipe as a draft', packDrafted, packDrafted);
+    await clickOn('[data-ui="pack-row"][data-pack-key="job_board"][data-status="draft"] [data-ui="pack-install"]');
+    await until(`${ui('pack-confirm-dialog-submit')}`, 5000);
+    await clickOn('[data-ui="pack-confirm-dialog-submit"]');
+    const packInstalled = await until(`document.querySelector('[data-ui="pack-row"][data-pack-key="job_board"][data-status="installed"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Studio App packs installs job_board v1 atomically by SHA-256 digest', packInstalled, packInstalled);
+    await clickOn('[role="tab"][data-value="signals"]');
+    const signalFromPack = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="job_listing_audit"]')`, 8000);
+    check(s, 'Studio Signals tab shows bundled job_listing_audit signal from installed App pack', signalFromPack, signalFromPack);
+    await clickOn('[data-ui="signal-new"]');
+    await until(`${ui('signal-create-dialog')}`, 5000);
+    await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="signal_key"]').focus()`);
+    await typeText('smoke_audit');
+    await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_en"]').focus()`);
+    await typeText('Smoke audit');
+    await js(`document.querySelector('[data-ui="signal-create-dialog"] input[name="label_ru"]').focus()`);
+    await typeText('Тестовый аудит');
+    await clickOn('[data-ui="signal-create-dialog-submit"]');
+    const signalCreated = await until(`document.querySelector('[data-ui="signal-row"][data-signal-key="smoke_audit"]') && !document.querySelector('[data-ui="prompt"]')`, 8000);
+    check(s, 'Studio Signals creates a budgeted declared signal', signalCreated, signalCreated);
 }
 
 // ---------- The main navigation: the sidebar, the drawer, the phone bar and More, counts, the layout per screen ----------
@@ -3038,7 +2934,7 @@ const visibleLabels = (selector) => js(`[...document.querySelectorAll(${JSON.str
 const navMenu = (token) => fetch(API + '/layout/navigation', { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => r.json());
 const VERTICAL = { desktop: 'vertical', tablet: 'vertical', phone: 'vertical', phone_bar: true };
 const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizontal', phone_bar: false };
-{
+if (group('navigation')) {
     const s = 'navigation';
     // Guests start with UNA's visitors' menu in the top bar: the sidebar's checks below give them the members' layout.
     await clearSession();
@@ -3207,7 +3103,10 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     await js(`${ui('menu-trigger')}.focus()`);
     await key('Enter');
     await until(`document.querySelector('[role=menu]')`, 5000);
-    const notif = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`);
+    // The count is the badges', which the page may still be asking for when the menu opens.
+    const notifications = `[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((e) => e.getAttribute('href') === '/notifications')?.textContent`;
+    await until(`${notifications}?.includes('1')`, 8000);
+    const notif = await js(notifications);
     // The menu's own items, without its foot's display tools (frame/display-tools.tsx).
     const accountItems = await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].filter((e) => !e.closest('.ui-menu-foot')).map((e) => e.querySelector('.ui-menu-text')?.textContent ?? e.textContent.trim())`);
     check(s, "the account menu is the site's account menu, with Notifications' count", notif?.includes('1') && accountItems.includes(words['menu.dashboard']) && accountItems.at(-1) === words['menu.sign_out'], { items: accountItems, notifications: notif });
@@ -3247,8 +3146,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- The command palette, by keyboard ----------
-{
+if (group('palette')) {
     const s = 'palette';
+    await as(member);
     // What is typed right after the shortcut, while the palette's code is still coming (slowed here), lands in its field.
     await go('/');
     await js(`document.activeElement?.blur()`);
@@ -3314,9 +3214,24 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
     // The owner: Studio's areas and settings by name.
     await clearSession();
     const noticesBefore = sent.length;
+    const asksOf = (part) => sent.slice(noticesBefore).filter((r) => r.url.endsWith(part)).length;
+    // Guests have the top bar here and members the sidebar: the owner's navigation is held back until Studio's count
+    // has been answered in the guests' bar, so the sidebar is drawn after it, as a slow answer had it now and then.
+    let late = true;
+    const answered = (p) => late && p.response.url.endsWith('/admin/studio/notices') && setTimeout(() => (late = false), 300);
+    on('Network.responseReceived', answered);
+    const restore = alone('Fetch.requestPaused', async (p) => {
+        for (const t0 = Date.now(); late && asksOf('/auth/login') > 0 && Date.now() - t0 < 6000; ) await sleep(50);
+        void send('Fetch.continueRequest', { requestId: p.requestId });
+    });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/layout/navigation*' }] });
     await signInAs(admin, { code: true });
+    await until(ui('rail'), 8000);
     await sleep(1500);
-    const notices = sent.slice(noticesBefore).filter((r) => r.url.endsWith('/admin/studio/notices')).length;
+    await send('Fetch.disable');
+    restore();
+    off('Network.responseReceived', answered);
+    const notices = asksOf('/admin/studio/notices');
     check(s, "Studio's count is asked once when the navigation shows, not per item or render", notices === 1, notices);
     await ctrlK();
     await until(`document.activeElement?.matches('[data-ui="palette-input"]')`, 5000);
@@ -3337,8 +3252,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- A chunk that doesn't come: asked again, never kept failed ----------
-{
+if (group('chunk-failure')) {
     const s = 'chunk-failure';
+    await as(admin);
     // A chunk and its stylesheets, as Vite's manifest has them (what it imports statically, too).
     const cssOf = (src, out = new Set()) => {
         const c = manifest[src];
@@ -3458,7 +3374,7 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- A stylesheet gone for good: the chunks that don't need it still come ----------
-{
+if (group('stylesheet-gone')) {
     const s = 'stylesheet-gone';
     // As a deploy that removed a stylesheet the page holds: una serve answers 404 for a hashed name it doesn't have.
     const GONE = `gone-${tag}.css`;
@@ -3466,8 +3382,10 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
         js(`new Promise((done) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/assets/${GONE}'; l.onerror = () => done(true); l.onload = () => done(false); document.head.append(l); })`);
     const goneAsked = (from) => sent.slice(from).filter((r) => r.url.endsWith('/' + GONE)).length;
 
-    // The confirm dialog: this session (the owner's, signed in for the palette) hasn't confirmed yet.
+    // The confirm dialog: a session of the owner's that hasn't confirmed yet.
     await viewport(1280, 800);
+    await clearSession();
+    await signInAs(admin, { code: true });
     await go('/studio/settings/site');
     await until(`${ui('settings-form')}?.dataset.group === 'site'`, 8000);
     const failedToLoad = await breakOne();
@@ -3512,8 +3430,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- A deploy since the page loaded: told apart from being offline, with a reload ----------
-{
+if (group('new-build')) {
     const s = 'new-build';
+    await as(admin);
     const ENTRY = manifest['index.html'].file.split('/').pop();
     const RESOLVED_CHUNK = chunkOf('src/pages/resolved.tsx');
     // The deploy: the server has another build, so this page's entry script and its changed chunks are 404s.
@@ -3590,8 +3509,9 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- A boot whose words never come: never a blank page ----------
-{
+if (group('stalled-boot')) {
     const s = 'stalled-boot';
+    await as(admin);
     // CDP's Fetch domain holds the catalog's requests and never answers them, as a deploy that hangs did.
     let stalling = true;
     const held = [];
@@ -3643,7 +3563,8 @@ const HORIZONTAL = { desktop: 'horizontal', tablet: 'horizontal', phone: 'horizo
 }
 
 // ---------- Screenshots of the navigation: the rail and the palette at 1280, the bar, More and the palette at 390 ----------
-if (SHOTS) {
+if (SHOTS && WHOLE) {
+    await as(admin);
     for (const dark of [false, true]) {
         const theme = dark ? 'dark' : 'light';
         await media({ dark });
@@ -3679,17 +3600,18 @@ if (SHOTS) {
 
 // ---------- The member app: the gate, feeds and the item view (docs/web-member.md) ----------
 // Before the provider scenario, which starts from no session and signs the owner in again when it ends.
-await memberScenarios();
+if (group('member')) await memberScenarios();
 
 // ---------- Sign-in through a provider (docs/sign-in-providers.md): the buttons, and what the callback page shows ----------
 // The stand-in provider approves at once, so a press on its button comes back to /auth/callback/e2e by itself.
 // Sign-ups through it count with the script's own registrations against `register:ip` (ten an hour): this makes
 // two accounts and one refused attempt.
 const offeredHere = IDP_PORT ? (await api('GET', '/system/discovery')).sign_in.providers.find((p) => p.id === PROVIDER) : null;
-if (!offeredHere) {
+const providers = group('providers');
+if (providers && !offeredHere) {
     console.log(`(no stand-in provider: the server doesn't offer "${PROVIDER}", or IDP_PORT isn't set; the provider checks are left out)`);
 }
-else {
+if (providers && offeredHere) {
     const s = 'providers';
     // Earlier scenarios' handlers for paused requests are set aside while this one answers its own: one of them
     // letting a request go on would beat the answer stood in here.
@@ -3987,15 +3909,16 @@ else {
 
 // ---------- Stage 4c: the composer, comments, reactions and reports (scripts/e2e-compose.mjs) ----------
 // Before the notifications, whose member is this scenario's writer.
-await composeScenarios();
+if (group('compose')) await composeScenarios();
 
 // ---------- Stage 4d: a profile's page and People (scripts/e2e-profiles.mjs) ----------
 // Before the notifications too, which end signed in as the owner for the scenarios after them.
-await profileScenarios();
+if (group('profiles')) await profileScenarios();
 
 // ---------- Notifications (stage 4b): the list, the count, the bell's quick view, the settings ----------
-{
+if (group('notifications')) {
     const s = 'notifications';
+    await clearSession();
     // Nina, and what others did that she is told of: forty reactions (pages of the list), then one of each
     // other kind the API lets another account cause, the newest last. Three people follow her: one row.
     // She is the run's writer, whom the scenario before left with a few notifications of her own: read before
@@ -4099,9 +4022,11 @@ await profileScenarios();
     await clickOn('[data-ui="bell"] [data-ui="notification"] a');
     const followed = await until(`location.pathname === '/people/${staffProfile}' && !${ui('bell')}`, 5000);
     const lowered = await until(`${ui('bell-count')}?.textContent === '${seeded}'`, 8000);
-    check(s, 'following a row goes to what it is about, closes the quick view, marks that one read and lowers the count', followed && lowered && reads() === 1 && (await unreadOf()) === seeded, { path: await js('location.pathname'), count: await bellCount(), reads: reads() });
+    check(s, 'following a row goes to what it is about, closes the quick view, marks that one read and lowers the count', followed && lowered && reads() === 1 && (await unreadAfter(seeded)) === seeded, { path: await js('location.pathname'), count: await bellCount(), reads: reads() });
 
-    // The full page, from the quick view's link.
+    // The full page, from the quick view's link. The page arrived at takes focus to its heading once it is drawn: asked of
+    // the bell before that, Enter would be the heading's.
+    await until(`document.activeElement?.tagName === 'H1'`, 5000);
     await js(`${ui('bell-trigger')}.focus()`);
     await key('Enter');
     await until(`${ui('bell-all')}`, 5000);
@@ -4135,7 +4060,9 @@ await profileScenarios();
     await key('Enter');
     const cleared = await until(`!${ui('bell-count')} && !document.title.startsWith('(')`, 8000);
     const stillFocused = await js(`document.activeElement === ${ui('notifications-read-all')} && document.activeElement.getAttribute('aria-disabled')`);
-    check(s, '"Mark all as read" clears the count on the bell and in the title, at the API too, and keeps focus', cleared && (await unreadOf()) === 0 && stillFocused === 'true', { count: await bellCount(), title: await js('document.title'), api: await unreadOf(), stillFocused });
+    // The bell is cleared at once, the API by the write that follows.
+    const leftUnread = await unreadAfter(0);
+    check(s, '"Mark all as read" clears the count on the bell and in the title, at the API too, and keeps focus', cleared && leftUnread === 0 && stillFocused === 'true', { count: await bellCount(), title: await js('document.title'), api: leftUnread, stillFocused });
 
     // A new one while the list is open: said politely, kept aside, nothing moves until asked.
     const top = (await rowsOf('[data-ui="notifications"]'))[0].id;
@@ -4222,39 +4149,63 @@ await profileScenarios();
     await until(ui('members-sign-in'), 8000);
     const gate = await js(`${ui('members-sign-in')}?.getAttribute('href')`);
     check(s, '/notifications asks a guest to sign in and comes back after; no list is asked for', gate === '/sign-in?next=%2Fnotifications' && !requests.some((u) => u.includes('/api/v1/notifications')), gate);
-    // The scenarios after this one go on as the owner.
-    await signInAs(admin, { code: true });
 }
 
 // ---------- Stage 4e: groups (scripts/e2e-groups.mjs) ----------
 // After the notifications, whose writer the groups' owner is: what she is told of here isn't counted there. It
-// comes back to the owner's session as it found it.
-await groupScenarios();
+// comes back to the session it started in.
+if (group('groups')) await groupScenarios();
 
-// ---------- The member pages' forms (scripts/e2e-forms.mjs), back in the owner's session after ----------
-await formScenarios();
+// ---------- The member pages' forms (scripts/e2e-forms.mjs), back in the session they started in after ----------
+if (group('forms')) await formScenarios();
 
 // ---------- Stage 4h: the messenger (scripts/e2e-messages.mjs), in the owner's session ----------
-await messageScenarios(admin);
+if (group('messages')) {
+    await as(admin);
+    await messageScenarios(admin);
+}
 
 // ---------- Stage 4j: search (scripts/e2e-search.mjs), in the owner's session ----------
-await searchScenarios(admin);
+if (group('search')) {
+    await as(admin);
+    await searchScenarios(admin);
+}
 
 // ---------- Layout shift on a member's pages (scripts/e2e-layout.mjs), in the owner's session ----------
-await layoutScenarios(admin);
+if (group('layout')) {
+    await as(admin);
+    await layoutScenarios(admin);
+}
 
 // ---------- View transitions on a member's pages (scripts/e2e-transitions.mjs), in the owner's session ----------
-await transitionScenarios(admin);
+if (group('transitions')) {
+    await as(admin);
+    await transitionScenarios(admin);
+}
 
 // ---------- The hover highlight in menus and tab bars (scripts/e2e-hover.mjs), and a list's rows in each frame
 // (scripts/e2e-frames.mjs), in the owner's session ----------
-await hoverScenarios();
-await frameScenarios();
-await columnScenarios();
+if (group('hover')) {
+    await as(admin);
+    await hoverScenarios();
+}
+if (group('frames')) {
+    await as(admin);
+    await frameScenarios();
+}
+if (group('columns')) {
+    await as(admin);
+    await columnScenarios();
+}
+if (group('sections')) {
+    await as(admin);
+    await sectionScenarios();
+}
 
 // ---------- 320 px wide (WCAG 1.4.10): no page scrolls sideways ----------
-{
+if (group('reflow')) {
     const s = 'reflow';
+    await as(admin);
     await viewport(320, 700);
     const wide = [];
     const pages = ['/', '/sign-in', '/no-such-page', '/studio', '/studio/accounts', '/studio/roles', '/studio/settings', '/studio/permissions', '/studio/languages', '/studio/pages', '/studio/modules', '/studio/agents', '/studio/audit'];
@@ -4279,8 +4230,9 @@ await columnScenarios();
 }
 
 // ---------- Right to left ----------
-{
+if (group('rtl')) {
     const s = 'rtl';
+    await as(admin);
     await go('/studio/roles');
     await until(`document.querySelector('[role=tab]')`, 8000);
     await js(`document.documentElement.dir = 'rtl'`);
@@ -4304,8 +4256,9 @@ await columnScenarios();
 }
 
 // ---------- Russian, and its plurals ----------
-{
+if (group('russian')) {
     const s = 'russian';
+    await as(admin);
     await go('/');
     // The language is a submenu of the account menu's foot (frame/display-tools.tsx).
     await clickOn('[data-ui="menu-trigger"]');
@@ -4325,8 +4278,9 @@ await columnScenarios();
 }
 
 // ---------- Dark mode ----------
-{
+if (group('dark')) {
     const s = 'dark';
+    await as(admin);
     await media({ dark: true });
     await go('/');
     const bg = await js(`getComputedStyle(document.body).backgroundColor`);
@@ -4345,7 +4299,8 @@ await columnScenarios();
 }
 
 // ---------- Screenshots: dark and phone width ----------
-if (SHOTS) {
+if (SHOTS && WHOLE) {
+    await as(admin);
     await media({ dark: true });
     await go('/');
     await shot('home-1280-dark');
@@ -4365,8 +4320,9 @@ if (SHOTS) {
 }
 
 // ---------- Reduced motion ----------
-{
+if (group('motion')) {
     const s = 'motion';
+    await as(admin);
     for (const reduce of [false, true]) {
         await media({ reduce });
         await go('/');
@@ -4382,7 +4338,7 @@ if (SHOTS) {
 }
 
 // ---------- The confirm dialog and the sign-in page, for the screenshots at other sizes ----------
-if (SHOTS) {
+if (SHOTS && WHOLE) {
     for (const [width, height, dark] of [
         [1280, 800, true],
         [390, 844, false],
@@ -4411,24 +4367,39 @@ if (SHOTS) {
 }
 
 // ---------- Stage 5.1: one realtime socket for a browser's tabs (scripts/e2e-sync.mjs) ----------
-await syncScenarios();
+if (group('sync')) await syncScenarios();
 
 // ---------- Stage 5.2: opening offline from the store, and its wipe (scripts/e2e-offline.mjs) ----------
-await offlineScenarios();
+if (group('offline')) await offlineScenarios();
 
 // ---------- Stage 5.3: the outbox (scripts/e2e-outbox.mjs) ----------
-await outboxScenarios();
+if (group('outbox')) await outboxScenarios();
 
 // ---------- Stage 5.4: pages from the store (scripts/e2e-store.mjs) ----------
-await storeScenarios();
+if (group('store')) await storeScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
-await settingsScenarios();
+if (group('settings')) {
+    if (IDP_PORT && !people.ana) {
+        const ana = { sub: `ana-${tag}`, email: `web-e2e-ana-${tag}@example.test`, email_verified: true, name: 'Ana Provider' };
+        const anaAccount = { token: (await providerSession(ana)).session.token, person: ana };
+        await twoFactor(anaAccount);
+        people.ana = { person: ana, account: anaAccount };
+        const bare = { sub: `bare-${tag}` };
+        const bareEmail = `web-e2e-bare-${tag}@example.test`;
+        const step = await providerSession(bare);
+        await api('POST', '/auth/external/complete', { token: step.token, display_name: 'Bea Bare', handle: `bea${tag}`, email: bareEmail });
+        people.bare = { person: bare, email: bareEmail };
+    }
+    await settingsScenarios();
+}
 
 await finish();
 
 // ---------- Nothing refused, nothing thrown ----------
 async function finish() {
+    const missed = Object.keys(GROUPS).filter((g) => !opened.has(g));
+    if (missed.length) throw new Error(`Never opened: ${missed.join(', ')}`);
     check('page', 'no CSP refusals on any page', refusals.length === 0, refusals.slice(0, 5));
     check('page', 'no uncaught errors in any page', errors.length === 0, errors.slice(0, 5));
     const failed = results.filter((r) => !r.pass);

@@ -660,7 +660,7 @@ of capsules and nothing else: no card and no title, whatever its frame says.
 Cards (a list's view) on a card are always inset from its edges. A side
 column's block is a card unless its frame has none. Other blocks draw
 Card and Title, and not yet Padding. `scripts/e2e-frames.mjs` holds it,
-on every pull request (`E2E_ONLY=smoke`; `E2E_ONLY=frames` alone).
+on every pull request that touches the app (`E2E_ONLY=frames` alone).
 
 The navigation slice adds a `navigation` settings group; it shows up in
 Configuration by itself, so nothing here is built for it.

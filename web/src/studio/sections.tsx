@@ -11,7 +11,7 @@ import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
-import { me } from '../app/session';
+import { can, me } from '../app/session';
 import { coverCrop } from '../compose/crop';
 import { upload } from '../compose/upload';
 import { ChoiceControl } from '../ui/form-controls';
@@ -325,9 +325,10 @@ export function HeaderSettingsFields(props: {
                             ref={(el: HTMLButtonElement) => (pick = el)}
                             type="button"
                             class="button small"
-                            aria-disabled={uploading() ? 'true' : undefined}
+                            aria-disabled={uploading() || !can('media.upload') ? 'true' : undefined}
+                            title={can('media.upload') ? undefined : t('problem.permission_denied')}
                             data-ui="header-cover-upload"
-                            onClick={() => fileInput?.click()}
+                            onClick={() => can('media.upload') && fileInput?.click()}
                         >
                             {t('web.studio.pages.cover_upload')}
                         </button>

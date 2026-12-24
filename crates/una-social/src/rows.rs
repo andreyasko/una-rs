@@ -86,7 +86,10 @@ pub struct ItemFacts<'a> {
     /// They act as a profile, which editing, favoriting, reporting and the
     /// like need; deleting and featuring don't.
     pub acting: bool,
-    /// They hold `social.report`.
+    /// They hold `social.react`, which keeping a favorite asks for even
+    /// while reactions are switched off.
+    pub may_favorite: bool,
+    /// They may use `social.report`.
     pub may_report: bool,
     /// They hold `social.feature`.
     pub may_feature: bool,
@@ -114,15 +117,17 @@ pub fn decide(action: &str, facts: &ItemFacts<'_>) -> Option<RowState> {
         EDIT => (facts.acting && viewer.can_edit).then(|| plain("edit", "pencil")),
         DELETE => viewer.can_delete.then(|| plain("delete", "trash-2")),
         // Taking a favorite back is always allowed.
-        FAVORITE => (facts.acting && (viewer.can_react || viewer.favorited)).then_some(RowState {
-            state: if viewer.favorited {
-                "favorited"
-            } else {
-                "favorite"
-            },
-            icon: "star",
-            pressed: Some(viewer.favorited),
-        }),
+        FAVORITE => {
+            (facts.acting && (facts.may_favorite || viewer.favorited)).then_some(RowState {
+                state: if viewer.favorited {
+                    "favorited"
+                } else {
+                    "favorite"
+                },
+                icon: "star",
+                pressed: Some(viewer.favorited),
+            })
+        }
         FEATURE => facts.may_feature.then_some(RowState {
             state: if facts.featured {
                 "featured"
@@ -146,6 +151,7 @@ pub struct Menu {
     pub offered: Vec<&'static str>,
     /// They act as a profile.
     pub acting: bool,
+    pub may_favorite: bool,
     pub may_report: bool,
     pub may_feature: bool,
 }
@@ -171,6 +177,7 @@ impl Menu {
         Self {
             offered,
             acting: ctx.acting.is_some(),
+            may_favorite: acl.holds(&roles, crate::permissions::REACT),
             may_report: acl.allows(&roles, crate::permissions::REPORT),
             may_feature: acl.allows(&roles, crate::permissions::FEATURE),
         }
@@ -182,6 +189,7 @@ impl Menu {
             viewer,
             own,
             acting: self.acting,
+            may_favorite: self.may_favorite,
             may_report: self.may_report,
             may_feature: self.may_feature,
             featured,
@@ -221,6 +229,7 @@ mod tests {
             viewer,
             own: false,
             acting: true,
+            may_favorite: true,
             may_report: true,
             may_feature: false,
             featured: false,

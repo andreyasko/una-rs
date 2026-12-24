@@ -31,6 +31,7 @@ import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { arrival, navigate, type Where } from '../app/router';
+import { can } from '../app/session';
 import { addedTabs, Lead, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import { changing } from '../profiles/added-tabs';
@@ -197,7 +198,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
         ...(may().leave === 'leave' ? [{ kind: 'action', value: 'leave', label: t('web.groups.leave'), destructive: true } as const] : []),
-        ...(g().viewer?.status === 'active' && g().viewer?.role === 'owner' ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
+        ...(!can('social.report') || (g().viewer?.status === 'active' && g().viewer?.role === 'owner') ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
     ];
     const onMenu = (value: string) => {
         opener = trigger();

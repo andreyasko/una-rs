@@ -8,6 +8,7 @@ import { createSignal, createUniqueId, onCleanup, onSettled, Show } from 'solid-
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { can } from '../app/session';
 import { coverCrop } from '../compose/crop';
 import { upload } from '../compose/upload';
 import { refusalWords } from '../social/words';
@@ -35,6 +36,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
     const id = createUniqueId();
     const path = () => props.of[props.which];
     const busy = () => progress() !== null;
+    const noUpload = () => (can('media.upload') ? undefined : t('problem.permission_denied'));
     const crop = props.which === 'cover' ? coverCrop() : null;
 
     const take = async (chosen: File) => {
@@ -89,7 +91,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
             </span>
             <span class="profile-picture-actions">
                 <input ref={(el: HTMLInputElement) => (input = el)} class="visually-hidden" type="file" accept="image/*" tabindex="-1" aria-hidden="true" data-ui={`profile-${props.which}-file`} />
-                <button type="button" class="button small" id={`${id}-pick`} data-ui={`profile-${props.which}-pick`} aria-disabled={busy() ? 'true' : undefined} onClick={() => busy() || input?.click()}>
+                <button type="button" class="button small" id={`${id}-pick`} data-ui={`profile-${props.which}-pick`} aria-disabled={busy() || noUpload() ? 'true' : undefined} title={noUpload()} onClick={() => busy() || noUpload() || input?.click()}>
                     {path() ? t('web.profile.picture.replace') : t('web.profile.picture.choose')}
                 </button>
                 <Show when={path() && !busy()}>

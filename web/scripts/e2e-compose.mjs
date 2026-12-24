@@ -236,6 +236,8 @@ export async function composeChecks(t) {
     let dropped = 0;
     stop = await intercept([{ urlPattern: '*/api/v1/feed-posts', requestStage: 'Response' }], (p) => (p.request.method === 'POST' && dropped++ === 0 ? void send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionReset' }) : go_on(p)));
     await clickOn('[data-ui="compose-submit"]');
+    // The new card comes where the button was: a pointer left there asks for its page early (member/ahead.ts).
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
     const posted = await until(`${q(card)}`, 12000);
     await stop();
     const posts = sent.slice(before).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/feed-posts'));

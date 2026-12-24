@@ -1,5 +1,5 @@
-// View transitions on a member's pages (docs/web-transitions.md). Run by scripts/e2e.mjs as whoever the browser's
-// session is (`me`); `E2E_ONLY=transitions` runs it alone, as the member signed in once. It makes no account: a feed
+// View transitions on a member's pages (docs/web-transitions.md). Run by scripts/e2e.mjs as the owner
+// (`me`); `E2E_ONLY=transitions` runs it alone. It makes no account: a feed
 // post with a picture and an article through the API, as `me`.
 //
 // A recorder installed before any script of the page wraps `document.startViewTransition`: for every transition it
@@ -66,7 +66,7 @@ export async function standingLeaves({ js, until, check, sleep }, change) {
     const one = vts.length === 1 && vts[0].ready === 'ok' ? vts[0] : null;
     const unique = (names) => !!names && new Set(names).size === names.length;
     check(
-        'transitions',
+        'sign-up',
         'the standing notice leaves as one transition when the account is confirmed elsewhere: same, the notice named on the leaving side only, no name twice',
         gone && one?.vt === 'same' && one.old.includes('vt-standing') && !one.new.includes('vt-standing') && unique(one.old) && unique(one.new),
         vts.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })),
@@ -115,7 +115,7 @@ const median = (xs) => {
 };
 
 export async function transitionChecks(ctx) {
-    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, typeText, nextCode, media, errors, logs, me, other, transitionChunk, alone } = ctx;
+    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, me, other, transitionChunk, alone } = ctx;
     const S = 'transitions';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const form = new FormData();
@@ -687,7 +687,7 @@ export async function transitionChecks(ctx) {
                 return js(`[...document.querySelectorAll('[data-ui="context-menu"] [role="menuitem"]')].map((e) => e.textContent.trim())`);
             };
             // What una-rs offers `me` on a row, worded as the menu words it: Copy link, then the rest, Delete last. The
-            // suite runs as a member alone and as the admin in the full run, whose rows have Pin, Lock and the others' Delete.
+            // owner's rows have Pin, Lock and the others' Delete.
             const WORDS = {
                 'social.favorite/favorite': 'Add to favorites',
                 'social.favorite/favorited': 'Remove from favorites',
@@ -822,7 +822,9 @@ export async function transitionChecks(ctx) {
             return out;
         })()`);
         check(S, "a Display menu taller than its room scrolls with Reset and Save view in sight at its foot", foot.scrolls && foot.top === 0 && foot.within, foot);
-        // Two options that no tab has: the count adds up, in the button's name too.
+        // Two options that no tab has: the count adds up, in the button's name too. The list's answer is kept back until a
+        // choice further down has focus.
+        const answer = await hold('GET', '*/layout/resolve*period%3Dyear*', 8000, { every: true });
         await clickOn(choice('period', 'year'));
         await until(`location.search.includes('period=year') && document.querySelector('[data-ui="list-display-count"]')?.textContent === '2'`, 8000);
         const two = await displayButton();
@@ -837,7 +839,12 @@ export async function transitionChecks(ctx) {
         const last = `[...document.querySelectorAll('[data-ui="list-display"] [data-ui="list-views-choice"]')].at(-1)`;
         await js(`(() => { const p = document.querySelector('[data-ui="list-display"]'); p.style.setProperty('max-block-size', '240px'); const c = ${last}; p.querySelector('[data-ui="list-views-choice"]').focus(); p.scrollTop = 0; p.scrollTop = c.getBoundingClientRect().bottom - p.getBoundingClientRect().bottom + 10; c.focus(); })()`);
         await sleep(100);
+        const askedFor = await answer.paused;
+        await answer.release();
+        await until(`performance.getEntriesByType('resource').some((r) => /layout\\/resolve.*period%3Dyear/.test(r.name) && r.responseEnd > 0)`, 8000);
+        await sleep(300);
         const focusClear = await clearOf(last);
+        check(S, "the list's answer coming while Display is open leaves its choices as they are, focus on the one that has it", askedFor && (await js(`document.activeElement === ${last}`)), { askedFor, focus: await js(`document.activeElement?.dataset.ui ?? document.activeElement?.tagName`) });
         await js(`document.querySelector('[data-ui="list-display"]').style.removeProperty('max-block-size')`);
         await clickOn(choice('period', ''));
         await clickOn(choice('sort', 'activity'));
@@ -1318,10 +1325,11 @@ export async function transitionChecks(ctx) {
         // categories check) has no discussions.
         await clickOn('[data-ui="page-tab"][href="/discussions"]');
         await until(`location.pathname === '/discussions' && location.search === '' && document.querySelectorAll('.categories-nav .categories-item').length >= 3`, 8000);
+        // Until the tab's transition is over the pointer is over its picture of the page, and lights no row.
+        await until(`!document.documentElement.matches(':active-view-transition')`, 5000);
         // The categories' rows and the list's are one design: under the pointer and held down they take the same fill, the
         // tokens', over the same block's, with nothing else drawn between; a press on a row's votes isn't the row's.
         const fills = async (row, at = '') => {
-            const place = await js(`(() => { const r = document.querySelector('${row} ${at}').getBoundingClientRect(); return [r.x + 6, r.y + r.height / 2]; })()`);
             const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
             const read = async () => {
                 await sleep(400);
@@ -1336,6 +1344,8 @@ export async function transitionChecks(ctx) {
             };
             await mouse('mouseMoved', 700, 2);
             const rest = await read();
+            // Where the row is once the page is at rest, not while the list above it was still coming.
+            const place = await js(`(() => { const r = document.querySelector('${row} ${at}').getBoundingClientRect(); return [r.x + 6, r.y + r.height / 2]; })()`);
             await mouse('mouseMoved', ...place);
             const hover = await read();
             await mouse('mousePressed', ...place, { button: 'left', buttons: 1, clickCount: 1 });
@@ -1452,7 +1462,7 @@ export async function transitionChecks(ctx) {
         check(S, 'the saved tab opens again from its page’s own tab, keeping focus, and its menu deletes it, focus on Display', !!reopened && /Rename/.test(menu || '') && gone && left.items.length === 0, { reopened, menu, gone, left: left.items.length });
 
         // ---------- An admin's tab for everyone (docs/list-navigation.md): saved from the list, taken away from its menu ----------
-        // As the owner, as the whole run has it (a member alone, E2E_ONLY=transitions, has no such choice).
+        // As the owner: a member has no such choice.
         const whoami = await api('GET', '/me', undefined, me.token);
         const confirmIt = async () => {
             if (!(await until(`document.querySelector('[data-ui="confirm-form"]') && document.activeElement?.getAttribute('name') === 'password'`, 3000))) return;

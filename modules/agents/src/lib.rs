@@ -115,6 +115,12 @@ impl Module for AgentsModule {
             false,
         ));
         r.install(|state: AppState| async move {
+            if let Some(config) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+                config.fill(|state, features| {
+                    features.member_agents_enabled = state.modules().is_enabled("agents")
+                        && governance::ensure_not_stopped(state).is_ok();
+                });
+            }
             state
                 .ext::<una_identity::export::ExportSources>()
                 .install(Arc::new(export::AgentsExport))

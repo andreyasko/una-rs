@@ -270,8 +270,9 @@ export async function memberApp(ctx) {
         await go('/');
         const home = `[data-ui="member-page"] .member-main [data-ui="feed"]`;
         await until(`document.querySelector('${home} [data-ui="feed-card"][data-item="${pictures.object.id}"]')`);
-        // The item's own request: Home's may be asked again behind it.
-        const held = await hold('GET', `*layout/resolve*${pictures.object.id}*`);
+        // The item's own requests, since Home's may be asked again behind it, and every one of them: a press asks for the page
+        // early (member/ahead.ts), and the page opening may ask for itself beside it.
+        const held = await hold('GET', `*layout/resolve*${pictures.object.id}*`, 8000, { every: true });
         await clickOn(`${home} [data-ui="feed-card"][data-item="${pictures.object.id}"] a.when`);
         const paused = await held.paused;
         await sleep(150);

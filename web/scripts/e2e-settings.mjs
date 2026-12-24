@@ -94,7 +94,7 @@ export async function settingsChecks(t) {
     /** Records the windows the page opens, and whether each was closed. */
     const watchWindows = () => js(`(() => { if (window.__wins) return; window.__wins = []; const o = window.open; window.open = function (...a) { const w = o.apply(window, a); window.__wins.push(w); return w; }; })()`);
     await send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});
-    // The owner's session, which the whole run is in when it comes here (not when these run alone): kept for Your data.
+    // The owner's session, which the whole run is in when it comes here (another's, or none, in a shard): kept for Your data.
     const jar = (await send('Network.getAllCookies')).result.cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, ...(c.sameSite ? { sameSite: c.sameSite } : {}), ...(c.session ? {} : { expires: c.expires }) }));
     const whoFirst = await js(`fetch('/api/v1/me', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((m) => m?.account.email ?? null)`).catch(() => null);
     const ownerJar = whoFirst === admin.email ? jar : [];

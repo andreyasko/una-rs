@@ -11,7 +11,7 @@
 // one who joins, its writer (Wanda) owns the groups, and its first member
 // (Mira) is invited through the dialog. Each of the two signs in once in the
 // browser; the run then moves between them with their cookies, and the
-// session the scenario found (the owner's, in the whole run) is put back at
+// session the scenario found (the owner's, after Studio's) is put back at
 // the end, so no sign-in is added for it.
 
 import { png } from './e2e-member.mjs';
@@ -183,7 +183,7 @@ export async function groupChecks(t) {
     check(s, 'Your groups keeps the words, finds the member’s own by them and says so, not how many the site has', mineFound.field === 'circle' && mineFound.cards.every((n) => n.toLowerCase().includes('circle')) && !!mineFound.said, mineFound);
     await clickOn('[data-ui="list-search-clear"]');
     await until(`location.search === '?show=mine'`, 4000);
-    // In the whole run the member owns a group of the notifications' scenario; alone, none.
+    // After the notifications' scenario the member owns a group of its; without it, none.
     const theirs = (await api('GET', '/me/groups', undefined, joiner.token)).map((g) => g.id);
     await until(theirs.length ? `document.querySelectorAll('[data-ui="group-card"] [data-ui="group-card-standing"]').length === ${theirs.length}` : ui('list-empty'), 6000);
     const shownMine = await js(`[...document.querySelectorAll('[data-ui="group-card"]')].map((c) => [c.dataset.id, c.querySelector('[data-ui="group-card-standing"]')?.dataset.status])`);
@@ -229,7 +229,10 @@ export async function groupChecks(t) {
     const joined = await asJoiner(open.id);
     const after = await js(`(() => { const h = ${q(header)}; return { count: h.querySelector('[data-ui="group-count"]')?.textContent, role: h.querySelector('[data-ui="group-role"]')?.textContent, chat: !!h.querySelector('[data-ui="group-chat"]'), invite: !!h.querySelector('[data-ui="group-invite"]') }; })()`);
     check(s, 'Join makes them a member at once: the count, their role, Group chat and Invite, and the composer above the timeline', noComposer && joined.viewer?.status === 'active' && joined.member_count === 2 && after.count === plural('web.groups.members', 2) && after.role === words['web.groups.role.member'] && after.chat && after.invite, { after, status: joined.viewer?.status });
-    check(s, 'focus is on the button that took the place of the one pressed', (await js(`document.activeElement?.closest('[data-ui="group-actions"]') !== null`)), await focused());
+    // What a member sees of the group has changed, so the page is read again and its header drawn anew, which puts focus
+    // on that button once more (src/groups/header.tsx, `refocus`): between the two it is on the page.
+    const refocused = await until(`document.activeElement?.closest('[data-ui="group-actions"]')`, 8000);
+    check(s, 'focus is on the button that took the place of the one pressed', refocused, await focused());
     const offeredThem = await menu(header, 'leave');
     check(s, 'the menu has the rest: Share, Leave and Report', offeredThem.join() === 'share,leave,report', offeredThem);
     await until(ui('group-leave-form'), 6000);
@@ -411,7 +414,10 @@ export async function groupChecks(t) {
     const stayed = await js(`location.pathname`);
     check(s, 'Save stays in Settings', stayed === `/groups/${open.id}/edit`, stayed);
     check(s, 'Save sends what changed, and the group is as the form says', edited.join_policy === 'approval' && edited.about === 'Readers who meet on Fridays.' && edited.handle === null && asked(new RegExp(`/api/v1/groups/${open.id}$`), mark).filter((r) => r.method === 'PATCH').length === 1, { join: edited.join_policy, about: edited.about });
-    // A second save compares with what the first saved: a handle alone, then taken away.
+    // A second save compares with what the first saved: a handle alone, then taken away. una-rs has the change before the
+    // form has its answer, and until then the button is busy and a press on it does nothing.
+    const saved = () => until(`${q('[data-ui="group-form"] [data-ui="form-submit"]')}?.getAttribute('aria-busy') !== 'true'`, 8000);
+    await saved();
     const patches = (from) => asked(new RegExp(`/api/v1/groups/${open.id}$`), from).filter((r) => r.method === 'PATCH');
     const groupNow = async (test) => {
         let g;
@@ -427,6 +433,7 @@ export async function groupChecks(t) {
     await clickOn('[data-ui="group-form"] [data-ui="form-submit"]');
     const named = await groupNow((g) => g.handle === 'fridays');
     const second = patches(mark).map((r) => r.body);
+    await saved();
     check(s, 'a second save sends only what changed since the first', named.handle === 'fridays' && second.length === 1 && second[0] === '{"handle":"fridays"}', second);
     await js(`(() => { const h = ${q('[data-ui="group-form"] input[name="handle"]')}; h.value = ''; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     mark = sent.length;

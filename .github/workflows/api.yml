@@ -30,11 +30,11 @@ on:
       - Cargo.toml
       - .github/workflows/api.yml
 
-# A newer push to the same pull request makes the older run useless; runs
-# on main all finish, so each merge has its result.
+# A newer push to the same pull request makes the older run useless. On main each
+# run has a group of its own, so each merge has its result (ci.yml says why).
 concurrency:
-  group: api-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: api-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 # The repository is public: jobs read the code and nothing more, whoever
 # opened the pull request. A job that needs more says so itself.
@@ -48,6 +48,7 @@ defaults:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,6 +63,7 @@ jobs:
   # Needs no install: the scripts use Node alone, and never Rust.
   breaking:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +82,7 @@ jobs:
 
   kotlin:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -106,6 +109,7 @@ jobs:
 
   swift:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # The same Swift as Xcode's on the machines this is developed on.
     container: swift:6.4.2
     steps:
@@ -123,6 +127,7 @@ jobs:
 
   ios:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: swift:6.4.2
     defaults:
       run:
@@ -141,6 +146,7 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: .

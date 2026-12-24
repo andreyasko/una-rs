@@ -107,6 +107,9 @@ impl Module for MediaModule {
         r.settings::<BrandingSettings>();
         r.install(|state: AppState| async move {
             state
+                .ext::<una_acl::Acl>()
+                .switched(UPLOAD, una_acl::Switch::Uploads);
+            state
                 .ext::<una_mail::Branding>()
                 .install(std::sync::Arc::new(branding::EmailBrand));
             state

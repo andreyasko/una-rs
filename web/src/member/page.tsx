@@ -455,9 +455,14 @@ function Answered(props: { me: Me }): JSX.Element {
             () => {},
         );
     };
-    /** A newer copy of the page `held` shows: drawn anew when its blocks changed, else put in place. `done` as `draw`'s. */
+    /**
+     * Whether the profile or the group the page is about is being edited on it: drawn anew, it would take the form and
+     * what is written in it. Its own change of a picture is one the stream answers with a newer copy, too.
+     */
+    const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
+    /** A newer copy of the page `held` shows: drawn anew when its blocks changed, unless it is being edited, else put in place. `done` as `draw`'s. */
     const anew = (held: State, page: ResolvedPage, mine: number, done?: () => void) => {
-        if (!held.page || shape(page) !== shape(held.page)) return draw({ path: held.path, page }, mine, undefined, done);
+        if (!held.page || (shape(page) !== shape(held.page) && !editor())) return draw({ path: held.path, page }, mine, undefined, done);
         setLatest(page);
         for (const cell of page.cells) {
             for (const b of cell.blocks as Block[]) {
@@ -494,13 +499,15 @@ function Answered(props: { me: Me }): JSX.Element {
         landed();
     };
     /** Asks for the page at `path` again, where it is the page shown: another profile's, a retry, a write that changed it. */
-    const ask = (path: string, then?: () => void) => {
+    const ask = (path: string, then?: () => void, inPlace = false) => {
         const mine = ++turn;
         going = path;
         askPage(path).then(
             (page) => {
                 if (mine !== turn) return;
                 keepPage(path, page);
+                // An editor opened while it was on its way stays open.
+                if (inPlace && editor()) return anew(state(), page, mine, then);
                 draw({ path, page }, mine, then);
             },
             (error: unknown) => mine === turn && refused(path, error),
@@ -642,7 +649,7 @@ function Answered(props: { me: Me }): JSX.Element {
                                 // The page asked for again is drawn before `then` looks for what is on it.
                                 flush();
                                 then?.();
-                            })
+                            }, true)
                         } />}
             </Show>
         </Show>
@@ -815,7 +822,7 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     const [editing, setEditing] = createSignal(false);
     const stopEdit = (saved: boolean) => {
         setEditing(false);
-        const back = () => queueMicrotask(() => document.querySelector<HTMLElement>('[data-ui="profile-edit"]')?.focus());
+        const back = () => queueMicrotask(() => editing() || document.querySelector<HTMLElement>('[data-ui="profile-edit"]')?.focus());
         if (saved) props.refresh(back);
         else back();
     };

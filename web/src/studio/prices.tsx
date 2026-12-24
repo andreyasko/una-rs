@@ -102,7 +102,7 @@ export function RolePrices(): JSX.Element {
                         </button>
                     </div>
                     <Show when={unsold()}>
-                        <p class="u-pill warn" data-ui="prices-unsold">
+                        <p class="notice warn" role="note" data-ui="prices-unsold">
                             {t('web.studio.prices.unsold')}
                         </p>
                     </Show>

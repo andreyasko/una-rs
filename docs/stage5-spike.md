@@ -1,6 +1,8 @@
 # Stage 5 spike: the sync core in Rust, or TanStack DB
 
-Stage 5 (docs/private/review.md, "Stage 5: offline") gives the web app a local store
+> **Status:** a record of the choice. The Rust core was chosen and built; [web-offline.md](web-offline.md) says how it is.
+
+Stage 5 of the web client (offline) gives the web app a local store
 fed by `POST /sync`. It left one decision open: the Rust sync core in
 WebAssembly, one implementation shared with Tauri and with Swift and Kotlin
 through UniFFI, estimated at 150 to 400 KB gzipped with SQLite on OPFS; or

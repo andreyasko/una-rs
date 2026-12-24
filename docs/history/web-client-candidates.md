@@ -1,5 +1,7 @@
 # Web client candidates: Solid 2 (Solid Router, TanStack Router), Leptos, Dioxus
 
+> **Status:** history. Solid 2 was chosen, and the web app has a router of its own now (`web/src/app/router.tsx`); [web-frame.md](../web-frame.md) says how it is built.
+
 Measured on 20 Nov 2026. This follows [web-solid-evaluation.md](web-solid-evaluation.md),
 which tested Solid 2 with TanStack Router. All three candidates implement the
 same spike:
@@ -14,10 +16,10 @@ All three are served on una-rs's origin and run against the same seeded
 
 | Candidate | Code |
 |---|---|
-| Solid 2 + TanStack Router 2.0.0-rc.11 | [`spike/solid/web`](../spike/solid/web) |
-| Solid 2 + Solid Router 2.0.0 | [`spike/solid/web-router`](../spike/solid/web-router) |
-| Leptos 0.8.23, server-rendered in axum and hydrated | [`spike/leptos`](../spike/leptos) |
-| Dioxus 0.7.10: web (wasm, rendered in the client, public post from una-rs's HTML) and desktop | [`spike/dioxus`](../spike/dioxus) |
+| Solid 2 + TanStack Router 2.0.0-rc.11 | [`spike/solid/web`](../../spike/solid/web) |
+| Solid 2 + Solid Router 2.0.0 | [`spike/solid/web-router`](../../spike/solid/web-router) |
+| Leptos 0.8.23, server-rendered in axum and hydrated | [`spike/leptos`](../../spike/leptos) |
+| Dioxus 0.7.10: web (wasm, rendered in the client, public post from una-rs's HTML) and desktop | [`spike/dioxus`](../../spike/dioxus) |
 
 ## Recommendation
 

@@ -7,7 +7,7 @@
 # builds from that checkout's root:
 #   docker build -f examples/site/Dockerfile .
 # A site in its own repository, its una-rs crates a git tag, builds from its
-# own root with --build-arg SITE=. and --ssh default, so cargo can fetch the
+# own root with --build-arg SITE=. Add --ssh default when cargo has to fetch a
 # private repository inside the build (the RUN below mounts the agent).
 
 FROM rust:1.99-slim-bookworm AS build

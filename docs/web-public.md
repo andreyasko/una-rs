@@ -1,9 +1,8 @@
 # Pages for guests, rendered by una-rs (web client stage 3)
 
-Built 22 November 2026 ([review.md](private/review.md), "Web client track", stage 3).
-Guests get HTML from una-rs itself, with no Node: a page of the site's layout
-rendered from the same data the app reads, cacheable by a CDN and purged by
-tag when what it shows changes, with page meta, sitemaps, `robots.txt` and
+Built 22 November 2026. Guests get HTML from una-rs itself, with no Node: a
+page of the site's layout rendered from the same data the app reads,
+cacheable by a CDN and purged by tag when what it shows changes, with page meta, sitemaps, `robots.txt` and
 redirects from UNA's addresses. The app then takes the page over.
 
 Code: `crates/una-web/src/public/` (the page, its meta, the templates' helpers),
@@ -398,9 +397,10 @@ other than these.
 
 - First load 40.4 KB of 50 ([web-frame.md](web-frame.md), "Sizes"). The
   takeover waits for more: the resolved page's chunk (the blocks, 4.3) and the
-  message format (1.3), 46.0 KB in all, which `npm run budget` counts and holds
-  to 50 KB as the brief set. Round 1 measured 54.7 and raised the takeover's
-  budget to 55; round 2 brought it under 50 by replacing Solid Router with the
+  message format (1.3), 46.0 KB in all when this was built. `npm run budget`
+  holds the first load to 50 KB and the takeover to 100. The takeover's
+  budget was 50 KB at first. Round 1 measured 54.7 and raised it to 55;
+  round 2 brought it under 50 by replacing Solid Router with the
   app's own router (`web/src/app/router.tsx`): Solid Router with what it used
   of Solid was 10.3 KB of the `solid` chunk (43.0, now 32.7), and the app's
   router adds 1.5 to the entry. The app read the path, navigated and read
@@ -507,7 +507,7 @@ Where the brief left room:
   (round 2), up to 64 MB of them; past that the oldest are made again when
   asked, which the CDN's hour mostly saves.
 - **The app's own router** in place of Solid Router (round 2), to hold the
-  takeover to 50 KB; the alternatives are under "Open questions".
+  takeover to the 50 KB it had then; the alternatives are under "Open questions".
 - **Addresses the server answers itself are handed to it** (round 3). The
   router leaves to the browser `/api`, `/docs`, the health checks,
   `/robots.txt`, `/sitemap.xml`, `/sitemaps/`, `/og/` and any `.php` path
@@ -551,13 +551,12 @@ Where the brief left room:
   old build's chunks~~: una-rs purges `site` for a new build since round 2
   ([above](#purging)).
 - Counts and reactions aren't purged ([above](#purging)).
-- **The router, for the user to pick** (round 2). The takeover is held to
-  the brief's 50 KB again by the app's own router in place of Solid Router,
-  which the plan named ([rewrite-plan.md](rewrite-plan.md)): 46.0 KB now.
-  Alternatives: (a) keep the app's router (what this does; it does what the
+- **The router, for the user to pick** (round 2). The app's own router, in
+  place of Solid Router, brought the takeover from 54.7 KB to 46.0, under the
+  50 KB it was held to then. Alternatives: (a) keep the app's router (what this does; it does what the
   app used of Solid Router, and stage 4 adds to it only what a route needs,
   such as route parameters); (b) go back to Solid Router and take the
-  takeover's budget to 55 (54.7 measured, 0.3 to spare); (c) Solid Router
+  takeover to the 54.7 KB measured with it; (c) Solid Router
   with the takeover deferred until the page is idle, the server's HTML on
   screen until then, which keeps the takeover off the budget but leaves the
   page without the app's frame and sign-in for longer on slow phones.

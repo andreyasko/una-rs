@@ -1,8 +1,10 @@
 # Notes for coding agents
 
-una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate checkout (`../UNA`) and is a reference for behavior only: port what it does, not how it does it. Read [docs/rewrite-plan.md](docs/rewrite-plan.md) before starting a milestone.
+una-rs is a Rust rewrite of the UNA PHP server. The PHP code lives in a separate checkout (`../UNA`) and is a reference for behavior only: port what it does, not how it does it.
 
-The repository is public. The maintainers' own notes (the development plan and its scorecard, `docs/private/review.md`; the consolidated v2 architecture, agent-first roadmap and CI strategy, `docs/private/architecture-plan-v2.md`; the marketing plan; what the rewrite fixes in UNA PHP) are in `docs/private/`, a gitignored link to a folder outside the repository that `scripts/link-private-docs.sh` makes, in a worktree too. Read and update them there (consider `docs/private/architecture-plan-v2.md` alongside `docs/rewrite-plan.md` when planning new architecture, modules, agents, clients or CI changes), and never copy from them into tracked files, commits, pull requests or issues.
+Read [docs/architecture.md](docs/architecture.md) first. [docs/README.md](docs/README.md) lists every document by who it is for, [docs/rewrite-plan.md](docs/rewrite-plan.md) says what is built and what is left, and [docs/decisions.md](docs/decisions.md) why things are as they are.
+
+The repository is public. The maintainers' notes are in `docs/private/`, a gitignored link that `scripts/link-private-docs.sh` makes, in a worktree too: read and update them there (`docs/private/review.md` before planning a milestone, `docs/private/architecture-plan-v2.md` before a change to architecture, modules, agents, clients or CI), and never copy from them into tracked files, commits, pull requests or issues.
 
 ## Skills
 
@@ -92,7 +94,7 @@ The web app (`web/`) draws every button, icon button, field and chip with the cl
 
 - **Sizes come from tokens, never from numbers where they're used.** An icon is `Icon` (`web/src/frame/icon.tsx`), sized by the slot or button that holds it, never by a `size` or `width` of its own; an avatar takes `--avatar-*`; a row, a popup's width and a tab's icon take their tokens. `npm run check-build` refuses an `svg`, `.icon` or avatar sized in pixels and a second icon renderer (`docs/web-controls.md`, "Sizes come from tokens"). A shared component (a menu, a popover, a row) is shown in `/ui` as the app's own code, standard and compact side by side, measured against its tokens, and driven over WebMCP, with an e2e check that the measurements hold, as the account menu is in `/ui/overlays`. Don't restyle it for the showcase or copy it there.
 - **Unified sizing grid (across `web/`, `neo/` and UNA PHP).** Follow the token scale in `web/src/styles/tokens.css` and [docs/web-controls.md](docs/web-controls.md) (previewed at non-production `/ui/sizing`). Standard is the default and touch-safe: controls on a `+8 px` ladder anchored at 44 px, icons never under 16 px, 16 px body and input text. Compact (`data-density="compact"`) is strictly under `@media (pointer: fine)` with a 12 px readable floor, and comes from height, padding and corners, never smaller icons. Never hardcode avatar pixel sizes in feature stylesheets, and never drop touch devices below 44 px tap targets. The steps are in `una-web-controls`.
-- **UI SDK (`@ui-sdk/solid`) & WebMCP three-tier boundary ([docs/web-ui-sdk.md](docs/web-ui-sdk.md)).** Only `web/src/ui/` imports `@ui-sdk/*` (`npm run check-build` enforces it), and zero `@ui-sdk/*` bytes enter the 50 KB first-load / takeover budget. Guest SSR and read-only feeds stay plain semantic HTML; interactive lazy routes mount the wrappers directly; frame and feed popups load on intent. (`una-web-controls`, section 2)
+- **UI SDK (`@ui-sdk/solid`) & WebMCP three-tier boundary ([docs/web-ui-sdk.md](docs/web-ui-sdk.md)).** Only `web/src/ui/` imports `@ui-sdk/*` (`npm run check-build` enforces it), and none of it enters the first load or the takeover of a page the server rendered. Their budgets are in `web/scripts/budget.mjs` (50 KB and 100 KB compressed) and `npm run budget` holds them. Guest SSR and read-only feeds stay plain semantic HTML; interactive lazy routes mount the wrappers directly; frame and feed popups load on intent. (`una-web-controls`, section 2)
 - **View transitions.** Navigations and in-page swaps go through `web/src/app/transition.ts` (`swap`, `arrive`, `tag`), which runs them as view transitions where they may and names parts only while one runs ([docs/web-transitions.md](docs/web-transitions.md)). View transitions are how the app keeps its flow, and we keep them: a new screen, navigation or in-page change the viewer causes uses one where it reads well (a card or row into what it opens, sections by tab order, a picture into its viewer), and its browser check in `scripts/e2e-transitions.mjs` (`E2E_ONLY=transitions`) proves it runs once, with unique names, never across the network, and not under reduced motion. Leaving one out is a decision written in that document, not a default.
 
 `neo/` is a yarn workspace with NEO (web and native) and Studio (`neo/apps/studio`). It has its own notes in `neo/AGENTS.md`. After changing routes or schemas, regenerate `openapi.json` and then the client types with `yarn workspace una-rs-client generate` from `neo/`. Admin writes call `una_admin::require_admin_change`, which needs a recent `POST /me/confirm`; tests confirm with `TestApp::confirm`.
@@ -121,12 +123,27 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p una -- openapi
 ```
 
+The web app, from `web/`:
+
+```bash
+npm run typecheck && npm run build && npm run check-build && npm test && npm run budget
+```
+
+`npm run e2e` drives the built app in a browser, on a server and database of its own; `E2E_ONLY=smoke` runs the short set. The offline store is built after the app, by `scripts/build-sync-core.sh`.
+
+The other clients:
+
+- Desktop: `cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked` ([docs/desktop.md](docs/desktop.md))
+- iOS: `node ios/scripts/lint.mjs`, then `cd ios && swift test` ([ios/README.md](ios/README.md))
+- Android: `node android/scripts/lint.mjs`, then `cd android && ./gradlew :una-core:test :app:assembleDebug` ([android/README.md](android/README.md))
+
 A cold build of the workspace's tests takes about three minutes and the suite under two. If builds or test runs slow down by an order of magnitude, look at the size of `target/debug/deps` first: with over a million files in it, a run that compiled for an hour took eight. `cargo clean` fixes it. The dev profile has no debug info for this reason: on macOS debug info keeps every object file of every rebuild there.
 
 Tests use `#[sqlx::test(migrator = "una_db::MIGRATOR")]` against the compose Postgres on port 55432. `DATABASE_URL` comes from `.env`, which is a copy of `.env.example`. Prefer `Kernel::run_pending()` over sleeping when a test needs background jobs to finish.
 
 ## Before committing
 
+- `scripts/verify.sh` passes. It runs the scripts' own tests, the links in the docs and what else the change needs (formatting and clippy, `.sqlx/`, the Rust tests, `openapi.json`, the upgrade from the last release, the web app, the browser's smoke set) and writes `test-results/verify.json`; `--all` runs every one and `--dry-run` says which it would run. It has none for `neo/`, `api/`, `desktop/`, `ios/` and `android/`, whose own commands you run yourself, nor for `examples/site`, `cargo deny` and the image, which CI checks.
 - `cargo fmt --all`, clippy with `-D warnings`, and `cargo test --workspace` all pass.
 - `.sqlx/` and `openapi.json` are regenerated if queries or routes changed, and so is the client (`yarn workspace una-rs-client generate` from `neo/`), whose `check-generated` fails otherwise.
 - A change under `neo/` passes, from `neo/`: `node scripts/test.js`, `yarn workspace una-rs-client check-generated`, `typecheck` and `pack-check`, `yarn workspace studio typecheck`, and `yarn typecheck` and `yarn lint` with no new errors (`neo/AGENTS.md`, "Before you push"; CI doesn't run these two yet). The `NEO` workflow (`.github/workflows/neo.yml`) fails on the tests and the client checks; its web and Studio `build`, its `translations` job (keys `ru.json` lacks) and, on main, its `image` job (`neo/deploy/railway.Dockerfile` for web and Studio, not pushed) are advisory. After a change to how `neo/` reaches outside itself (relative paths, Dockerfiles, install scripts, the client's document), run `node scripts/check-standalone.mjs` too: it proves `neo/` still works as a repository root (`neo/README.md`, "Forks of una-rs NEO").

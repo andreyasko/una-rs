@@ -7,8 +7,8 @@ out. The rules these entries follow are in
 [api-versioning.md](api-versioning.md).
 
 **Breaking** marks a change that can make a correct client fail. una-rs is
-at 0.n and private, so breaking changes have been made without notice; from
-1.0 they follow the policy.
+at 0.n, so breaking changes have been made without notice; from 1.0 they
+follow the policy.
 
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
@@ -1781,6 +1781,31 @@ before, and by reading the commits between them.
   `webpush_allow_private_networks`. `una_kernel::PushInfo` has
   `vapid_public_key`. `una_kernel::outbound::resolve` tells a failed lookup
   from a private answer.
+
+- Changed: a scheduled post its author may no longer publish when its time
+  comes goes back to their drafts, with `publish_at` empty: they have left the
+  group, it no longer takes their posts, or their profile or account is
+  suspended, pending or deleted. Before, it was published. No notification
+  says so yet.
+- Changed: `withdrawEventRsvp` answers `204` whether or not the viewer still
+  sees the event, so someone who left its group can take their answer back.
+  It no longer answers `404`.
+- Changed: `deleteMedia` answers `404` for an upload in use as a profile's
+  picture or cover, a page's or the site's image, or a message's file.
+  Before, it deleted the file under them. An upload past its expiry can't be
+  attached (`unknown_media` on the field), also before the cleanup has taken it.
+- Module API (sites built outside this repository): `una_media::thumbnail`
+  takes the most bytes a picture may decode to, and `ModerationHooks` has
+  `deleted` and `rejected`, which do nothing unless a module answers them.
+- Fixed: a comment deleted through a report leaves its item's and its
+  parent's counts, and is no longer a discussion's answer. An album deleted or
+  rejected through a report takes its photos and videos along.
+- Fixed: a reaction, a vote or a comment's delete sent twice at once counts
+  once.
+- Fixed: friends made by an invitation follow each other and are in both
+  friend counts.
+- Fixed: deleting an account also ends its open links (a password reset, a
+  confirmation) and removes its recovery codes.
 
 ## 0.6.0 (16 November 2026)
 

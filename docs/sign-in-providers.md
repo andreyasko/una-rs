@@ -796,7 +796,8 @@ gaps 2, 5 and 6):
 
 - Native and Apple flows (O5, O6), NEO and Studio (O7, O8), the importer
   (O9). Linking and unlinking have no page in NEO or Studio yet; the web
-  app's is Sign-in and security since stage 4k (below).
+  app's is Sign-in and security
+  ([web-member-settings.md](web-member-settings.md)).
 - A link made from settings to a provider account with another address
   than the account's (or to a provider whose word isn't taken) doesn't
   vouch, like any such link: a reset or recovery by mail drops it, and
@@ -809,18 +810,6 @@ gaps 2, 5 and 6):
   link ends every other session rather than only its own.
 - Whether a provider shows an account chooser for a link is its own
   choice; `prompt=select_account` could be sent where a kind documents it.
-- ~~The Solid web app has no settings page for linking, and its confirm
-  dialog asks only for a password~~: done in stage 4k, 24 November 2026
-  ([web-member-settings.md](web-member-settings.md), "4k as built"). Its
-  Sign-in and security lists every provider offered, links (`purpose:
-  link`, the callback's `linked` back on the page) and removes, with the
-  last way in refused before it's pressed and the vouch warning on the row;
-  its confirm dialog offers the password, the account's linked providers
-  (in a window of its own, or this tab) and the mailed code and link
-  (`/confirm`). The provider buttons, the callback page, sign-up through a
-  provider and `/recover-account` since 22 November 2026
-  ([web-frame.md](web-frame.md), "Sign-in through providers"). NEO's are
-  O7's.
 - `external_link_required` tells a guest an account has that email, as
   `register`'s `email_taken` already does. Its words say to sign in to it
   with its password, or have a link mailed to reset the password (which
@@ -831,14 +820,11 @@ gaps 2, 5 and 6):
   verified address (`link_by_verified_email` off for all) is reached from
   the session the recovery starts, and links a provider from it (O4)
   after confirming by mail. NEO has no `recover-account` or `confirm`
-  page yet (O7); the web app has `recover-account` and no `confirm`.
+  page yet (O7).
 - A flow started in one tab and returning in another fails (the web app
   keeps `flow` in `sessionStorage`); the client offers to start again.
 - Keys' expiry by `Cache-Control` has no test of its own: the tests can't
   move the registry's clock.
-- The generated client (`neo/packages/una-rs-client`) isn't regenerated on
-  this branch, since slices don't change `neo/`; it is regenerated after
-  merging, before the NEO workflow's `check-generated` runs on it.
 - The server-driven sign-in block doesn't hide the password form when
   passwords are off.
 - A squatter whose account has a password and no link when the owner

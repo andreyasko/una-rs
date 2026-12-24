@@ -1,13 +1,15 @@
 # Solid 2 as una-rs's bundled web UI: evaluation
 
-Measured on 20 Nov 2026 with a spike in [`spike/solid/`](../spike/solid/README.md).
+> **Status:** history. The web app was built on Solid 2, with a router of its own and UI SDK: [web-frame.md](../web-frame.md) and [web-ui-sdk.md](../web-ui-sdk.md) say how it is.
+
+Measured on 20 Nov 2026 with a spike in [`spike/solid/`](../../spike/solid/README.md).
 It's one Solid 2 app holding the member app and a Studio section. una-rs serves
 it on its own origin, renders a public post as HTML, and the client then takes
 over. Nothing in NEO, Studio or una-rs's crates was changed.
 
 > **Update:** [web-client-candidates.md](web-client-candidates.md) compares this with Solid Router and Leptos. Solid 2 with **Solid Router** replaces TanStack Router: 39 KB instead of 60 KB, and stable.
 >
-> **Plan:** the stages are in [review.md](private/review.md) under "Web client track". It uses UI SDK (`@ui-sdk/solid`) behind thin wrappers in place of Ark UI, once a combobox and a dialog are tested in the spike; Ark UI is the fallback.
+> **UI library:** UI SDK (`@ui-sdk/solid`) behind thin wrappers took Ark UI's place; Ark UI is the fallback.
 
 **Recommendation: go, in stages.** The approach works. On a throttled mobile
 profile, una-rs's HTML shows a public post at 0.35 s and the first app load

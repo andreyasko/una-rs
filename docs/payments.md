@@ -60,7 +60,7 @@ acl module, paid joins of groups); its code isn't ported.
 
 Stripe sends the buyer back to the web app's `/payments/orders/{id}`
 (`?cancelled=1` when they gave up), whose page calls `confirmOrder` and
-shows the order; that page comes with PAY3.
+shows the order ("The pages").
 
 ## Paid roles
 
@@ -227,6 +227,59 @@ Members list their orders (`listMyOrders`); Studio lists every order
 with its refunds (`listPaymentOrders`, filtered by status or profile)
 and reads one (`getPaymentOrder`).
 
+## What the pages ask
+
+Two reads exist for the pages alone, so that a client never works out
+for itself what a purchase would do:
+
+- **`getPaymentStanding`** answers for the acting profile: whether the site
+  sells anything and the account has orders (what decides whether payments
+  are shown at all), the sellable roles it holds or waits for, and for each
+  price what buying it would do now (`Buying`), from when, and the free days
+  this buyer would get. It uses the rules a checkout uses.
+- **`getOrderTerm`** answers what one of the member's orders gave: the
+  role's term, from when, until when, and whether it waits or was ended.
+
+`AdminOrder` carries the buyer's name and handle, so Studio's list needs no
+request per row.
+
+## The pages
+
+In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
+`web/src/studio/prices.tsx`, `web/src/studio/payments.tsx`):
+
+| Address | What |
+|---|---|
+| `/payments/roles` | The roles on sale, a card for each: what the member has of it now, and each price with its term, its free days, whether it renews and what buying it would do. Buying another role while a subscription runs says that the subscription stops. |
+| `/payments/orders/{id}` | One order, where Stripe sends the buyer back. A pending one is confirmed with the provider first, whatever the query says, and asked about again a few times, further and further apart; then the member asks. |
+| `/settings/payments` | Subscriptions with the next charge or the end, cancel (asked first, saying until when the role stays) and resume; every order with what was given back. |
+| `/studio/roles`, Prices | The prices (`studio.configuration`): add, switch off and on, delete one nobody ordered at. |
+| `/studio/payments` | Every order (`studio.users`) by status and buyer, both kept in the address; `/studio/payments/{id}` is one with its refunds, and Refund. |
+
+- **No trace without something to sell.** A member is offered payments (the
+  settings section, the command palette's entries) only while the site sells
+  something or they have orders; otherwise `/payments/roles` and
+  `/settings/payments` say there is no such page. A member who bought once
+  keeps the section after the site stops selling. A guest is asked to sign
+  in, and comes back.
+- **Money** is written and read by `web/src/app/money.ts` alone, from the
+  minor unit and the code. How many decimals a currency has is a table there
+  and not `Intl`'s, which gives how amounts are usually written (none for
+  HUF) and not how they are counted. ISK and UGX are written whole and
+  counted in hundredths, as Stripe does; a currency of three decimals takes
+  only a last digit of 0. What is typed and could be read two ways
+  (`1,000`) is refused, never guessed, and the form says back what members
+  will see.
+- **An outcome nobody knows yet is said to be so.** An order that isn't
+  settled says not to pay again. A refund Stripe never answered shows as not
+  known, and the one button there goes on with that refund.
+- **Nobody is told they were or weren't charged unless it is known.** A
+  failed order says the role wasn't given and where to write.
+
+`E2E_ONLY=payments` (`web/scripts/e2e-payments.mjs`) buys, gives up,
+cancels, resumes and refunds in a browser against a stand-in for Stripe
+(`web/scripts/e2e-stripe.mjs`) that has a checkout page of its own.
+
 ## Slices
 
 | Slice | What | State |
@@ -234,7 +287,7 @@ and reads one (`getPaymentOrder`).
 | PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2b | One paid role at a time: a new one queued after the current paid term, or `immediate` | Built against a fake of Stripe's API |
-| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | Refunds and the order lists built against the fake; the pages, receipts and renewal emails are not done |
+| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | Refunds, the order lists and the web app's pages, for members and in Studio, built against the fake; receipts and renewal emails are not done |
 | PAY4 | Import: UNA's level prices, active subscriptions (kept renewing on the same Stripe account) and order history | |
 | PAY5 | Sellers among members: Stripe Connect accounts, commissions; then paid group roles, market items and donations (M17) | |
 
@@ -247,6 +300,11 @@ as files, never settings, and never logged. Whether keys are live or test
 follows from the key (`sk_live_…`, `rk_live_…`). A restricted key also
 reads PaymentIntents, invoice payments and refunds: without them a refund
 told before its payment is settled fails and is tried again.
+
+`stripe_api_url` sends the calls somewhere else than to Stripe, for tests.
+The server refuses to start with it unless the address is on this machine
+(`localhost` or a loopback address) and the key is a test key, so a mistake
+in a site's configuration can't send its real key anywhere.
 
 The webhook endpoint in Stripe's dashboard sends
 `checkout.session.completed`, `checkout.session.expired`,

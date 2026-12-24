@@ -108,6 +108,10 @@ pub struct AdminOrder {
     pub order: Order,
     /// The buyer's account; `null` once it is gone.
     pub account_id: Option<Id>,
+    /// The name of the profile it was bought for; `null` once it is gone.
+    pub buyer_name: Option<String>,
+    /// That profile's handle, without the `@`; `null` when it has none.
+    pub buyer_handle: Option<String>,
     /// Paid in the provider's live mode, not its test mode.
     pub live: bool,
     /// Why a failed order failed, or why a paid one wasn't delivered: a
@@ -144,8 +148,8 @@ impl Validate for NewOrderRefund {
     }
 }
 
-/// Studio's view of orders `ids` (rows loaded), their refunds read in one
-/// query.
+/// Studio's view of orders `ids` (rows loaded), their buyers' names and
+/// their refunds read in one query each.
 pub(crate) async fn admin_views(
     conn: &mut PgConnection,
     rows: &[OrderRow],
@@ -157,13 +161,26 @@ pub(crate) async fn admin_views(
            FROM payment_refunds WHERE order_id = ANY($1) ORDER BY order_id, id"#,
         &ids,
     )
+    .fetch_all(&mut *conn)
+    .await?;
+    let profiles: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| r.profile_id.map(Id::get))
+        .collect();
+    let buyers = sqlx::query!(
+        r#"SELECT id AS "id: Id", display_name, handle FROM profiles WHERE id = ANY($1)"#,
+        &profiles,
+    )
     .fetch_all(conn)
     .await?;
     rows.iter()
         .map(|row| {
+            let buyer = buyers.iter().find(|b| Some(b.id) == row.profile_id);
             Ok(AdminOrder {
                 order: row.view()?,
                 account_id: row.account_id,
+                buyer_name: buyer.map(|b| b.display_name.clone()),
+                buyer_handle: buyer.and_then(|b| b.handle.clone()),
                 live: row.live,
                 failure: row.failure.clone(),
                 refunds: refunds

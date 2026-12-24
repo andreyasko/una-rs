@@ -7193,6 +7193,10 @@ export interface components {
         AdminOrder: {
             order: components["schemas"]["Order"];
             account_id: components["schemas"]["Id"] | null;
+            /** @description The name of the profile it was bought for; `null` once it is gone. */
+            buyer_name: string | null;
+            /** @description That profile's handle, without the `@`; `null` when it has none. */
+            buyer_handle: string | null;
             /** @description Paid in the provider's live mode, not its test mode. */
             live: boolean;
             /**

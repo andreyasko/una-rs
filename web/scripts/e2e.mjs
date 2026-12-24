@@ -65,6 +65,7 @@ import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
+import { paymentChecks } from './e2e-payments.mjs';
 import { storeChecks } from './e2e-store.mjs';
 import { EVERY_RUN, GROUPS, selected } from './e2e-shards.mjs';
 import { frameChecks } from './e2e-frames.mjs';
@@ -275,6 +276,8 @@ async function webCookies(account) {
 
 // ---------- A sign-in provider standing in ----------
 const IDP_PORT = Number(process.env.IDP_PORT ?? 0);
+// Payments' stand-in provider (scripts/e2e-stripe.mjs), which their scenario starts on this port.
+const STRIPE_PORT = Number(process.env.STRIPE_PORT ?? 0);
 const PROVIDER = 'e2e';
 const IDP = `http://127.0.0.1:${IDP_PORT}`;
 const idp = {
@@ -850,6 +853,7 @@ const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSess
  * which it leaves here; where that scenario didn't run, they are made here as it makes them.
  */
 const people = {};
+const paymentScenarios = () => paymentChecks({ api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag });
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
@@ -1322,7 +1326,7 @@ if (group('admin')) {
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk and lists the owner's twelve apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 12, { chunk: STUDIO_CHUNK, detached, areas });
+    check(s, "Studio loads as its own OS shell chunk and lists the owner's thirteen apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 13, { chunk: STUDIO_CHUNK, detached, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-app"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
@@ -4347,6 +4351,9 @@ if (group('outbox')) await outboxScenarios();
 
 // ---------- Stage 5.4: pages from the store (scripts/e2e-store.mjs) ----------
 if (group('store')) await storeScenarios();
+
+// ---------- Payments' pages, for members and in Studio (scripts/e2e-payments.mjs) ----------
+if (group('payments')) await paymentScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 if (group('settings')) {

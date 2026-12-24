@@ -31,6 +31,7 @@ const Settings = lazy(patient(() => import('./settings').then((m) => ({ default:
 const Permissions = lazy(patient(() => import('./permissions').then((m) => ({ default: m.Permissions }))));
 const Roles = lazy(patient(() => import('./roles').then((m) => ({ default: m.Roles }))));
 const Accounts = lazy(patient(() => import('./accounts').then((m) => ({ default: m.Accounts }))));
+const Payments = lazy(patient(() => import('./payments').then((m) => ({ default: m.Payments }))));
 const Audit = lazy(patient(() => import('./audit').then((m) => ({ default: m.Audit }))));
 const Jobs = lazy(patient(() => import('./jobs').then((m) => ({ default: m.Jobs }))));
 const Languages = lazy(patient(() => import('./languages').then((m) => ({ default: m.Languages }))));
@@ -117,6 +118,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'accounts'}>
                                             <Accounts />
+                                        </Match>
+                                        <Match when={a().slug === 'payments'}>
+                                            <Payments order={parts()[1]} />
                                         </Match>
                                         <Match when={a().slug === 'audit'}>
                                             <Audit />

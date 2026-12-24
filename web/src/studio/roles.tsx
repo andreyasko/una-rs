@@ -1,5 +1,6 @@
 /**
- * Studio > Roles: the two kinds side by side, as tabs.
+ * Studio > Roles: the two kinds, and what members may buy of the first
+ * (prices.tsx), side by side as tabs.
  *
  * - Member roles (`listRoles`; `createRole`, `updateRole`, `deleteRole`
  *   for `studio.configuration`): a table of the site's roles with what
@@ -35,6 +36,7 @@ import { focusInvalid, FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting } from './load';
 import { ManageActions, ManageThumb, type ManageAction } from './manage';
 import { parseOptional } from './numbers';
+import { RolePrices } from './prices';
 
 type Role = Schemas['RoleInfo'];
 type StudioRole = Schemas['StudioRoleInfo'];
@@ -54,6 +56,7 @@ export function Roles(): JSX.Element {
     const tabs = [
         ...(may(me(), 'listRoles') ? [{ value: 'member', label: t('web.studio.roles.member'), panel: () => <MemberRoles /> }] : []),
         ...(may(me(), 'listStudioRoles') ? [{ value: 'studio', label: t('web.studio.roles.studio'), panel: () => <StudioRoles /> }] : []),
+        ...(may(me(), 'listRolePrices') ? [{ value: 'prices', label: t('web.studio.prices.tab'), panel: () => <RolePrices /> }] : []),
     ];
     return (
         <Show when={tabs.length > 1} fallback={<>{tabs[0]?.panel()}</>}>

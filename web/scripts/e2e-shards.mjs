@@ -64,6 +64,7 @@ export const GROUPS = {
     offline: ['offline'],
     outbox: ['outbox'],
     store: ['store'],
+    payments: ['payments'],
     settings: ['settings'],
 };
 
@@ -78,8 +79,8 @@ export const SHARDS = {
     site: ['catalog', 'guest', 'landing', 'sign-up', 'account', 'two-tabs', 'public', 'me-unknown', 'navigation', 'palette', 'chunk-failure', 'stylesheet-gone', 'new-build', 'stalled-boot', 'providers', 'settings'],
     // What members do, and how a page moves: 260 s.
     content: ['compose', 'profiles', 'notifications', 'groups', 'forms', 'layout', 'transitions'],
-    // The member app, its tabs' one socket, and opening offline: 240 s.
-    offline: ['member', 'sync', 'offline'],
+    // The member app, its tabs' one socket, opening offline, and payments' pages: 300 s.
+    offline: ['member', 'sync', 'offline', 'payments'],
     // The messenger, search, writes made offline, and pages from the store: 260 s.
     store: ['messages', 'search', 'outbox', 'store'],
 };

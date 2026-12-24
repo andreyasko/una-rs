@@ -32,6 +32,8 @@ import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { SEARCH_MIN_LENGTH } from '../app/search';
 import { searchPath } from '../search/routes';
+import { askOffered, offered, selling } from '../payments/api';
+import { ROLES_PATH } from '../payments/routes';
 import { SECTIONS } from '../settings/routes';
 import { gate } from '../app/embedded';
 import { answers } from '../app/gate';
@@ -73,6 +75,8 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
     const location = useLocation();
     const navigate = useNavigate();
     const inStudio = () => (location.pathname === '/studio' || location.pathname.startsWith('/studio/')) && canOpenStudio(me());
+    // Whether payments have entries here; asked once for the tab.
+    if (me()) void askOffered(me()!.account.id);
     const icon = (name: string) => () => <Icon name={name} />;
 
     const goTo = (): CommandEntry[] => {
@@ -86,7 +90,12 @@ export function Palette(props: { open: boolean; opener: Element | null; typed?: 
         const g = gate();
         for (const s of me() ? SECTIONS : []) {
             if (g && !answers(g.member_routes, s.path)) continue;
+            // Payments only where there is something to buy or to show; the roles on sale beside it.
+            if (s.id === 'payments' && !offered(me()!.account.id)) continue;
             list.push({ value: `go:${s.path}`, label: t(s.label), icon: icon(s.icon), keywords: [s.path, ...t(s.keywords).split(',').map((w) => w.trim())] });
+        }
+        if (me() && selling(me()!.account.id) && (!g || answers(g.member_routes, ROLES_PATH))) {
+            list.push({ value: `go:${ROLES_PATH}`, label: t('web.payments.roles.title'), icon: icon('star'), keywords: [ROLES_PATH, ...t('web.payments.roles.keywords').split(',').map((w) => w.trim())] });
         }
         return list;
     };

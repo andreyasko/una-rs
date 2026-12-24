@@ -54,6 +54,7 @@ import { groupSectionAt, screenAt } from '../groups/routes';
 import { messagesAt } from '../messages/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
+import { paymentsAt } from '../payments/routes';
 import { groupOf } from '../groups/store';
 import { sectionAt } from '../profiles/address';
 import { ColumnEdges } from '../frame/columns';
@@ -138,7 +139,7 @@ if (typeof document !== 'undefined') {
 // confirmation's link) a page of its own, each a chunk; the screen's chunk on intent too, from any link under /settings
 // (the account menu's Settings), as the messenger's.
 const settings = () => import('../settings/settings');
-const SettingsScreen = lazy(patient(() => settings().then((m) => ({ default: m.SettingsScreen }))));
+const SettingsScreen = lazy(patient(() => settings().then((m) => m.prepare().then(() => ({ default: m.SettingsScreen })))));
 const ConfirmPage = lazy(patient(() => import('../pages/confirm').then((m) => ({ default: m.ConfirmPage }))));
 const warmSettings = (e: Event) => {
     if (!(e.target instanceof Element) || !e.target.closest('a[href^="/settings"]')) return;
@@ -150,6 +151,9 @@ if (typeof document !== 'undefined') {
     document.addEventListener('pointerover', warmSettings, { passive: true });
     document.addEventListener('focusin', warmSettings);
 }
+
+// The roles on sale and an order (docs/payments.md, "The pages"), a chunk of their own.
+const Payments = lazy(patient(() => import('../payments/screen').then((m) => ({ default: m.PaymentsScreen }))));
 
 // Stage 4j (docs/web-member-search.md): /search is the search page's, a chunk of its own, the guests' too.
 const Search = lazy(patient(() => import('../search/screen').then((m) => ({ default: m.Search }))));
@@ -249,6 +253,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
     const screen = createMemo(() => screenAt(location.pathname));
     const messages = createMemo(() => messagesAt(location.pathname, location.search));
     const search = createMemo(() => searchAt(location.pathname) !== null);
+    const payment = createMemo(() => paymentsAt(location.pathname, location.search), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
     const setting = createMemo(() => settingsAt(location.pathname, location.search), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
     return (
         <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
@@ -259,6 +264,14 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                         <Show when={setting()?.kind === 'confirm'} fallback={<SettingsScreen screen={setting() as Exclude<NonNullable<ReturnType<typeof settingsAt>>, { kind: 'confirm' }>} me={props.me} />}>
                             <ConfirmPage token={(setting() as { token: string }).token} />
                         </Show>
+                    </Loading>
+                }
+            >
+            <Show
+                when={!payment()}
+                fallback={
+                    <Loading fallback={<Wait class="page narrow" ui="payments-wait" />}>
+                        <Payments screen={payment()!} me={props.me} />
                     </Loading>
                 }
             >
@@ -290,6 +303,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
             </Show>
             </Show>
             </Show>
+            </Show>
         </Show>
     );
 }
@@ -311,7 +325,7 @@ const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
 /** Whether the layout answers `at`, rather than one of the app's own screens. */
 const ours = (at: string): boolean => {
     const p = at.split('?')[0]!;
-    return !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p);
+    return !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p) && !paymentsAt(p);
 };
 /** The entry whose `#fragment` was gone to: once for each, not when its page is drawn anew. */
 let aimed = '';

@@ -18,6 +18,8 @@ export function Confirm(props: {
     title: string;
     text: string;
     confirm: string;
+    /** The button that gives up, where "Cancel" would read as what is asked about. */
+    keep?: string;
     danger?: boolean;
     typed?: { label: string; value: string };
     opener: HTMLElement | null;
@@ -79,7 +81,7 @@ export function Confirm(props: {
                 </Show>
                 <div class="actions">
                     <button type="button" class="button" data-ui="confirm-cancel" onClick={() => setOpen(false)}>
-                        {t('web.cancel')}
+                        {props.keep ?? t('web.cancel')}
                     </button>
                     <button type="submit" class={`button ${props.danger ? 'danger' : 'primary'}`} data-ui="confirm-ok" aria-disabled={busy() || !ready() ? 'true' : undefined}>
                         {props.confirm}

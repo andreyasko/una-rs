@@ -1,0 +1,34 @@
+/*
+ * Payments (docs/payments.md, "The pages"): the roles on sale, one order,
+ * and the member's payments in settings. Tokens and logical properties only.
+ */
+.pay-head { display: grid; gap: var(--space-1); }
+.pay-head h1, .pay-state h1 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+.pay-head p, .pay-state p, .pay-offer p, .pay-row p { margin: 0; overflow-wrap: anywhere; }
+.pay-note { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--attention-soft); color: var(--attention); }
+.pay-warn { color: var(--attention); }
+
+.pay-role-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.pay-role-head h2 { margin: 0; overflow-wrap: anywhere; }
+.pay-role > p { margin: var(--space-1) 0 0; }
+.pay-offers { margin-block-start: var(--space-3); }
+.pay-offer { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+.pay-offer:last-child { padding-block-end: 0; }
+.pay-offer-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.pay-offer-words { flex: 1 1 14rem; min-inline-size: 0; display: grid; gap: 2px; }
+.pay-price { font-weight: 600; color: var(--fg); }
+
+/* The state's words keep room for two lines, so an answer that comes while it is read moves little. */
+.pay-state { display: grid; gap: var(--space-1); align-content: start; min-block-size: 6.5rem; }
+.pay-order .actions { margin-block-start: 0; }
+.pay-facts dd { display: block; min-inline-size: 0; overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+    .pay-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .pay-facts dd { margin-block-end: var(--space-2); }
+}
+
+.pay-row { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+.pay-row:first-child { border-block-start: 0; }
+.pay-row-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); }
+.pay-row-words { flex: 1 1 14rem; min-inline-size: 0; display: grid; gap: 2px; }
+.pay-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-weight: 600; }

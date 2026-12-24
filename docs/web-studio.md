@@ -936,3 +936,19 @@ chunk of its own; its rules in `reports.ts`, run by `test-studio.mjs`.
   the subject's pictures, and the live `queue.moderation` topic: the web
   app has no socket yet, so the list is as it was opened, asked again after
   each press.
+
+## Payments (24 December 2026)
+
+Two parts, by who may do them (docs/payments.md, "The pages"):
+
+- **Roles > Prices** (`studio/prices.tsx`, `studio.configuration`): what
+  members pay for a role. The dialog says back the price as members will see
+  it while it is typed. On a site without a payment provider the prices are
+  kept, and a note says that nothing is on sale.
+- **Payments** (`studio/payments.tsx`, `studio.users`): every order, by
+  status and buyer, and one order with its refunds. Refund asks for all that
+  is left or a part, and who you are. While the provider hasn't answered, the
+  order offers only to finish that refund.
+
+Neither moves with a transition of its own: the area's links do, as every
+Studio route.

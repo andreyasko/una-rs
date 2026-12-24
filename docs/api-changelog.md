@@ -24,6 +24,8 @@ before, and by reading the commits between them.
 - New: `getOrderTerm` (`GET /payments/orders/{id}/term`): the role's term one
   of the viewer's orders gave, from when, until when and whether it waits for
   another paid role to end. `null` when it gave none.
+- Added: `buyer_name` and `buyer_handle` on `AdminOrder`, so that a list of
+  orders says whose each is without asking for every profile.
 - Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
   gives back money for a paid order from Studio, all that is left or an
   `amount`; refunding all of it takes back what is left of the role's term

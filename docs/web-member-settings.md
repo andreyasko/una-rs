@@ -159,6 +159,7 @@ main column beside the rail, with no side column.
 | `/settings/security` | Sign-in and security | Ways to sign in (password, providers), Two-factor, Where you're signed in (sessions and their push devices) | account |
 | `/settings/profiles` | Your profiles | Every profile with its kind, Acting now or Switch, Edit (its page), Delete; New profile | account |
 | `/settings/data` | Your data | Download your data; Delete your account | account |
+| `/settings/payments` | Payments | Subscriptions (next charge or end, cancel, resume) and orders with refunds; listed only while the site sells something or the member has orders (docs/payments.md, "The pages") | account |
 | `/settings/privacy` | Privacy | Who sees this profile, who may write to it, its fields' audiences, the default audience for new posts | acting profile |
 | `/settings/notifications` | Notifications | As built in 4b, moved into the frame | acting profile (email switches: account) |
 | `/settings/blocked` | Blocked and muted | Blocked, Muted, Hidden from People: three short lists | acting profile |
@@ -166,7 +167,7 @@ main column beside the rail, with no side column.
 | `/confirm` | Confirm it's you | The mailed link's page (`{app}/confirm?token=`, the server's address) | session |
 
 The section list has two groups: **Account** (Account, Sign-in and
-security, Your profiles, Your data) and **the acting profile by name**
+security, Your profiles, Your data, Payments where there are any) and **the acting profile by name**
 (Privacy, Notifications, Blocked and muted), with the profile's picture
 and, when the account has more than one, a Switch menu beside the name.
 The group's heading says whose these are, so nobody changes an

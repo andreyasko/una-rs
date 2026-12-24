@@ -35,6 +35,7 @@ export type StudioIconName =
     | 'accounts'
     | 'roles'
     | 'permissions'
+    | 'payments'
     | 'settings'
     | 'jobs'
     | 'audit'
@@ -71,6 +72,7 @@ export const AREAS: Area[] = [
     { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', category: 'actors', icon: 'accounts', built: true },
     { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', category: 'actors', icon: 'roles', built: true },
     { slug: 'permissions', opens: ['listPermissions'], app: 'permissions', category: 'actors', icon: 'permissions', built: true },
+    { slug: 'payments', opens: ['listPaymentOrders'], app: 'payments', category: 'actors', icon: 'payments', built: true },
     { slug: 'settings', opens: ['listSettings'], app: 'settings', category: 'system', icon: 'settings', built: true },
     { slug: 'jobs', opens: ['listJobs'], app: 'jobs', category: 'system', icon: 'jobs', notice: 'failed_jobs', built: true },
     { slug: 'audit', opens: ['listAudit'], app: 'audit', category: 'system', icon: 'audit', built: true },

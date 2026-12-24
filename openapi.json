@@ -37318,6 +37318,8 @@
           "live",
           "refunds",
           "account_id",
+          "buyer_name",
+          "buyer_handle",
           "failure"
         ],
         "properties": {
@@ -37334,6 +37336,20 @@
                 "type": "null"
               }
             ]
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the profile it was bought for; `null` once it is gone."
+          },
+          "buyer_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That profile's handle, without the `@`; `null` when it has none."
           },
           "live": {
             "type": "boolean",

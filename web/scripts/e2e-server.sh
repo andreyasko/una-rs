@@ -10,6 +10,7 @@
 #   PORT           the server's port (default 8160)
 #   ADMIN_PORT     its admin port (default PORT+1), for runs side by side whose PORTs are one apart
 #   IDP_PORT       the stand-in sign-in provider's port (default PORT+2), which must be free
+#   STRIPE_PORT    the stand-in payment provider's port (default PORT+3), which must be free
 #   PG_ADMIN_URL   a Postgres the script may create databases on
 #                  (default postgres://una:una@localhost:55432/postgres)
 #   PSQL           how to run psql (default psql; locally, for the compose
@@ -61,6 +62,14 @@ export UNA_SIGN_IN__PROVIDERS__E2E__NAME=Stand-in
 export UNA_SIGN_IN__PROVIDERS__E2E__ISSUER="http://127.0.0.1:$IDP_PORT"
 export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_ID=web-e2e
 export UNA_SIGN_IN__PROVIDERS__E2E__CLIENT_SECRET=stand-in-secret
+
+# A payment provider for the check: scripts/e2e-stripe.mjs stands Stripe in on STRIPE_PORT. The key and the secret are
+# made up; una-rs takes another address than Stripe's only on this machine and with a test key (docs/payments.md).
+export STRIPE_PORT="${STRIPE_PORT:-$((PORT + 3))}"
+export UNA_PAYMENTS__PROVIDER=stripe
+export UNA_PAYMENTS__STRIPE_SECRET_KEY=sk_test_stand_in
+export UNA_PAYMENTS__STRIPE_WEBHOOK_SECRET=whsec_stand_in
+export UNA_PAYMENTS__STRIPE_API_URL="http://127.0.0.1:$STRIPE_PORT"
 
 # Files the server stores go to a directory of the run's own, not under web/.
 MEDIA="$(mktemp -d "${TMPDIR:-/tmp}/una-e2e-media.XXXXXX")"

@@ -12,7 +12,7 @@ PG_DOCKER=una-rs-postgres-1 scripts/rehearse-cutover.sh \
   --source mysql://user:password@host:3306/una --files /path/to/una/storage
 ```
 
-It imports the site into databases of its own, imports it again for what changed meanwhile, makes a backup, restores that into another database, compares the two, serves the restored copy, and drops everything. It stops at the first thing that is wrong, a row the import can't account for among them. It writes nothing to the source: run against a second copy of the made-up site, every table's checksum was the same after it (*rehearsed*).
+It imports the site into databases of its own, imports it again for what changed meanwhile, makes a backup, restores that into another database, compares the two, serves the restored copy, and drops everything. It stops at the first thing that is wrong, a row the import can't account for among them, and names the kinds of row it can't check that for. It writes nothing to the source: run against a second copy of the made-up site, every table's checksum was the same after it (*rehearsed*).
 
 - With `REHEARSAL_EMAIL` and `REHEARSAL_PASSWORD` in the environment it also signs in as that member, with their UNA password.
 - `--keep` leaves the databases and files, to look at the site.
@@ -63,7 +63,7 @@ What it prints at the end is what each step took: that, on the site's own data a
    una import --full --source mysql://user:password@host:3306/una --files /path/to/una/storage
    ```
 
-3. **Read the report** (*rehearsed*). For each kind of row, those here and those left out add up to those in UNA. If they come to fewer, stop: open UNA again, and nothing is lost. They can come to more: a mark such as a like, brought by an earlier import, is still counted after its item was deleted in UNA, when UNA keeps the mark. The rehearsal script prints those and goes on.
+3. **Read the report** (*rehearsed*). For each kind of row with a number for UNA, those here and those left out add up to it. If they come to fewer, stop: open UNA again, and nothing is lost. They can come to more: a mark such as a like, brought by an earlier import, is still counted after its item was deleted in UNA, when UNA keeps the mark. The rehearsal script prints those and goes on. A few kinds have no number for UNA (0), so the report can't show a loss: groups' members, members' and Studio's roles, votes in polls, links, pictures inside texts, the values and labels of profile fields, and pages' blocks. Compare those with UNA's pages in the days before.
 
 4. **Back up** ([below](#backing-up)) (*rehearsed*), before anyone writes.
 

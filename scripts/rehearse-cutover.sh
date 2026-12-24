@@ -235,7 +235,11 @@ if report["full"] or sys.argv[1].endswith("first.json"):
         print("  no place for: " + ", ".join(f"{k} {n}" for k, n in sorted(report["not_imported"].items())))
     if lost:
         sys.exit("FAIL: rows nothing accounts for:\n  " + "\n  ".join(lost))
-    print("  every row is here or left out for a reason")
+    # The importer reads these without saying how many UNA has.
+    uncounted = [n for n, c in sorted(entities.items()) if c["source_total"] == 0 and (c["read"] or c["skipped"])]
+    if uncounted:
+        print("  nothing to hold these against, look at them on the site: " + ", ".join(uncounted))
+    print("  every row of the other kinds is here or left out for a reason")
 PY
 }
 

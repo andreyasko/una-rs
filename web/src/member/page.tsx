@@ -69,7 +69,7 @@ import { eventSubject, ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
 import { askPage, dropAhead, takeAhead } from './ahead';
 import { arrive, drawsLater, landed, READY_MS, refocus, settled } from './morph';
-import { restore } from './scroll';
+import { restore, stay } from './scroll';
 import { hasNew, watchSeen } from './seen';
 import { ItemComments, PostBlock, preloadThread } from './seams';
 import { PageHeader } from './page-header';
@@ -565,7 +565,7 @@ function Answered(props: { me: Me }): JSX.Element {
         // An item a feed held is drawn at once from the feed's copy (`Pending`), whose transition runs with the
         // click (drawsLater says so), and then from the store's page or the network's: after that transition, since
         // drawn sooner the page would skip it for one of its own.
-        if (activityOfItem(itemAt(next.path)?.id ?? '')) {
+        if (copyAt(next.path)) {
             setState(next);
             return open(next.path, settled());
         }
@@ -592,11 +592,14 @@ function Answered(props: { me: Me }): JSX.Element {
     const shows = (at: string) => ours(at) && pageFor(at) !== state().path;
     // A page is drawn once `prepare` settles, after its placeholder when this tab doesn't hold it: a navigation to it
     // starts its transition then (morph.ts). Not an item a feed held, which `Pending` draws at once.
-    onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !activityOfItem(itemAt(pageFor(at).split('?')[0])?.id ?? ''))));
+    onCleanup(drawsLater((at) => shows(at) && (!!pageAt(pageFor(at)) || !copyAt(pageFor(at).split('?')[0]!))));
     createEffect(
         () => location.pathname + location.search,
         (at) => {
-            if (!ours(at) || pageFor(at) === going) return;
+            if (!ours(at)) return;
+            // Another part of the page shown: nothing is drawn that would put a scroll back, so none is waited for.
+            if (pageFor(at) === state().path) stay();
+            if (pageFor(at) === going) return;
             if (shows(at)) return void show(at);
             // Back on the page shown before the one asked for came: that one is dropped.
             turn++;
@@ -632,7 +635,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 />
             }
         >
-            <Show when={state().page} keyed fallback={<Pending path={state().path} />}>
+            <Show when={state().page} keyed fallback={<Show when={state().path} keyed>{(path) => <Pending path={path} />}</Show>}>
                 {(page) => <View page={page} at={at} busy={leaving()} latest={latest} follow={followed} reread={reread} me={props.me} refresh={(then) =>
                             // The page is being left: the one coming is as the write left it.
                             leaving() ? then?.() : ask(state().path, () => {
@@ -647,18 +650,27 @@ function Answered(props: { me: Me }): JSX.Element {
 }
 
 /**
+ * The copy a feed holds of the item at `path`, to draw until its page comes. Not an event's: a card has neither its
+ * cover nor its day, so its page's header would grow by them under the reader. The page left stays until it comes.
+ */
+const copyAt = (path: string): Activity | undefined => {
+    const item = itemAt(path);
+    return item && item.kind !== 'event' ? activityOfItem(item.id) : undefined;
+};
+
+/**
  * While the page is asked for: an item's with what a feed held of it, or with its room; any other page's room.
  */
 function Pending(props: { path: string }): JSX.Element {
     const item = () => itemAt(props.path);
-    const held = () => activityOfItem(item()?.id ?? '');
+    const held = () => copyAt(props.path);
     // As the page itself will be: its header with the way back, its columns and its width, so nothing moves when it
     // comes. From the last page of its kind this tab showed, else as una-rs lays out that kind unless a site changed it.
     const like = () => pageLike(props.path);
     const base = () => `/${props.path.split('/')[1] ?? ''}`;
     const up = () => like()?.up?.slice(0, 1) ?? [{ label: '', label_key: null, path: base(), icon: null }];
     // An event's header has its parts as tabs, as its page will.
-    const event = () => (item()?.kind === 'event' ? eventSubject(item()!.id, () => (held() ? fromActivity(held()!) : null), () => eventTabs(like() ?? null, { page: props.path, part: 'details' })) : null);
+    const event = () => (item()?.kind === 'event' ? eventSubject(item()!.id, () => null, () => eventTabs(like() ?? null, { page: props.path, part: 'details' })) : null);
     const subject = event();
     const layout = () => like()?.layout ?? (base() === '/discussions' ? 'sidebar_right' : 'single');
     return (

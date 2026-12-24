@@ -220,7 +220,8 @@ fn canonical(resolved: &Value, subject: Option<(&str, &Value)>, path: &str) -> S
     }
     if matches!(super::subject::block(resolved), Some(("event", _))) {
         let part = super::subject::event_part(resolved, path);
-        if part != super::subject::DETAILS {
+        // A page composed for the part itself has it in its pattern.
+        if part != super::subject::DETAILS && own.rsplit('/').next() != Some(part) {
             own.push('/');
             own.push_str(part);
         }
@@ -384,6 +385,9 @@ mod tests {
         ] {
             assert_eq!(of(&event, path), own, "{path}");
         }
+        let mut composed = event;
+        composed["uri"] = "/events/{id}/attendees".into();
+        assert_eq!(of(&composed, "/events/9/attendees"), "/events/9/attendees");
     }
 
     #[test]

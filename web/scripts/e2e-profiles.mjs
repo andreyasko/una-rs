@@ -360,6 +360,17 @@ export async function profileChecks(t) {
     await until(`!${ui('profile-header')}.hasAttribute('data-compact')`, 3000);
     const grown = await js(`({ y: scrollY, compact: ${ui('profile-header')}.hasAttribute('data-compact') })`);
     check(s, 'Back to a page left partway past its cover leaves the header full, whatever the other page’s was; left further down, it grows as the cover comes back, not only at the very top', [partway, fromCompact].every((p) => !p.compact && p.cover && Math.abs(p.y - 100) <= 1) && under.compact && !grown.compact && grown.y > 0, { partway, fromCompact, under, grown });
+    // Back between two tabs of the page draws no page: the header goes on answering the scroll at once.
+    await js(`scrollTo(0, 0)`);
+    await clickOn('[data-ui="profile-sections"] a[data-section="about"]');
+    await until(`location.pathname.endsWith('/about')`, 6000);
+    await sleep(500);
+    await js(`history.back()`);
+    await until(`location.pathname === '/people/${readerId}'`, 6000);
+    await sleep(400);
+    await js(`scrollTo(0, 900)`);
+    const answered = await until(`${ui('profile-header')}.hasAttribute('data-compact')`, 800);
+    check(s, 'after Back between a profile’s tabs, the header turns compact as the page is scrolled, not seconds later', answered, await placed());
     await api('DELETE', `/profiles/${readerId}/cover`, undefined, reader.token);
     await js(`scrollTo(0, 0)`);
 

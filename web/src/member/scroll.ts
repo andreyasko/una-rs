@@ -50,6 +50,11 @@ addEventListener(
     { capture: true },
 );
 
+/** Nothing is drawn for this entry, whose page is shown already: where the browser puts the scroll is where it is. */
+export function stay(): void {
+    pending = null;
+}
+
 /** Puts the scroll back where it was on this entry, if the page came here by Back or Forward and it is known. Call once the page's content is drawn. */
 export function restore(): void {
     const to = pending;

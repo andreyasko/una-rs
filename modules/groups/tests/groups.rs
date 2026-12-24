@@ -1679,6 +1679,19 @@ async fn a_groups_admins_set_its_pictures(pool: PgPool) {
         .assert_ok();
     assert_eq!(shown().await, (Value::Null, paths.1.clone()));
 
+    // The upload stays its admin's, who can't take the group's picture away with it, an admin still or no more.
+    app.put(
+        &format!("/api/v1/groups/{club}/members/{}/role", bob.profile_id),
+        &ana.auth,
+        json!({ "role": "member" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    app.delete(&format!("/api/v1/media/{banner}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(shown().await, (Value::Null, paths.1.clone()));
+
     // A secret group is answered as one that isn't there.
     let cabal = group(
         &app,

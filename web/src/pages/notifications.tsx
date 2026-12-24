@@ -21,6 +21,7 @@ import { me } from '../app/session';
 import { Icon } from '../frame/icon';
 import { useTitle } from '../frame/title';
 import { BARE, PageHeader } from '../member/page-header';
+import { restore } from '../member/scroll';
 import { focusRow, Rows } from '../notifications/list';
 import { unreadIds } from '../notifications/logic';
 import { Members } from '../notifications/members';
@@ -64,6 +65,8 @@ function Page(): JSX.Element {
         watcher.observe(sentinel);
         return () => watcher.disconnect();
     });
+    // Back here: the rows this tab holds are drawn, so the scroll goes back among them.
+    onSettled(() => restore());
     onCleanup(settle);
 
     const waiting = () => held().waiting.length;

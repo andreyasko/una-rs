@@ -5,6 +5,7 @@
  */
 import { createSignal, createUniqueId, merge, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -158,12 +159,7 @@ export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.
         const tab = props.tabs.items()[at()];
         if (!tab) return;
         if (value === 'copy') {
-            try {
-                await navigator.clipboard.writeText(location.origin + tab.path);
-                notify({ kind: 'success', title: t('web.lists.view.copied') });
-            } catch {
-                notify({ kind: 'error', title: t('web.profile.link_failed', { url: location.origin + tab.path }) });
-            }
+            await copyLink(location.origin + tab.path, t('web.lists.view.copied'));
         } else if (value === 'earlier' || value === 'later') {
             const ids = props.tabs.items().map((i) => i.id);
             const from = at();

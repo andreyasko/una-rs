@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::Id;
 use una_media::MediaSettings;
-use una_testkit::{Auth, TestApp};
+use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -41,6 +41,25 @@ fn png_with_alpha() -> Vec<u8> {
         .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
         .unwrap();
     bytes
+}
+
+/// A published item with nothing attached.
+async fn note(app: &TestApp, author: &Member, audience: Audience) -> Id {
+    let id = app.state().new_id().unwrap();
+    let mut conn = app.state().db().rw().acquire().await.unwrap();
+    let new = NewContent {
+        kind: "note",
+        author_id: author.profile_id,
+        anonymous: false,
+        context_id: None,
+        audience,
+        state: ContentState::Published,
+        moderation: Moderation::Approved,
+        publish_at: None,
+        comments_enabled: true,
+    };
+    una_content::insert(&mut conn, id, &new).await.unwrap();
+    id
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -195,20 +214,8 @@ async fn attached_media_follows_content_visibility(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 
-    let content = app.state().new_id().unwrap();
+    let content = note(&app, &ana, Audience::Private).await;
     let mut tx = app.state().db().rw().begin().await.unwrap();
-    let new = NewContent {
-        kind: "note",
-        author_id: ana.profile_id,
-        anonymous: false,
-        context_id: None,
-        audience: Audience::Private,
-        state: ContentState::Published,
-        moderation: Moderation::Approved,
-        publish_at: None,
-        comments_enabled: true,
-    };
-    una_content::insert(&mut tx, content, &new).await.unwrap();
     assert!(
         una_media::attach(&mut tx, bob.account_id, content, &[media_id])
             .await
@@ -519,8 +526,9 @@ async fn imported_files_are_recorded_a_batch_at_a_time(pool: PgPool) {
     assert_eq!(again, versions);
 }
 
-/// A picture is let go of only once nothing keeps it: whatever else may hold
-/// an upload that isn't an item's keeps it from expiring.
+/// An upload is let go of only once nothing keeps it: whatever else may hold
+/// one that isn't an item's keeps it from expiring, and so when an item it is
+/// also attached to lets it go, by an edit or with its deletion.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_picture_something_still_holds_does_not_expire(pool: PgPool) {
     let app = app(&pool).await;
@@ -583,8 +591,87 @@ async fn a_picture_something_still_holds_does_not_expire(pool: PgPool) {
             .unwrap();
         assert!(held.rows_affected() > 0, "{holds}");
         assert!(!expires().await, "{holds}");
+        for detach in [
+            "UPDATE media SET content_id = NULL, expires_at = now() + interval '1 hour'
+             WHERE content_id = $1",
+            "DELETE FROM content WHERE id = $1",
+        ] {
+            let item = note(&app, &ana, Audience::Public).await;
+            let mut conn = pool.acquire().await.unwrap();
+            una_media::attach(&mut conn, ana.account_id, item, &[id])
+                .await
+                .unwrap();
+            sqlx::query(detach)
+                .bind(item.get())
+                .execute(&pool)
+                .await
+                .unwrap();
+            let kept: bool = sqlx::query_scalar(
+                "SELECT content_id IS NULL AND expires_at IS NULL FROM media WHERE id = $1",
+            )
+            .bind(id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert!(kept, "{holds}, then {detach}");
+        }
         sqlx::query(lets_go).execute(&pool).await.unwrap();
         assert!(expires().await, "{lets_go}");
+    }
+}
+
+/// The migration keeps an upload that was let go of while something still
+/// showed it and isn't deleted yet, and no other. Run again, as a rolling
+/// upgrade may need, it does the same.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn held_uploads_let_go_before_are_kept(pool: PgPool) {
+    const MIGRATION: &str =
+        include_str!("../../../migrations/20261224000132_media_held_uploads_stay.sql");
+    let last = &MIGRATION[MIGRATION.rfind("UPDATE media").unwrap()..];
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for name in ["face.jpg", "unused.jpg"] {
+        app.upload(&ana.auth, name, &jpeg(10, 10)).await;
+    }
+    sqlx::query("UPDATE profiles SET avatar_media_id = (SELECT min(id) FROM media)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        sqlx::raw_sql(last).execute(&pool).await.unwrap();
+        let expiring: Vec<bool> =
+            sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(expiring, [false, true]);
+    }
+}
+
+/// Every column that names an upload is one `media_held` asks about, or its
+/// uploads are also attached to the item naming them (`media.content_id`).
+/// One left out would lose its upload when something else lets it go.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_column_naming_an_upload_holds_it(pool: PgPool) {
+    const ATTACHED: [&str; 3] = [
+        "events.cover_media_id",
+        "file_items.media_id",
+        "posts.cover_media_id",
+    ];
+    let columns: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT c.conrelid::regclass || '.' || a.attname,
+                pg_get_functiondef('media_held'::regproc)
+                    LIKE '%FROM ' || c.conrelid::regclass || ' WHERE ' || a.attname || ' = $1%'
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+         WHERE c.contype = 'f' AND c.confrelid = 'media'::regclass",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(columns.len() > ATTACHED.len());
+    for (column, asked) in columns {
+        assert_ne!(asked, ATTACHED.contains(&column.as_str()), "{column}");
     }
 }
 
@@ -671,6 +758,23 @@ async fn pictures_of_profiles_deleted_before_go(pool: PgPool) {
     }
 }
 
+/// Returns once `later` waits for a lock another transaction holds, or is done.
+async fn until_waiting(pool: &PgPool, later: &tokio::task::JoinHandle<()>) {
+    loop {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting || later.is_finished() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 /// Two profiles that share a picture and let it go at the same moment: the
 /// one that comes second sees the first did, and the picture goes.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -706,20 +810,7 @@ async fn a_picture_let_go_twice_at_once_goes(pool: PgPool) {
             .unwrap();
         second.commit().await.unwrap();
     });
-    // Until the second waits for the first.
-    loop {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        if waiting || later.is_finished() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    until_waiting(&pool, &later).await;
     first.commit().await.unwrap();
     later.await.unwrap();
     let expires: bool = sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media")
@@ -727,6 +818,90 @@ async fn a_picture_let_go_twice_at_once_goes(pool: PgPool) {
         .await
         .unwrap();
     assert!(expires);
+}
+
+/// Lets go of an upload by `sql`, or as a profile whose avatar it is.
+async fn let_go(conn: &mut PgConnection, media: Id, sql: Option<&'static str>) {
+    let Some(sql) = sql else {
+        sqlx::query("UPDATE profiles SET avatar_media_id = NULL")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        una_media::release_pictures(conn, &[media]).await.unwrap();
+        return;
+    };
+    sqlx::query(sql)
+        .bind(media.get())
+        .execute(conn)
+        .await
+        .unwrap();
+}
+
+/// A profile and a message, or a profile and an item, that share an upload and
+/// let it go at the same moment: the one that comes second sees the first did,
+/// whichever it is, and the upload goes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_shared_upload_let_go_twice_at_once_goes(pool: PgPool) {
+    const HOLD: &str =
+        "INSERT INTO message_media (message_id, media_id, position) VALUES (2, $1, 0)";
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for sql in [
+        "INSERT INTO conversations (id, kind) VALUES (1, 'group')",
+        "INSERT INTO messages (id, conversation_id) VALUES (2, 1)",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    for (hold, sql) in [
+        (HOLD, "DELETE FROM message_media WHERE media_id = $1"),
+        (
+            "UPDATE media SET content_id = (SELECT id FROM content) WHERE id = $1",
+            "DELETE FROM content WHERE id = (SELECT content_id FROM media WHERE id = $1)",
+        ),
+    ] {
+        for profile_first in [true, false] {
+            note(&app, &ana, Audience::Public).await;
+            let up = app.upload(&ana.auth, "face.jpg", &jpeg(40, 40)).await;
+            let media: Id = serde_json::from_value(up.body["id"].clone()).unwrap();
+            for setup in [
+                "UPDATE media SET expires_at = NULL WHERE id = $1",
+                "UPDATE profiles SET avatar_media_id = $1",
+                hold,
+            ] {
+                sqlx::query(setup)
+                    .bind(media.get())
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            let (mut first, mut second) =
+                (pool.begin().await.unwrap(), pool.begin().await.unwrap());
+            let (one, other) = if profile_first {
+                (None, Some(sql))
+            } else {
+                (Some(sql), None)
+            };
+            let_go(&mut first, media, one).await;
+            let later = tokio::spawn(async move {
+                let_go(&mut second, media, other).await;
+                second.commit().await.unwrap();
+            });
+            until_waiting(&pool, &later).await;
+            first.commit().await.unwrap();
+            later.await.unwrap();
+            let expires: bool =
+                sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+                    .bind(media.get())
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert!(expires, "{sql}, profile first: {profile_first}");
+            sqlx::query("DELETE FROM content")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
 }
 
 /// Staff who may edit anyone's profile can't put a picture on a deleted

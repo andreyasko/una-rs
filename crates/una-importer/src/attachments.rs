@@ -2655,7 +2655,7 @@ pub(crate) async fn release_message_files(
         return Ok(());
     }
     let media: Vec<Id> = gone.iter().map(|g| g.1).collect();
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     let keys: Vec<i64> = gone.iter().map(|g| g.0).collect();
     for key in &keys {
         import.uploads.remove(key);

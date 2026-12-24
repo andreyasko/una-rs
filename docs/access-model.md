@@ -664,6 +664,19 @@ How A5 built it (22 November):
   same run takes its profiles' pictures off. Profiles deleted before this
   had theirs let go by a migration (docs/upgrade.md, "pictures of deleted
   profiles").
+- **One upload, several uses (24 December).** An upload may be a message's
+  file and then its author's avatar, or an avatar and then a post's
+  attachment. It goes when the last thing showing it lets it go, whichever
+  that is: a message deleted or erased, an attachment taken off an item, an
+  item deleted for good, a picture replaced. The database's `media_held`
+  lists what else may show an upload, and is asked everywhere one is let go
+  (`una_media::release_pictures`, and the triggers `message_media_released`
+  and `media_orphaned`), with the upload's row locked. A new column that
+  names an upload not attached to an item is added there. Sharing isn't
+  refused instead: that would not keep the uploads sites already share, and
+  each place that takes an upload would have to know all the others. Two
+  orders are refused, as before: a message doesn't take an upload something
+  keeps already, and a profile doesn't take one attached to an item.
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or

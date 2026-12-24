@@ -948,7 +948,7 @@ pub(crate) async fn remove(
     )
     .fetch_all(&mut *conn)
     .await?;
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = $1",
         id.get()

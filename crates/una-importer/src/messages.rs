@@ -3006,7 +3006,7 @@ async fn release(
     )
     .fetch_all(&mut *conn)
     .await?;
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     // And its reactions, saves and mentions, as a deletion here takes them.
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = ANY($1)",

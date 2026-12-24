@@ -685,7 +685,8 @@ so), 8 and 10 before 4l, 11 is its own slice.
     under the conversation's lock, its members told), each a minute at a
     time, queueing the rest. As the user answered on 24 November:
     erasing an item takes others' comments on it and an event's chat with
-    it; the uploads of an item deleted for good expire at once (a trigger
+    it; the uploads of an item deleted for good expire at once, unless
+    something else shows them, as a profile's picture (a trigger
     on `media`, which covers a deleted group's content too) and
     `media.prune_uploads` deletes them with their files; a placeholder
     goes once its last reply does (deleted by its author, a moderator or

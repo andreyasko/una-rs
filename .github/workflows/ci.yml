@@ -411,7 +411,9 @@ jobs:
           cp Cargo.lock "$RUNNER_TEMP/new-site/"
           cd "$RUNNER_TEMP/new-site"
           scripts/sqlx-prepare.sh
-          cargo clippy --workspace --all-targets -- -D warnings
+          # Its own .env has to say that builds read .sqlx/.
+          cp .env.example .env
+          env -u SQLX_OFFLINE cargo clippy --workspace --all-targets -- -D warnings
 
   # Build and conformance-test the WASM sync core ONCE; upload sync.js +
   # sync_bg.wasm so web-app injects them without installing Rust/clang/binaryen.

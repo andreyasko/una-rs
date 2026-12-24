@@ -115,6 +115,13 @@ impl Module for LayoutModule {
             cache.reload(state.db()).await?;
             Ok(cache)
         });
+        r.on(
+            "forget_saved_views",
+            |state: AppState,
+             e: una_kernel::Envelope<una_identity::events::ProfileDeleted>| async move {
+                saved::forget(&state, e.event.profile_id).await
+            },
+        );
         // Once every module has declared its row actions and menus: the
         // action menus' items, for the lists.
         r.install(|state: AppState| async move { cache::reload(&state).await });

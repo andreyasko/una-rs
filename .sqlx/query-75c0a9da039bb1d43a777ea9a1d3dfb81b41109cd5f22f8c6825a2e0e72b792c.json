@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM agent_runs r WHERE thread_id = ANY($1)\n         AND NOT EXISTS (SELECT 1 FROM agent_approvals WHERE run_id = r.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75c0a9da039bb1d43a777ea9a1d3dfb81b41109cd5f22f8c6825a2e0e72b792c"
+}

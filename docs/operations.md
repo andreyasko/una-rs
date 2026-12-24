@@ -401,6 +401,29 @@ changes and openings) and whom it is about (`subject_account_id`,
   and a reload five more. They aren't merged, so every read stays
   answered for.
 
+## Erasing deleted accounts
+
+Deleting an account or a profile takes effect at once; what the modules keep
+of it is erased by jobs within minutes (docs/access-model.md, "What is left
+of someone who deletes their account"). `identity.erase_earlier` runs hourly
+at minute 35, for a minute at most, and starts the erasure of accounts and
+profiles whose `erased_at` is unset an hour after they were deleted: those
+deleted before 0.7, and any that a server of an older release deleted during
+an upgrade. How many are left:
+
+```sql
+SELECT (SELECT count(*) FROM accounts WHERE status = 'deleted' AND erased_at IS NULL) AS accounts,
+       (SELECT count(*) FROM profiles WHERE status = 'deleted' AND kind <> 'group' AND erased_at IS NULL) AS profiles;
+```
+
+Backups made earlier still hold what was erased since: keep them no longer
+than you need to. Restoring one brings back an account deleted after it was
+made, to be deleted again.
+
+Invitations, requests for one and agents' run logs of accounts that aren't
+deleted have no retention of their own: they are kept until someone removes
+them.
+
 ## Members' data exports
 
 "Download your data" (`POST /me/export`, docs/web-member-settings.md, "S3

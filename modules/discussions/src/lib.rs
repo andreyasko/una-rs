@@ -20,6 +20,7 @@ mod browse;
 mod categories;
 pub mod events;
 mod export;
+mod forget;
 mod rows;
 mod view;
 
@@ -32,6 +33,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 use una_content::{Card, CardSource, Cards};
 use una_core::{Error, FieldError, Id, Result};
+use una_identity::events::ProfileDeleted;
 use una_kernel::{
     AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module,
     NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
@@ -101,6 +103,12 @@ impl Module for DiscussionsModule {
             "reply_subscribers",
             |state: AppState, e: Envelope<CommentCreated>| async move {
                 notify_subscribers(&state, e).await
+            },
+        );
+        r.on(
+            "forget_profile",
+            |state: AppState, e: Envelope<ProfileDeleted>| async move {
+                forget::forget_profile(&state, e.event.profile_id).await
             },
         );
         r.notification(

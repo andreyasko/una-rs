@@ -127,3 +127,10 @@ async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
 async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
     guardrails::foreign_keys_are_indexed(&pool, &[]).await;
 }
+
+/// What this site's tables keep of a person, and how erasure treats it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
+    let greetings = guardrails::Erasure::Kept("a greeting stays, as what else they wrote does");
+    guardrails::erasure_is_declared(&pool, &[("hello_greetings.profile_id", greetings)]).await;
+}

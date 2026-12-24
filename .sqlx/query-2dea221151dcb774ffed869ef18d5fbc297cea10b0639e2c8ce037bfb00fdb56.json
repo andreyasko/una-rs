@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invites SET email = NULL WHERE joined_account_id = $1 AND email IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2dea221151dcb774ffed869ef18d5fbc297cea10b0639e2c8ce037bfb00fdb56"
+}

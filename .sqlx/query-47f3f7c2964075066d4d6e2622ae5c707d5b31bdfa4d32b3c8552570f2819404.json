@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_runs\n         SET status = $2::text::agent_run_status, finished_at = now(),\n             output = CASE WHEN trigger = 'chat' AND thread_id IS NULL THEN '' ELSE $3 END,\n             error = CASE WHEN trigger = 'chat' AND thread_id IS NULL THEN NULL ELSE $4 END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47f3f7c2964075066d4d6e2622ae5c707d5b31bdfa4d32b3c8552570f2819404"
+}

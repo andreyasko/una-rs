@@ -1,0 +1,342 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                  item_kind, item_id AS \"item_id: Id\", title, amount, currency, period_unit,\n                  period_count, live, status, checkout_ref, recurring, trial_days, item_group,\n                  subscription_id AS \"subscription_id: Id\", created_at, expires_at, paid_at,\n                  immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,\n                  failure\n           FROM payment_orders\n           WHERE account_id = $1 AND id < $2\n           ORDER BY id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "item_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "item_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "item_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "period_unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "period_unit"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "period_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "period_count"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "live",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "live"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "checkout_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "checkout_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "recurring",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "recurring"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "trial_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "trial_days"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "item_group",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "item_group"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "subscription_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "paid_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "paid_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "immediate",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "immediate"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "refunded_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "refunded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "payment_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "payment_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "invoice_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "invoice_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7add990d999cc52e1b54d6cf7437ea945e6e0f7cbcf378effae76f40bedbb5ab"
+}

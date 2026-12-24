@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.role, t.starts_at, t.ends_at, t.queued\n         FROM role_terms t\n         WHERE t.profile_id = $1 AND t.ended_at IS NULL\n           AND (t.ends_at IS NULL OR t.ends_at > GREATEST(now(), t.starts_at))\n           AND (t.queued OR EXISTS (\n                   SELECT 1 FROM profile_roles r\n                   WHERE r.profile_id = t.profile_id AND r.role = t.role\n                     AND (r.expires_at IS NULL OR r.expires_at > now())))\n         ORDER BY t.ends_at DESC NULLS FIRST, t.starts_at DESC\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "queued",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "queued"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "c35e5b1348a42b7f6a448af24e527e71ce63070114d09bab600c9730f3438070"
+}

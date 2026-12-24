@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT provider_ref FROM payment_subscriptions WHERE id = $1 AND status <> 'ended'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "provider_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67d90403e3191224edafdfbca5563ad50f28833757196fdb9c31f80f635f8fed"
+}

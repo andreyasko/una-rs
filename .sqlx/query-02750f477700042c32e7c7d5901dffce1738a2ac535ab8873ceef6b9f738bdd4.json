@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT order_id AS \"order: Id\" FROM role_terms\n               WHERE queued AND ended_at IS NULL AND starts_at <= now()\n               ORDER BY starts_at LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "order_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "02750f477700042c32e7c7d5901dffce1738a2ac535ab8873ceef6b9f738bdd4"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_terms SET ended_at = now(), ended_why = $2\n         WHERE order_id = (SELECT order_id FROM payment_subscriptions WHERE id = $1)\n           AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4420079905cb02adc9b24c38f7c57851abdaaeb1097120a6a0b4f3c49e99013"
+}

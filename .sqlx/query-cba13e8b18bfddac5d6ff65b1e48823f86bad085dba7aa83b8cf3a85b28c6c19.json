@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_refunds SET answered_at = now()\n         WHERE id = (SELECT id FROM payment_refunds\n                     WHERE order_id = $1 AND amount = $2 AND by_account IS NOT NULL\n                       AND answered_at IS NULL\n                       AND status IN ('pending', 'requires_action', 'succeeded')\n                     ORDER BY id LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cba13e8b18bfddac5d6ff65b1e48823f86bad085dba7aa83b8cf3a85b28c6c19"
+}

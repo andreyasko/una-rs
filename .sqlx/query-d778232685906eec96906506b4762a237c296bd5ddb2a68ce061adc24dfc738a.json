@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT order_id AS \"order: Id\" FROM role_terms\n           WHERE profile_id = $1 AND role <> $2 AND ended_at IS NULL\n             AND (ends_at IS NULL OR ends_at > now())\n           ORDER BY order_id\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "order_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d778232685906eec96906506b4762a237c296bd5ddb2a68ce061adc24dfc738a"
+}

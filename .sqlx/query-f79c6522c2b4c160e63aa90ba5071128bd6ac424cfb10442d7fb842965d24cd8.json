@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", title, amount, currency, period_unit,\n                      period_count, live, status, checkout_ref, recurring, trial_days, item_group,\n                      subscription_id AS \"subscription_id: Id\", created_at, expires_at, paid_at\n               FROM payment_orders WHERE id = $1",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", title, amount, currency, period_unit,\n                      period_count, live, status, checkout_ref, recurring, trial_days, item_group,\n                      subscription_id AS \"subscription_id: Id\", created_at, expires_at, paid_at,\n                      immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,\n                      failure\n               FROM payment_orders WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -222,6 +222,83 @@
             "name": "paid_at"
           }
         }
+      },
+      {
+        "ordinal": 20,
+        "name": "immediate",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "immediate"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "refunded_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "refunded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "payment_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "payment_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "invoice_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "invoice_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "failure"
+          }
+        }
       }
     ],
     "parameters": {
@@ -249,8 +326,15 @@
       true,
       false,
       false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "f45c102bbf2e37431ff630cb94d8f6ef5e43085eeb58854fcc2d94bd907f4963"
+  "hash": "f79c6522c2b4c160e63aa90ba5071128bd6ac424cfb10442d7fb842965d24cd8"
 }

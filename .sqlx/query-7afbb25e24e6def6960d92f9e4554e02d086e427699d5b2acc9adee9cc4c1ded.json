@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payment_refunds (id, order_id, provider, provider_ref, amount, currency,\n                                          status, reason)\n             VALUES ($1, $2, 'stripe', $3, $4, $5, $6, $7)\n             ON CONFLICT (provider, provider_ref) WHERE provider_ref IS NOT NULL\n             DO UPDATE SET amount = EXCLUDED.amount, updated_at = now(),\n                 status = CASE\n                     WHEN payment_refunds.status IN ('failed', 'canceled')\n                         THEN payment_refunds.status\n                     WHEN payment_refunds.status = 'succeeded'\n                         AND EXCLUDED.status IN ('pending', 'requires_action')\n                         THEN payment_refunds.status\n                     ELSE EXCLUDED.status END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7afbb25e24e6def6960d92f9e4554e02d086e427699d5b2acc9adee9cc4c1ded"
+}

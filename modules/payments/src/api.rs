@@ -3,16 +3,18 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
+use una_admin::{permissions as admin, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
-use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::jobs::{RenewSubscription, SettleOrder, SyncSubscription};
-use crate::orders::{self, Checkout, Order};
+use crate::jobs::{RenewSubscription, SettleOrder, SyncRefund, SyncSubscription};
+use crate::orders::{self, Checkout, Order, OrderRow, OrderStatus};
+use crate::refunds::{self, AdminOrder, NewOrderRefund};
 use crate::subscriptions::{self, Subscription};
 use crate::{Buyer, Payments, permissions, roles};
 
@@ -20,6 +22,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(roles::list_offers))
         .routes(routes!(create_checkout))
+        .routes(routes!(list_orders))
         .routes(routes!(get_order))
         .routes(routes!(confirm_order))
         .routes(routes!(stripe_webhook))
@@ -28,6 +31,9 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(resume_subscription))
         .routes(routes!(roles::list_prices, roles::create_price))
         .routes(routes!(roles::update_price, roles::delete_price))
+        .routes(routes!(list_admin_orders))
+        .routes(routes!(get_admin_order))
+        .routes(routes!(refund_order))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -147,6 +153,8 @@ enum Act {
     Renew,
     /// Read a subscription back.
     Sync,
+    /// Read a refund back.
+    Refund,
 }
 
 /// The events una-rs acts on, and on what kind of object.
@@ -161,6 +169,7 @@ fn act(kind: &str) -> Option<(Act, &'static str)> {
         "customer.subscription.updated" | "customer.subscription.deleted" => {
             Some((Act::Sync, "subscription"))
         }
+        "refund.created" | "refund.updated" | "refund.failed" => Some((Act::Refund, "refund")),
         _ => None,
     }
 }
@@ -168,7 +177,8 @@ fn act(kind: &str) -> Option<(Act, &'static str)> {
 /// Stripe's webhook. The event must be signed with the endpoint's secret
 /// (`Stripe-Signature`). A checkout's event queues the settling of its
 /// order; a subscription's, or its invoice's, queues reading it back from
-/// Stripe, or delivering a paid renewal; each once per event. Events of
+/// Stripe, or delivering a paid renewal; a refund's, reading it back and
+/// applying it to its order; each once per event. Events of
 /// other kinds, of the other mode, or about what isn't this site's are
 /// answered and dropped.
 #[utoipa::path(
@@ -219,6 +229,10 @@ async fn stripe_webhook(
             };
             Enqueue::new(&SettleOrder { order, failed })?
         }
+        // Whose payment it refunds is Stripe's to say when it is read back.
+        Act::Refund => Enqueue::new(&SyncRefund {
+            refund: found.id.clone(),
+        })?,
         Act::Renew | Act::Sync => {
             let subscription = match object {
                 "invoice" => found
@@ -268,6 +282,151 @@ async fn stripe_webhook(
 }
 
 #[derive(Serialize, Deserialize)]
+struct OrderCursor(Id);
+
+/// The viewer's orders, newest first: paid, pending and those that didn't
+/// go through.
+#[utoipa::path(
+    get, path = "/payments/orders", tag = "payments", operation_id = "listMyOrders",
+    params(PageRequest),
+    responses((status = 200, body = Page<Order>)),
+)]
+async fn list_orders(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<Order>>> {
+    let after: Option<OrderCursor> = request.after()?;
+    let rows = sqlx::query_as!(
+        OrderRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+                  item_kind, item_id AS "item_id: Id", title, amount, currency, period_unit,
+                  period_count, live, status, checkout_ref, recurring, trial_days, item_group,
+                  subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at,
+                  immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,
+                  failure
+           FROM payment_orders
+           WHERE account_id = $1 AND id < $2
+           ORDER BY id DESC LIMIT $3"#,
+        viewer.account_id.get(),
+        after.map_or(i64::MAX, |c| c.0.get()),
+        request.fetch_limit(),
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    let items = rows
+        .iter()
+        .map(OrderRow::view)
+        .collect::<una_core::Result<Vec<_>>>()?;
+    Ok(Json(Page::from_overfetch(
+        items,
+        request.limit(),
+        |o: &Order| OrderCursor(o.id),
+    )))
+}
+
+/// Which orders Studio lists.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OrderFilter {
+    /// Only orders in this state.
+    pub status: Option<OrderStatus>,
+    /// Only orders bought for this profile.
+    pub profile_id: Option<Id>,
+}
+
+/// Every order, newest first, with its refunds: what members bought, what
+/// didn't go through and what staff must settle (`failure`).
+#[utoipa::path(
+    get, path = "/admin/payment-orders", tag = "admin", operation_id = "listPaymentOrders",
+    extensions(("x-una-permission" = json!(["studio.users"]))),
+    params(OrderFilter, PageRequest),
+    responses((status = 200, body = Page<AdminOrder>)),
+)]
+async fn list_admin_orders(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(filter): Query<OrderFilter>,
+    Query(request): Query<PageRequest>,
+) -> ApiResult<Json<Page<AdminOrder>>> {
+    require_admin(&state, &viewer, admin::USERS).await?;
+    let after: Option<OrderCursor> = request.after()?;
+    let mut conn = state.db().ro().acquire().await?;
+    let rows = sqlx::query_as!(
+        OrderRow,
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
+                  item_kind, item_id AS "item_id: Id", title, amount, currency, period_unit,
+                  period_count, live, status, checkout_ref, recurring, trial_days, item_group,
+                  subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at,
+                  immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,
+                  failure
+           FROM payment_orders
+           WHERE id < $1 AND ($2::text IS NULL OR status = $2)
+             AND ($3::bigint IS NULL OR profile_id = $3)
+           ORDER BY id DESC LIMIT $4"#,
+        after.map_or(i64::MAX, |c| c.0.get()),
+        filter.status.map(OrderStatus::as_str),
+        filter.profile_id.map(Id::get),
+        request.fetch_limit(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let items = refunds::admin_views(&mut conn, &rows).await?;
+    Ok(Json(Page::from_overfetch(
+        items,
+        request.limit(),
+        |o: &AdminOrder| OrderCursor(o.order.id),
+    )))
+}
+
+/// One order, with its refunds.
+#[utoipa::path(
+    get, path = "/admin/payment-orders/{id}", tag = "admin", operation_id = "getPaymentOrder",
+    extensions(("x-una-permission" = json!(["studio.users"]))),
+    params(("id" = Id, Path)),
+    responses(
+        (status = 200, body = AdminOrder),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn get_admin_order(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(id): Path<Id>,
+) -> ApiResult<Json<AdminOrder>> {
+    require_admin(&state, &viewer, admin::USERS).await?;
+    let mut conn = state.db().ro().acquire().await?;
+    Ok(Json(refunds::admin_view(&mut conn, id).await?))
+}
+
+/// Gives back money for a paid order, all that is left of it unless
+/// `amount` says less. Refunding all of it takes back what the order gave
+/// (what is left of a role's term) and stops its subscription; a partial
+/// refund is money only. Answers the order as it now is.
+#[utoipa::path(
+    post, path = "/admin/payment-orders/{id}/refund", tag = "admin", operation_id = "refundPaymentOrder",
+    extensions(("x-una-permission" = json!(["studio.users"]))),
+    params(("id" = Id, Path)), request_body = NewOrderRefund,
+    responses(
+        (status = 200, body = AdminOrder),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`not_refundable`: not paid, or `paid_mismatch`, whose payment is refunded at the provider; `refunded`: nothing is left to refund; `payment_unknown`: the provider has no payment for it.", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`out_of_range`: more than is left.", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "`payments_off`; `payment_provider_unavailable`: the refund may have been made; try again, and the same one goes on.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn refund_order(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    ip: ClientIp,
+    Path(id): Path<Id>,
+    Valid(input): Valid<NewOrderRefund>,
+) -> ApiResult<Json<AdminOrder>> {
+    let by = require_admin_change(&state, &viewer, admin::USERS).await?;
+    Ok(Json(refunds::refund(&state, (by, ip), id, input).await?))
+}
+
+#[derive(Serialize, Deserialize)]
 struct SubscriptionCursor(Id);
 
 /// The viewer's subscriptions, newest first, ended ones too.
@@ -287,7 +446,7 @@ async fn list_subscriptions(
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
                   item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                   period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                  current_period_end, trial_end, created_at, ended_at
+                  current_period_end, trial_end, created_at, ended_at, starts_at
            FROM payment_subscriptions
            WHERE account_id = $1 AND id < $2
            ORDER BY id DESC LIMIT $3"#,
@@ -340,7 +499,7 @@ async fn cancel_subscription(
     responses(
         (status = 200, body = Subscription),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`subscription_ended`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`subscription_ended`; `replaced`: a role bought since waits for its end.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`payments_off`, `payment_provider_unavailable`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]

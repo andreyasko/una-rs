@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_terms (order_id, profile_id, role, starts_at, ends_at, queued)\n           VALUES ($1, $2, $3, $4::timestamptz,\n                   CASE WHEN $6::integer IS NULL THEN NULL\n                        ELSE $4::timestamptz + make_interval(\n                                 days   => CASE $5::text WHEN 'day'   THEN $6 WHEN 'week' THEN $6 * 7 ELSE 0 END,\n                                 months => CASE $5::text WHEN 'month' THEN $6 WHEN 'year' THEN $6 * 12 ELSE 0 END)\n                   END,\n                   true)\n           RETURNING ends_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "role_terms",
+            "name": "ends_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d972598d47fd4b2d26add08f62659a8ad4fb6a239d15e9daba2a196d83844bac"
+}

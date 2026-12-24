@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_terms SET ended_at = now(), ended_why = $2 WHERE order_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80a2b5123ecdf79b455fe676987178b66259856430101d12b0aba7b4f12e9a72"
+}

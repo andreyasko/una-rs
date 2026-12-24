@@ -36,6 +36,12 @@ pub struct Offer {
     /// What a profile holds one subscription to at a time (the role, for a
     /// role's price).
     pub group: String,
+    /// It replaces what the buyer holds of the same kind now, rather than
+    /// starting when their paid time ends.
+    pub immediate: bool,
+    /// A subscription's first charge waits until then: the buyer's paid
+    /// time ends at that moment, and the item starts.
+    pub starts_at: Option<DateTime<Utc>>,
 }
 
 /// A paid order to deliver.
@@ -51,6 +57,13 @@ pub struct Sale {
     /// rather than added, so a renewal told twice gives nothing more.
     /// `None` adds `term`.
     pub until: Option<DateTime<Utc>>,
+    /// Copied from the offer: it replaces what the buyer holds now.
+    pub immediate: bool,
+    /// A subscription's renewal, rather than what was bought at checkout.
+    pub renewal: bool,
+    /// A subscription's checkout whose first charge waits until then: the
+    /// item starts with that charge, a renewal, and nothing is given now.
+    pub starts_at: Option<DateTime<Utc>>,
 }
 
 /// A kind of item modules sell. Both calls are idempotent per order: the
@@ -91,6 +104,27 @@ pub trait Seller: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Takes back what an order refunded in full gave, in the caller's
+    /// transaction: what is left of it from now, never what was given by
+    /// something else. Sellers that give nothing to take back keep the
+    /// default; the refund is money only.
+    fn take_back<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _refunded: &'a Refunded,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// What a refund takes back.
+#[derive(Debug, Clone)]
+pub struct Refunded {
+    pub order: Id,
+    pub item: Id,
+    pub profile: Option<Id>,
 }
 
 /// A subscription's trial its buyer cancelled.

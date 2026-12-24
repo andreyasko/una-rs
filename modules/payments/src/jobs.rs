@@ -5,7 +5,7 @@ use una_core::Id;
 use una_kernel::jobs::in_batches;
 use una_kernel::{AppState, Enqueue, Job};
 
-use crate::{orders, subscriptions};
+use crate::{orders, refunds, subscriptions, terms};
 
 /// Settles an order with what the provider says of it: queued by the
 /// webhook, once per event, and by [`Lapse`] for checkouts left open.
@@ -77,13 +77,65 @@ impl Job for CancelSubscription {
     }
 }
 
+/// Starts a role term bought while other paid time ran, when that time
+/// ends: queued for then, and by [`Lapse`] for one that is due. Starting
+/// one twice changes nothing.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct StartTerm {
+    pub(crate) order: Id,
+}
+
+impl Job for StartTerm {
+    const KIND: &'static str = "payments.start_term";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        terms::start(&state, self.order).await?;
+        Ok(())
+    }
+}
+
+/// Makes a subscription end with its paid period: the buyer bought another
+/// role to start then.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct StopRenewing {
+    pub(crate) subscription: String,
+}
+
+impl Job for StopRenewing {
+    const KIND: &'static str = "payments.stop_renewing";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        subscriptions::stop_renewing(&state, &self.subscription).await?;
+        Ok(())
+    }
+}
+
+/// Reads a refund back from the provider and applies it to its order:
+/// queued by the provider's refund events, once per event. Applying one
+/// twice changes nothing.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct SyncRefund {
+    /// The provider's refund (`re_…`).
+    pub(crate) refund: String,
+}
+
+impl Job for SyncRefund {
+    const KIND: &'static str = "payments.sync_refund";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        refunds::sync(&state, &self.refund).await?;
+        Ok(())
+    }
+}
+
 /// Looks at orders whose checkout should have closed: one whose checkout
 /// was never opened fails, the others are settled with the provider
 /// (expired, or paid if a webhook was missed). One the provider still
 /// can't settle is asked about for 3 days, after which it waits for a
 /// webhook or staff. A live subscription an hour past its period is read
 /// back from the provider, so a renewal or an end whose webhook was missed
-/// still counts. Forgets provider events after 30 days, by when Stripe
+/// still counts. Queued role terms that are due start. Forgets provider
+/// events after 30 days, by when Stripe
 /// has stopped sending them again.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Lapse;
@@ -152,6 +204,25 @@ impl Job for Lapse {
                 .map(|subscription| {
                     let key = format!("payments.sync_subscription:{subscription}");
                     Ok(Enqueue::new(&SyncSubscription { subscription })?.unique_key(key))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let mut conn = db.acquire().await?;
+            Enqueue::send_all(jobs, &mut conn, state.ids()).await?;
+        }
+        let due = sqlx::query_scalar!(
+            r#"SELECT order_id AS "order: Id" FROM role_terms
+               WHERE queued AND ended_at IS NULL AND starts_at <= now()
+               ORDER BY starts_at LIMIT $1"#,
+            SETTLE_PER_RUN,
+        )
+        .fetch_all(db)
+        .await?;
+        if !due.is_empty() {
+            let jobs = due
+                .into_iter()
+                .map(|order| {
+                    Ok(Enqueue::new(&StartTerm { order })?
+                        .unique_key(format!("payments.start_term:{order}")))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
             let mut conn = db.acquire().await?;

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_terms SET queued = false, starts_at = $2, ends_at = $3 WHERE order_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e78887798aaa2cb9d85001a7bae1f6a63ad63c926e9ca7c8703ad9bd302022cf"
+}

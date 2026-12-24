@@ -35,7 +35,7 @@ This page says what is built and what is left. How una-rs works is in [architect
 | **M13 Media** | Photos, videos, files, albums | Done |
 | **M14 Events and spaces** | Events, spaces, channels | In part: events are built; spaces and channels aren't started |
 | **M15 Messaging** | Private and group conversations | Done; calls come later |
-| **M16 Payments** | Prices and checkout for paid roles, subscriptions, refunds, sellers | In progress: PAY1 and PAY2 are built against a fake of Stripe's API and haven't run in Stripe's test mode ([payments.md](payments.md)) |
+| **M16 Payments** | Prices and checkout for paid roles, subscriptions, refunds, sellers | In progress: PAY1, PAY2, PAY2b and the refunds of PAY3 are built against a fake of Stripe's API and haven't run in Stripe's test mode ([payments.md](payments.md)) |
 | **M17 Paid content** | Donations, ads, market, jobs, courses and classes, paid group roles | Not started; needs M16 |
 | **Web client** | The Solid 2 app in `web/` that una-rs serves: Studio, guests' pages rendered by the server, the member app, offline | Built ([web-frame.md](web-frame.md), [web-public.md](web-public.md), [web-member.md](web-member.md), [web-offline.md](web-offline.md)). Pages it doesn't answer yet go to NEO web, or say they aren't here. |
 | **Sign-in providers** | Signing in with OpenID Connect and OAuth providers | In progress: O1 to O4 are built; Apple, native apps and the import of linked accounts aren't ([sign-in-providers.md](sign-in-providers.md)) |

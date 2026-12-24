@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profile_roles SET expires_at = now() - interval '1 second'\n         WHERE profile_id = $1 AND role = 'premium'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2af6f61f35dfa39f074ad8ec7a08db5ecb025ce75fb25ae36771356ca80bcf3"
+}

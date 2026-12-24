@@ -15,7 +15,7 @@ use crate::subscriptions;
 use crate::{Buyer, Payments, Sale, Sellers};
 
 /// Where an order stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderStatus {
     /// Waiting for the buyer to pay at the provider.
@@ -29,6 +29,15 @@ pub enum OrderStatus {
 }
 
 impl OrderStatus {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Paid => "paid",
+            Self::Expired => "expired",
+            Self::Failed => "failed",
+        }
+    }
+
     fn parse(status: &str) -> Self {
         match status {
             "paid" => Self::Paid,
@@ -89,6 +98,14 @@ pub struct Order {
     /// When the checkout closes if unpaid.
     pub expires_at: DateTime<Utc>,
     pub paid_at: Option<DateTime<Utc>>,
+    /// A subscription's checkout bought while paid time ran: its first
+    /// charge, and what it gives, start then.
+    pub starts_at: Option<DateTime<Utc>>,
+    /// What was given back of it, in the currency's minor unit: refunds
+    /// that went through or may still.
+    pub refunded_amount: i64,
+    /// When it was refunded in full and what it gave was taken back.
+    pub refunded_at: Option<DateTime<Utc>>,
 }
 
 pub(crate) struct OrderRow {
@@ -112,6 +129,13 @@ pub(crate) struct OrderRow {
     pub(crate) created_at: DateTime<Utc>,
     pub(crate) expires_at: DateTime<Utc>,
     pub(crate) paid_at: Option<DateTime<Utc>>,
+    pub(crate) immediate: bool,
+    pub(crate) starts_at: Option<DateTime<Utc>>,
+    pub(crate) refunded_amount: i64,
+    pub(crate) refunded_at: Option<DateTime<Utc>>,
+    pub(crate) payment_ref: Option<String>,
+    pub(crate) invoice_ref: Option<String>,
+    pub(crate) failure: Option<String>,
 }
 
 impl OrderRow {
@@ -136,6 +160,9 @@ impl OrderRow {
             created_at: self.created_at,
             expires_at: self.expires_at,
             paid_at: self.paid_at,
+            starts_at: self.starts_at,
+            refunded_amount: self.refunded_amount,
+            refunded_at: self.refunded_at,
         })
     }
 }
@@ -148,7 +175,9 @@ pub(crate) async fn load(conn: &mut PgConnection, id: Id, lock: bool) -> Result<
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", title, amount, currency, period_unit,
                       period_count, live, status, checkout_ref, recurring, trial_days, item_group,
-                      subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at
+                      subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at,
+                      immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,
+                      failure
                FROM payment_orders WHERE id = $1 FOR UPDATE"#,
             id.get(),
         )
@@ -160,7 +189,9 @@ pub(crate) async fn load(conn: &mut PgConnection, id: Id, lock: bool) -> Result<
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
                       item_kind, item_id AS "item_id: Id", title, amount, currency, period_unit,
                       period_count, live, status, checkout_ref, recurring, trial_days, item_group,
-                      subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at
+                      subscription_id AS "subscription_id: Id", created_at, expires_at, paid_at,
+                      immediate, starts_at, refunded_amount, refunded_at, payment_ref, invoice_ref,
+                      failure
                FROM payment_orders WHERE id = $1"#,
             id.get(),
         )
@@ -201,9 +232,9 @@ pub(crate) async fn checkout(
     let seller = state.ext::<Sellers>().get(kind)?;
     let offer = seller.offer(state, item, buyer).await?;
     let mut conn = state.db().rw().acquire().await?;
-    if offer.recurring
-        && subscriptions::subscribed(&mut conn, buyer.profile, seller.kind(), &offer.group).await?
-    {
+    // Neither a second subscription to what a live one renews, nor a term
+    // of it bought beside one, which the renewals would pay for again.
+    if subscriptions::subscribed(&mut conn, buyer.profile, seller.kind(), &offer.group).await? {
         return Err(Error::conflict("subscribed"));
     }
     let (unit, count) = match offer.term {
@@ -216,8 +247,9 @@ pub(crate) async fn checkout(
         "INSERT INTO payment_orders
              (id, account_id, profile_id, item_kind, item_id, title, amount, currency,
               period_unit, period_count, provider, live, expires_at, recurring, trial_days,
-              item_group)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'stripe', $11, $12, $13, $14, $15)",
+              item_group, immediate, starts_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'stripe', $11, $12, $13, $14, $15, $16,
+                 $17)",
         id.get(),
         buyer.account.get(),
         buyer.profile.get(),
@@ -233,6 +265,8 @@ pub(crate) async fn checkout(
         offer.recurring,
         offer.trial_days,
         offer.recurring.then_some(offer.group.as_str()),
+        offer.immediate,
+        offer.starts_at,
     )
     .execute(&mut *conn)
     .await?;
@@ -250,6 +284,7 @@ pub(crate) async fn checkout(
             renews: offer.recurring.then_some(Renewal {
                 term: offer.term,
                 trial_days: offer.trial_days,
+                starts_at: offer.starts_at,
             }),
         })
         .await;
@@ -307,9 +342,12 @@ fn outcome(order: &OrderRow, session: &Session, failed: bool) -> Outcome {
     let currency = session.currency.as_deref().map(str::to_ascii_uppercase);
     let reference = order.id.to_string();
     let amount = stripe::to_stripe_amount(order.amount, &order.currency);
-    // A subscription's checkout with a trial charges nothing now.
+    // A subscription's checkout with a trial, or whose first charge waits
+    // for the buyer's paid time to end, charges nothing now.
     let amount_matches = session.amount_total == Some(amount)
-        || (order.recurring && order.trial_days > 0 && session.amount_total == Some(0));
+        || (order.recurring
+            && (order.trial_days > 0 || order.starts_at.is_some())
+            && session.amount_total == Some(0));
     let mode = if order.recurring {
         "subscription"
     } else {
@@ -455,6 +493,10 @@ pub(crate) async fn paid(
         profile: order.profile_id,
         term: order.term()?,
         until,
+        immediate: order.immediate,
+        // A renewal is an order of the provider's charge, with no checkout.
+        renewal: order.recurring && order.checkout_ref.is_none(),
+        starts_at: order.starts_at,
     };
     let delivered = match state.ext::<Sellers>().get(&order.item_kind) {
         Ok(seller) => {

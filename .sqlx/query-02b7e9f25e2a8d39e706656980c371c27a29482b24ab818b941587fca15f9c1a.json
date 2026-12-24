@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", item_group, title, amount, currency,\n                      period_unit, period_count, live, provider_ref, status, cancel_at_period_end,\n                      current_period_end, trial_end, created_at, ended_at\n               FROM payment_subscriptions\n               WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", item_group, title, amount, currency,\n                      period_unit, period_count, live, provider_ref, status, cancel_at_period_end,\n                      current_period_end, trial_end, created_at, ended_at, starts_at\n               FROM payment_subscriptions\n               WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)\n               FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -211,6 +211,17 @@
             "name": "ended_at"
           }
         }
+      },
+      {
+        "ordinal": 19,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "starts_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -238,8 +249,9 @@
       false,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "2edb00f82000c5559b4e2ed7c60ea1c15308b4f592ed98ff2bfc3c004f4c9d9b"
+  "hash": "02b7e9f25e2a8d39e706656980c371c27a29482b24ab818b941587fca15f9c1a"
 }

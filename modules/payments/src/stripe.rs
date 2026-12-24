@@ -164,6 +164,62 @@ pub(crate) struct SubscriptionDetails {
     pub(crate) metadata: std::collections::HashMap<String, String>,
 }
 
+/// What una-rs reads of a Refund.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Refund {
+    pub(crate) id: String,
+    /// In Stripe's units of `currency`.
+    pub(crate) amount: i64,
+    pub(crate) currency: String,
+    /// `pending`, `requires_action`, `succeeded`, `failed` or `canceled`.
+    pub(crate) status: Option<String>,
+    pub(crate) payment_intent: Option<String>,
+    /// `duplicate`, `fraudulent`, `requested_by_customer` or
+    /// `expired_uncaptured_charge`.
+    pub(crate) reason: Option<String>,
+    /// `una_order` and `una_refund` when una-rs made it.
+    #[serde(default)]
+    pub(crate) metadata: std::collections::HashMap<String, String>,
+}
+
+/// What una-rs reads of an InvoicePayment: which payment paid an invoice.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct InvoicePayment {
+    /// The invoice it paid (`in_…`).
+    pub(crate) invoice: Option<String>,
+    /// `open`, `paid` or `canceled`.
+    pub(crate) status: Option<String>,
+    pub(crate) payment: InvoicePaymentRef,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct InvoicePaymentRef {
+    /// `payment_intent` or `charge`.
+    #[serde(rename = "type")]
+    pub(crate) kind: Option<String>,
+    pub(crate) payment_intent: Option<String>,
+}
+
+/// What una-rs reads of a PaymentIntent.
+#[derive(Debug, Clone, Deserialize)]
+struct Payment {
+    /// `una_order` when a checkout of una-rs's made it.
+    #[serde(default)]
+    metadata: std::collections::HashMap<String, String>,
+}
+
+/// A refund to ask Stripe for.
+pub(crate) struct NewRefund<'a> {
+    /// The refund's id here: its idempotency key and metadata.
+    pub(crate) refund: Id,
+    pub(crate) order: Id,
+    pub(crate) payment_intent: &'a str,
+    /// In the order's minor units.
+    pub(crate) amount: i64,
+    pub(crate) currency: &'a str,
+    pub(crate) reason: Option<&'a str>,
+}
+
 /// What a checkout is made of.
 pub(crate) struct NewSession<'a> {
     pub(crate) order: Id,
@@ -183,6 +239,9 @@ pub(crate) struct NewSession<'a> {
 pub(crate) struct Renewal {
     pub(crate) term: Term,
     pub(crate) trial_days: i32,
+    /// The first charge waits until then (the buyer's paid time ends), in
+    /// place of a trial.
+    pub(crate) starts_at: Option<DateTime<Utc>>,
 }
 
 /// A webhook's event, as far as una-rs reads one. Stripe sends more.
@@ -209,9 +268,9 @@ pub(crate) struct EventData {
 #[schema(as = StripeEventObject)]
 pub(crate) struct EventObject {
     /// `cs_…` for a Checkout Session, `in_…` for an invoice, `sub_…` for
-    /// a subscription.
+    /// a subscription, `re_…` for a refund.
     pub(crate) id: String,
-    /// `checkout.session`, `invoice` or `subscription`.
+    /// `checkout.session`, `invoice`, `subscription` or `refund`.
     pub(crate) object: String,
     /// An invoice's parent, read only to tell whether the invoice could be
     /// this site's: what it says is fetched from Stripe before acting.
@@ -314,7 +373,12 @@ impl Stripe {
                     count.to_string(),
                 ));
                 form.push(("subscription_data[metadata][una_order]", order.clone()));
-                if renewal.trial_days > 0 {
+                if let Some(starts_at) = renewal.starts_at {
+                    form.push((
+                        "subscription_data[trial_end]",
+                        starts_at.timestamp().to_string(),
+                    ));
+                } else if renewal.trial_days > 0 {
                     form.push((
                         "subscription_data[trial_period_days]",
                         renewal.trial_days.to_string(),
@@ -381,7 +445,126 @@ impl Stripe {
         self.send(request).await
     }
 
+    /// Gives back `amount` of a payment. The refund's id here is the
+    /// request's idempotency key, so a refund sent again after an answer
+    /// that never came can't refund twice.
+    pub(crate) async fn create_refund(&self, new: &NewRefund<'_>) -> Result<Refund> {
+        let mut form: Vec<(&str, String)> = vec![
+            ("payment_intent", new.payment_intent.into()),
+            (
+                "amount",
+                to_stripe_amount(new.amount, new.currency).to_string(),
+            ),
+            ("metadata[una_order]", new.order.to_string()),
+            ("metadata[una_refund]", new.refund.to_string()),
+        ];
+        if let Some(reason) = new.reason {
+            form.push(("reason", reason.into()));
+        }
+        let request = self
+            .client
+            .post(format!("{}/v1/refunds", self.api))
+            .header("Idempotency-Key", format!("una-refund-{}", new.refund))
+            .form(&form);
+        self.send(request).await
+    }
+
+    /// The refund as Stripe has it now.
+    pub(crate) async fn refund(&self, id: &str) -> Result<Refund> {
+        let request = self
+            .client
+            .get(format!("{}/v1/refunds/{}", self.api, path_id(id)?));
+        self.send(request).await
+    }
+
+    /// The refund of `payment_intent` that was made for `refund` here, if
+    /// Stripe made one: a payment has few refunds, all in one page.
+    pub(crate) async fn refund_made(
+        &self,
+        payment_intent: &str,
+        refund: Id,
+    ) -> Result<Option<Refund>> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/v1/refunds", self.api),
+            [
+                ("payment_intent", path_id(payment_intent)?),
+                ("limit", "100"),
+            ],
+        )
+        .map_err(|e| Error::Internal(e.into()))?;
+        let made: List<Refund> = self.send(self.client.get(url)).await?;
+        let refund = refund.to_string();
+        Ok(made
+            .data
+            .into_iter()
+            .find(|r| r.metadata.get("una_refund") == Some(&refund)))
+    }
+
+    /// The order whose checkout made a one-off payment, if una-rs's did.
+    /// A payment Stripe doesn't know isn't this site's.
+    pub(crate) async fn order_of_payment(&self, payment_intent: &str) -> Result<Option<Id>> {
+        let request = self.client.get(format!(
+            "{}/v1/payment_intents/{}",
+            self.api,
+            path_id(payment_intent)?
+        ));
+        let payment: Option<Payment> = self.find(request).await?;
+        Ok(payment.and_then(|p| p.metadata.get("una_order")?.parse().ok()))
+    }
+
+    /// The PaymentIntent that paid `invoice`: an invoice carries none of
+    /// its own since API version 2025-03-31, and may be paid in parts, of
+    /// which this is the first that was paid.
+    pub(crate) async fn invoice_payment_intent(&self, invoice: &str) -> Result<Option<String>> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/v1/invoice_payments", self.api),
+            [("invoice", path_id(invoice)?), ("status", "paid")],
+        )
+        .map_err(|e| Error::Internal(e.into()))?;
+        let request = self.client.get(url);
+        let payments: List<InvoicePayment> = self.send(request).await?;
+        Ok(payments
+            .data
+            .into_iter()
+            .filter(|p| p.payment.kind.as_deref() == Some("payment_intent"))
+            .find_map(|p| p.payment.payment_intent))
+    }
+
+    /// The invoice a PaymentIntent paid, if it paid one.
+    pub(crate) async fn invoice_of_payment(&self, payment_intent: &str) -> Result<Option<String>> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/v1/invoice_payments", self.api),
+            [
+                ("payment[type]", "payment_intent"),
+                ("payment[payment_intent]", path_id(payment_intent)?),
+            ],
+        )
+        .map_err(|e| Error::Internal(e.into()))?;
+        let request = self.client.get(url);
+        let payments: List<InvoicePayment> = self.send(request).await?;
+        Ok(payments
+            .data
+            .into_iter()
+            .filter(|p| p.status.as_deref() != Some("canceled"))
+            .find_map(|p| p.invoice))
+    }
+
+    /// Sends a call. `payment_provider_unavailable` means Stripe may have
+    /// done what it was asked: it never answered, its answer couldn't be
+    /// read, or it is still working on a call with the same key. Any other
+    /// error means it refused.
     async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T> {
+        self.find(request)
+            .await?
+            .ok_or_else(|| Error::Internal(anyhow::anyhow!("Stripe refused a call (404)")))
+    }
+
+    /// Sends a call as `send` does, and answers `None` for something Stripe
+    /// doesn't have.
+    async fn find<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<Option<T>> {
         let request = request
             .bearer_auth(&self.key)
             .header("Stripe-Version", VERSION);
@@ -391,11 +574,9 @@ impl Stripe {
         })?;
         let status = response.status();
         if status.is_success() {
-            return response.json().await.map_err(|e| {
-                Error::Internal(
-                    anyhow::Error::new(e.without_url())
-                        .context("Stripe answered something else than was asked for"),
-                )
+            return response.json().await.map(Some).map_err(|e| {
+                tracing::error!(error = %e.without_url(), "Stripe's answer couldn't be read");
+                unavailable()
             });
         }
         let error = response.json::<StripeError>().await.ok().map(|e| e.error);
@@ -406,7 +587,13 @@ impl Stripe {
             code = code.as_deref().unwrap_or(""),
             "Stripe refused a call"
         );
-        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if status.is_server_error()
+            || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || status == reqwest::StatusCode::CONFLICT
+        {
             Err(unavailable())
         } else {
             Err(Error::Internal(anyhow::anyhow!(
@@ -520,6 +707,16 @@ pub(crate) fn to_stripe_amount(amount: i64, currency: &str) -> i64 {
     }
 }
 
+/// [`to_stripe_amount`] the other way: what `amount` of Stripe's units of
+/// `currency` is in its minor units.
+pub(crate) fn from_stripe_amount(amount: i64, currency: &str) -> i64 {
+    if currency.eq_ignore_ascii_case("ISK") || currency.eq_ignore_ascii_case("UGX") {
+        amount / 100
+    } else {
+        amount
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,5 +766,7 @@ mod tests {
         assert_eq!(to_stripe_amount(1999, "EUR"), 1999);
         assert_eq!(to_stripe_amount(500, "JPY"), 500);
         assert_eq!(to_stripe_amount(5, "ISK"), 500);
+        assert_eq!(from_stripe_amount(500, "isk"), 5);
+        assert_eq!(from_stripe_amount(1999, "eur"), 1999);
     }
 }

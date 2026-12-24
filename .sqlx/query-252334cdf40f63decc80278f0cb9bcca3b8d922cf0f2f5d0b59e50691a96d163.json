@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET run_at = now() WHERE kind = 'payments.start_term'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "252334cdf40f63decc80278f0cb9bcca3b8d922cf0f2f5d0b59e50691a96d163"
+}

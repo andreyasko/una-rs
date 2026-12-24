@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders\n         SET refunded_amount = (SELECT COALESCE(sum(amount), 0)::bigint FROM payment_refunds\n                                WHERE order_id = $1\n                                  AND status IN ('pending', 'requires_action', 'succeeded'))\n         WHERE id = $1\n         RETURNING refunded_amount, refunded_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "refunded_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "refunded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "refunded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "5fde43186351e044f2a7c357dc578b16b458fc1d99664f8d517fed635e7d1092"
+}

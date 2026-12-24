@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payment_refunds (id, order_id, provider, amount, currency, status, reason,\n                                              by_account)\n                 VALUES ($1, $2, 'stripe', $3, $4, 'opening', $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9283404b5c851c60ccfffdeba5699e86dc8f7cb3b419b2c38bc0d2f839e08c5c"
+}

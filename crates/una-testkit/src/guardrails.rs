@@ -3335,6 +3335,7 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
     ("payment_orders.account_id", ORDERS),
     ("payment_orders.payee_id", ORDERS),
     ("payment_orders.profile_id", ORDERS),
+    ("payment_refunds.by_account", STAFF),
     ("payment_subscriptions.account_id", ORDERS),
     ("payment_subscriptions.profile_id", ORDERS),
     ("permission_usage.account_id", By("identity.forget_profile")),

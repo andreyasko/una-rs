@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_orders SET payment_ref = COALESCE(payment_ref, $2)\n           WHERE provider = 'stripe' AND invoice_ref = $1\n           RETURNING id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_orders",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "989f8ce3d375e6caad2870e05bbdbd19f296cab1eebd179d8fd8c4aa6b6defec"
+}

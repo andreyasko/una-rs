@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO roles (key, title) VALUES ('gold', 'Gold')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3a8a59de67519084e994f8931c2a53b100192bb919fe907e254f697c1659ea8b"
+}

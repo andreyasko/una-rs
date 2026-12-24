@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.role, p.amount, p.currency, p.period_unit, p.period_count,\n                  p.active, p.created_at, p.recurring, p.trial_days,\n                  EXISTS (SELECT 1 FROM payment_orders o\n                          WHERE o.item_kind = 'roles.price' AND o.item_id = p.id) AS \"ordered!\"\n           FROM role_prices p WHERE p.id = $1",
+  "query": "SELECT p.id AS \"id: Id\", p.role, p.amount, p.currency, p.period_unit, p.period_count,\n                  p.active, p.created_at, p.recurring, p.trial_days, p.immediate,\n                  EXISTS (SELECT 1 FROM payment_orders o\n                          WHERE o.item_kind = 'roles.price' AND o.item_id = p.id) AS \"ordered!\"\n           FROM role_prices p WHERE p.id = $1",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "immediate",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_prices",
+            "name": "immediate"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "ordered!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -136,8 +147,9 @@
       false,
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "66aef32bef16643c3b2baa7fead5be3d5a9b81d9c4aedb97e71264f619edc3cb"
+  "hash": "c3b20a72fad668f9b5203589b1b0238763d571ae394a2b74b407d80becb3fcf8"
 }

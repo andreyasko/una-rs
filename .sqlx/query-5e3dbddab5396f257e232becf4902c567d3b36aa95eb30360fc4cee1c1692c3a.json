@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE role_terms\n         SET starts_at = starts_at - ($3::timestamptz - $4::timestamptz),\n             ends_at = ends_at - ($3::timestamptz - $4::timestamptz)\n         WHERE profile_id = $1 AND role = $2 AND starts_at >= $3\n           AND ended_at IS NULL AND NOT queued",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e3dbddab5396f257e232becf4902c567d3b36aa95eb30360fc4cee1c1692c3a"
+}

@@ -10,10 +10,12 @@
 mod api;
 mod jobs;
 mod orders;
+mod refunds;
 mod roles;
 mod seller;
 mod stripe;
 mod subscriptions;
+mod terms;
 
 use std::fmt;
 use std::sync::Arc;
@@ -25,7 +27,7 @@ use una_kernel::{
 
 pub use jobs::Lapse;
 pub use orders::{Order, OrderStatus};
-pub use seller::{Buyer, Offer, Sale, Seller, Sellers, TrialEnded};
+pub use seller::{Buyer, Offer, Refunded, Sale, Seller, Sellers, TrialEnded};
 #[doc(hidden)]
 pub use stripe::sign as stripe_signature;
 pub use subscriptions::{Subscription, SubscriptionStatus};
@@ -72,6 +74,9 @@ impl Module for PaymentsModule {
         r.job::<jobs::RenewSubscription>();
         r.job::<jobs::SyncSubscription>();
         r.job::<jobs::CancelSubscription>();
+        r.job::<jobs::StartTerm>();
+        r.job::<jobs::StopRenewing>();
+        r.job::<jobs::SyncRefund>();
         r.on(
             "cancel_subscriptions",
             |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {

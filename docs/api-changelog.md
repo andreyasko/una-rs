@@ -42,6 +42,25 @@ before, and by reading the commits between them.
 - Changed: the starting site's pages of a person, an organization, a group
   and an event answer `design.width` as `wide`, where it was still the
   seeded `auto`.
+- Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
+  gives back money for a paid order from Studio, all that is left or an
+  `amount`; refunding all of it takes back what is left of the role's term
+  and ends the order's subscription. `listPaymentOrders` and
+  `getPaymentOrder` show Studio every order (`AdminOrder`) with its
+  `refunds`, and members list their own with `listMyOrders`. An `Order`
+  carries `refunded_amount`, `refunded_at` and `starts_at`. The webhook
+  takes `refund.created`, `refund.updated` and `refund.failed`. New codes:
+  `not_refundable`, `refunded`, `payment_unknown`.
+- Added: one paid role at a time (`docs/payments.md`, "One paid role at a
+  time"). A role bought while another paid role runs waits for its end;
+  a price with `immediate` (`RolePrice`, `RoleOffer`, `createRolePrice`)
+  replaces it now. A subscription bought while paid time runs is charged
+  first, and starts, when that time ends (`Subscription.starts_at`).
+  `resumeSubscription` answers `409 replaced` while a role bought since
+  waits for the subscription's end.
+- Changed: `createCheckout` answers `409 subscribed` for any price of a
+  role the profile has a live subscription to, a one-off term too; before,
+  only a second subscription was refused.
 - New: `listPeople` and `listEvents` take `q` (2 to 200 characters, `422
   invalid_input` otherwise): people whose name holds the words or whose handle
   starts with them, featured or not, in the list's own order; events by the

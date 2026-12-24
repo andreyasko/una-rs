@@ -46,8 +46,9 @@ acl module, paid joins of groups); its code isn't ported.
 - **A payment that doesn't match its order is kept, not delivered.** A
   paid session whose amount, currency, mode or reference differs from the
   order fails it as `paid_mismatch` with the payment's id, for staff to
-  refund. Adaptive Pricing (the buyer paying in their own currency) keeps
-  the session's amount and currency the price's own, so it matches.
+  refund in Stripe's dashboard. Adaptive Pricing (the buyer paying in
+  their own currency) keeps the session's amount and currency the price's
+  own, so it matches.
 - **A delivery that may succeed later is tried again.** If delivering a
   paid order fails for a reason that may pass (the database, ids), nothing
   is committed and the job or the buyer's return settles it again. If the
@@ -127,15 +128,104 @@ charged other than the price (a coupon or a price changed in Stripe's
 dashboard, which una-rs doesn't offer) is recorded, not delivered, and
 the subscription is cancelled, so it charges no more for nothing.
 
-A subscription's period is set, not added: a member who still has time
-left from a one-off purchase and then subscribes pays for days that
-overlap it. The next slice starts the subscription where the paid term
-ends.
+## One paid role at a time
 
-A profile holds one paid role at a time, as in UNA: buying another
-starts it when the current paid term ends, or now for a price marked
-`immediate`, which cancels the old subscription. That ladder is the next
-slice of PAY2; until it lands, two paid roles run side by side.
+A profile holds one paid role at a time, as in UNA. Every term a payment
+gives is a row in `role_terms`, and what a new purchase does depends on
+the profile's paid term that ends last (one that added nothing to a longer
+grant doesn't count):
+
+- **None runs.** The new term starts now.
+- **The same role runs.** A one-off term is added after the hold's end,
+  as before.
+- **Another role runs, or a term waits.** The new term waits: it is
+  recorded as `queued`, starting when that paid time ends, and the
+  `payments.start_term` job (queued for that moment, with the
+  `payments.lapse` cron as a backstop) gives the role then. The other
+  role's subscription, if it has one, stops renewing and ends with its
+  paid period.
+- **A price marked `immediate`** (UNA's "immediate") replaces the other
+  paid roles now: what is left of their terms is taken back, terms that
+  wait are dropped, and their subscriptions end at once. A role held for
+  good by a purchase is replaced the same way, as UNA starts a new level
+  at once over a lifetime one.
+
+A subscription bought while paid time runs isn't charged until that time
+ends: its checkout defers the first charge with Stripe's `trial_end`,
+and the order and subscription carry `starts_at`. Nothing is given at
+checkout; the first charge is a renewal and gives the role. Stripe
+defers a first charge by at least 48 hours, so a subscription bought with
+less paid time left starts at once and overlaps it. A deferred
+subscription gets no free trial. Cancelled before it starts, it ends now
+and takes nothing back.
+
+A role with a live subscription isn't sold beside it (`409 subscribed`),
+since its renewals would pay for the same time again. A subscription
+whose renewals stopped because another role was bought can't be resumed
+while that role waits (`409 replaced`).
+
+## Refunds
+
+A refund gives back money for a paid order, from Studio
+(`refundPaymentOrder`, staff holding `studio.users`, after a recent
+confirmation) or in Stripe's dashboard. Both end in one function that
+records what Stripe says of the refund in `payment_refunds` and sums the
+refunds that went through or may still into the order's
+`refunded_amount`.
+
+- **A full refund takes back what the order gave.** Once the refunded
+  amount reaches the order's, the seller takes back what is left of the
+  order's term from now (`Seller::take_back`): a waiting term never
+  starts; a running one shortens the hold by what remains of it, and
+  the role's terms bought after it move up by as much, so time given by
+  another term or an admin stays; one for good leaves the hold it was
+  bought over and the profile's other terms of that role, and changes
+  nothing beside another purchase for good. A term records what it
+  added: one paid for over a grant for good, or a longer one, added
+  nothing and takes nothing back. A subscription's order
+  refunded in full also ends the subscription at once. The order gets
+  `refunded_at`.
+- **A term waiting behind a refunded one keeps its start.** It starts
+  when the refunded term would have ended, so the profile has no paid
+  role in between, as in UNA.
+- **A partial refund is money only.** The role stays; a second refund of
+  the rest takes it back.
+- **A refund that fails afterwards gives nothing back.** Staff grant the
+  role again if they want.
+- **An order with nothing to take back** (`undelivered`,
+  `duplicate_subscription`) is refunded the same way, money only. A
+  `paid_mismatch` was charged something else than its order says, so
+  Studio doesn't refund it (`409 not_refundable`): staff refund the
+  payment in Stripe's dashboard, and its event records it on the order
+  when it is in the order's currency (another is only logged).
+- **Sent once.** A refund's id is its idempotency key at Stripe. One
+  Stripe never answered, answered unreadably or is still working on stays
+  `opening`, and the next refund of that order goes on with it, whatever
+  is asked. Stripe forgets a key after a day, so it is first looked for
+  among the payment's refunds and sent again only if it isn't there: a
+  lost answer can't refund twice, however late it is asked again. If the
+  refund's event settles it first, asking for the same `amount` again
+  answers that refund, once, and sends nothing.
+- **Which payment.** A one-off order keeps its PaymentIntent. A
+  subscription's order doesn't (an invoice carries none since Stripe's
+  API version 2025-03-31): Studio's refund finds it through the
+  invoice's payments, and a refund made in the dashboard is matched by
+  its PaymentIntent, or through the invoice that payment paid.
+- **From Stripe.** `refund.created`, `refund.updated` and
+  `refund.failed` queue `payments.sync_refund`, which reads the refund
+  back. Events come in any order: a refund of a checkout or renewal
+  una-rs hasn't settled yet settles it first, and one read before
+  something newer was recorded doesn't undo it. Refunds of payments that
+  aren't this site's are left.
+
+Each refund asked for in Studio is audited as it is asked for, whether or
+not Stripe answers (`payments.refund`, about the buyer); a full refund
+(`payments.refunded`) and the term taken back
+(`payments.role_taken_back`) are audited too.
+
+Members list their orders (`listMyOrders`); Studio lists every order
+with its refunds (`listPaymentOrders`, filtered by status or profile)
+and reads one (`getPaymentOrder`).
 
 ## Slices
 
@@ -143,8 +233,8 @@ slice of PAY2; until it lands, two paid roles run side by side.
 |---|---|---|
 | PAY1 | Prices of roles (Studio API), checkout of a one-off purchase, Stripe Checkout, the signed webhook, the return check, delivery as role terms, pending orders expired by cron | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
 | PAY2 | Subscriptions: recurring prices, trials, renewals from `invoice.paid`, cancelling at the period's end, past-due handling | Built against a fake of Stripe's API; not yet run in Stripe's test mode |
-| PAY2b | One paid role at a time: a new one queued after the current paid term, or `immediate` | |
-| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | |
+| PAY2b | One paid role at a time: a new one queued after the current paid term, or `immediate` | Built against a fake of Stripe's API |
+| PAY3 | Refunds (from Studio, and from Stripe's dashboard by webhook) taking back the term; a member's orders and subscriptions; receipts and renewal emails; Studio's orders | Refunds and the order lists built against the fake; the pages, receipts and renewal emails are not done |
 | PAY4 | Import: UNA's level prices, active subscriptions (kept renewing on the same Stripe account) and order history | |
 | PAY5 | Sellers among members: Stripe Connect accounts, commissions; then paid group roles, market items and donations (M17) | |
 
@@ -154,11 +244,14 @@ slice of PAY2; until it lands, two paid roles run side by side.
 the routes answer `503 payments_off` and nothing is offered. The Stripe
 secret key and the webhook's signing secret are configuration, inline or
 as files, never settings, and never logged. Whether keys are live or test
-follows from the key (`sk_live_…`, `rk_live_…`).
+follows from the key (`sk_live_…`, `rk_live_…`). A restricted key also
+reads PaymentIntents, invoice payments and refunds: without them a refund
+told before its payment is settled fails and is tried again.
 
 The webhook endpoint in Stripe's dashboard sends
 `checkout.session.completed`, `checkout.session.expired`,
 `checkout.session.async_payment_succeeded`,
 `checkout.session.async_payment_failed`, `invoice.paid`,
-`invoice.payment_failed`, `customer.subscription.updated` and
-`customer.subscription.deleted`.
+`invoice.payment_failed`, `customer.subscription.updated`,
+`customer.subscription.deleted`, `refund.created`, `refund.updated` and
+`refund.failed`.

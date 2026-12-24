@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_prices\n             (id, role, amount, currency, period_unit, period_count, created_by, recurring, trial_days,\n              immediate)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Int4",
+        "Int8",
+        "Bool",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcdc79b8fc1edcae5afd7168d440e5801bc9a82cf0f0548d039418f17a0aa5bf"
+}

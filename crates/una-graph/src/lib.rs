@@ -30,6 +30,8 @@ mod export;
 mod forget;
 pub mod rows;
 
+pub use api::befriend_in;
+
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{FieldError, Id, Result};

@@ -14,6 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgConnection;
 use una_admin::{NEEDS_ADMIN, audit_in, require_admin_change};
 use una_core::{Error, FieldError, Id};
 use una_identity::{ImagePath, Viewer};
@@ -281,14 +282,11 @@ async fn set_image(
         )
         .into());
     }
-    // The previous image of this slot, if another, is let go.
-    sqlx::query!(
-        "UPDATE media SET expires_at = now() + interval '1 hour'
-         WHERE id = (SELECT media_id FROM site_images WHERE slot = $1) AND id <> $2",
+    let previous = sqlx::query_scalar!(
+        r#"SELECT media_id AS "media_id: Id" FROM site_images WHERE slot = $1 FOR UPDATE"#,
         slot.as_str(),
-        request.media_id.get(),
     )
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
     sqlx::query!(
         "UPDATE media SET expires_at = NULL WHERE id = $1",
@@ -304,6 +302,9 @@ async fn set_image(
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(old) = previous {
+        release(&mut tx, old).await?;
+    }
     audit_in(
         &mut tx,
         &state,
@@ -339,14 +340,7 @@ async fn clear_image(
     .fetch_optional(&mut *tx)
     .await?;
     if let Some(media) = removed {
-        sqlx::query!(
-            "UPDATE media SET expires_at = now() + interval '1 hour' WHERE id = $1",
-            media.get()
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if removed.is_some() {
+        release(&mut tx, media).await?;
         audit_in(
             &mut tx,
             &state,
@@ -360,4 +354,27 @@ async fn clear_image(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lets a picture go from where it was shown, to expire like any unattached
+/// upload, unless a profile, a slot, a page or a section still shows it.
+pub(crate) async fn release(conn: &mut PgConnection, media: Id) -> una_core::Result<()> {
+    // Locked in a statement of its own: the next one then sees the place
+    // that whoever held the row gave it, or took from it.
+    sqlx::query_scalar!("SELECT id FROM media WHERE id = $1 FOR UPDATE", media.get())
+        .fetch_optional(&mut *conn)
+        .await?;
+    sqlx::query!(
+        "UPDATE media SET expires_at = now() + interval '1 hour'
+         WHERE id = $1 AND content_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = $1)",
+        media.get(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }

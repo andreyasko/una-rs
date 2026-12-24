@@ -1,0 +1,450 @@
+//! Two changes to the same item's marks or comments at once: each counts
+//! once, and neither waits for the other in a circle. The tests drive the
+//! overlap with a row lock of their own ([`overlap`]) instead of hoping
+//! for it.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool};
+use una_content::{Audience, ContentState, Moderation, NewContent};
+use una_core::{Id, Result};
+use una_kernel::AppState;
+use una_social::{CommentChange, CommentHooks, CommentRegistry};
+use una_testkit::{Member, TestApp};
+
+/// Holds an item's counters.
+const STATS: &str = "SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE";
+/// Holds an item's count of likes.
+const LIKES: &str =
+    "SELECT 1 FROM reaction_counts WHERE target_id = $1 AND kind = 'like' FOR UPDATE";
+/// Holds a comment's own row, with its count of replies.
+const REPLIES: &str = "SELECT 1 FROM comments WHERE id = $1 FOR UPDATE";
+/// Holds a comment's shared row.
+const CONTENT: &str = "SELECT 1 FROM content WHERE id = $1 FOR UPDATE";
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+        ],
+    )
+    .await
+}
+
+async fn item(app: &TestApp, author: &Member) -> Id {
+    let id = app.state().new_id().unwrap();
+    let mut conn = app.state().db().rw().acquire().await.unwrap();
+    let new = NewContent {
+        kind: "note",
+        author_id: author.profile_id,
+        anonymous: false,
+        context_id: None,
+        audience: Audience::Public,
+        state: ContentState::Published,
+        moderation: Moderation::Approved,
+        publish_at: None,
+        comments_enabled: true,
+    };
+    una_content::insert(&mut conn, id, &new).await.unwrap();
+    id
+}
+
+/// Waits until `n` statements in this test's database wait for a row
+/// another transaction holds. `conn` is the one holding it, so the wait
+/// takes no connection from the requests, and gives a busy database time.
+async fn blocked(conn: &mut PgConnection, n: i64) {
+    for _ in 0..3_000 {
+        // A transaction otherwise keeps seeing the activity it saw first.
+        sqlx::query("SELECT pg_stat_clear_snapshot()")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event IN ('transactionid', 'tuple')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        if waiting >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{n} statements should be waiting for a row by now");
+}
+
+/// Runs `first` until it waits for the row `lock` holds, then `second`
+/// until it waits too, and lets both go on: whatever each does before that
+/// row, it does before the other commits.
+async fn overlap<A, B>(
+    pool: &PgPool,
+    lock: &'static str,
+    id: Id,
+    first: A,
+    second: B,
+) -> (A::Output, B::Output)
+where
+    A: Future,
+    B: Future,
+{
+    let mut gate = pool.begin().await.unwrap();
+    let held = sqlx::query(lock)
+        .bind(id.get())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    assert_eq!(held.rows_affected(), 1, "nothing to hold");
+    let rest = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(second, release).0
+    };
+    futures::join!(first, rest)
+}
+
+async fn react(app: &TestApp, who: &Member, item: Id, kind: &str) -> StatusCode {
+    let path = format!("/api/v1/content/{item}/reaction");
+    app.put(&path, &who.auth, json!({ "kind": kind }))
+        .await
+        .status
+}
+
+async fn unreact(app: &TestApp, who: &Member, item: Id) -> StatusCode {
+    let path = format!("/api/v1/content/{item}/reaction");
+    app.delete(&path, &who.auth).await.status
+}
+
+async fn vote(app: &TestApp, who: &Member, item: Id, value: i16) -> StatusCode {
+    let path = format!("/api/v1/content/{item}/vote");
+    app.put(&path, &who.auth, json!({ "value": value }))
+        .await
+        .status
+}
+
+async fn stats(app: &TestApp, who: &Member, item: impl std::fmt::Display) -> Value {
+    let path = format!("/api/v1/content/{item}/social");
+    app.get(&path, &who.auth).await.assert_ok()["stats"].clone()
+}
+
+const DONE: (StatusCode, StatusCode) = (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT);
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reaction_sent_twice_at_once_counts_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    let both = overlap(
+        &pool,
+        STATS,
+        post,
+        react(&app, &bob, post, "like"),
+        react(&app, &bob, post, "like"),
+    )
+    .await;
+    assert_eq!(both, DONE);
+    let seen = stats(&app, &ana, post).await;
+    assert_eq!(seen["reactions"], 1);
+    assert_eq!(seen["reaction_counts"], json!({ "like": 1 }));
+    // Announced once, too.
+    assert_eq!(
+        app.published::<una_social::events::Reacted>().await.len(),
+        1
+    );
+
+    assert_eq!(unreact(&app, &bob, post).await, StatusCode::NO_CONTENT);
+    assert_eq!(stats(&app, &ana, post).await["reactions"], 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_vote_sent_twice_at_once_counts_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    let both = overlap(
+        &pool,
+        STATS,
+        post,
+        vote(&app, &bob, post, 1),
+        vote(&app, &bob, post, 1),
+    )
+    .await;
+    assert_eq!(both, DONE);
+    assert_eq!(stats(&app, &ana, post).await["score"], 1);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reacting_while_another_takes_theirs_back_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    react(&app, &bob, post, "like").await;
+    let both = overlap(
+        &pool,
+        STATS,
+        post,
+        react(&app, &ana, post, "like"),
+        unreact(&app, &bob, post),
+    )
+    .await;
+    assert_eq!(both, DONE);
+    let seen = stats(&app, &ana, post).await;
+    assert_eq!(seen["reactions"], 1);
+    assert_eq!(seen["reaction_counts"], json!({ "like": 1 }));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_people_trading_reactions_wait_their_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    react(&app, &ana, post, "like").await;
+    react(&app, &bob, post, "love").await;
+    let both = overlap(
+        &pool,
+        LIKES,
+        post,
+        react(&app, &ana, post, "love"),
+        react(&app, &bob, post, "like"),
+    )
+    .await;
+    assert_eq!(both, DONE);
+    let seen = stats(&app, &ana, post).await;
+    assert_eq!(seen["reactions"], 2);
+    assert_eq!(seen["reaction_counts"], json!({ "like": 1, "love": 1 }));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reacting_while_anothers_marks_are_erased_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    react(&app, &bob, post, "like").await;
+    vote(&app, &bob, post, 1).await;
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, false).await;
+    let (reacted, ran) = overlap(
+        &pool,
+        STATS,
+        post,
+        react(&app, &ana, post, "like"),
+        app.kernel.run_pending(),
+    )
+    .await;
+    assert_eq!(reacted, StatusCode::NO_CONTENT);
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    let seen = stats(&app, &ana, post).await;
+    assert_eq!((&seen["reactions"], &seen["score"]), (&json!(1), &json!(0)));
+    assert_eq!(seen["reaction_counts"], json!({ "like": 1 }));
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_item_deleted_for_good_while_someone_reacts_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &ana).await;
+    let delete = sqlx::query("DELETE FROM content WHERE id = $1").bind(post.get());
+    let (reacted, deleted) = overlap(
+        &pool,
+        STATS,
+        post,
+        react(&app, &bob, post, "like"),
+        delete.execute(&pool),
+    )
+    .await;
+    assert_eq!(reacted, StatusCode::NO_CONTENT);
+    assert_eq!(deleted.unwrap().rows_affected(), 1);
+}
+
+/// Keeps the comments a kind's module is told are deleted.
+#[derive(Default)]
+struct Told(Mutex<Vec<Id>>);
+
+impl CommentHooks for Told {
+    fn check<'a>(&'a self, _state: &'a AppState, _target: Id) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        change: CommentChange,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.0.lock().unwrap().push(change.comment_id);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+async fn comment(app: &TestApp, who: &Member, item: Id, parent: Option<&str>) -> String {
+    let reply = app
+        .post(
+            &format!("/api/v1/content/{item}/comments"),
+            &who.auth,
+            json!({ "body": "Nice", "parent_id": parent }),
+        )
+        .await;
+    reply.assert_status(StatusCode::CREATED);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_deleted_twice_at_once_counts_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let told = Arc::new(Told::default());
+    app.state()
+        .ext::<CommentRegistry>()
+        .install("note", told.clone());
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana).await;
+    let first = comment(&app, &bob, post, None).await;
+    let doomed = comment(&app, &bob, post, Some(&first)).await;
+    comment(&app, &bob, post, Some(&first)).await;
+
+    let path = format!("/api/v1/comments/{doomed}");
+    let (one, other) = overlap(
+        &pool,
+        CONTENT,
+        doomed.parse().unwrap(),
+        app.delete(&path, &mod_.auth),
+        app.delete(&path, &mod_.auth),
+    )
+    .await;
+    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+    let listed = app
+        .get(&format!("/api/v1/content/{post}/comments"), &ana.auth)
+        .await;
+    assert_eq!(listed.assert_page_len(1)[0]["replies"], 1);
+    assert_eq!(*told.0.lock().unwrap(), [doomed.parse().unwrap()]);
+    // The later one answers as a delete after it would, and is no record.
+    one.assert_status(StatusCode::NO_CONTENT);
+    let after = app.delete(&path, &mod_.auth).await;
+    other.assert_problem(StatusCode::NOT_FOUND, after.code().unwrap());
+    let audited: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM admin_audit WHERE action = 'moderation.delete'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(audited, 1);
+}
+
+/// Queues the erasure of `who`, of what they wrote too with `content`.
+async fn erase(pool: &PgPool, who: &Member, content: bool) {
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")
+        .bind(json!({ "profile_id": who.profile_id, "content": content }))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Errors of erasures that failed and wait to be tried again.
+async fn failures(pool: &PgPool) -> Vec<Option<String>> {
+    sqlx::query_scalar("SELECT last_error FROM jobs WHERE kind = 'social.erase_profile'")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_deleted_while_its_author_is_erased_counts_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let post = item(&app, &ana).await;
+    let first = comment(&app, &cyd, post, None).await;
+    let doomed = comment(&app, &bob, post, Some(&first)).await;
+    comment(&app, &cyd, post, Some(&first)).await;
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, true).await;
+
+    let path = format!("/api/v1/comments/{doomed}");
+    let (deleted, ran) = overlap(
+        &pool,
+        CONTENT,
+        doomed.parse().unwrap(),
+        app.delete(&path, &ana.auth),
+        app.kernel.run_pending(),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+    let listed = app
+        .get(&format!("/api/v1/content/{post}/comments"), &ana.auth)
+        .await;
+    assert_eq!(listed.assert_page_len(1)[0]["replies"], 1);
+}
+
+/// The erasure takes the counters of the item and then of the comment on
+/// it; the delete holds the comment and then wants the item's counters.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_deleted_while_marks_on_it_and_its_item_are_erased_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let post = item(&app, &ana).await;
+    let first = comment(&app, &cyd, post, None).await;
+    let doomed = comment(&app, &cyd, post, Some(&first)).await;
+    for marked in [post, doomed.parse().unwrap()] {
+        react(&app, &bob, marked, "like").await;
+    }
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, false).await;
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query(REPLIES)
+        .bind(first.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/comments/{doomed}");
+    let erased = async {
+        blocked(&mut gate, 1).await;
+        let mut run = std::pin::pin!(app.kernel.run_pending());
+        // It needn't wait for the delete; if it does, both are let go on.
+        let ran = tokio::select! {
+            ran = &mut run => Some(ran),
+            () = blocked(&mut gate, 2) => None,
+        };
+        gate.commit().await.unwrap();
+        match ran {
+            Some(ran) => ran,
+            None => run.await,
+        }
+    };
+    let (deleted, ran) = futures::join!(app.delete(&path, &cyd.auth), erased);
+    ran.unwrap();
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(failures(&pool).await, []);
+    let seen = stats(&app, &ana, post).await;
+    assert_eq!(
+        (&seen["reactions"], &seen["comments"]),
+        (&json!(0), &json!(1))
+    );
+}

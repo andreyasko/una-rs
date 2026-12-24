@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM spam_log WHERE id IN (\n                     SELECT id FROM spam_log\n                     WHERE created_at < now() - interval '90 days' ORDER BY id LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df72409f62acd0801c3868b8e12ac58b1c2365405f7f7c110c30b6236e31d703"
+}

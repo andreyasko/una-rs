@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM spam_fingerprints WHERE ctid IN (\n                     SELECT ctid FROM spam_fingerprints\n                     WHERE created_at < now() - interval '1 day' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "668ef17f9353d7e113ec9dea1ff9315f838c242abc4c0ae6f3336fa4dc94e1d9"
+}

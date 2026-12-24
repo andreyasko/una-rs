@@ -320,14 +320,23 @@ async fn befriend(state: &AppState, accepted: InviteAccepted) -> anyhow::Result<
     {
         return Ok(());
     }
-    sqlx::query!(
-        "INSERT INTO friendships (a_id, b_id) VALUES (LEAST($1::bigint, $2::bigint), GREATEST($1::bigint, $2::bigint))
-         ON CONFLICT DO NOTHING",
+    // Either may have gone since the sign-up, which would leave the other a
+    // friend nothing takes away again. A new member may still be waiting
+    // for approval.
+    let both_here = sqlx::query_scalar!(
+        r#"SELECT count(*) = 2 AS "here!" FROM profiles
+           WHERE (id = $1 AND status = 'active') OR (id = $2 AND status IN ('active', 'pending'))"#,
         inviter.get(),
         accepted.profile_id.get(),
     )
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
+    if !both_here {
+        return Ok(());
+    }
+    // The follows go unannounced: neither chose them, and the inviter is
+    // told of the new member by `tell_inviter`.
+    una_graph::befriend_in(&mut tx, inviter, accepted.profile_id).await?;
     tx.commit().await?;
     Ok(())
 }

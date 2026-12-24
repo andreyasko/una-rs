@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET content_id = $1, expires_at = NULL, position = array_position($3::bigint[], id) - 1\n         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'\n           AND (expires_at IS NULL OR expires_at > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d9a1eaa2e9859280db18a343c6dc2d15fc9798f2ab70283e775ecf2bda2a1b67"
+}

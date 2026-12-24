@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use una_core::{Id, Result};
 use una_kernel::{AppState, Enqueue, Job};
 
-use crate::CommentChange;
+use crate::interactions::lock_counters;
 
 /// Items deleted per statement.
 const ITEM_BATCH: i64 = 200;
@@ -292,12 +292,19 @@ async fn erase_marks(state: &AppState, author: i64, started: Instant) -> anyhow:
 
 /// Drops a batch of the profile's reactions, with the counts they added to.
 async fn drop_reactions(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
-    let gone = sqlx::query!(
-        r#"DELETE FROM reactions WHERE (target_id, profile_id) IN (
-                               SELECT target_id, profile_id FROM reactions WHERE profile_id = $1 LIMIT $2)
-                           RETURNING target_id AS "target: Id", kind"#,
+    let items = sqlx::query_scalar!(
+        "SELECT target_id FROM reactions WHERE profile_id = $1 LIMIT $2",
         author,
         MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    lock_counters(&mut *tx, &items).await?;
+    let gone = sqlx::query!(
+        r#"DELETE FROM reactions WHERE profile_id = $1 AND target_id = ANY($2)
+           RETURNING target_id AS "target: Id", kind"#,
+        author,
+        &items,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -317,17 +324,24 @@ async fn drop_reactions(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Resul
         .execute(&mut *tx)
         .await?;
     }
-    Ok(gone.len())
+    Ok(items.len())
 }
 
 /// Drops a batch of the profile's votes, with the scores they added to.
 async fn drop_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
-    let gone = sqlx::query!(
-        r#"DELETE FROM votes WHERE (target_id, profile_id) IN (
-                               SELECT target_id, profile_id FROM votes WHERE profile_id = $1 LIMIT $2)
-                           RETURNING target_id AS "target: Id", value"#,
+    let items = sqlx::query_scalar!(
+        "SELECT target_id FROM votes WHERE profile_id = $1 LIMIT $2",
         author,
         MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    lock_counters(&mut *tx, &items).await?;
+    let gone = sqlx::query!(
+        r#"DELETE FROM votes WHERE profile_id = $1 AND target_id = ANY($2)
+           RETURNING target_id AS "target: Id", value"#,
+        author,
+        &items,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -343,7 +357,7 @@ async fn drop_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<us
         .execute(&mut *tx)
         .await?;
     }
-    Ok(gone.len())
+    Ok(items.len())
 }
 
 /// Drops a batch of the profile's poll votes, with the counts they added to.
@@ -408,12 +422,8 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     let row = sqlx::query!(
-        r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
-                  c.author_id AS "author_id: Id", c.state::text <> 'deleted' AS "counted!",
-                  cm.erased_at IS NOT NULL AS "erased!", t.kind AS target_kind
-           FROM comments cm JOIN content c ON c.id = cm.id JOIN content t ON t.id = cm.target_id
-           WHERE cm.id = $1
-           FOR UPDATE OF cm"#,
+        r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
+           FROM comments WHERE id = $1 FOR UPDATE"#,
         id.get(),
     )
     .fetch_optional(&mut *tx)
@@ -435,17 +445,7 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
             .execute(&mut *tx)
             .await?;
     } else {
-        let gone = crate::comments::Gone {
-            change: CommentChange {
-                comment_id: id,
-                target_id: row.target_id,
-                parent_id: row.parent_id,
-                author_id: row.author_id,
-            },
-            target_kind: row.target_kind,
-            counted: row.counted,
-        };
-        crate::comments::delete_for_good(&mut tx, state, &gone).await?;
+        crate::comments::delete_for_good(&mut tx, state, id).await?;
         // A placeholder above it that answers nothing now goes too.
         crate::comments::prune_placeholders(&mut tx, state, row.parent_id).await?;
     }

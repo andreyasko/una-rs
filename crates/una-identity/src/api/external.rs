@@ -277,7 +277,7 @@ pub(crate) async fn start(
         if !resolve::has_link(&state, viewer.account_id, &provider).await? {
             return Err(Error::conflict("external_identity_mismatch").into());
         }
-        if resolve::two_factor(&mut tx, viewer.account_id).await? {
+        if service::two_factor(&mut *tx, viewer.account_id).await? {
             rate::hit(
                 state.db(),
                 &format!("2fa:account:{}", viewer.account_id),
@@ -827,7 +827,7 @@ async fn sign_in(
         Via::Email(identity) => Some(identity),
         Via::Link(_) => None,
     };
-    if resolve::two_factor(conn, account).await? {
+    if service::two_factor(&mut *conn, account).await? {
         let through = match via {
             Via::Link(id) => Some(id),
             Via::Email(_) => None,

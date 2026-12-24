@@ -188,6 +188,28 @@ pub struct ReactRequest {
     pub kind: String,
 }
 
+/// Locks the counters of `items`, in the order of their ids. Every change
+/// of a reaction or a vote starts here, before it reads or writes the mark:
+/// one that isn't there yet can't be locked itself, so two first ones by a
+/// profile would both count, and changes that took an item's counters in
+/// different orders would wait for each other.
+pub(crate) async fn lock_counters(
+    conn: &mut sqlx::PgConnection,
+    items: &[i64],
+) -> sqlx::Result<()> {
+    // Each item's own row first, as deleting the item takes them: a new
+    // mark refers to that row, and would ask for it after the counters.
+    sqlx::query_scalar!(
+        "SELECT s.content_id FROM content c JOIN content_stats s ON s.content_id = c.id
+         WHERE c.id = ANY($1) ORDER BY c.id
+         FOR KEY SHARE OF c FOR UPDATE OF s",
+        items
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// Reacts to an item, replacing any earlier reaction by the same profile.
 #[utoipa::path(
     put, path = "/content/{id}/reaction", tag = "social", operation_id = "react",
@@ -212,8 +234,9 @@ async fn react(
         );
     }
     let mut tx = state.db().rw().begin().await?;
+    lock_counters(&mut tx, &[id.get()]).await?;
     let previous = sqlx::query_scalar!(
-        "SELECT kind FROM reactions WHERE target_id = $1 AND profile_id = $2 FOR UPDATE",
+        "SELECT kind FROM reactions WHERE target_id = $1 AND profile_id = $2",
         id.get(),
         actor.get(),
     )
@@ -283,6 +306,7 @@ async fn unreact(
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
+    lock_counters(&mut tx, &[id.get()]).await?;
     let removed = sqlx::query_scalar!(
         "DELETE FROM reactions WHERE target_id = $1 AND profile_id = $2 RETURNING kind",
         id.get(),
@@ -418,8 +442,9 @@ async fn vote(
 ) -> ApiResult<StatusCode> {
     let (actor, _) = interacting(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
+    lock_counters(&mut tx, &[id.get()]).await?;
     let previous = sqlx::query_scalar!(
-        "SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2 FOR UPDATE",
+        "SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2",
         id.get(),
         actor.get()
     )
@@ -468,6 +493,7 @@ async fn unvote(
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
+    lock_counters(&mut tx, &[id.get()]).await?;
     let removed = sqlx::query_scalar!(
         "DELETE FROM votes WHERE target_id = $1 AND profile_id = $2 RETURNING value",
         id.get(),

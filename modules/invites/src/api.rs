@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use una_acl::Acl;
+use una_acl::{Acl, Subject};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
@@ -230,21 +230,38 @@ async fn revoke_invite(
     State(state): State<AppState>,
     Ext(acl): Ext<Acl>,
     viewer: Viewer,
+    ip: ClientIp,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let any = acl.allows(&viewer.roles, permissions::MANAGE);
+    let mut tx = state.db().rw().begin().await?;
     let revoked = sqlx::query!(
-        "UPDATE invites SET revoked_at = now()
-         WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)",
+        r#"UPDATE invites SET revoked_at = now()
+           WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)
+           RETURNING inviter_id AS "inviter_id: Id""#,
         id.get(),
         any,
         viewer.profile_id.map(Id::get),
     )
-    .execute(state.db().rw())
-    .await?;
-    if revoked.rows_affected() == 0 {
-        return Err(Error::not_found("invite").into());
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("invite"))?;
+    // Someone else's, or one the site sent, which is nobody's.
+    if revoked.inviter_id.is_none() || revoked.inviter_id != viewer.profile_id {
+        una_admin::audit_about_in(
+            &mut tx,
+            &state,
+            (viewer.account_id, ip),
+            "invites.revoke",
+            &id.to_string(),
+            json!({}),
+            revoked
+                .inviter_id
+                .map_or_else(Subject::default, Subject::profile),
+        )
+        .await?;
     }
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

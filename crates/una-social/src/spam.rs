@@ -29,10 +29,12 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
+use una_kernel::jobs::in_batches;
 use una_kernel::{AppState, Enqueue, Job, SettingsGroup, outbound};
 use utoipa::ToSchema;
 
 use crate::links::extract_urls;
+use crate::{PRUNE_BATCH, PRUNE_BUDGET};
 
 /// What the check does with content it flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -668,7 +670,7 @@ fn contains_word(text: &str, phrase: &str) -> bool {
     })
 }
 
-/// Drops day-old fingerprints.
+/// Drops day-old fingerprints, and what the check logged 90 days ago.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct PruneFingerprints;
 
@@ -676,12 +678,32 @@ impl Job for PruneFingerprints {
     const KIND: &'static str = "social.prune_spam_fingerprints";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!("DELETE FROM spam_fingerprints WHERE created_at < now() - interval '1 day'")
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM spam_fingerprints WHERE ctid IN (
+                     SELECT ctid FROM spam_fingerprints
+                     WHERE created_at < now() - interval '1 day' LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
-        sqlx::query!("DELETE FROM spam_log WHERE created_at < now() - interval '90 days'")
+            Ok(done.rows_affected())
+        })
+        .await?;
+        // Oldest first: ids are in the order of time, and `created_at` has
+        // no index of its own.
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM spam_log WHERE id IN (
+                     SELECT id FROM spam_log
+                     WHERE created_at < now() - interval '90 days' ORDER BY id LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }

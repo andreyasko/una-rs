@@ -1,5 +1,5 @@
 /**
- * The sidebar's Create button, under the site at its head: the add menu's
+ * The sidebar's Create button, at its foot under Search: the add menu's
  * items (`GET /layout/navigation`'s `add`, UNA's Plus menu) in a menu whose
  * code its press loads (create-menu.tsx), as the account menu's does.
  * Words and an icon; the icon alone, square, where the sidebar is icons
@@ -7,8 +7,8 @@
  * that emptied the menu).
  *
  * It comes in the sidebar edge's chunk (rail-edge.tsx), as the navigation's
- * own chunk is in every first view's budget; nav.css keeps its room under
- * the head until it does, so nothing moves.
+ * own chunk is in every first view's budget; the frame keeps its room there
+ * until it does (`Tools`, frame.tsx), so nothing moves.
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -43,39 +43,36 @@ export function Create(d: Deps): JSX.Element {
     const warm = () => void menuCode.get().catch(() => {});
     const open = (focus: 'first' | 'last') => void menuCode.get().then(() => setOpened(focus), failed);
     return (
-        // An empty slot still stands between the head and the rows, so the room nav.css keeps is given back.
-        <div class="rail-create-slot" data-ui="create-slot" hidden={!navigation()?.add?.items.length}>
-            <Show when={navigation()?.add?.items.length}>
-                <Show
-                    when={opened() && menuCode.mod()}
-                    fallback={
-                        <button
-                            type="button"
-                            class="button primary rail-create"
-                            aria-label={label()}
-                            title={folded() ? label() : undefined}
-                            aria-haspopup="menu"
-                            aria-expanded="false"
-                            data-ui="create-trigger"
-                            onPointerEnter={warm}
-                            onFocus={warm}
-                            onClick={(e) => (e.preventDefault(), open('first'))}
-                            onKeyDown={(e) => {
-                                if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                                e.preventDefault();
-                                open(e.key === 'ArrowUp' ? 'last' : 'first');
-                            }}
-                        >
-                            {face()}
-                        </button>
-                    }
-                >
-                    {(m) => {
-                        const Menu = m().CreateMenu;
-                        return <Menu trigger={face()} label={label()} opened={opened() ?? 'first'} />;
-                    }}
-                </Show>
+        <Show when={navigation()?.add?.items.length}>
+            <Show
+                when={opened() && menuCode.mod()}
+                fallback={
+                    <button
+                        type="button"
+                        class="button primary rail-create"
+                        aria-label={label()}
+                        title={folded() ? label() : undefined}
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        data-ui="create-trigger"
+                        onPointerEnter={warm}
+                        onFocus={warm}
+                        onClick={(e) => (e.preventDefault(), open('first'))}
+                        onKeyDown={(e) => {
+                            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                            e.preventDefault();
+                            open(e.key === 'ArrowUp' ? 'last' : 'first');
+                        }}
+                    >
+                        {face()}
+                    </button>
+                }
+            >
+                {(m) => {
+                    const Menu = m().CreateMenu;
+                    return <Menu trigger={face()} label={label()} opened={opened() ?? 'first'} />;
+                }}
             </Show>
-        </div>
+        </Show>
     );
 }

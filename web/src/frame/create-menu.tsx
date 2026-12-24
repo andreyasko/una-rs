@@ -29,6 +29,7 @@ export function CreateMenu(props: { trigger: JSX.Element; label: string; opened?
             entries={entries()}
             openOnMount={props.opened}
             pendingLabel={t('web.pending')}
+            side="top"
             align="start"
         />
     );

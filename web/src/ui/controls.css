@@ -865,11 +865,11 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /*
  * A page about something (blocks/subject.tsx): a person, a group, an event. Its picture stands where a section has its
  * icon, two lines tall (64 px; compact, the title's own height: 28), its name is the title with a line of facts under
- * it, and its sections are the tabs, with the header's line under them at both sizes. An item's way back is a line of
- * its own above, Back alone once the header is compact.
+ * it, and its sections are the tabs, with the header's line under them at both sizes. It is under no
+ * places: Back stands before the picture, where there is one (`.up-back`).
  */
 .page-head[data-subject]:not([data-compact]) { padding-block-end: var(--space-3); box-shadow: inset 0 -1px var(--line); }
-.page-head[data-subject] > .page-head-row > .page-head-lead { flex: 1 1 0; min-inline-size: min(100%, 18rem); }
+.page-head[data-subject] > .page-head-row > .page-head-lead { flex: 1 1 0; min-inline-size: min(100% - 2rem, 18rem); }
 .page-head-face {
     --face: var(--avatar-lg);
     position: relative; flex: none; inline-size: var(--face); block-size: var(--face); display: grid; place-content: center; justify-items: center;
@@ -894,11 +894,9 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-note { color: var(--muted); }
 /* What can be done with somebody may be more than a phone's width, more so in longer words. */
 .page-head[data-subject]:not([data-compact]) > .page-head-row > .page-head-actions { flex: 0 1 auto; flex-wrap: wrap; }
-.page-head[data-subject] > .page-head-row > .up-bar { flex: 1 0 100%; }
 .page-head[data-subject][data-compact] > .page-head-row { flex-wrap: nowrap; gap: var(--space-2); }
-.page-head[data-subject][data-compact] > .page-head-row > .up-bar { flex: none; margin-inline-end: calc(-1 * var(--space-1)); }
 .page-head[data-subject][data-compact] > .page-head-row > .page-head-lead { min-inline-size: 0; }
-.page-head[data-subject][data-compact] :is(.up-bar .page-head-crumbs, .page-head-facts, .page-head-month, .page-head-about, .page-head-note, .group-invitation) { display: none; }
+.page-head[data-subject][data-compact] :is(.page-head-facts, .page-head-month, .page-head-about, .page-head-note, .group-invitation) { display: none; }
 .page-head[data-compact] .page-head-face { --face: var(--avatar-xs); font-size: var(--text-s); }
 .page-head[data-compact] .page-head-face:is([data-kind='group'], [data-kind='event']) { border-radius: var(--radius-control-xs); }
 .page-head[data-compact] .page-head-face[data-online]::after { inset-block-end: 0; inset-inline-end: 0; inline-size: 8px; block-size: 8px; }
@@ -966,13 +964,22 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     :root:not([data-motion='reduce']) .page-head :is(.button, .u-tab) svg { transition: inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease); }
 }
 
-/* An item's way back (member/crumbs.tsx, UpBar, docs/list-navigation.md), in its page's header: Back, then the places
+/* An item's way back (member/crumbs.tsx, UpBar, docs/list-navigation.md), in its page's header: Back (not on a desktop, below), then the places
    the item is in, a line as tall as Back in both of the header's sizes; a phone (Screen::Phone) shows the nearest
    place alone, so it stays one line. Back's arrow lines up with what is under it. */
 .up-bar { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; min-block-size: var(--head-size); flex: 1 1 auto; margin-inline-start: calc(-1 * var(--space-2)); }
 @media (max-width: 640px) {
     .up-bar .page-head-crumb:not(:last-child) { display: none; }
     .up-bar .page-head-crumb + .page-head-crumb::before { content: none; }
+}
+
+/* A context's Back, before its picture, as near the edge as the bar's. */
+.page-head-row > .up-back { flex: none; margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)); }
+/* A desktop's browser has Back beside every page, so the page draws none. An installed app has no browser around it
+   (another display mode, or una-rs's own: `data-window`, set by index.html's first script) and keeps it. */
+@media (min-width: 1024px) and (display-mode: browser) {
+    :root:not([data-window]) .up-back { display: none; }
+    :root:not([data-window]) .up-bar { margin-inline-start: 0; }
 }
 
 /* Responsive screen-visibility masks matching Screen::Phone / Tablet / Desktop. */

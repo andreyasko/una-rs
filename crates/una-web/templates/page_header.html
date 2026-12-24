@@ -15,7 +15,7 @@
 {%- if header.up or header.subject or header.title_visible or header.actions or header.search_scope -%}
 <div class="page-head-row">
 {%- if header.up -%}
-{%- with up = header.up %}{% include "up_bar.html" %}{% endwith -%}
+{%- with up = header.up, alone = header.subject %}{% include "up_bar.html" %}{% endwith -%}
 {%- endif -%}
 {%- if header.subject -%}
 {%- with subject = header.subject, part = "lead" %}{% include "subject.html" %}{% endwith -%}

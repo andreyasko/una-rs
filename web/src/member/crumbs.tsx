@@ -40,11 +40,11 @@ export function Crumbs(props: { places: Crumb[]; titled?: boolean }): JSX.Elemen
 }
 
 /**
- * An item's way back, where a list has its title: Back, and the places the item is in (`ResolvedPage.up`). Back goes
- * back in history when the reader came from inside the app, so the list is as they left it; opened from outside, it
- * goes to the nearest place instead, as its link says. A phone shows the nearest place alone.
+ * Back, to the page before when that is one of the app's and else to the nearest place, as its link says. The browser
+ * has a Back of its own beside a desktop's page, so it is drawn on phones and tablets, and where the app is installed
+ * and has no browser around it (ui/controls.css, `.up-back`).
  */
-export function UpBar(props: { up: Crumb[]; size: 'mini' | 'small' }): JSX.Element {
+export function BackLink(props: { up: Crumb[]; size: 'mini' | 'small' }): JSX.Element {
     const nearest = () => props.up[props.up.length - 1]?.path ?? '/';
     const back = (e: MouseEvent) => {
         const delta = backToApp();
@@ -53,12 +53,19 @@ export function UpBar(props: { up: Crumb[]; size: 'mini' | 'small' }): JSX.Eleme
         history.go(delta);
     };
     return (
+        <a class={`button ghost ${props.size} icon up-back`} href={nearest()} data-ui="item-back" aria-label={t('web.item.back')} onClick={back}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+            </svg>
+        </a>
+    );
+}
+
+/** An item's way back: Back, then every place it is in, nearest last. A phone shows the nearest place alone. */
+export function UpBar(props: { up: Crumb[]; size: 'mini' | 'small' }): JSX.Element {
+    return (
         <nav class="up-bar" data-ui="item-up" aria-label={t('web.page.breadcrumbs')}>
-            <a class={`button ghost ${props.size} icon up-back`} href={nearest()} data-ui="item-back" aria-label={t('web.item.back')} onClick={back}>
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6" />
-                </svg>
-            </a>
+            <BackLink up={props.up} size={props.size} />
             <Crumbs places={props.up} />
         </nav>
     );

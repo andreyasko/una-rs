@@ -1603,7 +1603,13 @@ async fn a_groups_admins_set_its_pictures(pool: PgPool) {
     assert_eq!(shown().await, (Value::Null, Value::Null));
 
     let of = |id: &str, which: &str| format!("/api/v1/profiles/{id}/{which}");
-    let (face, banner) = (upload(&app, &bob).await, upload(&app, &bob).await);
+    let mut wide = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(64, 24)
+        .write_to(&mut wide, image::ImageFormat::Png)
+        .unwrap();
+    let face = upload(&app, &bob).await;
+    let banner = app.upload(&bob.auth, "banner.png", wide.get_ref()).await;
+    let banner = banner.body["id"].as_str().unwrap().to_owned();
     app.put(&of(&club, "avatar"), &bob.auth, json!({ "media_id": face }))
         .await
         .assert_ok();
@@ -1625,6 +1631,16 @@ async fn a_groups_admins_set_its_pictures(pool: PgPool) {
     assert_eq!(shown().await, paths);
     let listed = app.get("/api/v1/groups", &Auth::None).await;
     assert_eq!(listed.assert_page_len(1)[0]["avatar"], paths.0);
+    // How large the cover is comes once the picture has been read, in the list and on the group's page.
+    assert_eq!(listed.assert_page_len(1)[0]["cover_size"], Value::Null);
+    app.kernel.run_pending().await.unwrap();
+    let size = json!({ "width": 64, "height": 24 });
+    let listed = app.get("/api/v1/groups", &Auth::None).await;
+    assert_eq!(listed.assert_page_len(1)[0]["cover_size"], size);
+    let its_page = app
+        .get(&format!("/api/v1/groups/{club}"), &Auth::None)
+        .await;
+    assert_eq!(its_page.body["cover_size"], size);
 
     // Not a moderator, a plain member or anyone else, with an upload of their own.
     for who in [&cyd, &dee] {

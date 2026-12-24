@@ -32,7 +32,10 @@ before, and by reading the commits between them.
   its first page filled; a tab that isn't there is `404`.
 - New: `setProfileAvatar`, `clearProfileAvatar`, `setProfileCover` and
   `clearProfileCover` take a group's id from its admins, with an upload of
-  their own; before, a group was `404`. `Group` answers `avatar` and `cover`.
+  their own; before, a group was `404`. `Group` answers `avatar` and `cover`,
+  and `cover_size`, the `width` and `height` the cover was uploaded with, so a
+  card can keep its room in its own shape (`null` without one, and while there
+  is no picture to show: a new upload is being processed, or couldn't be).
 - New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
   event's page with `ResolvedPage.section` naming the part, as a profile's
   sections do.

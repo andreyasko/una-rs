@@ -781,7 +781,7 @@ const memberCtx = { API, api, reader: other, author: member, js, until, go, key,
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
-const groupScenarios = () => groupChecks({ API, api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
+const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or

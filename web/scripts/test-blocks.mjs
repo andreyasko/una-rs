@@ -95,8 +95,9 @@ const names = (dir, ext) =>
 const fixtures = names(`${templates}fixtures/`, '.json');
 const rendererOf = (name) => name.split('.')[0];
 const renderers = [...new Set(fixtures.map(rendererOf))];
-// Not a block of their own: what the blocks share, and what the page's header shows of one (templates/subject.html).
-const SHARED = new Set(['parts', 'subject']);
+// Not a block of their own: what the blocks share, and what the page's header shows of one (templates/subject.html),
+// and a group's card's picture, which profiles.html draws in place.
+const SHARED = new Set(['parts', 'subject', 'group-cover']);
 const components = names(blocks, '.tsx').filter((n) => !SHARED.has(n));
 expect('every block template has a fixture', renderers.length >= 12, renderers.join(', '));
 expect('some templates have a fixture for each branch', fixtures.length > renderers.length, fixtures.join(', '));

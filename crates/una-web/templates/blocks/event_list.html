@@ -4,5 +4,5 @@
 {% call m.frame(block, "event_list", "canvas") %}<ul class="card-grid"{% if block.design and block.design.view %} data-view="{{ block.design.view }}"{% endif %}>{% for e in d.items %}<li>
 {%- set meta %}<div class="content-card-meta"><span class="content-card-stat">{{ m.glyph("cal", 16) }}<time datetime="{{ e.starts_at }}">{{ e.starts_at|day }}</time></span>{% if e.location %}<span class="content-card-stat">{{ m.glyph("map", 16) }}<span>{{ e.location }}</span></span>{% endif %}</div>{% endset -%}
 {%- set end %}{% if e.going_count > 0 %}<span class="content-card-stat">{{ m.glyph("users", 16) }}<span class="num">{{ e.going_count }}</span></span>{% endif %}{% endset -%}
-{{ m.card(e, "event", "event", hx, e.cover, "cal", e.summary, meta=meta, end=end) }}
+{{ m.card(e, "event", "event", hx, e.cover, "cal", e.summary, meta=meta, end=end, own=true) }}
 </li>{% endfor %}</ul>{% endcall %}

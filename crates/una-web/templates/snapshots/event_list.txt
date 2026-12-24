@@ -4,8 +4,8 @@
   <ul class="card-grid">
     <li>
       <article class="content-card event item u-card" data-id="901" data-kind="event">
-        <a aria-hidden="true" class="content-card-media u-media-well" href="/events/901" tabindex="-1">
-          <img alt="" loading="lazy" src="/api/v1/files/m321-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s">
+        <a aria-hidden="true" class="content-card-media own-shape u-media-well" href="/events/901" tabindex="-1">
+          <img alt="" height="10" loading="lazy" src="/api/v1/files/m321-medium?type=image%2Fjpeg&disposition=inline&expires=1&signature=s" width="10">
         <div class="content-card-body">
           <div class="content-card-meta">
             <span class="content-card-stat">
@@ -48,7 +48,7 @@
               "14"
     <li>
       <article class="content-card event item u-card" data-id="902" data-kind="event">
-        <a aria-hidden="true" class="content-card-media u-media-well" href="/events/902" tabindex="-1">
+        <a aria-hidden="true" class="content-card-media own-shape u-media-well" href="/events/902" tabindex="-1">
           <span aria-hidden="true" class="content-card-thumb-empty">
             <svg aria-hidden="true" class="card-glyph" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24">
               <path d="M8 2v3">

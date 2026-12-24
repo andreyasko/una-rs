@@ -40474,6 +40474,24 @@
           }
         }
       },
+      "CoverSize": {
+        "type": "object",
+        "description": "An uploaded cover's own size, in pixels.",
+        "required": [
+          "width",
+          "height"
+        ],
+        "properties": {
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CreateAppPackDraftRequest": {
         "type": "object",
         "required": [
@@ -43408,6 +43426,7 @@
           "handle",
           "avatar",
           "cover",
+          "cover_size",
           "viewer"
         ],
         "properties": {
@@ -43443,6 +43462,17 @@
               {
                 "$ref": "#/components/schemas/ImagePath",
                 "description": "Wide banner, if set (`setProfileCover`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CoverSize",
+                "description": "How large the cover was uploaded, so its room can be kept in its own\nshape before it loads. `null` without one, and while there is no\npicture to show: the upload is still being processed, or couldn't be."
               },
               {
                 "type": "null"

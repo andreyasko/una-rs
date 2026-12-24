@@ -20,7 +20,7 @@ import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
-import { Crumbs, UpBar, type Crumb } from './crumbs';
+import { BackLink, Crumbs, UpBar, type Crumb } from './crumbs';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import type { HeadTab, Subject } from '../blocks/subject';
@@ -245,7 +245,8 @@ export function PageHeader(props: {
 
             <Show when={up() || props.subject || head().title_visible || acts()}>
                 <div class="page-head-row" data-hidden-on={!up() && !acts() ? titleHidden() : undefined}>
-                    <Show when={up()}>{(places) => <UpBar up={places()} size={control()} />}</Show>
+                    {/* What a page is about says where the reader is: no places before it, Back alone. */}
+                    <Show when={up()}>{(places) => (props.subject ? <BackLink up={places()} size={control()} /> : <UpBar up={places()} size={control()} />)}</Show>
                     {props.subject?.lead()}
                     <Show when={!props.subject && !up() && head().title_visible}>
                         <div class="page-head-lead" data-hidden-on={titleHidden()}>

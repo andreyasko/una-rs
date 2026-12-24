@@ -365,6 +365,75 @@ export async function transitionChecks(ctx) {
         const held = ranOne(again);
         check(S, 'to a profile this tab holds, the row’s picture and name morph into the header’s', held?.vt === 'forward' && has(held.old, 'vt-face', 'vt-name') && has(held.new, 'vt-face', 'vt-name') && unique(held.old) && unique(held.new), again.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
 
+        // ---------- A group's card → the group: its cover into the header's, and Back ----------
+        {
+            const covered = await api('POST', '/groups', { display_name: 'A covered group' }, me.token);
+            // Processed before it is used: a card shows a cover once its size is known.
+            const upload = async (rgb) => {
+                const form = new FormData();
+                form.append('file', new Blob([await png(640, 360, rgb)], { type: 'image/png' }), 'cover.png');
+                const { id } = await fetch(API + '/uploads', { method: 'POST', headers: { authorization: `Bearer ${me.token}` }, body: form }).then((r) => r.json());
+                for (let i = 0; i < 60 && (await api('GET', `/media/${id}`, undefined, me.token)).state !== 'ready'; i++) await sleep(100);
+                return id;
+            };
+            await api('PUT', `/profiles/${covered.id}/cover`, { media_id: await upload([120, 60, 160]) }, me.token);
+            const card = `[data-ui="group-card"][data-id="${covered.id}"]`;
+            const open = async () => {
+                await js(`window.__vts.length = 0`);
+                await clickOn(`${card} a.name`);
+                await until(`${ui('group-header')}?.querySelector('.page-cover img')`, 8000);
+                await sleep(450);
+                return records();
+            };
+            const leave = async () => {
+                await js(`window.__vts.length = 0; history.back()`);
+                await until(`document.querySelector('${card}')`, 8000);
+                await sleep(450);
+                return records();
+            };
+            const said = (vts) => vts.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new }));
+            await ready('/groups', card);
+            await open();
+            const returned = ranOne(await leave());
+            const opened = await open();
+            const o = ranOne(opened);
+            check(S, 'a group’s card → a group this tab holds: its cover and name morph into the header’s', o?.vt === 'forward' && has(o.old, 'vt-media', 'vt-name') && !has(o.old, 'vt-face') && has(o.new, 'vt-media', 'vt-name') && unique(o.old) && unique(o.new), said(opened));
+            check(S, 'and Back morphs the header’s cover into the same card', returned?.vt === 'back' && has(returned.old, 'vt-media', 'vt-name') && has(returned.new, 'vt-media', 'vt-name') && unique(returned.old) && unique(returned.new), returned && said([returned]));
+            // The same card once its group has no cover: the first letter moves to the header's, nothing left over.
+            await api('DELETE', `/profiles/${covered.id}/cover`, undefined, me.token);
+            await ready('/groups', card);
+            await js(`window.__vts.length = 0`);
+            await clickOn(`${card} a.name`);
+            await until(ui('group-header'), 8000);
+            await sleep(450);
+            const bare = await records();
+            check(S, 'and without a cover its first letter is what moves', bare.length > 0 && bare.every((v) => !has(v.old, 'vt-media') && unique(v.old) && unique(v.new)) && has(bare[0].old, 'vt-face', 'vt-name'), said(bare));
+            await api('DELETE', `/groups/${covered.id}`, undefined, me.token);
+            // An event's card: its cover into its page's header, though the event has a picture of its own too.
+            const meeting = await api('POST', '/events', { title: 'A covered meeting', body_html: '<p>With a picture.</p>', starts_at: new Date(Date.now() + 7 * 864e5).toISOString(), timezone: 'UTC', cover_media_id: await upload([30, 120, 90]), media_ids: [await upload([200, 120, 40])] }, me.token);
+            const event = `.content-card[data-id="${meeting.id}"]`;
+            await ready('/events', event);
+            await clickOn(`${event} .content-card-title a`);
+            await until(`document.querySelector('.page-head[data-subject] .page-cover img')`, 8000);
+            await sleep(450);
+            const goBack = async () => {
+                await js(`window.__vts.length = 0; history.back()`);
+                await until(`document.querySelector('${event}')`, 8000);
+                await sleep(450);
+            };
+            await goBack();
+            const home = ranOne(await records());
+            // Which of the event's pictures was named, seen in any frame of the move.
+            await js(`window.__vts.length = 0; window.__named = new Set(); (function look() { if (!window.__named) return; for (const i of document.querySelectorAll('main .page-cover img, main [data-ui="item-view"] img')) if (i.dataset.vt === 'media') window.__named.add(!!i.closest('.page-cover')); requestAnimationFrame(look); })()`);
+            await clickOn(`${event} .content-card-title a`);
+            await until(`document.querySelector('.page-head[data-subject] .page-cover img')`, 8000);
+            await sleep(450);
+            const there = ranOne(await records());
+            const named = await js(`(() => { const n = [...window.__named]; delete window.__named; return n; })()`);
+            check(S, 'an event’s card → its page and Back: its cover and title morph into the header’s, not into the event’s own picture', [there, home].every((v) => v && has(v.old, 'vt-media', 'vt-title') && has(v.new, 'vt-media', 'vt-title') && unique(v.old) && unique(v.new)) && named.join() === 'true', { named, vts: said([there, home].filter(Boolean)) });
+            await api('DELETE', `/events/${meeting.id}`, undefined, me.token);
+        }
+
         // ---------- Settings: vertical desktop menu stays pinned and slides vertically; mobile drills in ----------
         {
             await viewport(1280, 800);
@@ -1479,6 +1548,12 @@ export async function transitionChecks(ctx) {
         // The way back is the page's header, over both columns: above the item, not under it.
         const above = await js(`(() => { const u = document.querySelector('.page-head [data-ui="item-up"]')?.getBoundingClientRect(), i = document.querySelector('[data-ui="item-view"]')?.getBoundingClientRect(); return u && i && { bottom: Math.round(u.bottom), item: Math.round(i.top), left: Math.round(i.left - u.left) }; })()`);
         check(S, 'an item’s way back is in the page’s header, above the item', !!above && above.bottom <= above.item, above);
+        // A desktop's browser has Back beside the page: the places alone, from the content's edge.
+        const onDesktop = await js(`(() => { const h = document.querySelector('.page-head'); return { back: !!h.querySelector('[data-ui="item-back"]').offsetParent, places: Math.round(h.querySelector('.page-head-crumb').getBoundingClientRect().left - h.getBoundingClientRect().left) }; })()`);
+        check(S, 'on a desktop it is the places alone, with no Back of the page’s own', !onDesktop.back && onDesktop.places === 0, onDesktop);
+        // A tablet's width has it, before the places.
+        await viewport(1000, 800, false);
+        await sleep(300);
         // Each place has its icon before its name, in its link: its page's, as the sidebar draws it, and its category's, as
         // the categories' list does. The guests' HTML has them too.
         const inside = (svg) => `${svg}?.innerHTML.replace(/ class="[^"]*"/g, '')`;

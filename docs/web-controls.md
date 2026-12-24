@@ -290,8 +290,12 @@ title. A new kind of context (spaces) takes it as it is.
   Without a picture it is the name's first letter. Beside it the name, the
   page's `h1`, and under that one line of facts parted by dots: who may see a
   group, how many are in it, the viewer's role; when and where an event is.
-  At the end the actions, buttons first and the rest in the More menu. The
-  way back is a line of its own above.
+  At the end the actions, buttons first and the rest in the More menu.
+- **No breadcrumb.** Who the page is about says where the reader is, and the
+  sidebar says which section. Back is an arrow before the picture, on the
+  same line in both sizes, below 1024 px and in an installed app only: a
+  desktop's browser has its own beside every page (docs/list-navigation.md,
+  "An item's way back").
 - **A cover** only when one was uploaded, a band above the line. It scrolls
   away with the page; the line under it is what stays (`--head-cover`).
 - **The tabs** are capsules, links as in every section, with the header's
@@ -302,8 +306,7 @@ title. A new kind of context (spaces) takes it as it is.
   long press, or the menu key) edits, moves, copies its link and removes it.
   On a phone the row scrolls, and starts with the current tab in view.
 - **Compact**, once scrolled: the picture is 28 px (`--avatar-xs`) beside the
-  name, the facts go, buttons and tabs are a size down, and Back stands
-  alone. What is under it doesn't move (`member/head-stick.ts`).
+  name, the facts go, and buttons and tabs are a size down. What is under it doesn't move (`member/head-stick.ts`).
   The line keeps the first action and the More menu; what it gives up for
   room (a phone gives up the second button too) is offered in the menu, so
   nothing is out of reach while scrolled. An invitation to a group is a box
@@ -316,6 +319,15 @@ title. A new kind of context (spaces) takes it as it is.
   `web/src/member/scroll.ts`): Back to a page left partway past its cover
   finds the header as it was. Its place at the top is never animated when
   there is a cover: the header would measure itself on the way.
+- **On a card** a group's cover, and an event's, has the shape it was
+  uploaded in (`.own-shape`, `web/src/blocks/blocks.css`), from its `width`
+  and `height` (`Group.cover_size`, `Media`), so its room is there before the
+  picture is. It is bounded: never taller than 4:3 nor wider than 4:1, with
+  what is past that cropped. With no cover, or one still being processed or
+  that couldn't be, the room is 16:9, what most covers are, with the group's
+  own picture or its first letter in it. Cards stand three to a row, as posts
+  and events do. A phone's rows have the group's picture, not its cover:
+  48 px is a face's room. Followed, the card's cover becomes the header's.
 - **The code.** `Subject` (`web/src/blocks/subject.tsx`) is what a page gives
   `PageHeader`; `profiles/header.tsx`, `groups/header.tsx` and
   `member/item.tsx`'s `eventSubject` build it for members, and `plainSubject`

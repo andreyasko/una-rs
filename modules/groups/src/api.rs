@@ -71,6 +71,13 @@ impl ViewerMembership {
     }
 }
 
+/// An uploaded cover's own size, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct CoverSize {
+    pub width: i32,
+    pub height: i32,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Group {
     /// Also the group's profile id.
@@ -82,6 +89,10 @@ pub struct Group {
     pub avatar: Option<ImagePath>,
     /// Wide banner, if set (`setProfileCover`).
     pub cover: Option<ImagePath>,
+    /// How large the cover was uploaded, so its room can be kept in its own
+    /// shape before it loads. `null` without one, and while there is no
+    /// picture to show: the upload is still being processed, or couldn't be.
+    pub cover_size: Option<CoverSize>,
     pub visibility: Visibility,
     pub join_policy: JoinPolicy,
     pub post_policy: PostPolicy,
@@ -105,6 +116,10 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         about: row.about,
         avatar: row.avatar,
         cover: row.cover,
+        cover_size: row
+            .cover_width
+            .zip(row.cover_height)
+            .map(|(width, height)| CoverSize { width, height }),
         visibility: row.visibility,
         join_policy: row.join_policy,
         post_policy: row.post_policy,

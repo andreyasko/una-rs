@@ -8190,6 +8190,13 @@ export interface components {
             can_send: boolean;
             send_refusal: components["schemas"]["ConversationSendRefusal"] | null;
         };
+        /** @description An uploaded cover's own size, in pixels. */
+        CoverSize: {
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+        };
         CreateAppPackDraftRequest: {
             /** @example job_board */
             pack_key: string;
@@ -9206,6 +9213,7 @@ export interface components {
             about: string;
             avatar: components["schemas"]["ImagePath"] | null;
             cover: components["schemas"]["ImagePath"] | null;
+            cover_size: components["schemas"]["CoverSize"] | null;
             visibility: components["schemas"]["Visibility"];
             join_policy: components["schemas"]["JoinPolicy"];
             post_policy: components["schemas"]["PostPolicy"];

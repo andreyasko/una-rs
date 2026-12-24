@@ -286,7 +286,7 @@ function PeopleRows(props: { rows: Row[]; label: string; onGone: (id: string) =>
 
 function GroupRows(props: { rows: Group[]; label: string }): JSX.Element {
     return (
-        <ul class="profile-grid" aria-label={props.label} data-ui="search-groups">
+        <ul class="profile-grid group-cards" aria-label={props.label} data-ui="search-groups">
             <For each={props.rows}>{(g) => <GroupCard group={g} row={g} onSettled={joined} />}</For>
         </ul>
     );

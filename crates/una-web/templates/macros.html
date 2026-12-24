@@ -120,10 +120,10 @@
 
 {#- A content list's card (web/src/lists/card-list.tsx): `badge` lies over its picture's corner, `meta` above its title,
     and `end` ends its foot. -#}
-{% macro card(x, kind, class, hx, picture, icon, text, at="", badge="", meta="", end="") -%}
+{% macro card(x, kind, class, hx, picture, icon, text, at="", badge="", meta="", end="", own=false) -%}
 {%- set href = item_href(kind, x.id) -%}{%- set src = media_src(picture, "medium") if picture else "" -%}
 <article class="item {{ class }} u-card content-card" data-id="{{ x.id }}" data-kind="{{ kind }}">
-<a class="content-card-media u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if src %}<img src="{{ src }}" alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ glyph(icon, 24) }}</span>{% endif %}{{ badge }}</a>
+<a class="content-card-media{% if own %} own-shape{% endif %} u-media-well" href="{{ href }}" tabindex="-1" aria-hidden="true">{% if src %}<img src="{{ src }}"{% if own and picture.width and picture.height %} width="{{ picture.width }}" height="{{ picture.height }}"{% endif %} alt="" loading="lazy">{% else %}<span class="content-card-thumb-empty" aria-hidden="true">{{ glyph(icon, 24) }}</span>{% endif %}{{ badge }}</a>
 <div class="content-card-body">{{ meta }}<{{ hx }} class="content-card-title"><a href="{{ href }}">{{ x.title }}</a></{{ hx }}>{% if text %}<p class="content-card-excerpt">{{ text }}</p>{% endif %}</div>
 <div class="content-card-foot"><span class="content-card-author">{% if x.author %}{{ card_avatar(x.author) }}<a class="author" href="{{ profile_href(x.author) }}">{{ x.author.display_name }}</a>{% endif %}{% if at %}<time datetime="{{ at }}">{{ at|day }}</time>{% endif %}</span>{{ end }}</div>
 </article>

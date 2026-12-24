@@ -204,6 +204,9 @@ item view's, which a card's item shows at once from what the feed held
 at its place in the restored feed, found by the activity's id, which the
 history entry remembers; Forward does it again.
 
+An event's page has its cover and its name in the page's header, so those are
+what its card's become, not the event's own pictures under them (checked).
+
 A feed's list view does the same from a row: its picture (`vt-media`)
 and its title (`vt-title`) into the item's. Switching a feed between
 Cards and List is a `same` swap: the feed crossfades in place.
@@ -228,7 +231,9 @@ another's page is still coming, or Back before it came, drops that one.
 A link to a person or a group from a row that shows them morphs the row's
 picture (`vt-face`) and name (`vt-name`) into the header's picture and
 heading: a card's author line, People, a group's members, search's
-authors, who reacted. Back morphs the header into the same row.
+authors, who reacted. Back morphs the header into the same row. A group's card
+that shows its cover moves the cover instead (`vt-media`), into the header's.
+Checked both ways, and without a cover, where the first letter moves.
 
 The morph needs the profile drawn in the transition's picture: on Back and
 Forward, and to a profile this tab holds (checked: People → a profile →

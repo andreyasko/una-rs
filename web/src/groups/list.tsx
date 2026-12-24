@@ -14,10 +14,10 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
+import { GroupCover } from '../blocks/group-cover';
 import { Frame, type BlockProps } from '../blocks/parts';
 import { useMore } from '../lists/controls';
 import { ListEmpty } from '../lists/empty';
-import { initial } from '../rows/person-row';
 import { clean, searchable } from '../search/routes';
 import * as api from './api';
 import { visibilityWords } from './header';
@@ -104,15 +104,13 @@ export function GroupBrowser(props: BlockProps): JSX.Element {
     );
 }
 
-/** A group as an Archetype 2 card: 1:1 monogram/cover, name, member count + visibility, standing pill or stacked action buttons. */
+/** A group as an Archetype 2 card: its cover in its own shape, name, member count + visibility, standing pill or stacked action buttons. */
 export function GroupCard(props: { group: Group; row: Group; onSettled: (action: string, after: After, answer: unknown) => void }): JSX.Element {
     const g = () => props.group;
     return (
         <li>
             <article class="u-card profile-card" data-ui="group-card" data-id={g().id} data-vt-row>
-                <a class="profile-card-media u-media-well" href={`/groups/${g().id}`} tabindex="-1" aria-hidden="true">
-                    <span class="profile-card-monogram">{initial(g().display_name)}</span>
-                </a>
+                <GroupCover group={g()} href={`/groups/${g().id}`} />
                 <div class="profile-card-body">
                     <a class="name" href={`/groups/${g().id}`}>
                         {g().display_name}

@@ -38,6 +38,7 @@ una-posts = { workspace = true }
 una-realtime = { workspace = true }
 una-testkit = { workspace = true }
 serde_json = { workspace = true }
+image = { workspace = true }
 
 [lints]
 workspace = true

@@ -13,7 +13,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 
 /** A PNG of one colour, `w` by `h`. */
-function png(w, h, rgb) {
+export function png(w, h, rgb) {
     const chunk = (type, data) => {
         const len = Buffer.alloc(4);
         len.writeUInt32BE(data.length);

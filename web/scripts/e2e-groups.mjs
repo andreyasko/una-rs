@@ -14,8 +14,10 @@
 // session the scenario found (the owner's, in the whole run) is put back at
 // the end, so no sign-in is added for it.
 
+import { png } from './e2e-member.mjs';
+
 export async function groupChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -81,6 +83,16 @@ export async function groupChecks(t) {
     const inviting = await make({ display_name: `Invited circle ${tag}`, join_policy: 'invite', visibility: 'closed' });
     await api('POST', `/groups/${inviting.id}/invitations`, { profile_id: ids.joiner }, owner.token);
     const article = await api('POST', '/posts', { title: `An article of the circle ${tag}`, body_html: '<p>Read with us.</p>', context_id: open.id }, owner.token);
+    // A cover wider than most and an event's taller: each card keeps its picture's own shape.
+    const pictured = async (width, height) => {
+        const form = new FormData();
+        form.append('file', new Blob([png(width, height, [30, 120, 140])], { type: 'image/png' }), 'cover.png');
+        const id = (await fetch(API + '/uploads', { method: 'POST', headers: { authorization: `Bearer ${owner.token}` }, body: form }).then((r) => r.json())).id;
+        for (let i = 0; i < 60 && (await api('GET', `/media/${id}`, undefined, owner.token)).state !== 'ready'; i++) await sleep(100);
+        return id;
+    };
+    await api('PUT', `/profiles/${open.id}/cover`, { media_id: await pictured(640, 240) }, owner.token);
+    const meeting = await api('POST', '/events', { title: `A meeting of the circle ${tag}`, starts_at: new Date(Date.now() + 7 * 864e5).toISOString(), timezone: 'UTC', cover_media_id: await pictured(480, 320) }, owner.token);
     const asJoiner = (id) => api('GET', `/groups/${id}`, undefined, joiner.token);
     const header = '[data-ui="group-header"]';
 
@@ -105,6 +117,40 @@ export async function groupChecks(t) {
     const searched = asked(/\/layout\/resolve/, mark).map((r) => new URLSearchParams(new URL(r.url).searchParams.get('path')?.split('?')[1] ?? '').get('q')).filter(Boolean);
     const names = await js(`[...document.querySelectorAll('[data-ui="group-card"] a.name')].map((a) => a.textContent)`);
     check(s, 'a search asks once typing pauses, and shows what it finds; the address keeps it', searched.join() === 'circle' && names.every((n) => n.includes(tag)), { searched, names });
+    // Covers: the room is the picture's own shape before the picture is there, and what most covers are without one.
+    const shape = (card) => js(`(() => { const c = document.querySelector('${card}'), w = c?.querySelector('.own-shape'), i = w?.querySelector('img[width]'), r = w?.getBoundingClientRect(); return r && { ratio: Math.round((r.width / r.height) * 100) / 100, wide: Math.round(r.width), image: i?.currentSrc || i?.src || null, drawn: !!i?.offsetParent, monogram: !!w.querySelector('.profile-card-monogram')?.offsetParent }; })()`);
+    const groupCard = (id) => `[data-ui="group-card"][data-id="${id}"]`;
+    const covers = { wide: await shape(groupCard(open.id)), none: await shape(groupCard(asking.id)) };
+    check(s, 'a group’s card has its cover in the shape it was uploaded in, and 16:9 with its first letter without one', Math.abs(covers.wide?.ratio - 640 / 240) < 0.03 && covers.wide.drawn && !covers.wide.monogram && Math.abs(covers.none?.ratio - 16 / 9) < 0.03 && covers.none.monogram && !covers.none.image, covers);
+    const heldImages = [];
+    const restore = alone('Fetch.requestPaused', (p) => void heldImages.push(p.requestId));
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/images/*' }] });
+    await go('/groups?q=circle');
+    await until(`${q(`${groupCard(open.id)} .own-shape`)}`, 8000);
+    await sleep(300);
+    const room = await shape(groupCard(open.id));
+    for (const requestId of heldImages) await send('Fetch.continueRequest', { requestId });
+    await send('Fetch.disable');
+    restore();
+    check(s, 'and the card keeps that room before the cover has come, so nothing under it moves', heldImages.length > 0 && room?.ratio === covers.wide.ratio, { room, held: heldImages.length });
+    await viewport(390, 844);
+    await sleep(200);
+    const phoneCard = await shape(groupCard(open.id));
+    check(s, 'a phone’s row has the group’s face, not its cover', phoneCard?.wide === 48 && !phoneCard.drawn && phoneCard.monogram, phoneCard);
+    await viewport(1280, 800);
+    await go('/events');
+    await until(q(`.content-card[data-id="${meeting.id}"]`), 8000);
+    const eventCard = await shape(`.content-card[data-id="${meeting.id}"]`);
+    check(s, 'an event’s card has its cover’s own shape too', Math.abs(eventCard?.ratio - 1.5) < 0.03, eventCard);
+    await viewport(390, 844);
+    await sleep(200);
+    const thumb = await js(`(() => { const w = document.querySelector('.content-card[data-id="${meeting.id}"] .own-shape'), i = w.querySelector('img').getBoundingClientRect(), r = w.getBoundingClientRect(); return { room: [Math.round(r.width), Math.round(r.height)], image: [Math.round(i.width), Math.round(i.height)] }; })()`);
+    check(s, 'and fills its square in a phone’s row', thumb.room.join() === '56,56' && thumb.image.join() === '56,56', thumb);
+    await viewport(1280, 800);
+    await go('/groups?q=circle');
+    await until(q('[data-ui="group-list"]'), 8000);
+    const guestGroups = await fetch(API.replace(/\/api\/v1$/, '') + '/groups', { headers: { accept: 'text/html' } }).then((r) => r.text());
+    check(s, 'a guest’s HTML has the cover with its size', /class="profile-card-cover" src="\/api\/v1\/images\/\d+\?size=medium" width="640" height="240"/.test(guestGroups), guestGroups.match(/profile-card-cover[^>]*/g));
     // A card's way in is its row's action (the `group_row` menu, docs/web-frame.md, "Row actions").
     const cardAction = (id) => `[data-ui="group-card"][data-id="${id}"] [data-ui="row-action"][data-action="groups.join"]`;
     const cardJoin = (id) => js(`${q(cardAction(id))}?.textContent ?? null`);
@@ -150,6 +196,24 @@ export async function groupChecks(t) {
         outside.h1 === open.display_name && !outside.about && outside.count === plural('web.groups.members', 1) && outside.join === words['web.groups.join'] && !outside.invite && !outside.chat && outside.sections.map((x) => x[0]).join() === 'timeline,about,members,content' && outside.sections[0][1] === 'page',
         outside,
     );
+    // Who the page is about says where one is: no places before it, and Back only where no browser's own is beside it.
+    const wayBack = () => js(`(() => { const h = ${q(header)}, b = h.querySelector('[data-ui="item-back"]'), f = h.querySelector('.page-head-face').getBoundingClientRect(), r = b?.getBoundingClientRect(); return { places: h.querySelectorAll('.page-head-crumb').length, back: !!b?.offsetParent, href: b?.getAttribute('href'), face: Math.round(f.left - h.getBoundingClientRect().left), before: !!r && r.right <= f.left + 9 && Math.abs(r.top + r.height / 2 - (f.top + f.height / 2)) <= 1, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()`);
+    const wide = await wayBack();
+    await viewport(320, 700);
+    await sleep(300);
+    const narrow = await wayBack();
+    await viewport(1280, 800);
+    await sleep(300);
+    check(s, 'a group’s header has no breadcrumb, and Back on a phone alone, on the line of the group’s picture', !wide.places && !wide.back && wide.face === 0 && !narrow.places && narrow.back && narrow.href === '/groups' && narrow.before && narrow.sideways === 0, { wide, narrow });
+    // una-rs's own desktop app has no browser around the page, whoever reads it: Back is there from the first paint.
+    const { result: asApp } = await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__TAURI_INTERNALS__ = {}' });
+    await go(`/groups/${open.id}`);
+    await until(`${q(`${header} [data-ui="group-join"]`)}`, 8000);
+    const inApp = await wayBack();
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: asApp.identifier });
+    await go(`/groups/${open.id}`);
+    await until(`${q(`${header} [data-ui="group-join"]`)}`, 8000);
+    check(s, 'and the desktop app keeps Back at any width', inApp.back && inApp.before && !inApp.places, inApp);
     const noComposer = await js(`${q('[data-ui="composer-slot"]')}?.hidden ?? true`);
     await clickOn('[data-ui="group-join"]');
     await until(`${q(`${header}[data-standing="member"]`)}`, 8000);

@@ -1,10 +1,11 @@
 import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { GroupCover, type GroupPicture } from './group-cover';
 import { Frame, initial, profileHref, type BlockProps } from './parts';
 import { useMore } from '../lists/controls';
 import { ListEmpty } from '../lists/empty';
 
-type Entry = { id: string; kind?: string; display_name: string; handle?: string | null; avatar?: string | null; member_count?: number };
+type Entry = GroupPicture & { id: string; kind?: string; handle?: string | null; member_count?: number };
 type Data = { items: Entry[] };
 
 export function Profiles(props: BlockProps): JSX.Element {
@@ -51,21 +52,26 @@ export function Profiles(props: BlockProps): JSX.Element {
             }
         >
             <Frame block={props.block} renderer="profiles" surface="canvas" count={count()} empty={<ListEmpty {...props} />}>
-                <ul class="profile-grid" data-view={props.block.design?.view ?? undefined}>
+                <ul class={`profile-grid${isGroups() ? ' group-cards' : ''}`} data-view={props.block.design?.view ?? undefined}>
                     <For each={items()}>
                         {(p) => {
                             const href = () => hrefOf(p);
                             return (
                                 <li>
                                     <article class="u-card profile-card" data-id={p.id}>
-                                        <a class="profile-card-media u-media-well" href={href()} tabindex="-1" aria-hidden="true">
-                                            <Show
-                                                when={p.avatar}
-                                                fallback={<span class="profile-card-monogram">{initial(p.display_name)}</span>}
-                                            >
-                                                {(src) => <img src={`${src()}?size=medium`} alt="" loading="lazy" />}
-                                            </Show>
-                                        </a>
+                                        <Show
+                                            when={!isGroups()}
+                                            fallback={<GroupCover group={p} href={href()} />}
+                                        >
+                                            <a class="profile-card-media u-media-well" href={href()} tabindex="-1" aria-hidden="true">
+                                                <Show
+                                                    when={p.avatar}
+                                                    fallback={<span class="profile-card-monogram">{initial(p.display_name)}</span>}
+                                                >
+                                                    {(src) => <img src={`${src()}?size=medium`} alt="" loading="lazy" />}
+                                                </Show>
+                                            </a>
+                                        </Show>
                                         <div class="profile-card-body">
                                             <a class="name" href={href()}>
                                                 {p.display_name}

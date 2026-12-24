@@ -29,6 +29,8 @@ export type CardOf<T extends CardItem> = {
     class: string;
     kind: (x: T) => string;
     picture: (x: T) => Schemas['Media'] | null | undefined;
+    /** The picture keeps the shape it was uploaded in (blocks.css, `.own-shape`), as a group's cover does; else it is 16:9. */
+    own?: boolean;
     /** What stands for a picture the item doesn't have. */
     glyph: (x: T) => CardGlyphName;
     text: (x: T) => string | null | undefined;
@@ -45,9 +47,10 @@ export type CardOf<T extends CardItem> = {
 function Card<T extends CardItem>(props: { x: T; of: CardOf<T>; top?: boolean; area: JSX.HTMLAttributes<HTMLElement> }): JSX.Element {
     const x = () => props.x;
     const href = () => itemHref(props.of.kind(x()), x().id);
+    const size = () => (props.of.own ? props.of.picture(x()) : null);
     return (
         <article {...props.area} class={`item ${props.of.class} u-card content-card`} data-id={x().id} data-kind={props.of.kind(x())}>
-            <a class="content-card-media u-media-well" href={href()} tabindex="-1" aria-hidden="true">
+            <a class={`content-card-media${props.of.own ? ' own-shape' : ''} u-media-well`} href={href()} tabindex="-1" aria-hidden="true">
                 <Show
                     when={mediaSrc(props.of.picture(x()), 'medium')}
                     fallback={
@@ -56,7 +59,7 @@ function Card<T extends CardItem>(props: { x: T; of: CardOf<T>; top?: boolean; a
                         </span>
                     }
                 >
-                    {(src) => <img src={src()} alt="" loading="lazy" />}
+                    {(src) => <img src={src()} width={size()?.width ?? undefined} height={size()?.height ?? undefined} alt="" loading="lazy" />}
                 </Show>
                 {props.of.badge?.(x)}
             </a>

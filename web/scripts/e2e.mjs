@@ -2747,9 +2747,10 @@ if (group('studio-tools')) {
         for (const n of [1, 2]) {
             const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-            // Read once the row is lit and the fade and the slide are over, however long a busy machine takes to draw them.
+            // Read once the row is lit and the fade, the slide and the menu's own growing in are over, however long a busy
+            // machine takes to draw them: a menu still growing is drawn smaller than what its highlight is measured in.
             await sleep(100);
-            await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.effect?.pseudoElement === '::before' && a.effect.target.matches('[data-glider]') && a.playState === 'running')`, 5000);
+            await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.playState === 'running' && (a.effect?.pseudoElement === '::before' ? a.effect.target.matches('[data-glider]') : a.effect?.target?.querySelector('[data-glider="on"]')))`, 5000);
             out.push(
                 await js(`(() => {
                     const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');

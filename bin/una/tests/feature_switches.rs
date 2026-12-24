@@ -433,3 +433,46 @@ async fn the_published_invite_only_is_what_sign_up_asks_for(pool: PgPool) {
     let closed = sign_up("pia").await;
     assert_eq!(closed.code(), Some("invite_required"), "{}", closed.body);
 }
+
+/// A site that had turned the old switch on, as its database is when the
+/// server starts after the upgrade: sign-up is open, clients are told so,
+/// and what Studio reads of the group and sends back is taken.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_old_invite_only_switch_is_ignored_and_not_read_back(pool: PgPool) {
+    sqlx::query(
+        r#"INSERT INTO settings (key, value) VALUES ('feature_switches',
+               '{"invite_only_signup": true, "member_agents_enabled": true, "comments_enabled": false}'),
+           ('studio', '{"require_two_factor": false}')"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let said = app
+        .get("/api/v1/configuration/client", &Auth::None)
+        .await
+        .body;
+    assert_eq!(said["features"]["invite_only_signup"], false);
+    assert_eq!(said["features"]["comments_enabled"], false);
+    let sign_up = json!({ "email": "ona@example.com", "password": "a long passphrase", "display_name": "Ona", "client": "native" });
+    let joined = app
+        .post("/api/v1/auth/register", &Auth::None, sign_up)
+        .await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+
+    let boss = app.member("boss").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    let groups = done(&app, Method::GET, "/api/v1/admin/settings", &boss, None).await;
+    let group = groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["key"] == "feature_switches")
+        .unwrap();
+    let now = json!({ "comments_enabled": false, "reactions_enabled": true, "uploads_enabled": true, "reports_enabled": true });
+    assert_eq!(group["value"], now);
+    let same = Some(group["value"].clone());
+    let uri = "/api/v1/admin/settings/feature_switches";
+    done(&app, Method::PUT, uri, &boss, same).await;
+}

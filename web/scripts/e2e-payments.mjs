@@ -15,7 +15,8 @@
 //   and finished, which refunds once, and Wanda's page says so;
 // - 320 px, right to left, dark and Russian; nothing of it moves the page as it loads.
 //
-// No account of its own. Sign-ins: Wanda twice and Mira once, the owner and Eda once each with their codes.
+// No account of its own. Sign-ins, at most: Wanda four times and the owner three, Mira and Eda once each; the owner's and
+// Eda's with their codes.
 
 import { readFileSync } from 'node:fs';
 import { standInStripe } from './e2e-stripe.mjs';

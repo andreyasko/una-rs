@@ -20,9 +20,10 @@ before, and by reading the commits between them.
   comments (`createComment`, `editComment`), reactions (`react`, `vote`,
   `votePoll`, `reactToMessage`), uploads (`upload`) and reports
   (`report`, `reportSubject`). Reading, taking back one's own
-  reaction, vote or comment, favorites and moderation go on. `Me.permissions`,
-  `can_react`, `can_comment`, a comment's `can_edit`, a poll's `can_vote`,
-  offered forms and row actions leave out what is off.
+  reaction, vote or comment, favorites and moderation go on. `Me.permissions`
+  and the offered row actions leave out what is off, and `can_react`,
+  `can_comment`, a comment's `can_edit`, a poll's `can_vote` and a form's
+  `allowed` are `false` for it.
 - Changed: `ClientFeatures.invite_only_signup` is whether an account needs an
   invitation (the `invites` settings' `invite_only`), and
   `member_agents_enabled` whether the agents module is on and agents aren't

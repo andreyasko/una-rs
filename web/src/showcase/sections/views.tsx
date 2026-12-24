@@ -158,7 +158,7 @@ const MsgIcon = () => (
 const DISCUSSIONS: Module = {
     id: 'discussions',
     title: 'Discussions',
-    cta: 'Start a discussion',
+    cta: 'New discussion',
     icon: DiscussionsIcon,
     base: { categories: [], status: 'any', who: 'anyone', when: 'any', order: 'activity', layout: 'rows' },
     views: [
@@ -194,7 +194,7 @@ const DISCUSSIONS: Module = {
 const PHOTOS: Module = {
     id: 'photos',
     title: 'Photos',
-    cta: 'Add photos',
+    cta: 'New photo',
     icon: PhotosIcon,
     base: { categories: [], status: 'any', who: 'anyone', when: 'any', order: 'newest', layout: 'cards' },
     views: [
@@ -425,7 +425,7 @@ function ViewsMock(props: { module: Module }): JSX.Element {
                             <h1 class="page-head-title">{m.title}</h1>
                         </div>
                         <div class="page-head-actions">
-                            <a href={`#${m.id}-new`} class="button primary small" aria-label={m.cta} onClick={(e) => e.preventDefault()}>
+                            <a href={`#${m.id}-new`} class="button small" aria-label={m.cta} onClick={(e) => e.preventDefault()}>
                                 <PlusIcon />
                                 <span class="page-head-label">{m.cta}</span>
                             </a>

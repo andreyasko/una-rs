@@ -3557,7 +3557,7 @@ async fn page_headers_inherit_sections_and_override(pool: PgPool) {
     let boss = admin(&app).await;
     let ana = app.member("ana").await;
 
-    // Seeded Discussions pages inherit the `discussions` section: capsule tabs, primary action for members.
+    // Seeded Discussions pages inherit the `discussions` section: capsule tabs, and a quiet New discussion for members.
     let member_disc = app
         .get(
             "/api/v1/layout/resolve?path=/discussions/popular",
@@ -3575,9 +3575,11 @@ async fn page_headers_inherit_sections_and_override(pool: PgPool) {
     assert_eq!(h["tabs_size"], "md");
     assert_eq!(h["tabs"].as_array().unwrap().len(), 3);
     assert_eq!(h["actions"].as_array().unwrap().len(), 1);
-    assert_eq!(h["actions"][0]["emphasis"], "primary");
+    assert_eq!(h["actions"][0]["label_key"], "menu.new_discussion");
+    assert_eq!(h["actions"][0]["icon"], "plus");
+    assert_eq!(h["actions"][0]["emphasis"], "default");
 
-    // Guests see tabs but not member-only primary actions.
+    // Guests see tabs but not member-only actions.
     let guest_disc = app
         .get("/api/v1/layout/resolve?path=/discussions", &Auth::None)
         .await;

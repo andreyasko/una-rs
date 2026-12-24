@@ -743,7 +743,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
  */
 .page-head {
     --head-size: var(--control-sm); --head-dur: 240ms; --head-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    display: grid; gap: var(--space-3); min-inline-size: 0;
+    display: grid; gap: var(--space-4); min-inline-size: 0;
     position: sticky; inset-block-start: var(--bar-visible-height, 0px); z-index: 6;
     margin-block-end: var(--head-hold, 0px);
 }
@@ -782,6 +782,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head-crumb > a > .icon { flex: none; inline-size: var(--icon-sm); block-size: var(--icon-sm); }
 .page-head-crumb > a > span { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: nowrap; }
+/* Capsules, as the tabs under them and the icon buttons beside them; so is the field Search opens into. */
+:is(.page-head-actions .button, .page-head-search > .ui-input) { border-radius: var(--radius-full); }
 /* On a phone a header action with an icon is the icon (an icon button's size), its words left to screen readers, so
    the actions stay on the title's line. */
 @media (max-width: 640px) {

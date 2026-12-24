@@ -30,7 +30,7 @@ const NAMES = [
     'ellipsis', 'layout-grid', 'sliders-horizontal', 'arrow-left-right', 'sun-moon',
     'refresh-ccw-dot', 'circle-user-round', 'star', 'arrow-left', 'bookmark', 'chevron-right', 'eye', 'eye-off', 'folder', 'heart',
     'lock', 'message-square', 'pin', 'repeat-2', 'share-2', 'shield-alert', 'sparkles',
-    'check', 'circle-check', 'corner-down-right', 'hand', 'mail-check', 'pencil', 'user-check', 'user-round-check', 'user-round-plus',
+    'check', 'circle-check', 'plus', 'corner-down-right', 'hand', 'mail-check', 'pencil', 'user-check', 'user-round-check', 'user-round-plus',
     // An item's bar (social/actions.tsx): React, before the viewer has.
     'thumbs-up', 'face-slightly-smiling-plus',
     // A discussion's category in its page's way back: the rest of what the categories' list draws (cards/glyphs.tsx).

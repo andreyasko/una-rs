@@ -1207,7 +1207,7 @@ export async function transitionChecks(ctx) {
             const sizes = () => js(`(() => {
                 const tall = (el) => Math.round(el.getBoundingClientRect().height);
                 const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
-                return { field: tall(${field}), primary: tall(document.querySelector('.page-head-actions .button.primary')), sm: tok('--control-sm'), xs: tok('--control-xs'), head: tall(document.querySelector('[data-ui="page-header"] .page-head-row')) };
+                return { field: tall(${field}), action: tall(document.querySelector('[data-ui="page-header-action"]')), sm: tok('--control-sm'), xs: tok('--control-xs'), head: tall(document.querySelector('[data-ui="page-header"] .page-head-row')) };
             })()`);
             await ready('/discussions', '.discussion-row');
             const without = await js(`Math.round(document.querySelector('[data-ui="page-header"] .page-head-row').getBoundingClientRect().height)`);
@@ -1226,7 +1226,7 @@ export async function transitionChecks(ctx) {
             check(
                 S,
                 "the search field is as tall as the header's buttons, at rest, in compact density and scrolled, and opening it leaves the header as tall",
-                resting.field === resting.sm && resting.primary === resting.sm && resting.head === without && dense.field === dense.sm && dense.primary === dense.sm && (dense.fine ? dense.sm < resting.sm : dense.sm === resting.sm) && scrolled.compact && scrolled.field === scrolled.xs && scrolled.primary === scrolled.xs && scrolled.focused,
+                resting.field === resting.sm && resting.action === resting.sm && resting.head === without && dense.field === dense.sm && dense.action === dense.sm && (dense.fine ? dense.sm < resting.sm : dense.sm === resting.sm) && scrolled.compact && scrolled.field === scrolled.xs && scrolled.action === scrolled.xs && scrolled.focused,
                 { without, resting, dense, scrolled },
             );
             // A section whose submenu is off, but for a link to another site: the page stays while its list is searched,

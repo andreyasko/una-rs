@@ -416,34 +416,71 @@ export async function groupChecks(t) {
         await api('PATCH', `/groups/${open.id}`, { display_name }, owner.token);
         await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     };
-    // The browser's own picker, which stays shut here: the page isn't drawn anew under it either, or what it answers is lost.
+    /**
+     * The page as the stream would answer it with other blocks, which is drawn anew: without its composer, and the next
+     * time with it again. On the worker's channel, as its frames come.
+     */
+    let bare = false;
+    const pushAnother = async () => {
+        bare = !bare;
+        await js(`window.__page = ${ui('member-page')}`);
+        return js(`(async () => {
+            const bus = new BroadcastChannel('una-sync-v1');
+            const k = await new Promise((r) => { bus.onmessage = (e) => e.data.k && r(e.data.k); document.dispatchEvent(new Event('visibilitychange')); setTimeout(() => r(null), 3000); });
+            // What the worker's own round answers comes first.
+            await new Promise((r) => setTimeout(r, 800));
+            const page = await (await fetch('/api/v1/layout/resolve?platform=web&path=/groups/${open.id}')).json();
+            if (${bare}) for (const cell of page.cells) cell.blocks = cell.blocks.filter((b) => b.kind !== 'timeline.post');
+            bus.postMessage({ t: 'frame', k, text: JSON.stringify({ type: 'sync', data: { changes: [{ type: 'page', id: '${open.id}', version: 'another', data: page }] } }) });
+            setTimeout(() => bus.close(), 500);
+            return !!k;
+        })()`);
+    };
+    const drawnAnew = (ms) => until(`${ui('member-page')} && ${ui('member-page')} !== window.__page`, ms);
+    // Drawn anew when nothing holds it, which is what the checks below hold back.
+    const pushed = await pushAnother();
+    check(s, 'a newer page of other blocks is drawn anew', pushed && (await drawnAnew(4000)));
+    await sleep(1000);
+    // The browser's own picker, which stays shut here: drawn anew under it, the page would lose what it answers.
     await send('Page.setInterceptFileChooserDialog', { enabled: true });
     await clickOn('[data-ui="cover-change"]');
-    await elsewhere(`Open circle ${tag} now`);
-    const redrawn = await until(`${q(`${header} h1`)}?.textContent !== ${JSON.stringify(open.display_name)}`, 3000);
+    await pushAnother();
+    const redrawn = await drawnAnew(1500);
     await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
     const framed = await until(ui('cover-crop-stage'), 8000);
-    check(s, 'a group changed elsewhere while a picture is being chosen for its cover: the one chosen is placed all the same', !redrawn && framed, { redrawn, framed });
     await sleep(300);
-    // The group changed elsewhere meanwhile: the page isn't drawn anew under the frame, but once it is closed.
-    const renamed = `Open circle ${tag} again`;
-    await elsewhere(renamed);
-    const taken = await until(`!${ui('cover-crop-stage')}`, 3000);
-    const under = await js(`${q(`${header} h1`)}?.textContent`);
     await key('Escape');
-    await until(`!${ui('cover-crop-stage')}`, 4000);
-    const caught = await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(renamed)}`, 6000);
-    await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
-    const gaveUp = { cover: await coverPaths(), focus: await js(`document.activeElement?.dataset.ui`) };
-    check(s, 'a group changed elsewhere while its cover is being placed leaves the frame open, and is drawn once it is closed', !taken && under !== renamed && caught, { taken, under, caught });
+    const after1 = await drawnAnew(6000);
+    check(s, 'one that comes while a picture is being chosen for the cover waits: the one chosen is placed all the same', !redrawn && framed && after1, { redrawn, framed, after: after1 });
+    await sleep(1000);
     // The picker given up, too.
     await clickOn('[data-ui="cover-change"]');
-    await elsewhere(open.display_name);
-    const waited = !(await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)}`, 1500));
+    await pushAnother();
+    const waited = !(await drawnAnew(1500));
     await js(`${ui('cover-change-file')}.dispatchEvent(new Event('cancel'))`);
-    const shownNow = await until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(open.display_name)} && ${ui('cover-change')}`, 6000);
-    check(s, 'and with the picker given up, the page is drawn as it is by now', waited && shownNow, { waited, shownNow });
+    const shownNow = await drawnAnew(6000);
+    check(s, 'and with the picker given up, it is drawn', waited && shownNow, { waited, shownNow });
     await send('Page.setInterceptFileChooserDialog', { enabled: false });
+    await pushAnother();
+    await drawnAnew(4000);
+    await sleep(1000);
+    // The group renamed elsewhere, twice: the header says so each time, and what is open on the page stays open.
+    await js(`window.__page = ${ui('member-page')}; ${ui('cover-change')}.focus()`);
+    await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(300);
+    const called = (n) => until(`${q(`${header} h1`)}?.textContent === ${JSON.stringify(n)}`, 6000);
+    const renamed = `Open circle ${tag} again`;
+    await elsewhere(renamed);
+    const once = await called(renamed);
+    await elsewhere(open.display_name);
+    const twice = await called(open.display_name);
+    const same = await js(`${ui('member-page')} === window.__page && !!${ui('cover-crop-stage')}`);
+    await key('Escape');
+    await until(`!${ui('cover-crop-stage')}`, 4000);
+    await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
+    const gaveUp = { cover: await coverPaths(), focus: await js(`document.activeElement?.dataset.ui`) };
+    check(s, 'a group renamed elsewhere is renamed in the header each time, the page not drawn anew: a cover being placed stays open', once && twice && same, { once, twice, same });
     await give('[data-ui="cover-change-file"]', 'cover.png', newCover);
     await until(ui('cover-crop-stage'), 8000);
     await sleep(300);
@@ -462,20 +499,25 @@ export async function groupChecks(t) {
     await menu(header, `/groups/${open.id}/edit`);
     const editing = await until(`location.pathname === '/groups/${open.id}/edit' && ${ui('group-form')}`, 8000);
     check(s, 'Edit group in the menu opens the group’s settings', editing, await js('location.pathname'));
-    // Settings left while a cover is being placed, with a newer copy of the page waiting: it waits for the cover too.
+    // Settings left while a cover is being placed, with another page waiting: it waits for the cover too.
     await until(q('[data-ui="group-form"] [data-ui="profile-cover-pick"]'), 8000);
-    await elsewhere(renamed);
-    await sleep(1500);
+    await pushAnother();
+    await sleep(800);
     await give('[data-ui="cover-change-file"]', 'left.png', newCover);
     await until(ui('cover-crop-stage'), 8000);
     await js(`history.back()`);
     await until(`location.pathname === '/groups/${open.id}' && !${ui('group-form')}`, 8000);
     await sleep(600);
-    const placedOn = await js(`!!${ui('cover-crop-stage')}`);
+    const placedOn = await js(`!!${ui('cover-crop-stage')} && ${ui('member-page')} === window.__page`);
     await key('Escape');
-    const newerDrawn = await until(`!${ui('cover-crop-stage')} && ${q(`${header} h1`)}?.textContent === ${JSON.stringify(renamed)}`, 6000);
+    const newerDrawn = await drawnAnew(6000);
     check(s, 'settings left while a cover is being placed leave its frame open, and the newer page is drawn after it', placedOn && newerDrawn, { placedOn, newerDrawn });
-    await api('PATCH', `/groups/${open.id}`, { display_name: open.display_name }, owner.token);
+    // Reached by Back, too, its header takes what comes.
+    await elsewhere(renamed);
+    const afterBack = await called(renamed);
+    check(s, 'and a group reached by Back is renamed in its header as well', afterBack);
+    await elsewhere(open.display_name);
+    await called(open.display_name);
 
     // Settings: a refused handle, then a change.
     await go(`/groups/${open.id}/edit`);

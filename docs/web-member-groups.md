@@ -136,8 +136,8 @@ group information block for the side column yet: "Not done").
 anywhere) draws the copy this tab holds at once, its feeds as they were left
 as by Back, and asks for the page again behind it: what is new in its feeds
 waits behind "N new posts" (`refreshed` in `member/store.ts`), and only a
-page whose blocks or whose other blocks' answers changed (Studio changed it,
-the group's count moved, a comment was written) is drawn anew. The copies
+page whose blocks or whose other blocks' answers changed (Studio changed it)
+is drawn anew; the group itself, its name or its count, changes in the header. The copies
 are the viewer's: another profile or another person signing in forgets them
 (`claim`).
 

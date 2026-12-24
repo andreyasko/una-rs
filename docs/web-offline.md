@@ -1179,8 +1179,12 @@ take it from the core (`Config::default`); no host lists them again.
 - **Put in place.** A newer page whose blocks are the same is put in place:
   its feeds take what is new behind "N new posts", its item view the new
   answer, its thread the new comments as its own reading would (below the
-  reader, or behind "Show n new comments"); a page whose other blocks
-  changed is drawn anew, as stage 4's `revalidate` did. A newer messages
+  reader, or behind "Show n new comments"), and a group's or a profile's
+  header the group or the profile as it is now, so that a name, a picture or
+  somebody joining closes nothing that is open on the page. A page whose
+  other blocks changed is drawn anew, as stage 4's `revalidate` did, but not
+  while the profile or the group is edited on it or its cover is being
+  changed: once that is over. A newer messages
   page is merged in as a page read again would be; connections replace the
   header's.
 - **Tab and store.** `app/views.ts` keeps them in the tab's memory too (20

@@ -57,7 +57,7 @@ import { messagesAt } from '../messages/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { paymentsAt } from '../payments/routes';
-import { groupOf } from '../groups/store';
+import { groupOf, keepGroup } from '../groups/store';
 import { sectionAt } from '../profiles/address';
 import { ColumnEdges } from '../frame/columns';
 import { focusOn, useTitle } from '../frame/title';
@@ -429,6 +429,11 @@ function Answered(props: { me: Me }): JSX.Element {
         ahead = undefined;
         arrive(prepared, () => {
             if (mine !== turn) return done?.();
+            // Begun to be edited while this was on its way: drawn once that is over.
+            if (next.path === state().path && state().page && editor()) {
+                behind = next;
+                return done?.();
+            }
             behind = null;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
@@ -878,6 +883,15 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     const group = head?.kind === 'group' ? (head.block.data as Group) : null;
     const groupNow = () => (group && groupOf(group.id)) ?? group!;
     const [profile, setProfile] = createSignal(person!);
+    // What a newer copy of the page says of it: in the header and the sections, which stay as they are.
+    createEffect(
+        () => (group || person) && newest(head!.block as unknown as Block),
+        (now) => {
+            if (!now || now === (head!.block as unknown as Block) || (now.data as { id?: string } | null)?.id !== (group ?? person)!.id) return;
+            if (group) keepGroup(now.data as Group);
+            else setProfile(now.data as Schemas['Profile']);
+        },
+    );
     // Its section the address names is shown in the timeline's place, under the header, which stays.
     const groupSection = createMemo(() => (group ? (groupSectionAt(location.pathname)?.section ?? null) : null));
     const section = () => (person && (!person.restricted || props.me.profiles.some((p) => p.id === person.id)) ? sectionAt(location.pathname, location.search) : null);

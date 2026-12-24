@@ -366,6 +366,11 @@ test('a newer copy of a page is put in place when only its feeds, its item or it
     const failed = at({ id: '41' }, { items: [] }, { a: 1 });
     failed.cells[0].blocks[0] = block('posts.view', null, { error: { status: 404 } });
     assert.notEqual(views.shape(first), views.shape(failed), 'an item that fails now: drawn anew');
+    const about = (kind, data, more = []) => ({ layout: 'single', cells: [{ name: 'main', blocks: [{ id: '1', kind, data }, ...more] }] });
+    assert.equal(views.shape(about('groups.view', { member_count: 1 })), views.shape(about('groups.view', { member_count: 2 })), 'somebody joined the group: in place');
+    assert.equal(views.shape(about('identity.profile', { about: 'a' })), views.shape(about('identity.profile', { about: 'b' })), 'a profile edited: in place');
+    assert.notEqual(views.shape(about('identity.profile', { about: 'a' })), views.shape(about('identity.profile', { restricted: true })), 'a profile now restricted: drawn anew');
+    assert.notEqual(views.shape(about('groups.view', {})), views.shape(about('groups.view', {}, [{ id: '2', kind: 'timeline.post', data: {} }])), 'a composer more: drawn anew');
 });
 
 test('the views a tab keeps are the core’s, and each is a type of the server’s change stream', async () => {

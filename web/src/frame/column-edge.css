@@ -1,0 +1,13 @@
+/*
+ * The edges between a page's columns (column-edge.tsx): each in the middle of the gap beside the main column, as tall
+ * as that column, over the side column's box, which reaches into the gap when it is pinned (app.css, `data-sticky`).
+ * A child of the page and in no track of its own, so nothing moves when it comes.
+ */
+.column-edge { grid-area: main; z-index: 1; --edge-out: calc(-4px - var(--layout-gap) / 2); }
+.column-edge[data-at='start'] { justify-self: start; margin-inline-start: var(--edge-out); }
+.column-edge[data-at='end'] { justify-self: end; margin-inline-end: var(--edge-out); }
+/* The columns are one under another. */
+@media (max-width: 960px) {
+    .column-edge { display: none; }
+}
+:root[data-pane] .member-page > .column-edge { display: none; }

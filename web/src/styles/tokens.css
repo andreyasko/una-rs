@@ -263,6 +263,8 @@
     --avatar-xl: 96px;
     --avatar-2xl: 160px;
     --avatar-3xl: 320px;
+    /* The account's face at the sidebar's foot (nav.css), between xs and sm: larger than its rows' icons, inside its row. */
+    --avatar-rail: 32px;
 
     --bar-height: 64px;
     --bar-visible-height: var(--bar-height);
@@ -351,6 +353,7 @@
     --avatar-xl: 96px;
     --avatar-2xl: 160px;
     --avatar-3xl: 320px;
+    --avatar-rail: 32px;
 
     --bar-height: 64px;
     --bar-visible-height: var(--bar-height);
@@ -425,6 +428,7 @@
         --avatar-xl: 80px;
         --avatar-2xl: 128px;
         --avatar-3xl: 256px;
+        --avatar-rail: 28px;
 
         --bar-height: 56px;
         --card-pad: 12px;

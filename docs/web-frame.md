@@ -27,6 +27,7 @@ is a skeleton that lists the admin areas.
 | `web/src/app/studio-access.ts` | `canOpenStudio(me)`: `/me` holds one of what the routes opening Studio's areas name (`studio-openers.gen.ts`, generated from `openapi.json` and `src/studio/areas.ts`): any `studio.*` permission, and member permissions such as `admin.assign_roles` that Accounts' routes accept. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
 | `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate; the navigation (`nav.tsx`: the rail, the phone bar, the top layout's sections; `more.tsx`, `links.ts`, `icons.gen.ts` from Lucide by `scripts/icons.mjs`) and the palette (`palette.tsx`), lazy chunks. |
+| `web/src/frame/columns.tsx`, `column-edge.tsx`, `splitter.ts` | The edges that resize a page's side columns, a lazy chunk ("The columns' edges", below), and the drag and highlight they share with the sidebar's edge (`rail-edge.tsx`). |
 | `web/src/pages/` | Guest home, member home, sign-in, the page a sign-in provider sends the browser back to, account recovery, not-found, and the catch-all that lists a layout page's blocks. |
 | `web/src/member/` | The member app since stage 4a ([web-member.md](web-member.md)): a layout page for someone signed in behind its gate (`app/gate.ts`), feeds, the item view, the media viewer, and the store the change stream keeps current. One lazy chunk. |
 | `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
@@ -431,7 +432,8 @@ run on the new Studio screens, and Studio's own scenarios are in
 | russian | Russian from the account menu's language; `0 непрочитанных` (Russian plural rules); it's the account's language now |
 | dark | the system's dark gives the dark tokens; Light wins over the system; kept across a reload, set before paint by the hashed inline script |
 | motion | full motion: the menu transitions; reduced: no transition, the duration tokens 0 |
-| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on the toggle, is kept by the browser and holds across a reload before the rail's chunk comes. Since 17 December: a press on the sidebar's edge folds and unfolds it; a drag sets its width, at most 360 px, kept by the browser and holding across a reload before the rail's chunk comes; dragged under 200 px it stops at 200, well under it folds. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. horizontal on every screen without the phone bar puts the main menu's items in the top bar, with no sidebar and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since 14 December: a guest's navigation is the visitors' menu (Home, About) in the top bar with no sidebar and no phone bar; given the members' layout, at 1280 the sidebar replaces the top bar from the window's top, with the site at its head and search, display and sign-in at its foot; at 390 the menu button opens the drawer with the main menu as phones show it, focus inside, Escape gives focus back to the button, and an item followed closes it. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no fold button; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
+| navigation | 1280: the rail is the site's `main` menu in its order with icons, the current item `aria-current=page`, no phone bar, no UI SDK in its chunk; folding it gives the page the room, says so on its edge, is kept by the browser and holds across a reload before the rail's chunk comes. Since 17 December: a press on the sidebar's edge folds and unfolds it; a drag sets its width, at most 360 px, kept by the browser and holding across a reload before the rail's chunk comes; dragged under 200 px it stops at 200, well under it folds. 390: the bar at the bottom, 56 px or less, four items and More, no rail; a guest's bar leaves out Activity (`visible_to` member); the bar's padding keeps the safe-area inset; More by keyboard opens a sheet at the bottom edge with the bar's About and the rail's other items, Escape gives focus back to More; a press in More follows and closes it, More marked as holding the page. A member's bar has Activity with the unread notification another member's follow made, in the badge and in words, and the API says the count is the stream's `notifications` badge; the account menu is the site's account menu with Notifications' count and Sign out last. horizontal on every screen without the phone bar puts the main menu's items in the top bar, with no sidebar and no phone bar, and at 1280 and 768 on `/people` the page doesn't scroll sideways and the site's name and the account button stay on screen. Since 14 December: a guest's navigation is the visitors' menu (Home, About) in the top bar with no sidebar and no phone bar; given the members' layout, at 1280 the sidebar replaces the top bar from the window's top, with the site at its head and search, display and sign-in at its foot; at 390 the menu button opens the drawer with the main menu as phones show it, focus inside, Escape gives focus back to the button, and an item followed closes it. Since the review: ⌘ or Ctrl alone and ⌘C or Ctrl+C load no palette code; at 768 the rail is icons alone with no edge to fold it; the bar's padding rule names `env(safe-area-inset-bottom)` and the viewport has `viewport-fit=cover`; the bar comes after `main` in the document; More says in words that the page shown is inside it, and with `bar_items` 1 the count inside it |
+| columns | 16 px between two columns whatever frames their blocks have; a drag on the edge between them sets the side column's width from 200 px to a share of the page, kept by the browser and held across a reload before the edge's chunk comes; the arrow keys, Home and End; Enter or a double click resets it; an edge each side where there are three, none where the columns stack |
 | palette | Ctrl+K opens a dialog whose focused field is a named combobox over a listbox; "seed" finds people and groups with one search after typing pauses; the polite status counts them; ArrowDown highlights with focus kept in the field; Enter goes to the person and closes; the bar's search field opens it too, a member sees no Studio and loads none of its code; Escape gives focus back to the search field; the owner finds Roles by name, highlighted first, Enter opens it; and a setting ("Shortest password") by Configuration's words; since the review: ⌘K (Ctrl+K off a Mac) then typing at once, with the palette's code slowed, opens the field with what was typed; `aria-keyshortcuts` names this platform's shortcut alone; one emoji is too short to search (the prompt, no request, no failure); an owner's Studio count is asked once |
 | chunk-failure | since round 2: the navigation's chunk failing once at boot is asked again and the rail comes; the palette's chunk and its UI SDK stylesheet failing at the first ⌘K leave it closed and a toast in the catalog's words; the next ⌘K opens it with that stylesheet applied, and the search field does too; none of it an uncaught error; ⌘K with the Russian layout's л on `KeyK` opens it, л on `KeyL` doesn't. Since round 3 the second ⌘K waits for the toast (the failed attempt has settled), and nothing says a new version is out, as the server still has the page's entry script. Since round 4: the navigation's chunk and its stylesheet answered 503 (CDP's Fetch domain, as a server being deployed) through five attempts, `online` cutting each wait short, both come once the server has them, and the rail has the stylesheet's rules |
 | stylesheet-gone | since round 3: a stylesheet una serve answers 404 for (one added to the page, as a deploy that removed it) doesn't keep other chunks from coming: an owner's write that needs confirming opens the confirm dialog; at 390 More opens, the palette opens, and a tab bar link to a page whose chunk hadn't loaded shows it; since round 4 the stylesheet is asked for again once and, a HEAD for it answered 404, not before the chunks after |
@@ -612,29 +614,33 @@ desktop is often wrong for a phone:
   `GET /layout/navigation` answers the viewer's `arrangement`, and `layout`
   (their desktop's, `rail` or `top`) for clients with one choice.
 - **Vertical** on a desktop or a tablet is the sidebar, and there is no top
-  bar: the site's mark at its head, then the Create button (18 December), the
-  menu, and at its foot what was in
-  the bar (search, display, notifications, the account, sign-in for guests)
-  above the fold's row. The tools are rows like the menu's, their words
+  bar: the site's mark at its head, then the menu, and at its foot what was
+  in the bar: search, the Create button under it (since 23 December; at the
+  head before), notifications and the account, or sign-in for guests. The
+  account's face is 32 px (28 compact, `--avatar-rail`), centred where the
+  rows' icons are. The tools are rows like the menu's, their words
   hidden where the sidebar is icons alone (folded, tablets), and their
   popups open upward. Its edge (`frame/rail-edge.tsx`, since 17 December) is a
-  window splitter: a press folds it to its icons or unfolds it, as the
-  fold's row does; a drag sets its width from 200 to 360 px (256 by
+  window splitter and the one way to fold the sidebar (its foot had a row
+  for it until 23 December): a press folds it to its icons or unfolds it; a
+  drag sets its width from 200 to 360 px (256 by
   default, shadcn/ui's 16rem), and a drag well under 200 folds it; the
   arrow keys move it 16 px, Home and End go to the ends, Enter folds. This
   browser keeps the width (`una.rail.width`), which `index.html`'s first
   script sets before the first paint, as it does the fold. Hovered, a 2 px
   accent line lies over the edge, brightest at the pointer and fading out
-  160 px above and below it. Not on tablets, in Studio or under a finger,
-  where the sidebar is icons alone or the edge too thin to hold. The Create
+  160 px above and below it. Not under 1024 px or in Studio, where the
+  sidebar is icons alone. Under a finger (a large tablet) it is 16 px wide
+  rather than 8, as nothing else unfolds the sidebar. A page's
+  columns have such edges too ("The columns' edges", below); the drag and the
+  highlight are shared (`frame/splitter.ts`, `frame/splitter.css`). The Create
   button (`frame/create.tsx`) is a primary button the sidebar's width, a
   44 px square with a plus where it is icons alone, over a menu of the
   viewer's `Navigation.add` (UNA's Plus menu: post, group, discussion,
   update, photo, video, file, album, event), whose code its press loads
-  (`frame/create-menu.tsx`). It comes in the edge's chunk, which puts it
-  under the head: the navigation's own chunk is in the first view's budget
-  and had no room for it, so `nav.css` keeps its 44 px under the head until
-  it lands. Guests and a site that empties the menu get none, and the room
+  (`frame/create-menu.tsx`). It comes in the edge's chunk, as the
+  navigation's own chunk is in the first view's budget and had no room for
+  it; the frame keeps its 44 px under Search until it lands. Guests and a site that empties the menu get none, and the room
   goes. Its items are links, followed as any link is
   ([web-transitions.md](web-transitions.md)). Not in the
   horizontal arrangement yet, where a member reaches the same pages from
@@ -680,6 +686,36 @@ stop, while site navigation is links to pages, each its own tab stop, in a
 `nav` landmark. Its tools open dialogs and menus, so they are buttons beside
 the links, drawn as the same rows. And `tabs.tsx` imports UI SDK, which the
 frame's first load must not.
+
+#### The columns' edges (23 December)
+
+Between a page's main column and one beside it, a viewer drags the edge to
+give that column the width they like (`frame/column-edge.tsx`). The width is
+kept by the browser, one for the column at the start of a page and one for
+the column at its end (`una.column.start`, `una.column.end`), for every page
+with a column there, so columns stay where they are from page to page.
+
+- **Widths.** 200 to 480 px; a column nobody dragged keeps its layout's own
+  (300 px; 260 and 280 where there are three). `app.css` draws the tracks
+  from `--column-start` and `--column-end`, and holds a width kept on a wide
+  window to 38% of the page (28% each where there are three), so the main
+  column always has the most room. `index.html`'s first script sets both
+  before the first paint, and nothing moves when the edge comes.
+- **The edge** is a window splitter, as the sidebar's: 8 px in the middle of
+  the gap, a 2 px accent line on hover, the arrow keys by 16 px, Home and
+  End to its ends. A double click or Enter gives the column its layout's
+  width back. It doesn't fold.
+- **Where it isn't.** One column, columns one under another (960 px and
+  less), beside the desktop app's detail pane, and under a finger. Its code
+  is a chunk of its own, asked for when the browser is idle, only where a
+  mouse can hold it (`frame/columns.tsx`).
+- **No view transition**: the column follows the pointer as it moves, and a
+  key's step is a jump of 16 px, as the sidebar's.
+
+`scripts/e2e-columns.mjs` holds it, on every pull request
+(`E2E_ONLY=columns` alone), with the 16 px between columns whatever frames
+their blocks have. The messenger's list and the settings' keep their fixed
+widths.
 
 #### The footer (15 December)
 
@@ -849,7 +885,7 @@ would bring them with the stream as notifications come.
 
 **The ⌘K palette.** ⌘K on a Mac, Ctrl+K elsewhere, anywhere (again to
 close), or the search field in the bar, which is a button that looks like
-one ("Search or go to…", with the shortcut, written left to right in any
+one ("Search", with the shortcut, written left to right in any
 direction), so the palette is never the only way and never hidden. A Mac's
 Ctrl+K is left to its text fields ("delete to the end of the line"). Not
 before the words have come (the Offline screen), and not over another

@@ -1,7 +1,8 @@
 // A list of rows in every frame its block may have (docs/web-studio.md, "A list of rows in its frame"): title, card and
 // padding, each on or off, on a desktop and a phone, drawn by una-rs and by the app. Run by scripts/e2e.mjs in the
 // owner's session; `E2E_ONLY=frames` runs it alone.
-// It makes four pages and a discussion, and deletes them.
+// Then the categories beside a list: a padded card with no title, and in one column a row of capsules alone.
+// It makes seven pages and two discussions, and deletes them.
 
 const ON = [true, false];
 const FRAMES = ON.flatMap((title) => ON.flatMap((bg) => ON.map((padding) => ({ title, bg, padding }))));
@@ -20,6 +21,8 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         return uri;
     };
     const talk = await api('POST', '/discussions', { title: 'A discussion in every frame a list has, with a title long enough for two lines on a phone', body_html: '<p>Its body.</p>' }, admin.token);
+    // Another, so every list has two rows, and a space between them.
+    const next = await api('POST', '/discussions', { title: 'The next row', body_html: '<p>Its body.</p>' }, admin.token);
     // What a block and its first row look like, from the block's own edges, so a page of them can be compared.
     const measure = (kind = 'discussions.list') => js(`(() => {
         const px = (n) => Math.round(n);
@@ -43,6 +46,8 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
                     round: parseFloat(s.borderTopLeftRadius),
                     line: second ? getComputedStyle(second).borderTopColor !== 'rgba(0, 0, 0, 0)' && getComputedStyle(second).borderTopWidth !== '0px' : null,
                     top: px(r.top - b.top),
+                    over: [px(parseFloat(s.paddingTop)), px(parseFloat(s.paddingBottom))],
+                    apart: second ? px(second.querySelector('.discussion-row, .discussion-card, .sidebar-row, .feed-card').getBoundingClientRect().top - r.bottom) : null,
                 };
             }),
         };
@@ -81,6 +86,24 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         await ready(8);
         const desktop = await measure();
         check(S, 'a list of rows holds together in every frame its block may have: its title over the rows’ pictures, rows edge to edge with lines on a card, rounded and inset with padding or no card', desktop.blocks.length === 8 && !wrong(desktop).length && desktop.sideways <= 0, { wrong: wrong(desktop), sideways: desktop.sideways });
+
+        // Rounded, rows are spaced as the categories beside them are, from the menu's own tokens; lined, as they were.
+        const spaced = (seen, [py, gap, lined]) =>
+            seen.blocks.every((b, i) => {
+                const flush = FRAMES[i].bg && !FRAMES[i].padding;
+                return b.over.every((v) => v === (flush ? lined : py)) && b.apart === (flush ? 1 : gap);
+            });
+        await js(`document.documentElement.dataset.density = 'compact'`);
+        await sleep(400);
+        const tight = await measure();
+        await js(`delete document.documentElement.dataset.density`);
+        await sleep(400);
+        check(
+            S,
+            'rows with a rounded fill are spaced as a menu’s: 6 px over and under what is in them and 4 px apart, 4 and 2 compact; rows with lines between them keep 12, 6 compact',
+            spaced(desktop, [6, 4, 12]) && spaced(tight, [4, 2, 6]) && !wrong(tight).length,
+            { standard: desktop.blocks.map((b) => [b.over, b.apart]), compact: tight.blocks.map((b) => [b.over, b.apart]), wrong: wrong(tight) },
+        );
 
         // Rounded, the row's hover is a menu row's: its fill follows its corners.
         const at = await js(`(() => { const row = document.querySelectorAll('.block[data-kind="discussions.list"]')[7].querySelector('.discussion-row'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 4]; })()`);
@@ -150,10 +173,60 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
         await ready(8);
         const flush = await measure();
         check(S, 'nor on a page whose own padding is off, where a row’s fill stops at the screen’s edge', flush.blocks.length === 8 && flush.sideways <= 0 && flush.blocks.every((b) => b.row[0] >= 0 && (b.title === null || Math.abs(b.title - b.lead) <= 1)), flush);
+
+        // The categories: what a site comes with, and every frame an operator may give them.
+        const facet = () => js(`(() => {
+            const px = (n) => Math.round(n);
+            const list = document.querySelector('.block[data-kind="discussions.list"]').getBoundingClientRect();
+            const before = document.querySelector('main .page-head')?.getBoundingClientRect().bottom ?? 0;
+            return {
+                sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                blocks: [...document.querySelectorAll('.block[data-kind="discussions.categories"]')].map((block) => {
+                    const s = getComputedStyle(block);
+                    const b = block.getBoundingClientRect();
+                    const title = block.querySelector('.block-title')?.getBoundingClientRect();
+                    const [first, second] = [...block.querySelectorAll('.categories-item')].map((a) => a.getBoundingClientRect());
+                    return {
+                        card: s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.boxShadow !== 'none',
+                        title: !!title && title.width > 1,
+                        inset: [px(first.left - b.left), px(first.top - b.top)],
+                        left: px(first.left), high: px(first.height), tall: px(b.height),
+                        row: Math.abs(first.top - second.top) < 1,
+                        over: px(first.top - before), under: px(list.top - first.bottom),
+                    };
+                }),
+            };
+        })()`);
+        const seen = (n) => until(`document.documentElement.dataset.ready !== undefined && document.querySelectorAll('.block[data-kind="discussions.categories"] .categories-item').length >= ${2 * n} && document.querySelectorAll('.block[data-kind="discussions.list"] li').length > 0`, 10000);
+        await viewport(1280, 800);
+        await go('/discussions');
+        await seen(1);
+        const built = await facet();
+        check(S, 'on /discussions the categories come as a padded card with no title, their rows as far from its top as from its sides', built.blocks.length === 1 && built.blocks[0].card && !built.blocks[0].title && !built.blocks[0].row && built.blocks[0].inset.join() === '8,8', built);
+        await viewport(390, 844);
+        await go('/discussions');
+        await seen(1);
+        const strip = await facet();
+        const alone = (b) => !b.card && !b.title && b.row && b.high === b.tall;
+        check(S, 'on a phone they are the capsules alone, at the page’s edge and 16 px from what is over and under them', strip.blocks.length === 1 && alone(strip.blocks[0]) && strip.blocks[0].left === 16 && strip.blocks[0].over === 16 && strip.blocks[0].under === 16 && strip.sideways <= 0, strip);
+
+        const categories = (frame) => ({ cell: 'side', kind: 'discussions.categories', title: 'Categories', params: {}, ...(frame ? { design: { frame } } : {}) });
+        const facetPage = (name, design, layout = 'sidebar_left') => page(`/discussions/frames-${name}-${tag}`, layout, [...[null, ...FRAMES].map((f) => ({ ...categories(f), cell: layout === 'single' ? 'main' : 'side' })), list('main', 'Discussions', FRAMES[0])], design);
+        const [facets, edged, single] = [await facetPage('facets'), await facetPage('facets-edge', { padding_hidden_on: ['phone'] }), await facetPage('facets-single', { padding_hidden_on: ['phone'] }, 'single')];
+        const narrow = [];
+        for (const [uri, width] of [[facets, 390], [facets, 900], [edged, 390], [single, 390]]) {
+            await viewport(width, 844);
+            await go(uri);
+            await seen(9);
+            narrow.push(await facet());
+        }
+        check(S, 'so are they whatever their frame, on a phone and a tablet, in a side column or the only one, and none makes a page scroll sideways', narrow.every((n) => n.blocks.length === 9 && n.blocks.every((b) => alone(b) && b.left >= 4) && n.sideways <= 0), narrow);
+        const named = await js(`[...document.querySelectorAll('.block[data-kind="discussions.categories"] nav')].every((n) => n.getAttribute('aria-label'))`);
+        check(S, 'and the row still has a name for screen readers', named === true, named);
     } finally {
         await viewport(1280, 800);
         await confirmed(admin);
         for (const id of made) await api('DELETE', `/admin/layout/pages/${id}`, undefined, admin.token);
-        await api('DELETE', `/discussions/${talk.id}`, undefined, admin.token);
+        for (const { id } of [talk, next]) await api('DELETE', `/discussions/${id}`, undefined, admin.token);
     }
 }

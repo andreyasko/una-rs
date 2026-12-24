@@ -887,7 +887,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
         transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
-    :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb, .u-tabs) {
+    :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb, .page-head-crumb > .icon, .u-tabs) {
         transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head .button {
@@ -910,7 +910,11 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .up-crumbs { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
 .up-crumb { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
 .up-crumb + .up-crumb::before { content: '/'; color: var(--muted); opacity: 0.65; }
-.up-crumb > a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Each place's icon before its name, as large as Back's arrow beside it; a long name shortens, the icon doesn't. */
+.up-crumb > a { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.up-crumb > a > .icon { flex: none; inline-size: var(--icon-sm); block-size: var(--icon-sm); }
+.page-head[data-compact] .up-crumb > a > .icon { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
+.up-crumb > a > span { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
     .up-crumb:not(:last-child) { display: none; }
     .up-crumb + .up-crumb::before { content: none; }

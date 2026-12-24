@@ -6,10 +6,10 @@
       <span class="u-menu-row-label">
         "All discussions"
     <a class="categories-item u-menu-row" href="/discussions/popular?category=10">
-      <span class="u-menu-row-label">
+      <span class="u-menu-row-label" title="General">
         "General"
       <span class="u-count">
         "14"
     <a class="categories-item u-menu-row" data-child="true" href="/discussions/popular?category=11">
-      <span class="u-menu-row-label">
+      <span class="u-menu-row-label" title="Feedback">
         "Feedback"

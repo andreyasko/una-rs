@@ -54,6 +54,7 @@ export const GROUPS = {
     transitions: ['transitions'],
     hover: ['hover'],
     frames: ['frames'],
+    columns: ['columns'],
     reflow: ['reflow'],
     rtl: ['rtl'],
     russian: ['russian'],
@@ -72,7 +73,7 @@ export const EVERY_RUN = ['page'];
 /** CI's shards: each a job of its own, with its own server and database (`matrix.shard` of web-e2e). */
 export const SHARDS = {
     // Studio, and the frame as its owner has it: 250 s.
-    studio: ['studio-denied', 'admin', 'studio-areas', 'studio-batch2', 'studio-structure', 'studio-content', 'studio-staff', 'studio-tools', 'hover', 'frames', 'reflow', 'rtl', 'russian', 'dark', 'motion'],
+    studio: ['studio-denied', 'admin', 'studio-areas', 'studio-batch2', 'studio-structure', 'studio-content', 'studio-staff', 'studio-tools', 'hover', 'frames', 'columns', 'reflow', 'rtl', 'russian', 'dark', 'motion'],
     // Guests, signing in, the navigation and what a page does when the network fails it, and the account's settings: 265 s.
     site: ['catalog', 'guest', 'landing', 'sign-up', 'account', 'two-tabs', 'public', 'me-unknown', 'navigation', 'palette', 'chunk-failure', 'stylesheet-gone', 'new-build', 'stalled-boot', 'providers', 'settings'],
     // What members do, and how a page moves: 260 s.
@@ -85,7 +86,7 @@ export const SHARDS = {
 
 /** Short names for a few groups, for work on a machine of one's own (scripts/verify.sh runs `smoke`). */
 export const SETS = {
-    smoke: ['catalog', 'guest', 'public', 'member', 'studio-tools', 'hover', 'frames'],
+    smoke: ['catalog', 'guest', 'public', 'member', 'studio-tools', 'hover', 'frames', 'columns'],
 };
 
 /** The groups this run has, by its environment: a shard's, those named, or all. */

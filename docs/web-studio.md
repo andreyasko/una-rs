@@ -644,9 +644,19 @@ hold together in every frame a block may have (`blocks/blocks.css`,
 | on | off, or no frame chosen | edge to edge, a line between them |
 | on | on | inset, a rounded fill for the one hovered, no lines |
 | off | on | inset as a card would, a rounded fill, no lines |
-| off | off | flush with the column, the fill reaching 8 px past it, no lines |
+| off | off | flush with the column, the fill reaching 8 px past it, no lines; beside another column the fill stops at its own column's edge and the rows sit 8 px inside it |
+
+A row with a rounded fill is spaced as a menu's rows are, so it reads as the
+categories beside it do: 6 px over and under what is in it and 4 px to the
+next row (4 and 2 compact), from the menu's own tokens (`--menu-row-py`,
+`--menu-gap`). Rows with lines between them keep 12 px (6 compact).
 
 On a page whose own padding is hidden, a fill stops at the screen's edge.
+Between two columns there is always the page's whole gap (16 px), whatever
+frames their blocks have (`scripts/e2e-columns.mjs`).
+Categories beside the discussions come as a padded card with no title. Where
+the page is one column (960 px and narrower) every categories block is a row
+of capsules and nothing else: no card and no title, whatever its frame says.
 Cards (a list's view) on a card are always inset from its edges. A side
 column's block is a card unless its frame has none. Other blocks draw
 Card and Title, and not yet Padding. `scripts/e2e-frames.mjs` holds it,

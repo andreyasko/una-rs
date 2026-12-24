@@ -496,6 +496,7 @@ fn crumbs(words: &Renderer, list: &Value) -> Vec<HeaderCrumbView> {
                 c["label_key"].as_str(),
             ),
             path: c["path"].as_str().map(str::to_owned),
+            icon: c["icon"].as_str().map(str::to_owned),
         })
         .collect()
 }
@@ -1036,7 +1037,7 @@ mod tests {
         assert_eq!(header(serde_json::json!({ "cells": [] })), None);
         // In the page's header, as the app draws it, with no heading of its own: the item's title is the page's.
         let html = header(serde_json::json!({ "header": null, "up": [
-            { "label": "", "label_key": "page.posts", "path": "/posts" },
+            { "label": "", "label_key": "page.posts", "path": "/posts", "icon": "file-text" },
             { "label": "Guides", "label_key": null, "path": "/posts?category=7" },
         ] }))
         .unwrap();
@@ -1050,18 +1051,21 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains(r#"<a class="page-head-crumb" href="/posts">&lt;page.posts&gt;</a>"#),
+            html.contains(r#"<a class="page-head-crumb" href="/posts"><svg class="icon" "#)
+                && html.contains("</svg><span>&lt;page.posts&gt;</span></a>"),
             "{html}"
         );
         assert!(
-            html.contains(r#"<a class="page-head-crumb" href="/posts?category=7">Guides</a>"#),
+            html.contains(
+                r#"<a class="page-head-crumb" href="/posts?category=7"><span>Guides</span></a>"#
+            ),
             "{html}"
         );
         // A place without a path is the site's home, as the app has it.
         let html =
             header(serde_json::json!({ "up": [{ "label": "Club", "path": null }] })).unwrap();
         assert!(
-            html.contains(r#"<a class="page-head-crumb" href="/">Club</a>"#),
+            html.contains(r#"<a class="page-head-crumb" href="/"><span>Club</span></a>"#),
             "{html}"
         );
     }

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT item_group AS role,\n                  COALESCE(bool_or(profile_id = $1 AND status <> 'ended'), false) AS \"live!\"\n           FROM payment_subscriptions\n           WHERE (profile_id = $1 OR account_id = $2) AND item_kind = $3\n           GROUP BY item_group",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "item_group"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "live!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "aa22773fbf1856a689679fc008419d223f3a59cffd4b006e89460159de27660e"
+}

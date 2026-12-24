@@ -16,7 +16,7 @@ use crate::jobs::{RenewSubscription, SettleOrder, SyncRefund, SyncSubscription};
 use crate::orders::{self, Checkout, Order, OrderRow, OrderStatus};
 use crate::refunds::{self, AdminOrder, NewOrderRefund};
 use crate::subscriptions::{self, Subscription};
-use crate::{Buyer, Payments, permissions, roles};
+use crate::{Buyer, Payments, permissions, roles, standing};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,6 +25,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_orders))
         .routes(routes!(get_order))
         .routes(routes!(confirm_order))
+        .routes(routes!(standing::standing))
+        .routes(routes!(standing::order_term))
         .routes(routes!(stripe_webhook))
         .routes(routes!(list_subscriptions))
         .routes(routes!(cancel_subscription))

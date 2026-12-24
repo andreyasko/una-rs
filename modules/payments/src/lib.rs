@@ -13,6 +13,7 @@ mod orders;
 mod refunds;
 mod roles;
 mod seller;
+mod standing;
 mod stripe;
 mod subscriptions;
 mod terms;
@@ -121,7 +122,9 @@ pub struct PaymentsConfig {
     pub stripe_webhook_secret: Option<String>,
     /// A file holding it, in place of the secret.
     pub stripe_webhook_secret_path: Option<String>,
-    /// Another address for Stripe's API than Stripe's. For tests.
+    /// Another address for Stripe's API than Stripe's, for tests: one on
+    /// this machine, with a test key. Refused at startup otherwise, so a
+    /// real key can't be sent anywhere but to Stripe.
     pub stripe_api_url: Option<String>,
 }
 

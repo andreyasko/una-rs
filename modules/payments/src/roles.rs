@@ -25,7 +25,7 @@ pub(crate) const KIND: &str = "roles.price";
 
 /// Hours of paid time a subscription's first charge is deferred past: Stripe
 /// defers one by at least 48, and an hour is kept for the checkout.
-const DEFER_AT_LEAST_HOURS: i64 = 49;
+pub(crate) const DEFER_AT_LEAST_HOURS: i64 = 49;
 
 /// Audits a term given, or queued to start later.
 async fn audit_delivered(

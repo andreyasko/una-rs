@@ -2103,6 +2103,18 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
             "/sign-in?next=%2Fsettings%2Fnotifications",
         ),
         ("/settings/blocked", "/sign-in?next=%2Fsettings%2Fblocked"),
+        ("/settings/payments", "/sign-in?next=%2Fsettings%2Fpayments"),
+        // Payments' pages; a buyer back from paying whose session ended
+        // meanwhile comes to their order all the same.
+        ("/payments/roles", "/sign-in?next=%2Fpayments%2Froles"),
+        (
+            "/payments/orders/7",
+            "/sign-in?next=%2Fpayments%2Forders%2F7",
+        ),
+        (
+            "/payments/orders/7?cancelled=1",
+            "/sign-in?next=%2Fpayments%2Forders%2F7%3Fcancelled%3D1",
+        ),
         (
             "/confirm?token=abc",
             "/sign-in?next=%2Fconfirm%3Ftoken%3Dabc",
@@ -2121,7 +2133,12 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
         assert_eq!(answer.header("location"), Some(to), "{asked}");
     }
-    for path in ["/settings/whatever", "/settings/profiles/12"] {
+    for path in [
+        "/settings/whatever",
+        "/settings/profiles/12",
+        "/payments",
+        "/payments/orders/7/x",
+    ] {
         let answer = guest(&default, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }

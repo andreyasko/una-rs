@@ -15,6 +15,15 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `getPaymentStanding` (`GET /payments/standing`): whether the site
+  sells anything and the account has orders, the sellable roles the acting
+  profile holds or bought and waits for, and for each price of
+  `listRoleOffers` what buying it would do now (`Buying`: `starts_now`,
+  `added`, `waits`, `replaces`, or refused as `held` or `subscribed`), from
+  when, and the free days this buyer would get.
+- New: `getOrderTerm` (`GET /payments/orders/{id}/term`): the role's term one
+  of the viewer's orders gave, from when, until when and whether it waits for
+  another paid role to end. `null` when it gave none.
 - Added: refunds (`docs/payments.md`, "Refunds"). `refundPaymentOrder`
   gives back money for a paid order from Studio, all that is left or an
   `amount`; refunding all of it takes back what is left of the role's term

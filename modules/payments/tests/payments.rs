@@ -17,6 +17,9 @@ use una_core::Id;
 use una_kernel::Enqueue;
 use una_testkit::{Auth, Member, TestApp};
 
+#[path = "payments/standing.rs"]
+mod standing;
+
 const WEBHOOK_SECRET: &str = "whsec_test_secret";
 
 /// Stripe's Checkout Sessions, kept in memory.

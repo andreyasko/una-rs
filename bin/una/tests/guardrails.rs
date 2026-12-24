@@ -2482,6 +2482,12 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
          for good before a term was added, and taking back from that role's hold what a refunded \
          or replaced term gave",
     ),
+    (
+        "modules/payments/src/standing.rs",
+        2,
+        "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
+         else's; nothing is allowed by it",
+    ),
 ];
 
 /// Every power is a declared permission (docs/access-model.md): a check

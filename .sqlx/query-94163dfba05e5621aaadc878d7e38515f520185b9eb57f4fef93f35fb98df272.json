@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT role AS \"role!\", expires_at FROM profile_roles\n           WHERE profile_id = $1 AND (expires_at IS NULL OR expires_at > now())\n           UNION ALL\n           SELECT role, expires_at FROM account_roles\n           WHERE account_id = $2 AND expires_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "94163dfba05e5621aaadc878d7e38515f520185b9eb57f4fef93f35fb98df272"
+}

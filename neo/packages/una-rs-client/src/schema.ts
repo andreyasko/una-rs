@@ -5610,6 +5610,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/orders/{id}/term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The term one of the viewer's orders gave: from when, until when, and
+         *     whether it waits for another paid role to end.
+         */
+        get: operations["getOrderTerm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payments/role-prices": {
         parameters: {
             query?: never;
@@ -5622,6 +5642,27 @@ export interface paths {
          *     guests too. Empty when the site takes no payments.
          */
         get: operations["listRoleOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payments/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the acting profile stands with the roles on sale: what it holds,
+         *     what buying each price would do now, and whether there is anything of
+         *     payments to show it at all.
+         */
+        get: operations["getPaymentStanding"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7732,6 +7773,11 @@ export interface components {
             /** Format: int64 */
             skipped_conflict: number;
         };
+        /**
+         * @description What buying a price would do.
+         * @enum {string}
+         */
+        Buying: "starts_now" | "added" | "waits" | "replaces" | "held" | "subscribed";
         /** @description What a feed shows of an item, beyond the shared columns. */
         Card: {
             title: string | null;
@@ -11036,6 +11082,10 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "pending" | "paid" | "expired" | "failed";
+        /** @description The term an order gave. */
+        OrderTerm: {
+            term: components["schemas"]["RoleTerm"] | null;
+        };
         PageDefinition: {
             id: components["schemas"]["Id"];
             uri: string;
@@ -11636,6 +11686,23 @@ export interface components {
             /** Format: date-time */
             paused_at: string;
         };
+        /** @description How the viewer stands with what the site sells. */
+        PaymentStanding: {
+            /** @description The site takes payments and has a role on sale. */
+            selling: boolean;
+            /** @description The account has orders, whatever became of them. */
+            has_orders: boolean;
+            /**
+             * @description The sellable roles the acting profile holds, and the ones it bought
+             *     that start later.
+             */
+            roles: components["schemas"]["RoleStanding"][];
+            /**
+             * @description What buying each price of `listRoleOffers` would do for the acting
+             *     profile now; empty without one.
+             */
+            prices: components["schemas"]["PriceStanding"][];
+        };
         PendingItem: {
             id: components["schemas"]["Id"];
             /** @description `post`, `discussion`, …; approve or reject it through its module. */
@@ -11811,6 +11878,22 @@ export interface components {
         PostStatus: "draft" | "scheduled" | "published" | "hidden";
         PreviewRequest: {
             url: string;
+        };
+        PriceStanding: {
+            /** @description The price's id. */
+            id: components["schemas"]["Id"];
+            buying: components["schemas"]["Buying"];
+            /**
+             * Format: date-time
+             * @description When what is bought would start, for `added` and `waits`.
+             */
+            starts_at: string | null;
+            /**
+             * Format: int32
+             * @description The free days this buyer would get: the price's, or 0 for one who
+             *     had the role or its trial.
+             */
+            trial_days: number;
         };
         /** @description An error response body (RFC 9457). */
         Problem: {
@@ -12416,6 +12499,41 @@ export interface components {
         };
         /** @description The roles a request acts with, most specific first. */
         RoleSet: string[];
+        /** @description A sellable role the profile holds, or bought and waits for. */
+        RoleStanding: {
+            role: string;
+            title: string;
+            /**
+             * Format: date-time
+             * @description When it starts, for one that waits; `null` for one held now.
+             */
+            starts_at: string | null;
+            /**
+             * Format: date-time
+             * @description Until when; `null` for good. A subscription's is its paid period's
+             *     end.
+             */
+            until: string | null;
+            /** @description A subscription renews it at `until`. */
+            renews: boolean;
+        };
+        RoleTerm: {
+            role: string;
+            /** Format: date-time */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description `null` for good.
+             */
+            ends_at: string | null;
+            /** @description It hasn't started: another paid role runs until `starts_at`. */
+            waits: boolean;
+            /**
+             * Format: date-time
+             * @description When it ended before its time: refunded, replaced or cancelled.
+             */
+            ended_at: string | null;
+        };
         /** @description An action a row offers the viewer. */
         RowAction: {
             /**
@@ -34497,6 +34615,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getOrderTerm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTerm"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRoleOffers: {
         parameters: {
             query?: never;
@@ -34527,6 +34691,41 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPaymentStanding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStanding"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

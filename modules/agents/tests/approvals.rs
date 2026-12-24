@@ -375,3 +375,25 @@ async fn a_claim_left_behind_is_ended_and_never_run(pool: PgPool) {
         0
     );
 }
+
+/// The chat a run was for can be erased with its account while the approved
+/// tool still runs, or once it was given up on: what the tool answers then
+/// isn't kept on the run.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_erased_chats_run_keeps_no_late_answer(pool: PgPool) {
+    let (app, owner) = boot(&pool, vec![]).await;
+    run_agent(&app, &owner, "propose_config", "config_propose").await;
+    let approval = newest(&app, &owner).await;
+    sqlx::query("UPDATE agent_runs SET trigger = 'chat', thread_id = NULL, output = ''")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let decided = decide(&app, &owner.auth, &approval, true).await;
+    assert_eq!(decided.status, StatusCode::OK, "{}", decided.body);
+    let kept: (String, String, Option<String>) =
+        sqlx::query_as("SELECT status::text, output, error FROM agent_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, ("done".into(), String::new(), None));
+}

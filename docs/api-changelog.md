@@ -1822,7 +1822,8 @@ before, and by reading the commits between them.
 - Changed: `deleteAccount` also erases the account's agent chats, the
   notifications it received, its preferences, saved views and roles, and
   takes its address off invitations and requests for one. `Invite.email` is
-  `null` once whoever it was sent to deleted the account they joined with.
+  `null` once the account with that address, or the one that joined by the
+  invitation, is deleted.
 - Fixed: deleting an account also ends its open links (a password reset, a
   confirmation) and removes its recovery codes.
 

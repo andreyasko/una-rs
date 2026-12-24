@@ -108,7 +108,8 @@ pub struct ResolvedBlock {
     pub preset: BTreeMap<String, Value>,
     /// The section's views of this list: each tab whose page holds the same
     /// list, with what that list sets of the params in `address`. A list
-    /// changed until it is one of them is that view, at its path. (Not
+    /// changed until it is one of them is that view, at its path, and one
+    /// searched keeps its words from one to another. (Not
     /// `views`: a held page's version leaves every `views` out, as a count.)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub section_views: Vec<SectionView>,
@@ -1144,7 +1145,7 @@ fn only(params: &serde_json::Map<String, Value>, names: &[String]) -> BTreeMap<S
 
 /// Fills in each list's `section_views` from the page's tabs: a tab is a view of the
 /// list when its page holds a list of the same kind that the address may
-/// change. Read from the layout in memory, so it costs no query.
+/// change or search. Read from the layout in memory, so it costs no query.
 fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&ResolvedPageHeader>) {
     let Some(header) = header else {
         return;
@@ -1153,7 +1154,7 @@ fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&Resolved
     if cells
         .iter()
         .flat_map(|c| &c.blocks)
-        .all(|b| b.address.is_empty())
+        .all(|b| b.address.is_empty() && !b.searchable)
     {
         return;
     }
@@ -1174,7 +1175,7 @@ fn point_views(cache: &LayoutCache, cells: &mut [Cell], header: Option<&Resolved
         })
         .collect();
     for block in cells.iter_mut().flat_map(|c| c.blocks.iter_mut()) {
-        if block.address.is_empty() {
+        if block.address.is_empty() && !block.searchable {
             continue;
         }
         block.section_views = tabs

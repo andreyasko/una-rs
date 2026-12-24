@@ -49,6 +49,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "external_signup_off",
     "external_state_invalid",
     "external_token_invalid",
+    "feature_off",
     "field_limit",
     "field_list_in_use",
     "field_list_limit",

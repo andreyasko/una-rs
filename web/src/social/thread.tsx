@@ -38,7 +38,7 @@ import { problemText } from '../app/problems';
 import { hold, onChange } from '../app/realtime';
 import { queue } from '../app/send';
 import { useLocation } from '../app/router';
-import { activeProfile, me } from '../app/session';
+import { activeProfile, can, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import { When } from '../member/parts';
 import * as api from './api';
@@ -511,7 +511,7 @@ export function Thread(props: {
     target: string;
     /** The first page, when the page came with it. */
     first?: api.CommentPage;
-    /** Whether the viewer may comment (`viewer.can_comment` of the item); unknown is taken as yes, and una-rs says if not. */
+    /** Whether the viewer may comment (`viewer.can_comment` of the item); unknown is taken from what they may do on the site. */
     canComment?: boolean;
     /** The activity that shows the item, to hear of new comments, when the page has one. */
     activity?: { id: string; version: string } | null;
@@ -624,7 +624,7 @@ export function Thread(props: {
                     </button>
                 </Show>
             </div>
-            <Show when={props.canComment ?? true}>
+            <Show when={props.canComment ?? can('social.comment')}>
                 <Box label={t('web.thread.write')} submit={t('web.thread.send')} ui="comment-box" onSubmit={(body) => top.add(body, activeProfile())} />
             </Show>
         </div>

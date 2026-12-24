@@ -162,6 +162,12 @@ export function addPage<T>(list: Paged<T>, page: { items: T[]; next_cursor: stri
 /** The list after one row's change: gone from it, or replaced. */
 export const withoutRow = <T>(list: Paged<T>, key: (item: T) => string, id: string): Paged<T> => ({ ...list, items: list.items.filter((x) => key(x) !== id) });
 
+/** Whether `GET /groups?q=` would find the group by `words`: in its name, or at the start of its handle. None find any. */
+export function named(group: { display_name: string; handle?: string | null }, words: string): boolean {
+    const [q, name, handle] = [words, group.display_name, group.handle ?? ''].map((s) => s.toLocaleLowerCase());
+    return name!.includes(q!) || handle!.startsWith(q!);
+}
+
 /** Whether a typed name confirms deleting the group: the same name, spaces at the ends and letter case aside. */
 export const confirmsName = (typed: string, name: string): boolean => typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && name.trim() !== '';
 

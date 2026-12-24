@@ -331,12 +331,15 @@ fn blocks(r: &mut Registrar<'_>) {
         "/me/sessions",
         false,
     ));
-    r.block(BlockSpec::new::<profiles::PeopleListBlock>(
-        "identity.people",
-        "People on the site, newest first, or the featured ones.",
-        "/people",
-        true,
-    ));
+    r.block(
+        BlockSpec::new::<profiles::PeopleListBlock>(
+            "identity.people",
+            "People on the site, newest first, or the featured ones.",
+            "/people",
+            true,
+        )
+        .searchable(),
+    );
     r.block(BlockSpec::new::<ItemParams>(
         "identity.profile",
         "A profile's card.",

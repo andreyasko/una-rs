@@ -96,6 +96,14 @@ const FACETS: Record<string, () => Facet[]> = {
 /** Whether a block's list shows as views: its kind has facets and the page's address may change it. */
 export const hasViews = (block: ViewsBlock | null | undefined): boolean => !!block && !!FACETS[block.kind] && (block.address?.length ?? 0) > 0;
 
+type Hostable = Pick<ViewsBlock, 'kind' | 'address' | 'searchable'>;
+
+/** Whether a header's Search for `scope` narrows this list where it is: its section's own, which the address may search. */
+export const searchedBy = (block: Hostable | null | undefined, scope?: string | null): boolean => !!scope && !!block?.searchable && block.kind === (scope === 'people' ? 'identity.people' : `${scope}.list`);
+
+/** The list a page's header is about, of its main column's: the one its Search narrows, else the first with views. As the server picks it (`hosted_list`). */
+export const hostedList = <T extends Hostable>(blocks: T[], scope?: string | null): T | undefined => blocks.find((b) => searchedBy(b, scope)) ?? blocks.find((b) => hasViews(b as unknown as ViewsBlock));
+
 /**
  * What a page is called while the address narrows its list to a category: by both ("General · Discussions"), so a
  * browser's tab, a bookmark and history say which. The name is the one the page's categories have.

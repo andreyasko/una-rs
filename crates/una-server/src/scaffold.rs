@@ -285,7 +285,7 @@ fn write_site_root_files(
     )?;
     write_file(
         &dir.join(".env.example"),
-        "DATABASE_URL=postgres://una:una@localhost:55432/una\nUNA_DATABASE__URL=postgres://una:una@localhost:55432/una\n",
+        "DATABASE_URL=postgres://una:una@localhost:55432/una\nUNA_DATABASE__URL=postgres://una:una@localhost:55432/una\n# Builds check the site's queries against .sqlx/, not a database.\nSQLX_OFFLINE=true\n",
     )?;
     write_file(
         &dir.join("rust-toolchain.toml"),
@@ -660,6 +660,10 @@ mod tests {
             fs::read_to_string(dir.join("CLAUDE.md")).expect("CLAUDE.md"),
             "@AGENTS.md\n"
         );
+        // Without it a build checks a module's queries against whatever
+        // DATABASE_URL names, which doesn't have the module's tables yet.
+        let env = fs::read_to_string(dir.join(".env.example")).expect(".env.example");
+        assert!(env.lines().any(|line| line == "SQLX_OFFLINE=true"));
         // Carries what `skills sync` writes, so syncing it changes nothing.
         assert!(dir.join(".agents/skills/una-module/SKILL.md").is_file());
         assert!(dir.join("AGENTS.md").is_file());

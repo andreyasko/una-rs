@@ -1,34 +1,35 @@
 /**
- * Consolidated Page Header: optional cover band, Line 1 (icon + title or
- * breadcrumb + prioritized actions with deterministic More overflow), and
- * Line 2 (submenu tabs in `underline` or `capsule` variant and `md` or `sm`
- * size). Driven by `ResolvedPage.header` in one round trip and shared by
- * member and guest pages. An item's page, which has no header of its own,
- * has the same band with its way back in it (`up`, blocks/parts.tsx's
- * UpBar): Back and the places it is in, where a list has its title.
+ * The header every page has: an optional cover band; a line of its icon, its
+ * title (or the places it is under), Search and its actions, those past
+ * `actions_max_visible` in a More menu; and a line of its section's tabs, as
+ * capsules or underlined, with the list's Display menu at its end. Driven by
+ * `ResolvedPage.header`, for members and guests alike
+ * (crates/una-web/templates/page_header.html draws the same before the app
+ * is in). An item's page, which has no header of its own, has the same band
+ * with its way back in it (`up`, crumbs.tsx) where a list has its title; a
+ * page the app has itself (Notifications) gives its own (`BARE`).
  */
 import { createMemo, createSignal, flush, For, merge, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { has, t } from '../app/i18n';
+import { nameOf, t } from '../app/i18n';
 import { navigate, useLocation, type Where } from '../app/router';
 import { branding } from '../app/site';
 import { OnIntent } from '../frame/intent';
 import { hrefOf, isExternal, labelOf } from '../frame/links';
 import { Icon } from '../frame/icon';
-import { UpBar } from '../blocks/parts';
+import { Crumbs, UpBar, type Crumb } from './crumbs';
 import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import { ListSearch } from '../lists/search';
-import { AddViewTab, hasViews, menusWhen, PersonalTabs, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
+import { AddViewTab, hasViews, menusWhen, PersonalTabs, searchedBy, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
 type Emphasis = Schemas['MenuItemEmphasis'];
-type Crumb = Schemas['HeaderBreadcrumb'];
 
-/** The header of a page that has only its way back: an item's. */
-const BARE: Header = {
+/** A header with nothing in it: an item's, which has its way back alone, and what a page of the app's own starts from. */
+export const BARE: Header = {
     section: null,
     title: '',
     title_key: null,
@@ -49,10 +50,7 @@ export type HeaderAction = {
     href: string;
     external: boolean;
     emphasis: Emphasis;
-    ui?: string;
 };
-
-const labelFor = (text: string, key?: string | null) => text || (key && has(key) ? t(key) : key) || '';
 
 /**
  * Which of a section's tabs is the page: a tab's path is the address's, and its query (Groups' `?show=mine`) is in
@@ -104,17 +102,6 @@ export function partitionHeaderActions(items: HeaderAction[], maxVisible: number
 
 function toHeaderActions(header: Header): HeaderAction[] {
     const out: HeaderAction[] = [];
-    if (header.search_scope) {
-        out.push({
-            id: '__search',
-            label: t('web.search.submit'),
-            icon: '__search',
-            href: `/search?kind=${encodeURIComponent(header.search_scope)}`,
-            external: false,
-            emphasis: 'icon',
-            ui: 'page-header-search',
-        });
-    }
     for (const item of header.actions ?? []) {
         const href = hrefOf(item);
         if (!href) continue;
@@ -125,7 +112,6 @@ function toHeaderActions(header: Header): HeaderAction[] {
             href,
             external: isExternal(item),
             emphasis: item.emphasis ?? 'default',
-            ui: href === '/groups/new' ? 'group-create' : undefined,
         });
     }
     return out;
@@ -134,9 +120,18 @@ function toHeaderActions(header: Header): HeaderAction[] {
 /**
  * `list`, the page's list that shows as views: its Display menu ends the tabs' row. `up`, an item's way back,
  * stands in the title's place: the item's own title is its page's heading. `at`, the address the page is shown at,
- * where that isn't yet the browser's (member/page.tsx).
+ * where that isn't yet the browser's (member/page.tsx). `buttons`, what a page of the app's own can do that isn't a
+ * link, drawn at the header's size before its actions.
  */
-export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; list?: ViewsBlock | null; submenu?: string | null; refresh?: (then?: () => void) => void; at?: () => Where }): JSX.Element {
+export function PageHeader(props: {
+    header: Header | null;
+    up?: Crumb[] | null;
+    list?: ViewsBlock | null;
+    submenu?: string | null;
+    refresh?: (then?: () => void) => void;
+    at?: () => Where;
+    buttons?: (size: () => 'mini' | 'small') => JSX.Element;
+}): JSX.Element {
     const address = useLocation();
     const location = { get pathname() { return (props.at?.() ?? address).pathname; }, get search() { return (props.at?.() ?? address).search; } };
     const head = () => props.header ?? BARE;
@@ -147,11 +142,8 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
         () => location.pathname,
         { search: () => location.search, submenu: () => props.submenu, refresh: (then?: () => void) => (props.refresh ? props.refresh(then) : then?.()) },
     );
-    /**
-     * Whether Search narrows the page's own list (lists/search.tsx): the list may be searched, and is of the kind the
-     * header searches. Elsewhere it is a link to the search page.
-     */
-    const inPlace = () => listed() && !!props.list?.searchable && props.list.kind === `${head().search_scope}.list`;
+    /** Whether Search narrows the page's own list (lists/search.tsx), which the address may search; elsewhere it is a link to the search page. */
+    const inPlace = () => searchedBy(props.list, head().search_scope);
     const words = () => (inPlace() ? (new URLSearchParams(location.search).get('q') ?? '') : '');
     /** Whether the reader opened the field; with words in the address it is open anyway. */
     const [opened, setOpened] = createSignal(false);
@@ -160,9 +152,9 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
     const closeSearch = (refocus: boolean) => {
         setOpened(false);
         flush();
-        if (refocus) actionsRow?.querySelector<HTMLElement>('[data-ui="page-header-search"], [data-ui="page-header-more"]')?.focus();
+        if (refocus) actionsRow?.querySelector<HTMLElement>('[data-ui="page-header-search"]')?.focus();
     };
-    const title = () => labelFor(head().title, head().title_key);
+    const title = () => nameOf(head().title, head().title_key);
     const coverSrc = () => head().cover_image ?? branding()?.images?.cover ?? null;
     const coverHidden = () => head().cover_hidden_on?.join(' ') || undefined;
     const titleHidden = () => head().title_hidden_on?.join(' ') || undefined;
@@ -171,7 +163,10 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
     const menus = menusWhen(() => listed() && views.admin());
     // On one of the member's own views, that tab is the page and none of the section's is.
     const current = () => (listed() && views.here().id ? null : currentTab(location.pathname, location.search, tabs().map((item) => hrefOf(item) ?? '/')));
-    const partitioned = createMemo(() => partitionHeaderActions(toHeaderActions(head()), head().actions_max_visible ?? 3));
+    /** Where a tab goes: another of the list's views, or the same one filtered (Groups' Yours), keeps the words it is searched for. */
+    const tabHref = (href: string) => (views.isTab(href.split('?')[0]!) ? views.keep(href) : href);
+    const actions = createMemo(() => partitionHeaderActions(toHeaderActions(head()), head().actions_max_visible ?? 3));
+    const acts = () => !!head().search_scope || !!props.buttons || actions().visible.length > 0 || actions().overflow.length > 0;
 
     /** Search: a button that opens the field in its place, or a link to the search page. */
     const SearchAction = () => (
@@ -183,24 +178,28 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                 </a>
             }
         >
-            <button type="button" class={`button ${control()} icon`} aria-label={t('web.lists.search')} title={t('web.lists.search')} data-ui="page-header-search" data-emphasis="icon" onClick={() => setOpened(true)}>
-                <SearchIcon />
-            </button>
+            <Show
+                when={!searching()}
+                fallback={<ListSearch q={words()} list={props.list!} size={control()} path={location.pathname} focus={opened()} quiet={current()?.includes('?')} open={() => setOpened(true)} close={closeSearch} />}
+            >
+                <button type="button" class={`button ${control()} icon`} aria-label={t('web.lists.search')} title={t('web.lists.search')} data-ui="page-header-search" data-emphasis="icon" onClick={() => setOpened(true)}>
+                    <SearchIcon />
+                </button>
+            </Show>
         </Show>
     );
 
     const overflowEntries = (): MenuEntry[] =>
-        partitioned().overflow.map((a) => ({
+        actions().overflow.map((a) => ({
             kind: 'action',
             value: a.id,
             label: a.label,
-            icon: a.icon && a.icon !== '__search' ? () => <Icon name={a.icon} /> : undefined,
+            icon: a.icon ? () => <Icon name={a.icon} /> : undefined,
         }));
 
     const onOverflowSelect = (value: string) => {
-        const action = partitioned().overflow.find((a) => a.id === value);
+        const action = actions().overflow.find((a) => a.id === value);
         if (!action) return;
-        if (action.id === '__search' && inPlace()) return void setOpened(true);
         if (action.external) window.open(action.href, '_blank', 'noopener,noreferrer');
         else navigate(action.href);
     };
@@ -214,8 +213,6 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
         const stop = stickHead(el, setCompact);
         onCleanup(stop);
     };
-
-    const showRow = () => !!up() || head().title_visible || partitioned().visible.length > 0 || partitioned().overflow.length > 0;
 
     return (
         <header
@@ -232,8 +229,8 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                 </div>
             </Show>
 
-            <Show when={showRow()}>
-                <div class="page-head-row" data-hidden-on={!up() && !partitioned().visible.length && !partitioned().overflow.length ? titleHidden() : undefined}>
+            <Show when={up() || head().title_visible || acts()}>
+                <div class="page-head-row" data-hidden-on={!up() && !acts() ? titleHidden() : undefined}>
                     <Show when={up()}>{(places) => <UpBar up={places()} size={control()} />}</Show>
                     <Show when={!up() && head().title_visible}>
                         <div class="page-head-lead" data-hidden-on={titleHidden()}>
@@ -244,52 +241,22 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                     </span>
                                 )}
                             </Show>
-                            <Show
-                                when={crumbs().length > 0}
-                                fallback={<h1 class="page-head-title">{title()}</h1>}
-                            >
-                                <nav class="page-head-crumbs" aria-label={t('web.page.breadcrumbs')}>
-                                    <For each={crumbs()}>
-                                        {(crumb, i) => {
-                                            const text = () => labelFor(crumb.label, crumb.label_key);
-                                            const last = () => i() === crumbs().length - 1;
-                                            return (
-                                                <>
-                                                    <Show when={i() > 0}>
-                                                        <span class="page-head-crumb-sep" aria-hidden="true">/</span>
-                                                    </Show>
-                                                    <Show
-                                                        when={!last() && crumb.path}
-                                                        fallback={<h1 class="page-head-title">{text()}</h1>}
-                                                    >
-                                                        {(path) => (
-                                                            <a class="page-head-crumb" href={path()}>
-                                                                {text()}
-                                                            </a>
-                                                        )}
-                                                    </Show>
-                                                </>
-                                            );
-                                        }}
-                                    </For>
+                            <Show when={crumbs().length > 0} fallback={<h1 class="page-head-title">{title()}</h1>}>
+                                <nav class="page-head-places" aria-label={t('web.page.breadcrumbs')}>
+                                    <Crumbs places={crumbs()} titled />
                                 </nav>
                             </Show>
                         </div>
                     </Show>
 
-                    <Show when={partitioned().visible.length > 0 || partitioned().overflow.length > 0}>
+                    <Show when={acts()}>
                         <div class="page-head-actions" data-ui="page-header-actions" ref={(el: HTMLDivElement) => (actionsRow = el)}>
-                            <Show when={searching()}>
-                                <ListSearch q={words()} list={props.list!} size={control()} path={location.pathname} focus={opened()} open={() => setOpened(true)} close={closeSearch} />
+                            <Show when={head().search_scope}>
+                                <SearchAction />
                             </Show>
-                            <For each={partitioned().visible}>
+                            {props.buttons?.(control)}
+                            <For each={actions().visible}>
                                 {(action) => {
-                                    if (action.id === '__search')
-                                        return (
-                                            <Show when={!searching()}>
-                                                <SearchAction />
-                                            </Show>
-                                        );
                                     const cls = () =>
                                         action.emphasis === 'primary'
                                             ? `button primary ${control()}`
@@ -301,7 +268,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                             href={action.href}
                                             class={cls()}
                                             aria-label={action.emphasis === 'icon' ? action.label : undefined}
-                                            data-ui={action.ui ?? 'page-header-action'}
+                                            data-ui="page-header-action"
                                             data-emphasis={action.emphasis}
                                             target={action.external ? '_blank' : undefined}
                                             rel={action.external ? 'noopener noreferrer' : undefined}
@@ -316,7 +283,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                     );
                                 }}
                             </For>
-                            <Show when={partitioned().overflow.length > 0}>
+                            <Show when={actions().overflow.length > 0}>
                                 <OnIntent
                                     load={() => import('../ui/menu')}
                                     arrows
@@ -375,7 +342,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                 const tab = (
                                     <a
                                         {...(merge(area) as JSX.HTMLAttributes<HTMLAnchorElement>)}
-                                        href={views.isTab(href()) ? views.keep(href()) : href()}
+                                        href={tabHref(href())}
                                         class="u-tab"
                                         aria-current={current() === href() ? 'page' : undefined}
                                         data-ui="page-tab"
@@ -388,7 +355,7 @@ export function PageHeader(props: { header: Header | null; up?: Crumb[] | null; 
                                 );
                                 // An admin's tab of the list has a menu that changes it for everyone, once its code is in.
                                 return (
-                                    <Show when={views.admin() && views.isTab(href()) ? menus() : null} fallback={tab}>
+                                    <Show when={listed() && views.admin() && views.isTab(href()) ? menus() : null} fallback={tab}>
                                         {(m) => {
                                             const Tab = m().SectionTab;
                                             return <Tab views={views} path={href()} name={labelOf(item())} first={tabs()[0]?.id === item().id} render={(p) => (setArea(() => p), tab)} />;

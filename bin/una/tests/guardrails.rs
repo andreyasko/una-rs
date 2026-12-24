@@ -305,6 +305,13 @@ const BUDGETS: &[Budget] = &[
         cold: 4,
     },
     Budget {
+        operation: "listEvents",
+        viewer: As::Guest,
+        path: |_| "/api/v1/events?q=meetup".into(),
+        warm: 2,
+        cold: 4,
+    },
+    Budget {
         operation: "listEventAttendees",
         viewer: As::Guest,
         path: |w| format!("/api/v1/events/{}/attendees", w.event),
@@ -374,6 +381,14 @@ const BUDGETS: &[Budget] = &[
         operation: "listPeople",
         viewer: As::Guest,
         path: |_| "/api/v1/people".into(),
+        warm: 1,
+        cold: 1,
+    },
+    // Searched: a query of its own in the list's place.
+    Budget {
+        operation: "listPeople",
+        viewer: As::Guest,
+        path: |_| "/api/v1/people?q=bo".into(),
         warm: 1,
         cold: 1,
     },

@@ -30,6 +30,7 @@ import { send } from '../app/send';
 import { Editor, type EditorHandle } from '../compose/editor';
 import { upload, type Media, type Upload } from '../compose/upload';
 import { DATE_WORDS } from '../app/control-words';
+import { can } from '../app/session';
 import { ChoiceSelect, DateControl, TextControl } from '../ui/form-controls';
 import { SwitchField } from '../ui/switch';
 import { acceptOf, actionPath, applies, audiencesFor, bodyOf, clearable, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
@@ -475,6 +476,7 @@ function MediaField(props: {
     let picker: HTMLInputElement | undefined;
     const name = props.field.name;
     const full = () => props.field.many && props.list.length >= MAX_MEDIA;
+    const noUpload = () => (can('media.upload') ? undefined : t('problem.permission_denied'));
     return (
         <fieldset class="ui-field form-media" data-ui={`form-field-${name}`}>
             <legend class="ui-label">
@@ -529,7 +531,7 @@ function MediaField(props: {
                 }}
             />
             <div class="actions start">
-                <button type="button" class="button small" data-ui="form-media-pick" data-field={name} aria-disabled={full() ? 'true' : undefined} aria-invalid={props.error ? 'true' : undefined} aria-describedby={props.error ? `${props.uid}-error` : undefined} onClick={() => full() || picker?.click()}>
+                <button type="button" class="button small" data-ui="form-media-pick" data-field={name} aria-disabled={full() || noUpload() ? 'true' : undefined} title={noUpload()} aria-invalid={props.error ? 'true' : undefined} aria-describedby={props.error ? `${props.uid}-error` : undefined} onClick={() => full() || noUpload() || picker?.click()}>
                     {props.field.many ? t('web.form.media.choose_many') : props.list.length ? t('web.form.media.replace') : t('web.form.media.choose')}
                 </button>
             </div>

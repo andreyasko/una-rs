@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::QueryBuilder;
 use una_content::{Card, Cards, ViewerCtx, push_visible};
-use una_core::{Id, Page, PageRequest, search_words};
+use una_core::{Id, Page, PageRequest, escape_like, search_words};
 use una_identity::{
     FieldAudience, FieldFilter, FilterRequest, ImagePath, ListClass, MaybeViewer, Profile,
     ProfileFields, ProfileKind, ProfileStatus,
@@ -372,10 +372,7 @@ async fn find_profiles(
     if filter.matches_nothing() {
         return Ok(Vec::new());
     }
-    let pattern = q
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
+    let pattern = escape_like(&q);
     let found = matching(state, viewer, &filter, &pattern, &q, after, limit).await?;
     Ok(found.into_iter().map(Found::into_profile).collect())
 }

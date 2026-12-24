@@ -19,12 +19,12 @@ import type { Profile } from './api';
 
 export type PersonRow = { profile: Profile; note?: string | null; actions?: RowAction[] };
 
-export function PeopleList<R>(props: { rows: R[]; view: (row: R) => PersonRow; label?: string; compact?: boolean; onGone?: (row: R) => void }): JSX.Element {
+export function PeopleList<R>(props: { rows: R[]; view: (row: R) => PersonRow; label?: string; compact?: boolean; shelf?: boolean; busy?: boolean; onGone?: (row: R) => void }): JSX.Element {
     return (
         <Show
             when={!props.compact}
             fallback={
-                <ul class="sidebar-rows" data-ui="people-list" aria-label={props.label}>
+                <ul class="sidebar-rows" data-ui="people-list" aria-label={props.label} aria-busy={props.busy ? 'true' : undefined}>
                     <For each={props.rows}>
                         {(r) => {
                             const row = props.view(r);
@@ -61,7 +61,7 @@ export function PeopleList<R>(props: { rows: R[]; view: (row: R) => PersonRow; l
                 </ul>
             }
         >
-            <ul class="profile-grid people-list" data-ui="people-list" aria-label={props.label}>
+            <ul class="profile-grid people-list" data-ui="people-list" data-view={props.shelf ? 'row' : undefined} aria-label={props.label} aria-busy={props.busy ? 'true' : undefined}>
                 <For each={props.rows}>
                     {(r) => {
                         const row = props.view(r);

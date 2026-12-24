@@ -1,10 +1,7 @@
 /* Blocks una-rs renders for guests (the server's templates, src/blocks/): the same classes on the server's
    markup and on the app's, so a page looks the same before and after the app takes it over. Imported by
-   main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. */
-.public-page { margin-inline: auto; max-inline-size: var(--content-width); display: grid; gap: var(--block-gap); align-content: start; }
-.public-page:has(.card-grid, .profile-grid) { max-inline-size: 1080px; }
-.public-page[data-pad-hidden~='desktop'] { padding-inline: 0; --page-bleed: 0px; }
-.public-page[data-gap-hidden~='desktop'] { gap: 0; }
+   main.tsx, in the first load's style sheet, because the server's markup is shown before any script runs. How wide
+   the page is and what stands beside what are the member's page's too (app.css, .layout-page). */
 .block { background: var(--block); border: 0; border-radius: var(--radius-card); padding: var(--card-pad); box-shadow: var(--shadow-card); min-inline-size: 0; }
 .block[data-surface='canvas'] { background: transparent; box-shadow: none; padding: 0; border-radius: 0; }
 @media (forced-colors: active) {
@@ -156,7 +153,7 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 /* An empty list says so (.block-empty, the frame's) and takes no room of its own. */
 ul.card-grid:empty { display: none; }
 @media (min-width: 1024px) {
-    :is(.block[data-full='true'], .public-page:has(.card-grid), .member-page.narrow) ul.card-grid:not([data-view='row']) {
+    .layout-page[data-layout='single'] > .layout-main ul.card-grid:not([data-view='row']) {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
@@ -337,7 +334,8 @@ ul.card-grid:empty { display: none; }
 }
 @media (min-width: 1024px) {
     .block ul.profile-grid:not([data-view='row']), ul.profile-grid:not([data-view='row']) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
-    .member-page:not(.narrow) .member-main ul.profile-grid:not([data-view='row']) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* Three where the column hasn't a wide page to itself. */
+    .layout-page:is([data-width='narrow'], :not([data-layout='single'])) > .layout-main ul.profile-grid:not([data-view='row']) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .block ul.profile-grid[data-view='row'], ul.profile-grid[data-view='row'] {
     position: relative; display: flex; gap: var(--space-3); overflow-x: auto; scroll-snap-type: x mandatory;

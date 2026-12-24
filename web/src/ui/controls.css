@@ -729,8 +729,24 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /* The capsules' inset margins reach past the column on both sides, so the list isn't held to 100% of it. */
 .u-tabs[data-variant='capsule'][data-orientation='vertical'] { gap: var(--space-1); max-inline-size: none; }
 
-/* Consolidated Page Header: optional cover band, line 1 (icon + title/breadcrumb + actions), line 2 (submenu tabs). */
-.page-head { display: grid; gap: var(--space-3); min-inline-size: 0; }
+/*
+ * The page's header (member/page-header.tsx, templates/page_header.html): an optional cover band, a line of the icon,
+ * the title or the places it is under and the actions, and a line of the section's tabs.
+ *
+ * The title's line, its icon's box and the actions are one height (`--head-size`), the actions' (small: 36, compact
+ * 32; scrolled, mini: 28 and 24), so the row's parts line up on one grid. Scrolled, it stays at the top: under the
+ * phone's bar while it shows, at the very top once it hides. It has two sizes (member/head-stick.ts sets `data-compact`
+ * as the reader scrolls): compact, every part is a step down the token scale. The tabs go to `sm` and the buttons to
+ * `mini` (page-header.tsx), the title to --text-l, the places to --text-s, and the gaps and padding to the 4 px steps.
+ * On the page's background across the content column, with the sidebar's line under it. While compact after a scroll it
+ * keeps its full size's room in the page as a margin (`--head-hold`), so nothing under it moves.
+ */
+.page-head {
+    --head-size: var(--control-sm); --head-dur: 240ms; --head-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    display: grid; gap: var(--space-3); min-inline-size: 0;
+    position: sticky; inset-block-start: var(--bar-visible-height, 0px); z-index: 6;
+    margin-block-end: var(--head-hold, 0px);
+}
 .page-cover {
     position: relative; block-size: 176px; border-radius: var(--radius-card); overflow: hidden;
     background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 95%, var(--block)), color-mix(in srgb, var(--accent-200) 30%, var(--surface-2)));
@@ -742,10 +758,6 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     flex-wrap: wrap; min-inline-size: 0;
 }
 .page-head-lead { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; flex: 1 1 auto; }
-/* The title's line, its icon's box and the actions are one height, the actions' (small: 36, compact 32; scrolled, mini:
-   28 and 24), the glyph 8 px inside its box (28 and 24; 20 and 16), so the row's parts line up on one grid. */
-.page-head { --head-size: var(--control-sm); }
-.page-head[data-compact] { --head-size: var(--control-xs); }
 .page-head-icon {
     flex: none; inline-size: var(--head-size); block-size: var(--head-size); display: inline-grid; place-items: center; color: var(--fg);
 }
@@ -755,12 +767,18 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     margin: 0; font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem); line-height: var(--head-size);
     font-weight: 700; letter-spacing: -0.02em; color: var(--fg); min-inline-size: 0; overflow-wrap: anywhere;
 }
-.page-head-crumbs {
-    display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-inline-size: 0;
-}
-.page-head-crumb { color: var(--muted); text-decoration: none; font-size: var(--text-m); font-weight: 500; }
-.page-head-crumb:hover { color: var(--fg); }
-.page-head-crumb-sep { color: var(--muted); opacity: 0.65; }
+/* The places a page is in (member/crumbs.tsx): an item's way back, and what a section's page is under. */
+.page-head-places { min-inline-size: 0; }
+.page-head-crumbs { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.page-head-crumb { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+/* With the title at its end the row wraps, so a long title doesn't take its parent's name; the way back stays one line. */
+.page-head-places > .page-head-crumbs { flex-wrap: wrap; }
+.page-head-crumb + .page-head-crumb::before { content: '/'; color: var(--muted); opacity: 0.65; }
+/* Each place's icon before its name, as large as Back's arrow beside it; a long name shortens, the icon doesn't. */
+.page-head-crumb > a { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--muted); text-decoration: none; font-size: var(--text-m); font-weight: 500; }
+.page-head-crumb > a:hover { color: var(--fg); }
+.page-head-crumb > a > .icon { flex: none; inline-size: var(--icon-sm); block-size: var(--icon-sm); }
+.page-head-crumb > a > span { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; flex-wrap: nowrap; }
 /* On a phone a header action with an icon is the icon (an icon button's size), its words left to screen readers, so
    the actions stay on the title's line. */
@@ -775,8 +793,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
  */
 .page-head-row:has(.page-head-search) { flex-wrap: nowrap; }
 .page-head-actions:has(> .page-head-search) { flex: 0 1 auto; min-inline-size: 0; }
-.page-head-search { position: relative; display: flex; align-items: center; flex: 0 1 auto; min-inline-size: 0; inline-size: 260px; margin: 0; }
-.page-head-search { --glass: var(--icon-sm); }
+.page-head-search { --glass: var(--icon-sm); position: relative; display: flex; align-items: center; flex: 0 1 auto; min-inline-size: 0; inline-size: 260px; margin: 0; }
 .page-head[data-compact] .page-head-search { --glass: var(--icon-xs); }
 /* The glass stays where the button had it. */
 .page-head-search > svg { position: absolute; inset-inline-start: calc((var(--head-size) - var(--glass)) / 2); inline-size: var(--glass); block-size: var(--glass); color: var(--muted); pointer-events: none; }
@@ -841,28 +858,16 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     .u-tabs[data-variant='underline']:not([data-orientation='vertical']), .page-head-tabs[data-variant='underline'] { border-block-end: 1px solid CanvasText; }
     .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; }
 }
-.page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; padding-block-end: var(--space-1); }
+.page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
-/*
- * Scrolled, the header stays at the top: under the phone's bar while it shows, at the very top once it hides. It has
- * two sizes (member/head-stick.ts sets `data-compact` as the reader scrolls): compact, every part is a step down the
- * token scale. The tabs go to `sm` and the buttons to `mini` (page-header.tsx), the icon's box and the title's line with them, the title to
- * --text-l, the crumbs to --text-s, and the gaps and padding to the 4 px steps. On the page's background across the
- * content column, with the sidebar's line under it. While compact after a scroll it keeps its full size's room in the
- * page as a margin (`--head-hold`), so nothing under it moves.
- */
-.page-head {
-    --head-dur: 240ms; --head-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    position: sticky; inset-block-start: var(--bar-visible-height, 0px); z-index: 6;
-    margin-block-end: var(--head-hold, 0px);
-}
+/* The header at the top, and its compact size. */
 :root[data-bar='hidden'] .page-head { inset-block-start: 0; }
 .page-head::before {
     content: ''; position: absolute; z-index: -1; inset-block: 0; pointer-events: none;
     inset-inline: calc(-1 * var(--head-out-start, 0px)) calc(-1 * var(--head-out-end, 0px));
     background: var(--bg); box-shadow: inset 0 -1px var(--line); opacity: 0;
 }
-.page-head[data-compact] { gap: var(--space-2); padding-block: var(--space-2); }
+.page-head[data-compact] { --head-size: var(--control-xs); gap: var(--space-2); padding-block: var(--space-2); }
 /* Compact, it rises into the page's top padding: at the top on a page that opens at the top too (a tab chosen while
    compact), not that padding lower. Its room under it (`--head-hold`) keeps what's below in place. */
 .page > .page-head[data-compact] { margin-block-start: calc(-1 * var(--space-4)); }
@@ -870,7 +875,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 .page-head[data-compact] .page-cover { display: none; }
 .page-head[data-compact] .page-head-lead { gap: var(--space-2); }
 .page-head[data-compact] .page-head-title { font-size: var(--text-l); }
-.page-head[data-compact] .page-head-crumb { font-size: var(--text-s); }
+.page-head[data-compact] .page-head-crumb > a { font-size: var(--text-s); }
+.page-head[data-compact] .page-head-crumb > a > .icon { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
 /* On a phone a header action is its icon, an icon button's size: a mini one's when compact. */
 @media (max-width: 640px) {
     .page-head[data-compact] .page-head-actions .button:has(> .icon + .page-head-label) { inline-size: var(--control-xs); }
@@ -878,6 +884,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 @media (forced-colors: active) {
     .page-head[data-compact]::before { border-block-end: 1px solid CanvasText; }
 }
+/* Put back as a page come back to was left (member/head-stick.ts): at once. */
+.page-head[data-still], .page-head[data-still]::before, .page-head[data-still] * { transition: none !important; }
 
 /* Every size and place the two sizes differ in moves between them, both ways, so the parts grow and shrink into each
    other's places rather than jumping. The tabs' chosen fill crossfades in place, no sliding mark, as the sidebar's
@@ -887,7 +895,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
         transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
-    :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb, .page-head-crumb > .icon, .u-tabs) {
+    :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb > a, .page-head-crumb > a > .icon, .u-tabs) {
         transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);
     }
     :root:not([data-motion='reduce']) .page-head .button {
@@ -903,21 +911,13 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     :root:not([data-motion='reduce']) .page-head :is(.button, .u-tab) svg { transition: inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease); }
 }
 
-/* An item's way back (blocks/parts.tsx, UpBar, docs/list-navigation.md), in its page's header: Back, then the places
-   the item is in as a breadcrumb, a line as tall as Back in both of the header's sizes; a phone (Screen::Phone) shows
-   the nearest place alone, so it stays one line. Back's arrow lines up with what is under it. */
+/* An item's way back (member/crumbs.tsx, UpBar, docs/list-navigation.md), in its page's header: Back, then the places
+   the item is in, a line as tall as Back in both of the header's sizes; a phone (Screen::Phone) shows the nearest
+   place alone, so it stays one line. Back's arrow lines up with what is under it. */
 .up-bar { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; min-block-size: var(--head-size); flex: 1 1 auto; margin-inline-start: calc(-1 * var(--space-2)); }
-.up-crumbs { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
-.up-crumb { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.up-crumb + .up-crumb::before { content: '/'; color: var(--muted); opacity: 0.65; }
-/* Each place's icon before its name, as large as Back's arrow beside it; a long name shortens, the icon doesn't. */
-.up-crumb > a { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.up-crumb > a > .icon { flex: none; inline-size: var(--icon-sm); block-size: var(--icon-sm); }
-.page-head[data-compact] .up-crumb > a > .icon { inline-size: var(--icon-xs); block-size: var(--icon-xs); }
-.up-crumb > a > span { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
-    .up-crumb:not(:last-child) { display: none; }
-    .up-crumb + .up-crumb::before { content: none; }
+    .up-bar .page-head-crumb:not(:last-child) { display: none; }
+    .up-bar .page-head-crumb + .page-head-crumb::before { content: none; }
 }
 
 /* Responsive screen-visibility masks matching Screen::Phone / Tablet / Desktop. */

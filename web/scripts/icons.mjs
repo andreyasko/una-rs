@@ -1,7 +1,9 @@
 // Writes src/frame/icons.gen.ts: the Lucide icons the navigation draws, by
 // the names menu items carry (Studio stores Lucide's names, as UNA's menus
-// are mapped to them), as each icon's inner SVG. Lucide is ISC licensed;
-// the file says so. A name not here draws a plain dot (nav.tsx).
+// are mapped to them), as each icon's inner SVG; and the same icons for the
+// pages una-rs renders (crates/una-web/src/public/icons.json), so a header
+// looks the same before the app takes it over. Lucide is ISC licensed; the
+// file says so. A name not here draws a plain dot (frame/icon.tsx).
 //
 //   node scripts/icons.mjs <lucide-static directory>
 //
@@ -55,4 +57,8 @@ const out = [
     '',
 ].join('\n');
 writeFileSync(fileURLToPath(new URL('../src/frame/icons.gen.ts', import.meta.url)), out);
+writeFileSync(
+    fileURLToPath(new URL('../../crates/una-web/src/public/icons.json', import.meta.url)),
+    `${JSON.stringify({ icons: Object.fromEntries(NAMES.map((n) => [n, svg(n)])), aliases: ALIASES }, null, 1)}\n`,
+);
 console.log(`${NAMES.length} icons`);

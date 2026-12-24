@@ -33,7 +33,7 @@ is a skeleton that lists the admin areas.
 | `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
 | `web/src/ui/` | The wrappers: dialog (`Prompt`, `Sheet`), menu, tabs, combobox, command (the palette), toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
-| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `test-external.mjs`, `e2e.mjs`, `e2e-server.sh`, `icons.mjs`. |
+| `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `test-external.mjs`, `e2e.mjs`, `e2e-shards.mjs` (which scenarios run in which of CI's shards), `e2e-server.sh`, `icons.mjs`. |
 
 ## How it talks to una-rs
 
@@ -375,6 +375,12 @@ admin`, then two-factor through `/me/2fa/totp`, as una-rs asks of admins; the
 script computes the codes), and a third member for the two-tabs case.
 Passwords are random and never printed. It switches Russian on for the site
 through the admin API.
+
+CI runs it on every pull request that touches the app or the server, and on
+`main`, in the shards of `web/scripts/e2e-shards.mjs` side by side, each with a
+server and a database of its own (`E2E_SHARD=store scripts/e2e-server.sh` runs
+one). A scenario starts from any session or none, and is in exactly one shard:
+`node web/scripts/e2e-shards.mjs --check` fails otherwise.
 
 Last run, 23 November (stage 4a, the member app: [web-member.md](web-member.md),
 "Budgets and checks"), Chrome headless, macOS: **369 of 369**, 89 of them the

@@ -1,7 +1,7 @@
 // A page's columns (docs/web-frame.md, "The columns' edges"): the gap between two is the page's whole 16 px whatever
 // frames their blocks have, and a drag on the edge between them, or its keys, sets the side column's width, which this
-// browser keeps. Run by scripts/e2e.mjs in the owner's session; `E2E_ONLY=columns` runs it alone, and `E2E_ONLY=smoke`
-// with the rest of what every pull request runs. It makes three pages and a discussion, and deletes them.
+// browser keeps. Run by scripts/e2e.mjs in the owner's session; `E2E_ONLY=columns` runs it alone.
+// It makes three pages and a discussion, and deletes them.
 
 const GAP = 16;
 const EDGE = '[data-ui="column-edge"]';

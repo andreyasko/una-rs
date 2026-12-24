@@ -265,7 +265,8 @@ fn blocks(r: &mut Registrar<'_>) {
 pub struct Note {
     pub recipient: Id,
     pub kind: &'static str,
-    pub actor: Id,
+    /// Whose doing it is; `None` for the site's own ([`Note::from_site`]).
+    pub actor: Option<Id>,
     /// Content the recipient must be able to see, or nothing is sent.
     pub object_id: Option<Id>,
     pub data: Value,
@@ -277,7 +278,20 @@ impl Note {
         Self {
             recipient,
             kind,
-            actor,
+            actor: Some(actor),
+            object_id: None,
+            data: json!({}),
+            group_key,
+        }
+    }
+
+    /// A note of the site's own, which is nobody's doing: a payment that
+    /// failed, say.
+    pub fn from_site(recipient: Id, kind: &'static str, group_key: String) -> Self {
+        Self {
+            recipient,
+            kind,
+            actor: None,
             object_id: None,
             data: json!({}),
             group_key,
@@ -441,7 +455,7 @@ async fn undelivered(
     mut notes: Vec<Note>,
 ) -> anyhow::Result<Vec<Note>> {
     let describers = state.ext::<outgoing::Describers>();
-    notes.retain(|n| n.recipient != n.actor);
+    notes.retain(|n| n.actor != Some(n.recipient));
     let recorded: Vec<i64> = notes
         .iter()
         .filter(|n| !describers.has(n.kind))
@@ -490,11 +504,15 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         )
         .execute(&mut *tx)
         .await?;
-        if first.rows_affected() == 0
-            || una_graph::block_between(&mut tx, note.actor, note.recipient)
-                .await?
-                .either()
-        {
+        let blocked = match note.actor {
+            Some(actor) if first.rows_affected() == 1 => {
+                una_graph::block_between(&mut tx, actor, note.recipient)
+                    .await?
+                    .either()
+            }
+            _ => false,
+        };
+        if first.rows_affected() == 0 || blocked {
             tx.commit().await?;
             return Ok(());
         }
@@ -516,7 +534,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         state.new_id()?.get(),
         note.recipient.get(),
         note.kind,
-        note.actor.get(),
+        note.actor.map(Id::get),
         note.object_id.map(Id::get),
         note.data,
         note.group_key,
@@ -621,7 +639,7 @@ pub struct Notification {
     pub id: Id,
     /// For example `social.comment`, `social.reacted`, `graph.followed`.
     pub kind: String,
-    /// The latest actor.
+    /// The latest actor; null for a notice of the site's own.
     pub actor: Option<Profile>,
     /// How many actors this notification stands for.
     pub actors: i32,

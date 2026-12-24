@@ -56,7 +56,8 @@ pg_rows "$URL" -c 'ANALYZE'
 if [ -f "$FROM/media.tar" ]; then
     echo "media..." >&2
     mkdir -p "$MEDIA"
-    tar -C "$MEDIA" -xf "$FROM/media.tar"
+    # -p: as readable as they were, whatever the umask above.
+    tar -C "$MEDIA" -xpf "$FROM/media.tar"
 else
     cat "$FROM/media-bucket.txt" >&2
 fi

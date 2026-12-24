@@ -304,7 +304,7 @@ mkdir -p "$STUBS"
 cat > "$STUBS/psql" <<'STUB'
 #!/bin/sh
 echo "$PGPASSWORD $*" >> "$PG_CALLS"
-echo "${PG_TABLES:-0}"
+echo "${PG_TABLES-0}"
 STUB
 cat > "$STUBS/pg_dump" <<'STUB'
 #!/bin/sh
@@ -318,6 +318,7 @@ chmod +x "$STUBS"/*
 MEDIA="$TMP/site-media" BACKUPS="$TMP/backups"
 mkdir -p "$MEDIA/m"
 echo picture > "$MEDIA/m/1"
+chmod 644 "$MEDIA/m/1"
 # Every secret una.example.toml has a key for, each with a value to look for.
 cat > "$TMP/una.toml" <<'TOML'
 secret_key = "SENTINEL-key"
@@ -357,6 +358,22 @@ for args in "" "--media $MEDIA --media-bucket b"; do
 done
 if PG_FAILS=1 run_backup --out "$TMP/half" --media "$MEDIA" >/dev/null; then fail "a dump that failed made a backup"; fi
 assert_eq "half a backup keeps its name" "$(find "$TMP/half" -mindepth 1 -maxdepth 1 ! -name '*.partial')" ""
+# Another database than una's isn't backed up as a site.
+if PG_TABLES="" run_backup --out "$TMP/not-una" --media "$MEDIA" >/dev/null; then fail "a backup of a database without migrations"; fi
+# GNU tar exits 1 when members added or deleted files while it read, which a
+# running site's do, and 2 when it couldn't read one. Another tar's 1 is an error.
+tar_that_exits() {
+    mkdir -p "$TMP/tar-stub"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "$1" != --version ] || { echo "%s"; exit 0; }\nfor out; do case "$out" in */media.tar) echo files > "$out" ;; esac; done\nexit %s\n' "$1" "$2" > "$TMP/tar-stub/tar"
+    chmod +x "$TMP/tar-stub/tar"
+}
+tar_that_exits "tar (GNU tar) 1.35" 1
+PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/busy" --media "$MEDIA" >/dev/null || fail "a backup while members add files"
+tar_that_exits "tar (GNU tar) 1.35" 2
+if PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/unread" --media "$MEDIA" >/dev/null; then fail "a backup without a file it couldn't read"; fi
+tar_that_exits "bsdtar 3.5.3" 1
+if PATH="$TMP/tar-stub:$PATH" run_backup --out "$TMP/unread" --media "$MEDIA" >/dev/null; then fail "a backup without a file bsdtar couldn't read"; fi
 
 run_restore() {
     PATH="$STUBS:$PATH" PG_CALLS="$TMP/pg-calls" PG_DOCKER="" UNA_DATABASE__DIRECT_URL="" \
@@ -364,6 +381,9 @@ run_restore() {
 }
 run_restore --from "$made" --media "$TMP/restored" >/dev/null || fail "a restore"
 assert_eq "restored media" "$(cat "$TMP/restored/m/1")" "picture"
+# As they were: a server running as someone else may have to read them.
+# shellcheck disable=SC2012
+assert_eq "restored media's mode" "$(ls -l "$TMP/restored/m/1" | cut -c1-10)" "-rw-r--r--"
 assert_eq "restore over files" "$(run_restore --from "$made" --media "$TMP/restored" | tail -n 1)" "$TMP/restored isn't empty"
 out="$(run_restore --from "$made" || true)"
 assert_eq "restore without --media" "${out##*$'\n'}" "the backup has media: say where it goes with --media"

@@ -27,6 +27,21 @@ usage() {
     exit 2
 }
 
+# The files, by GNU tar's rules where it is GNU tar: it exits 1 when files were
+# added or deleted while it read, as a running site's are, and 2 when it couldn't
+# read one. A file is written whole before a row names it, so 1 loses nothing
+# the database just copied needs. Another tar's 1 may be anything, and fails.
+copy_media() {
+    local rc=0
+    # COPYFILE_DISABLE: macOS's tar would add a file of attributes beside each.
+    COPYFILE_DISABLE=1 tar -C "$MEDIA" -cf "$DIR/media.tar" . || rc=$?
+    if [ "$rc" = 1 ] && [[ "$(tar --version)" == *"GNU tar"* ]]; then
+        echo "files were added or deleted meanwhile: the site is running" >&2
+        rc=0
+    fi
+    return "$rc"
+}
+
 OUT="" MEDIA="" BUCKET="" CONFIG=""
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
@@ -47,6 +62,11 @@ if [ -z "$MEDIA" ] && [ -z "$BUCKET" ]; then usage; fi
 [ -z "$MEDIA" ] || [ -d "$MEDIA" ] || { echo "--media $MEDIA: not a directory" >&2; exit 2; }
 [ -z "$CONFIG" ] || [ -r "$CONFIG" ] || { echo "--config $CONFIG: can't be read" >&2; exit 2; }
 
+# Before anything is written: another database than una's stops here.
+LAST_MIGRATION="$(pg_rows "$URL" -c 'SELECT max(version) FROM _sqlx_migrations')"
+[ -n "$LAST_MIGRATION" ] || { echo "the database has no una-rs migrations" >&2; exit 1; }
+VERSION="$(pg_rows "$URL" -c 'SHOW server_version')"
+
 NAME="una-$(date -u +%Y%m%dT%H%M%SZ)"
 DONE="$OUT/$NAME"
 # Named for what it is until it is whole, so half a backup isn't taken for one.
@@ -60,8 +80,7 @@ pg pg_dump "$URL" --format=custom --no-owner --no-privileges > "$DIR/database.du
 
 if [ -n "$MEDIA" ]; then
     echo "media..." >&2
-    # COPYFILE_DISABLE: macOS's tar would add a file of attributes beside each.
-    COPYFILE_DISABLE=1 tar -C "$MEDIA" -cf "$DIR/media.tar" .
+    copy_media
 else
     cat > "$DIR/media-bucket.txt" <<EOF
 The media is in the bucket "$BUCKET" and is not in this backup.
@@ -117,8 +136,8 @@ found_in() {
 
 {
     echo "taken: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "postgres: $(pg_rows "$URL" -c 'SHOW server_version')"
-    echo "last migration: $(pg_rows "$URL" -c 'SELECT max(version) FROM _sqlx_migrations')"
+    echo "postgres: $VERSION"
+    echo "last migration: $LAST_MIGRATION"
     echo "media: $(if [ -n "$MEDIA" ]; then echo media.tar; else echo "bucket $BUCKET, not copied"; fi)"
 } > "$DIR/backup.txt"
 

@@ -1,7 +1,6 @@
 // The hover highlight every menu and tab bar shares (web/src/app/glider.ts; docs/web-controls.md, "One highlight follows
-// the pointer"), under a real pointer. Run by scripts/e2e.mjs in whoever's session the browser has; `E2E_ONLY=hover` runs
-// it alone, and `E2E_ONLY=smoke` with the rest of what every pull request runs: this highlight was lost twice to
-// changes to what a press looks like. It makes nothing and changes nothing on the site.
+// the pointer"), under a real pointer. Run by scripts/e2e.mjs in the owner's session; `E2E_ONLY=hover` runs it alone.
+// This highlight was lost twice to changes to what a press looks like. It makes nothing and changes nothing on the site.
 //
 // `look` samples every frame, so a flash shorter than a check's own steps still counts.
 

@@ -3,8 +3,8 @@
 // empty cache and again with a warm one, over a
 // network slow enough that chunks arrive one after another as they do in production. Every shift no input caused
 // is summed (stricter than CLS, which keeps the worst window of them) and must stay under BUDGET, the way bundle
-// budgets fail; what moved is printed with the sum. Run by scripts/e2e.mjs as whoever the browser's session is (`me`);
-// `E2E_ONLY=layout` runs it alone, as the member. It makes no account: a group and a feed post through the API;
+// budgets fail; what moved is printed with the sum. Run by scripts/e2e.mjs as the owner (`me`);
+// `E2E_ONLY=layout` runs it alone. It makes no account: a group and a feed post through the API;
 // the other profile is `other`'s, the run's second member.
 //
 // Then an entity's sections (docs/web-member-groups.md, "One page per group"): on a group's page and on the
@@ -76,7 +76,7 @@ export async function layoutChecks(ctx) {
         await until(`!!${ui(header)} && !!${ui('feed')}`, 10000);
         // Its place in the page, not in the window: pressing a tab scrolls it into view (as clickOn does, to the middle),
         // which on a page longer than the window moves everything in the window. Measured in the window, a long
-        // timeline (the whole run's owner has one) read as a header that moved.
+        // timeline (the owner has one after Studio's scenarios) read as a header that moved.
         const box = `JSON.stringify((({ x, y, width, height }) => ({ x: x + scrollX, y: y + scrollY, width, height }))(${ui(header)}.getBoundingClientRect()))`;
         // The header as it ends, before it is measured: nothing in it busy (a profile's actions wait for its
         // connections), and its box the same for 300 ms. Measured as it came, a header still filling in read as moved.

@@ -65,13 +65,24 @@ assert_eq "sync-host sync_core" "$(val_of "$out" sync_core)" "false"
 assert_eq "sync-host site" "$(val_of "$out" site)" "false"
 assert_eq "sync-host image" "$(val_of "$out" image)" "false"
 
-# 4. Feature module change triggers Rust, site, image (not web/sync_core/deny).
+# 4. A module, a server crate or a migration changes what the browser suite is
+# answered: Rust, site, image and web, whose shards then run before the merge.
 out="$(run_changes "modules/posts/src/lib.rs")"
 assert_eq "module rust" "$(val_of "$out" rust)" "true"
 assert_eq "module site" "$(val_of "$out" site)" "true"
-assert_eq "module web" "$(val_of "$out" web)" "false"
+assert_eq "module web" "$(val_of "$out" web)" "true"
 assert_eq "module sync_core" "$(val_of "$out" sync_core)" "false"
 assert_eq "module deny" "$(val_of "$out" deny)" "false"
+for path in crates/una-kernel/src/jobs.rs crates/una-layout/i18n/en.json migrations/20261224000129_layout_tabs.sql; do
+    out="$(run_changes "$path")"
+    assert_eq "$path rust" "$(val_of "$out" rust)" "true"
+    assert_eq "$path web" "$(val_of "$out" web)" "true"
+done
+for path in crates/una-importer/src/lib.rs crates/una-testkit/src/lib.rs una.example.toml load/fanout/src/main.rs; do
+    out="$(run_changes "$path")"
+    assert_eq "$path rust" "$(val_of "$out" rust)" "true"
+    assert_eq "$path web" "$(val_of "$out" web)" "false"
+done
 
 # 5. Nested Cargo.toml triggers cargo-deny too.
 out="$(run_changes "modules/posts/Cargo.toml")"
@@ -273,5 +284,37 @@ rc=0
 out="$(links_out)" || rc=$?
 assert_eq "stale exception exit code" "$rc" "1"
 assert_eq "stale exception" "${out%%$'\n'*}" "exception no longer needed, remove it: docs/broken.md gone.md"
+
+# 15. The browser suite's shards: every scenario in exactly one, and the workflow's matrix is their list.
+node web/scripts/e2e-shards.mjs --check
+node --test web/scripts/test-e2e-shards.mjs >/dev/null || fail "web/scripts/test-e2e-shards.mjs"
+
+# 16. The workflows: every job has a timeout, a merge's run on main is cancelled by nothing, and the gate has every lane.
+node scripts/check-workflows.mjs || fail "the workflows"
+WF="$TMP/workflows"
+expect_workflow_failure() {
+    local file="$1" edit="$2" want="$3" out
+    rm -rf "$WF"
+    cp -R .github/workflows "$WF"
+    sed -E "$edit" ".github/workflows/$file" > "$WF/$file"
+    if cmp -s ".github/workflows/$file" "$WF/$file"; then fail "'$edit' changes nothing in $file"; fi
+    if out="$(node scripts/check-workflows.mjs "$WF" 2>&1)"; then fail "the workflows are fine after '$edit' in $file"; fi
+    case "$out" in *"$want"*) ;; *) fail "'$edit' in $file says: $out" ;; esac
+}
+expect_workflow_failure ci.yml '/^    timeout-minutes: 60$/d' "ci.yml: the job image has no timeout"
+expect_workflow_failure release.yml '/^    timeout-minutes:/d' "release.yml: the job changelog has no timeout"
+expect_workflow_failure neo.yml 's/^  group: .*/  group: neo-${{ github.ref }}/' "neo.yml: runs on main share a concurrency group"
+expect_workflow_failure ci.yml '/^      - web-e2e$/d' "ci.yml: CI Gate doesn't wait for web-e2e"
+expect_workflow_failure ci.yml 's/^    if: always\(\)$/    if: success()/' "ci.yml: CI Gate doesn't always run"
+expect_workflow_failure ci.yml 's/^    name: CI Gate$/    name: Gate/' "ci.yml: no job is called CI Gate"
+# What the gate's step makes of the lanes' results, by the step's own script.
+if command -v jq >/dev/null 2>&1; then
+    node scripts/check-workflows.mjs --gate-script > "$TMP/gate.sh"
+    gate() { NEEDS="$1" bash -e "$TMP/gate.sh" >/dev/null; }
+    gate '{"a":{"result":"success"},"b":{"result":"skipped"}}' || fail "the gate refuses lanes that passed or were skipped"
+    for result in failure cancelled ""; do
+        if gate '{"a":{"result":"success"},"b":{"result":"'"$result"'"}}'; then fail "the gate passes a lane that ended '$result'"; fi
+    done
+fi
 
 echo "All CI script checks passed."

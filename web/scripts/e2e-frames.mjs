@@ -1,6 +1,6 @@
 // A list of rows in every frame its block may have (docs/web-studio.md, "A list of rows in its frame"): title, card and
 // padding, each on or off, on a desktop and a phone, drawn by una-rs and by the app. Run by scripts/e2e.mjs in the
-// owner's session; `E2E_ONLY=frames` runs it alone, and `E2E_ONLY=smoke` with the rest of what every pull request runs.
+// owner's session; `E2E_ONLY=frames` runs it alone.
 // It makes four pages and a discussion, and deletes them.
 
 const ON = [true, false];

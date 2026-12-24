@@ -21,9 +21,11 @@ on:
       - .github/workflows/desktop.yml
   workflow_dispatch:
 
+# A newer push to the same pull request makes the older run useless. On main each
+# run has a group of its own, so each merge has its result (ci.yml says why).
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: desktop-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -34,6 +36,7 @@ env:
 jobs:
   macos:
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

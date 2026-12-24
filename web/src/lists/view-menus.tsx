@@ -6,6 +6,7 @@
  */
 import { createEffect, createSignal, For, merge, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -47,27 +48,29 @@ async function updateTab(views: Views) {
 
 function Chips(props: { views: Views; facet: Facet; onPress: (chip: HTMLElement) => void }): JSX.Element {
     const value = () => props.views.now()[props.facet.name] ?? '';
-    const chip = (v: string, label: string) => (
+    const chip = (v: () => string, label: () => string) => (
         <button
             type="button"
             class="button chip mini"
-            aria-pressed={value() === v ? 'true' : 'false'}
+            aria-pressed={value() === v() ? 'true' : 'false'}
             data-ui="list-views-choice"
-            data-value={v}
+            data-value={v()}
             onClick={(e) => {
                 props.onPress(e.currentTarget);
-                props.views.show({ [props.facet.name]: v });
+                props.views.show({ [props.facet.name]: v() });
             }}
         >
-            {label}
+            {label()}
         </button>
     );
     return (
         <div class="list-views-facet" role="group" aria-label={props.facet.label} data-name={props.facet.name}>
             <span class="list-views-facet-label">{props.facet.label}</span>
             <div class="list-views-chips">
-                <Show when={props.facet.any}>{(any) => chip('', any())}</Show>
-                <For each={props.views.offered(props.facet)}>{(c) => chip(c.value, c.label)}</For>
+                <Show when={props.facet.any}>{(any) => chip(() => '', any)}</Show>
+                <For each={props.views.offered(props.facet)} keyed={(c) => c.value}>
+                    {(c) => chip(() => c().value, () => c().label)}
+                </For>
             </div>
         </div>
     );
@@ -103,7 +106,11 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
                 api={(a) => (close = a.close)}
             >
                 <div class="list-views-panel">
-                    <For each={props.views.facets()}>{(f) => <Chips views={props.views} facet={f} onPress={(chip) => (pressed = chip)} />}</For>
+                    {/* By name, and the choices by value: the list's answer brings them again while the menu is open, and drawn
+                        anew they would lose the focus a choice has and the menu its place. */}
+                    <For each={props.views.facets()} keyed={(f) => f.name}>
+                        {(f) => <Chips views={props.views} facet={f()} onPress={(chip) => (pressed = chip)} />}
+                    </For>
                 </div>
                 <Show when={props.views.changed().length}>
                     <div class="list-views-foot" role="group" aria-label={t('web.lists.changes')} data-ui="list-views-foot">
@@ -353,8 +360,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
     const onAction = async (value: string, v: View) => {
         if (value === 'copy') {
             // Its settings alone: `v` names it for its owner only.
-            await navigator.clipboard?.writeText(location.origin + v.link).catch(() => {});
-            notify({ kind: 'success', title: t('web.lists.view.copied') });
+            await copyLink(location.origin + v.link, t('web.lists.view.copied'));
             return;
         }
         if (value !== 'rename' && value !== 'duplicate' && value !== 'delete') return;

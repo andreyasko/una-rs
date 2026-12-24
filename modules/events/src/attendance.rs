@@ -156,8 +156,9 @@ async fn withdraw(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let me = viewer.require_profile()?;
-    let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer))).await?;
-    visible_event(&state, &ctx, id).await?;
+    // Whoever left the group or lost the audience still gives up their
+    // place, so nothing asks whether they see the event; the answer is the
+    // same whether or not there is one.
     let mut tx = state.db().rw().begin().await?;
     let removed = sqlx::query!(
         "DELETE FROM event_attendees WHERE event_id = $1 AND profile_id = $2",

@@ -1,0 +1,259 @@
+//! An album taken down through a report takes its photos and videos with
+//! it, as deleting it through its own route does.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use serde_json::json;
+use sqlx::{PgConnection, PgPool};
+use una_testkit::{Auth, Member, TestApp};
+
+async fn app(pool: &PgPool) -> TestApp {
+    TestApp::new(
+        pool,
+        vec![
+            Arc::new(una_graph::GraphModule),
+            Arc::new(una_content::ContentModule),
+            Arc::new(una_social::SocialModule),
+            Arc::new(una_media::MediaModule),
+            Arc::new(una_realtime::RealtimeModule),
+            Arc::new(una_notify::NotifyModule),
+            Arc::new(una_timeline::TimelineModule),
+            Arc::new(una_files::PhotosModule),
+            Arc::new(una_files::VideosModule),
+            Arc::new(una_albums::AlbumsModule),
+        ],
+    )
+    .await
+}
+
+fn jpeg() -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(32, 32, image::Rgb([10, 100, 200]));
+    let mut bytes = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .unwrap();
+    bytes
+}
+
+/// An album's id, and the paths of its two photos.
+async fn album(app: &TestApp, author: &Member) -> (String, Vec<String>) {
+    let mut media = Vec::new();
+    for name in ["one.jpg", "two.jpg"] {
+        let uploaded = app.upload(&author.auth, name, &jpeg()).await;
+        uploaded.assert_status(StatusCode::CREATED);
+        media.push(uploaded.body["id"].clone());
+    }
+    let created = app
+        .post(
+            "/api/v1/albums",
+            &author.auth,
+            json!({ "title": "Trip", "media_ids": media }),
+        )
+        .await;
+    created.assert_status(StatusCode::CREATED);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let items = app
+        .get(&format!("/api/v1/albums/{id}/items"), &author.auth)
+        .await;
+    let photos = items
+        .assert_page_len(2)
+        .iter()
+        .map(|p| format!("/api/v1/photos/{}", p["id"].as_str().unwrap()))
+        .collect();
+    (id, photos)
+}
+
+/// Reports the album as `reporter`; answers the path that resolves it.
+async fn report(app: &TestApp, pool: &PgPool, reporter: &Member, album: &str) -> String {
+    app.post(
+        &format!("/api/v1/content/{album}/report"),
+        &reporter.auth,
+        json!({ "reason": "spam" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let report: i64 = sqlx::query_scalar("SELECT id FROM reports WHERE target_id = $1")
+        .bind(album.parse::<i64>().unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    format!("/api/v1/moderation/reports/{report}/resolve")
+}
+
+async fn statuses(app: &TestApp, paths: &[String], auth: &Auth) -> Vec<StatusCode> {
+    let mut statuses = Vec::new();
+    for path in paths {
+        statuses.push(app.get(path, auth).await.status);
+    }
+    statuses
+}
+
+const SHOWN: [StatusCode; 2] = [StatusCode::OK; 2];
+const GONE: [StatusCode; 2] = [StatusCode::NOT_FOUND; 2];
+
+/// Resolves a report of an album with `action`, and answers what its
+/// author and a moderator then get for its photos.
+async fn taken_down(pool: &PgPool, action: &str) -> (Vec<StatusCode>, Vec<StatusCode>) {
+    let app = app(pool).await;
+    let (ana, bob, moderator) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moderator, "moderator").await;
+    let (reported, photos) = album(&app, &ana).await;
+    let (_, others) = album(&app, &ana).await;
+    let resolve = report(&app, pool, &bob, &reported).await;
+    let action = json!({ "action": action });
+
+    app.post(&resolve, &bob.auth, action.clone())
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    assert_eq!(statuses(&app, &photos, &bob.auth).await, SHOWN);
+
+    app.post(&resolve, &moderator.auth, action)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    for viewer in [&bob.auth, &Auth::None] {
+        assert_eq!(statuses(&app, &photos, viewer).await, GONE);
+        assert_eq!(statuses(&app, &others, viewer).await, SHOWN);
+    }
+    (
+        statuses(&app, &photos, &ana.auth).await,
+        statuses(&app, &photos, &moderator.auth).await,
+    )
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_deleted_through_a_report_takes_its_photos_along(pool: PgPool) {
+    let (author, moderator) = taken_down(&pool, "delete").await;
+    assert_eq!((&author[..], &moderator[..]), (&GONE[..], &GONE[..]));
+}
+
+/// Rejected, not deleted: its author keeps the photos, and staff who see
+/// what is unpublished still do.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_rejected_through_a_report_hides_its_photos(pool: PgPool) {
+    let (author, moderator) = taken_down(&pool, "reject").await;
+    assert_eq!((&author[..], &moderator[..]), (&SHOWN[..], &SHOWN[..]));
+}
+
+/// A photo its author had taken out of the album before stays as it was.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_photo_deleted_before_isnt_changed_again(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moderator) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moderator, "moderator").await;
+    let (reported, photos) = album(&app, &ana).await;
+    app.delete(&photos[0], &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    let first: i64 = photos[0].rsplit('/').next().unwrap().parse().unwrap();
+    let changed = async || -> String {
+        sqlx::query_scalar("SELECT updated_at::text FROM content WHERE id = $1")
+            .bind(first)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = changed().await;
+    let resolve = report(&app, &pool, &bob, &reported).await;
+    app.post(&resolve, &moderator.auth, json!({ "action": "delete" }))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(changed().await, before);
+    assert_eq!(statuses(&app, &photos, &bob.auth).await, GONE);
+}
+
+/// Photos added while a moderator takes the album down go the way of those
+/// in it: the addition waits for the takedown, and then sees it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn photos_added_during_a_takedown_dont_outlive_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moderator) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moderator, "moderator").await;
+    for (action, answer) in [
+        ("delete", StatusCode::NOT_FOUND),
+        ("reject", StatusCode::CREATED),
+    ] {
+        let (reported, photos) = album(&app, &ana).await;
+        let resolve = report(&app, &pool, &bob, &reported).await;
+        let uploaded = app.upload(&ana.auth, "late.jpg", &jpeg()).await;
+        let add = json!({ "media_ids": [uploaded.body["id"]] });
+
+        // The takedown stops at the album's first photo, with the album's
+        // own row changed, until the addition waits for that row.
+        let first: i64 = photos[0].rsplit('/').next().unwrap().parse().unwrap();
+        let mut gate = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+            .bind(first)
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        let path = format!("/api/v1/albums/{reported}/items");
+        let (taken, added) = futures::join!(
+            app.post(&resolve, &moderator.auth, json!({ "action": action })),
+            async {
+                blocked(&mut gate, 1).await;
+                let release = async {
+                    blocked(&mut gate, 2).await;
+                    gate.commit().await.unwrap();
+                };
+                futures::join!(app.post(&path, &ana.auth, add), release).0
+            }
+        );
+        taken.assert_status(StatusCode::NO_CONTENT);
+        added.assert_status(answer);
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM file_items WHERE album_id = $1")
+            .bind(reported.parse::<i64>().unwrap())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ids.len(), if answer == StatusCode::CREATED { 3 } else { 2 });
+        for id in ids {
+            app.get(&format!("/api/v1/photos/{id}"), &bob.auth)
+                .await
+                .assert_status(StatusCode::NOT_FOUND);
+        }
+    }
+}
+
+/// Waits until `n` statements in this test's database wait for a row
+/// another transaction holds. `conn` is the one holding it.
+async fn blocked(conn: &mut PgConnection, n: i64) {
+    for _ in 0..3_000 {
+        // A transaction otherwise keeps seeing the activity it saw first.
+        sqlx::query("SELECT pg_stat_clear_snapshot()")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event IN ('transactionid', 'tuple')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        if waiting >= n {
+            return;
+        }
+        sqlx::query("SELECT pg_sleep(0.01)")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    panic!("{n} statements should be waiting for a row by now");
+}

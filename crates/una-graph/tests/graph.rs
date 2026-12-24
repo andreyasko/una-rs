@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use una_graph::events::{Befriended, Followed};
 use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
@@ -492,4 +493,41 @@ async fn mutes_are_listed(pool: PgPool) {
         app.get("/api/v1/me/mutes", &Auth::None).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// Accepting a request announces the friendship and the follow each way;
+/// accepting what is accepted announces nothing again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_accepted_request_is_announced_with_both_follows(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let befriend = async |by: &Member, whom: &Member| {
+        app.post(
+            &format!("/api/v1/profiles/{}/friend", whom.profile_id),
+            &by.auth,
+            json!({}),
+        )
+        .await
+        .assert_ok();
+    };
+    befriend(&ana, &bob).await;
+    assert!(app.published::<Followed>().await.is_empty());
+    for _ in 0..2 {
+        befriend(&bob, &ana).await;
+    }
+    let follows: Vec<_> = app
+        .published::<Followed>()
+        .await
+        .iter()
+        .map(|f| (f.follower_id, f.followee_id))
+        .collect();
+    let (a, b) = (ana.profile_id, bob.profile_id);
+    assert_eq!(follows, [(b, a), (a, b)]);
+    let befriended: Vec<_> = app
+        .published::<Befriended>()
+        .await
+        .iter()
+        .map(|f| (f.accepted_by, f.requested_by))
+        .collect();
+    assert_eq!(befriended, [(b, a)]);
 }

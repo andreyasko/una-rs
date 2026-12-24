@@ -1,5 +1,7 @@
 //! Tokens, password hashing, CSRF tokens and secret encryption.
 
+use std::sync::LazyLock;
+
 use anyhow::{Context, anyhow};
 use argon2::{Argon2, PasswordHasher, PasswordVerifier};
 use base64::Engine;
@@ -11,6 +13,7 @@ use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
 use una_core::Id;
 
 /// Prefix of password hashes imported from UNA (`sha1(md5(password) . salt)`).
@@ -63,15 +66,37 @@ pub(crate) fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-pub async fn hash_password(password: String) -> anyhow::Result<String> {
+/// Turns at argon2 in this process: each hash holds 19 MiB and a core, so
+/// a burst of sign-ins waits here instead of starting them all at once.
+static HASHING: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(hashes_at_once()));
+
+fn hashes_at_once() -> usize {
+    std::thread::available_parallelism().map_or(2, |cores| cores.get().max(2))
+}
+
+/// Runs `work` on a blocking thread when it's its turn. A request that goes
+/// away while it waits gives its place up.
+async fn hashing<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> anyhow::Result<T> {
+    let turn = HASHING.acquire().await?;
     tokio::task::spawn_blocking(move || {
+        // Held until the hash ends, also when the request is gone.
+        let _turn = turn;
+        work()
+    })
+    .await
+    .context("password hashing task failed")
+}
+
+pub async fn hash_password(password: String) -> anyhow::Result<String> {
+    hashing(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
             .map(|hash| hash.to_string())
             .map_err(|e| anyhow!("hashing a password failed: {e}"))
     })
-    .await
-    .context("password hashing task failed")?
+    .await?
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,13 +108,14 @@ pub(crate) enum PasswordCheck {
 }
 
 /// Checks `password` against a stored hash; with `None`, burns the same
-/// time against a dummy hash so unknown emails can't be told apart.
+/// time against a dummy hash so unknown emails can't be told apart. An error
+/// is a check that couldn't be made, never a wrong password.
 pub(crate) async fn verify_password(
     password: String,
     stored: Option<String>,
     dummy: String,
-) -> PasswordCheck {
-    let result = tokio::task::spawn_blocking(move || match stored {
+) -> anyhow::Result<PasswordCheck> {
+    hashing(move || match stored {
         Some(stored) if stored.starts_with(LEGACY_PREFIX) => {
             // UNA's hash is fast; the dummy keeps a wrong guess as slow as
             // any other, so timing doesn't tell imported accounts apart.
@@ -111,8 +137,7 @@ pub(crate) async fn verify_password(
             PasswordCheck::Invalid
         }
     })
-    .await;
-    result.unwrap_or(PasswordCheck::Invalid)
+    .await
 }
 
 /// UNA stored `sha1(md5(password) . salt)` as hex: `una-legacy$<salt>$<sha1>`.
@@ -233,6 +258,8 @@ impl Keys {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -252,17 +279,79 @@ mod tests {
         assert!(hash.starts_with("$argon2id$"));
         let dummy = hash.clone();
         assert_eq!(
-            verify_password("correct horse".into(), Some(hash.clone()), dummy.clone()).await,
+            verify_password("correct horse".into(), Some(hash.clone()), dummy.clone())
+                .await
+                .unwrap(),
             PasswordCheck::Valid
         );
         assert_eq!(
-            verify_password("wrong".into(), Some(hash), dummy.clone()).await,
+            verify_password("wrong".into(), Some(hash), dummy.clone())
+                .await
+                .unwrap(),
             PasswordCheck::Invalid
         );
         assert_eq!(
-            verify_password("correct horse".into(), None, dummy).await,
+            verify_password("correct horse".into(), None, dummy)
+                .await
+                .unwrap(),
             PasswordCheck::Invalid
         );
+    }
+
+    /// Every turn at once, held by someone else.
+    async fn all_turns() -> tokio::sync::SemaphorePermit<'static> {
+        HASHING
+            .acquire_many(u32::try_from(hashes_at_once()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn password_work_waits_for_its_turn() {
+        let hash = hash_password("correct horse".into()).await.unwrap();
+        let others = all_turns().await;
+        let mut checking = std::pin::pin!(verify_password(
+            "correct horse".into(),
+            Some(hash.clone()),
+            hash
+        ));
+        let mut hashing = std::pin::pin!(hash_password("another".into()));
+        let moment = Duration::from_millis(300);
+        let early = tokio::time::timeout(moment, &mut checking).await;
+        assert!(early.is_err(), "every core is hashing: {early:?}");
+        let early = tokio::time::timeout(moment, &mut hashing).await;
+        assert!(early.is_err(), "every core is hashing: {early:?}");
+        drop(others);
+        // The wait changed nothing about the answer.
+        assert_eq!(checking.await.unwrap(), PasswordCheck::Valid);
+        assert!(hashing.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_hash_keeps_its_turn_until_it_ends() {
+        let (started, begun) = std::sync::mpsc::channel();
+        let (finish, finished) = std::sync::mpsc::channel::<()>();
+        let request = tokio::spawn(hashing(move || {
+            started.send(()).unwrap();
+            let _ = finished.recv();
+        }));
+        tokio::task::spawn_blocking(move || begun.recv().unwrap())
+            .await
+            .unwrap();
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+
+        let early = tokio::time::timeout(Duration::from_millis(300), all_turns()).await;
+        assert!(early.is_err(), "its hash is still running");
+        finish.send(()).unwrap();
+        drop(all_turns().await);
+    }
+
+    #[tokio::test]
+    async fn a_check_that_breaks_off_is_no_wrong_password() {
+        assert!(hashing(|| panic!("the hash broke off")).await.is_err());
+        // And it gave its turn back.
+        drop(all_turns().await);
     }
 
     #[test]

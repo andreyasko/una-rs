@@ -12,8 +12,8 @@
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem, type Me } from '../app/api';
+import { copyText } from '../app/copy';
 import { t } from '../app/i18n';
-import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe, me } from '../app/session';
@@ -144,14 +144,7 @@ function CodesOf(props: { codes: string[]; done: () => void }): JSX.Element {
     const [kept, setKept] = createSignal(false);
     const file = () =>
         recoveryFile(props.codes, { title: t('web.settings.recovery.file_title'), note: t('web.settings.recovery.file_note') }, branding()?.name ?? location.host, me()?.account.email ?? '', new Date());
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(props.codes.join('\n'));
-            notify({ title: t('web.settings.recovery.copied'), kind: 'success' });
-        } catch {
-            notify({ title: t('web.settings.recovery.copy_failed'), kind: 'error' });
-        }
-    };
+    const copy = () => copyText(props.codes.join('\n'), t('web.settings.recovery.copied'), t('web.settings.recovery.copy_failed'));
     const download = () => {
         const url = URL.createObjectURL(new Blob([file()], { type: 'text/plain;charset=utf-8' }));
         const a = document.createElement('a');

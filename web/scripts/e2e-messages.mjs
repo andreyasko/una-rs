@@ -7,7 +7,7 @@
 // posts are its admins'.
 //
 // No accounts of its own (una-rs takes ten sign-ups an hour from one address, and the run is at that), and no
-// sign-in: the browser's session is whoever the run left in it (the owner, in the whole run), named `me`.
+// sign-in: the browser's session is the owner's, named `me`.
 
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -110,6 +110,8 @@ export async function messagesChecks(t) {
     check(s, "the other side's message arrives with no request but listMessages from the newest shown", arrived && gets.length >= 1 && gets.every((u) => /^\/api\/v1\/conversations\/\d+\/messages\?.*from=\d+.*order=newer/.test(u)), gets);
     const said = await textOf('[data-ui="thread-said"]');
     check(s, 'and is said once in the live region, by name', said === fill('web.messages.new_from', { name: otherName }), said);
+    // The inbox is redrawn by its own answer, not the thread's.
+    await until(`document.querySelector('[data-ui="conversation-row"]')?.dataset.id === '${cid}'`, 8000);
     const top = await js(`document.querySelector('[data-ui="conversation-row"]')?.dataset.id`);
     check(s, 'its row moves to the top of the inbox beside it', top === cid, { top, crew: crew.id });
     await sleep(1200);
@@ -257,6 +259,8 @@ export async function messagesChecks(t) {
     await clickOn('[data-ui="remove-confirm"]');
     const removed = await until(`${q(`#message-${editedId} [data-ui="message-deleted"]`)}`, 8000);
     check(s, 'Delete asks first (focus on Cancel), then leaves "Message deleted" in its place', asks && askFocus.includes(words['web.cancel']) && removed, askFocus);
+    // The question gives focus back once it has faded out, which can be after the message went: not while the checks below move it.
+    await until(`!document.querySelector('[data-ui="prompt"], .ui-backdrop')`, 5000);
 
     // ---------- A picture ----------
     const dir = mkdtempSync(join(tmpdir(), 'una-e2e-messages-'));
@@ -522,8 +526,6 @@ export async function messagesChecks(t) {
     // ---------- Clear history for me ----------
     await go(`/messages/${cid}/details`);
     await ready(cid);
-    // Pressed once the details have arrived: while their view transition runs the press goes to the page as a whole.
-    await until(`${ui('details-clear')} && !document.documentElement.dataset.vt`, 8000);
     const hadMessages = await count(`${thread} [data-ui="message"]`);
     await until(ui('details-clear'), 8000);
     await clickOn('[data-ui="details-clear"]');

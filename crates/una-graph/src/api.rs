@@ -95,12 +95,13 @@ async fn listable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Opti
     Ok(acting.filter(|_| !looker.staff))
 }
 
-async fn insert_follow(
+/// Writes a follow and counts it, and answers the event for it, which the
+/// caller publishes; `None` when there was one already.
+async fn add_follow(
     conn: &mut PgConnection,
-    state: &AppState,
     follower: Id,
     followee: Id,
-) -> Result<()> {
+) -> Result<Option<Followed>> {
     let inserted = sqlx::query!(
         "INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         follower.get(),
@@ -108,19 +109,44 @@ async fn insert_follow(
     )
     .execute(&mut *conn)
     .await?;
-    if inserted.rows_affected() == 1 {
-        bump_pair(conn, (follower, (0, 1, 0)), (followee, (1, 0, 0))).await?;
-        publish(
-            conn,
-            state.ids(),
-            &Followed {
-                follower_id: follower,
-                followee_id: followee,
-            },
-        )
-        .await?;
+    if inserted.rows_affected() == 0 {
+        return Ok(None);
     }
-    Ok(())
+    bump_pair(conn, (follower, (0, 1, 0)), (followee, (1, 0, 0))).await?;
+    Ok(Some(Followed {
+        follower_id: follower,
+        followee_id: followee,
+    }))
+}
+
+/// Makes `a` and `b` friends in the caller's transaction, which has checked
+/// [`block_between`]: counts the friendship, has each follow the other
+/// (`a` first) and drops the requests between them. Answers the follows it
+/// began, or `None`, with nothing changed, when they were friends already,
+/// so a job may run it twice.
+///
+/// It publishes nothing. A caller whose people chose this publishes the
+/// follows, and its own event; one that befriends them unasked, as an
+/// invitation does, leaves them out, or both would be notified of a follow
+/// neither made.
+pub async fn befriend_in(conn: &mut PgConnection, a: Id, b: Id) -> Result<Option<Vec<Followed>>> {
+    let formed = sqlx::query!(
+        "INSERT INTO friendships (a_id, b_id) VALUES (LEAST($1::bigint, $2::bigint), GREATEST($1::bigint, $2::bigint))
+         ON CONFLICT DO NOTHING",
+        a.get(),
+        b.get(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    if formed.rows_affected() == 0 {
+        return Ok(None);
+    }
+    bump_pair(&mut *conn, (a, (0, 0, 1)), (b, (0, 0, 1))).await?;
+    let mut follows = Vec::new();
+    follows.extend(add_follow(&mut *conn, a, b).await?);
+    follows.extend(add_follow(&mut *conn, b, a).await?);
+    delete_requests(conn, a, b).await?;
+    Ok(Some(follows))
 }
 
 async fn delete_follow(
@@ -162,6 +188,11 @@ async fn delete_friendship(conn: &mut PgConnection, a: Id, b: Id) -> Result<()> 
     if deleted.rows_affected() == 1 {
         bump_pair(conn, (a, (0, 0, -1)), (b, (0, 0, -1))).await?;
     }
+    delete_requests(conn, a, b).await
+}
+
+/// Drops the friend requests between two profiles, either way.
+async fn delete_requests(conn: &mut PgConnection, a: Id, b: Id) -> Result<()> {
     sqlx::query!(
         "DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)",
         a.get(),
@@ -192,7 +223,9 @@ async fn follow(
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
     }
-    insert_follow(&mut tx, &state, actor, target.id).await?;
+    if let Some(followed) = add_follow(&mut tx, actor, target.id).await? {
+        publish(&mut tx, state.ids(), &followed).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -253,27 +286,15 @@ async fn befriend(
     .execute(&mut *tx)
     .await?;
     let status = if incoming.rows_affected() == 1 {
-        let formed = sqlx::query!(
-            "INSERT INTO friendships (a_id, b_id) VALUES (LEAST($1::bigint, $2::bigint), GREATEST($1::bigint, $2::bigint))
-             ON CONFLICT DO NOTHING",
-            actor.get(),
-            target.id.get(),
-        )
-        .execute(&mut *tx)
-        .await?;
-        if formed.rows_affected() == 1 {
-            bump_pair(&mut tx, (actor, (0, 0, 1)), (target.id, (0, 0, 1))).await?;
-            insert_follow(&mut tx, &state, actor, target.id).await?;
-            insert_follow(&mut tx, &state, target.id, actor).await?;
-            publish(
-                &mut tx,
-                state.ids(),
-                &Befriended {
-                    accepted_by: actor,
-                    requested_by: target.id,
-                },
-            )
-            .await?;
+        if let Some(follows) = befriend_in(&mut tx, actor, target.id).await? {
+            for followed in &follows {
+                publish(&mut tx, state.ids(), followed).await?;
+            }
+            let befriended = Befriended {
+                accepted_by: actor,
+                requested_by: target.id,
+            };
+            publish(&mut tx, state.ids(), &befriended).await?;
         }
         FriendStatus::Friends
     } else {

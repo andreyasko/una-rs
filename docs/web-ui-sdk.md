@@ -1,10 +1,10 @@
 # UI SDK check: a combobox and a dialog in the Solid spike
 
-Measured on 21 Nov 2026 for stage 0 of the web client track ([review.md](private/review.md),
-"Web client track"). The question: can the Solid app take its accessible
-components from Vercel's UI SDK (`@ui-sdk/solid` and `@ui-sdk/core`,
-0.1.0-beta.13, Apache-2.0, peers `solid-js ^2` and `@solidjs/web ^2`) instead of
-Ark UI, which [web-solid-evaluation.md](web-solid-evaluation.md) named?
+Measured on 21 Nov 2026 for stage 0 of the web client. The question: can the
+Solid app take its accessible components from Vercel's UI SDK (`@ui-sdk/solid`
+and `@ui-sdk/core`, 0.1.0-beta.13, Apache-2.0, peers `solid-js ^2` and
+`@solidjs/web ^2`) instead of Ark UI, which
+[web-solid-evaluation.md](history/web-solid-evaluation.md) named?
 
 **Decision: adopt UI SDK behind the app's own wrappers, loaded lazily on a three-tier boundary** (see ["Adoption & WebMCP loading strategy"](#adoption--webmcp-loading-strategy-28-november-2026)). Every
 behaviour checked passed, in both reading directions and with reduced motion.
@@ -173,7 +173,7 @@ frame. Reduced motion is the wrapper's CSS's job, not UI SDK's.
 ## Sizes
 
 Production builds (Vite 8, `es2022`), bytes of `gzip -9 -c`, as the 39 KB of
-[web-client-candidates.md](web-client-candidates.md) was measured.
+[web-client-candidates.md](history/web-client-candidates.md) was measured.
 [`spike/solid/sizes.mjs`](../spike/solid/sizes.mjs) makes every row: it builds
 each variant through Vite's API with the project's config, replacing
 `src/main.tsx` (no `/ui` route, the route eager, or lazy as committed) and
@@ -337,9 +337,12 @@ uniform `data-*` states) and agent usability via WebMCP (`createAgent()`
 `snapshot` / `query` / `act`, `data-agent-confirm`, `data-agent-hidden`, and
 automatic `"[redacted]"` on OTP/secret inputs).
 
-To satisfy **both** the 50 KB first-load / takeover budget (43.8 / 50 KB
-first-load and 49.9 / 50 KB takeover as of 28 November 2026) **and** full
-WebMCP availability without mid-typing DOM swaps, adoption follows three tiers:
+To satisfy **both** the budgets for the first load and the takeover (50 KB and
+100 KB, held by `npm run budget`; 43.8 and 49.9 KB on 28 November 2026) **and**
+full WebMCP availability without mid-typing DOM swaps, adoption follows three
+tiers. Only Studio registers an agent so far (`createAgent` and
+`registerTools` in `web/src/studio/studio.tsx`): what tier 2 says of agents on
+the other routes and tier 3's preload are planned.
 
 1. **Guest SSR & read-only feeds — plain semantic HTML + `controls.css`.**
    Zero `@ui-sdk/*` bytes in the entry chunk or guest SSR templates. Articles,
@@ -347,21 +350,20 @@ WebMCP availability without mid-typing DOM swaps, adoption follows three tiers:
    `check-build` guardrail continues to block `@ui-sdk/*` from entering the
    first load.
 2. **Interactive routes (Settings, Compose, Group/Profile editors, Studio) — mount `@ui-sdk/solid` wrappers directly.**
-   These screens are already route-split lazy chunks outside the 50 KB budget.
+   These screens are already route-split lazy chunks outside both budgets.
    Mounting the wrappers in `web/src/ui/` directly avoids deferred
    re-hydration (which would break focus/caret/IME mid-typing and hide
-   unmounted controls from `agent.snapshot()` on load) and immediately exposes
-   forms, pickers, switches, segmented controls, and OTP fields to both users
-   and agents with `details.source === "agent"` and `data-agent-confirm` on
-   sensitive writes.
-3. **Frame & feed-level interactive popups (account menu, theme popover, card action menus) — lazy-on-intent + idle / WebMCP preload.**
+   unmounted controls from `agent.snapshot()` on load). Forms, pickers,
+   switches, segmented controls, and OTP fields are live for users at once,
+   and for agents wherever the route registers one, with
+   `details.source === "agent"` and `data-agent-confirm` on sensitive writes.
+3. **Frame & feed-level interactive popups (account menu, theme popover, card action menus) — lazy-on-intent + idle / WebMCP preload (planned).**
    Keep the lightweight plain `<button class="button">` look-alikes on first
    paint and load on `pointerover` / `focus` / press for normal browsing.
-   Add an idle / WebMCP preload trigger (`requestIdleCallback` after `boot()`
-   settles on signed-in interactive pages, or immediately when
-   `navigator.modelContext` / `document.modelContext` is detected) so agents
-   still see the complete frame and menu control tree without delaying first
-   paint.
+   Planned, not built: an idle / WebMCP preload trigger (`requestIdleCallback`
+   after `boot()` settles on signed-in interactive pages, or immediately when
+   `navigator.modelContext` / `document.modelContext` is detected), so agents
+   see the complete frame and menu control tree without delaying first paint.
 
 All wrapper rules above ("One door", catalog strings, `data-ui` hooks,
 reduced motion, pinned versions) apply unchanged to every new wrapper added

@@ -1,9 +1,9 @@
 # The web app offline: the sync core in a worker (stage 5)
 
-Stage 5 of the web client track ([review.md](private/review.md), "Stage 5:
-offline") gives the web app a local store fed by `POST /sync`. The store
-is the Rust sync core ([stage5-spike.md](stage5-spike.md)) compiled to
-WebAssembly, with SQLite on OPFS, in a dedicated worker. This document
+Stage 5 of the web client gives the web app a local store fed by
+`POST /sync`. The store is the Rust sync core
+([stage5-spike.md](stage5-spike.md)) compiled to WebAssembly, with SQLite on
+OPFS, in a dedicated worker. This document
 says how it is built and checked, and what the first slices build on.
 Stage 5.0, 26 November 2026, is the groundwork: the build, the budget, CI,
 and the browser gate. Stage 5.1, the same day, puts the worker behind the
@@ -1452,6 +1452,4 @@ Kotlin. In short:
   IPC and access control (only the server's origin), the seam in Node
   (`scripts/test-desktop.mjs`, in `npm test`), a run of the real app
   (`desktop/drive.mjs`: sign-in, the stream, launching offline, a write sent
-  once on reconnect, wiping), and this document's browser check (816
-  checks, every scenario of this document's, before an unrelated step of
-  settings stopped the run: desktop.md, "The browser check's runs").
+  once on reconnect, wiping), and this document's browser check.

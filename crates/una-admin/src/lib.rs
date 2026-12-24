@@ -433,16 +433,10 @@ pub async fn require_change(
 }
 
 async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
-    if state.settings().get::<StudioSettings>().require_two_factor {
-        let two_factor = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
-            viewer.account_id.get(),
-        )
-        .fetch_one(state.db().rw())
-        .await?;
-        if !two_factor {
-            return Err(Error::forbidden("two_factor_required"));
-        }
+    if state.settings().get::<StudioSettings>().require_two_factor
+        && !una_identity::two_factor(state.db().rw(), viewer.account_id).await?
+    {
+        return Err(Error::forbidden("two_factor_required"));
     }
     Ok(())
 }

@@ -78,7 +78,7 @@ impl SessionCache {
         self.generation.load(Ordering::Acquire)
     }
 
-    pub(crate) fn insert(&self, token_hash: Vec<u8>, row: SessionRow, generation: u64) {
+    pub(crate) fn insert(&self, token_hash: Vec<u8>, mut row: SessionRow, generation: u64) {
         if !self.enabled() {
             return;
         }
@@ -90,6 +90,12 @@ impl SessionCache {
         if inner.by_token.len() >= MAX_SESSIONS {
             self.metrics.evicted(inner.by_token.len());
             *inner = Inner::default();
+        }
+        // Read before a request that came with this one marked it as seen.
+        if let Some(held) = inner.by_token.get(&token_hash)
+            && held.fetched.elapsed() < self.ttl
+        {
+            row.last_seen_at = row.last_seen_at.max(held.row.last_seen_at);
         }
         let account = row.account_id;
         if inner
@@ -112,11 +118,27 @@ impl SessionCache {
         self.metrics.holds(inner.by_token.len());
     }
 
-    /// Records that a session slid forward, so it isn't slid again at once.
-    pub(crate) fn touched(&self, token_hash: &[u8], at: DateTime<Utc>) {
+    /// Marks a session last seen at `seen` as seen now, and answers whether
+    /// that is for the caller to write down: not when a request that came
+    /// with it is doing so. A session that isn't kept is everyone's to write.
+    pub(crate) fn touch(&self, token_hash: &[u8], seen: DateTime<Utc>) -> bool {
+        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        match inner.by_token.get_mut(token_hash) {
+            Some(cached) if cached.row.last_seen_at > seen => false,
+            Some(cached) => {
+                cached.row.last_seen_at = Utc::now();
+                true
+            }
+            None => true,
+        }
+    }
+
+    /// Takes a [`SessionCache::touch`] back that couldn't be written, so a
+    /// later request tries again.
+    pub(crate) fn untouch(&self, token_hash: &[u8], seen: DateTime<Utc>) {
         let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
         if let Some(cached) = inner.by_token.get_mut(token_hash) {
-            cached.row.last_seen_at = at;
+            cached.row.last_seen_at = seen;
         }
     }
 
@@ -213,6 +235,27 @@ mod tests {
         r.valid_until = Utc::now() - chrono::Duration::seconds(1);
         put(&cache, b"a1", r);
         assert!(cache.get(b"a1").is_none());
+    }
+
+    #[test]
+    fn one_of_the_requests_that_come_at_once_marks_a_session() {
+        let cache = cache();
+        let old = SessionRow {
+            last_seen_at: Utc::now() - chrono::Duration::hours(1),
+            ..row(1, 10)
+        };
+        let seen = old.last_seen_at;
+        put(&cache, b"a1", old.clone());
+        assert!(cache.touch(b"a1", seen));
+        assert!(!cache.touch(b"a1", seen));
+        // Nor one whose lookup read the row before it was written.
+        put(&cache, b"a1", old);
+        assert!(!cache.touch(b"a1", seen));
+        // One that couldn't be written is tried again.
+        cache.untouch(b"a1", seen);
+        assert!(cache.touch(b"a1", seen));
+        // A session that isn't kept can't be told apart here.
+        assert!(cache.touch(b"b1", seen) && cache.touch(b"b1", seen));
     }
 
     #[test]

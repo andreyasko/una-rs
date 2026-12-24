@@ -10,9 +10,9 @@ use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 
-use crate::item_to_take_part;
 use crate::kind::{Paths, excerpt};
 use crate::reports::{CONTENT, Found, PROFILE, Reportable, Resolution, Shown, record_report_reads};
+use crate::{ModerationRegistry, item_to_take_part};
 
 /// How much of a subject's words the queue shows.
 pub(crate) const SHOWN_TEXT: usize = 500;
@@ -175,6 +175,10 @@ impl Reportable for ContentReports {
         action: Resolution,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
+            let item = una_content::load(&mut *conn, id)
+                .await?
+                .ok_or(Error::not_found("content"))?;
+            let hooks = state.ext::<ModerationRegistry>().hooks(&item.kind);
             match action {
                 Resolution::Dismiss => {}
                 Resolution::Reject => {
@@ -185,19 +189,20 @@ impl Reportable for ContentReports {
                     )
                     .execute(&mut *conn)
                     .await?;
+                    if let Some(hooks) = hooks {
+                        hooks.rejected(state, conn, &item).await?;
+                    }
+                }
+                Resolution::Delete if item.kind == "comment" => {
+                    // One its author deletes at the same moment is gone, as
+                    // asked.
+                    crate::comments::mark_deleted(conn, state, id).await?;
                 }
                 Resolution::Delete => {
                     una_content::set_state(&mut *conn, id, ContentState::Deleted).await?;
-                    // A placeholder the comment answered goes once nothing
-                    // answers it.
-                    let parent = sqlx::query_scalar!(
-                        r#"SELECT parent_id AS "parent: Id" FROM comments WHERE id = $1"#,
-                        id.get()
-                    )
-                    .fetch_optional(&mut *conn)
-                    .await?
-                    .flatten();
-                    crate::comments::prune_placeholders(conn, state, parent).await?;
+                    if let Some(hooks) = hooks {
+                        hooks.deleted(state, conn, &item).await?;
+                    }
                 }
             }
             Ok(())

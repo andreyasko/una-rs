@@ -1,8 +1,7 @@
 # Search (web client stage 4j)
 
-Built 24 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
-"Web client track", "Stage 4: the member app" and "A design pass in every
-stage"), on the member app of [web-member.md](web-member.md), the palette of
+Built 24 November 2026 for stage 4 of the web client, on the member app of
+[web-member.md](web-member.md), the palette of
 [web-frame.md](web-frame.md) ("The main navigation") and the row actions of
 slice M1 (web-frame.md, "Row actions"). Before it, `/search` was a layout
 page with the `search.content` and `search.profiles` blocks, which no
@@ -236,7 +235,7 @@ timers, no writes, the routes importing nothing, the member's page and the
 guests' carrying only the addresses and a lazy import).
 
 The browser check (`scripts/e2e-search.mjs`, after the messenger's in the
-owner's session; `E2E_ONLY=search` alone, as the member): 26 checks. From
+owner's session; `E2E_ONLY=search` alone): 26 checks. From
 the palette to the page (the entry, Arrow Up, the address, the title, three
 requests), everything (three of four people with See all, the group, every
 post the member may see newest first, marks, kinds, the status, the tabs),

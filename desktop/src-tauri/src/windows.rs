@@ -1,4 +1,4 @@
-//! An item in a window of its own (docs/desktop.md, "Windows"): a post, a conversation, a profile or a group, opened
+//! An item in a window of its own (docs/desktop.md, "Windows of their own"): a post, a conversation, a profile or a group, opened
 //! from the main window with ⌘Enter, ⌘-click or a double-click on its row. The window shows the server's page at
 //! that address, as the main one does, in the same web view data store: one cookie, one service worker, and one
 //! sync worker for all of them (the leader's Web Lock and `BroadcastChannel` reach across web views), so one native

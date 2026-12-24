@@ -64,6 +64,22 @@ single items under 15 ms.
 when k6 isn't installed. `compare.sh` sends UNA PHP and una-rs the same
 request (a guest's home page) for a side-by-side.
 
+`public-pages.mjs` times the pages una-rs renders for guests
+([docs/web-public.md](../docs/web-public.md)). It asks for each path `--n`
+times in a row, as HTML and as the JSON it is made from, and prints both
+latencies, the page's size and the `304`'s latency:
+
+```bash
+node load/public-pages.mjs --base http://127.0.0.1:8080 --n 200 /updates /posts/<id>
+```
+
+The server's own split between resolving and rendering is in its log when it
+runs with `UNA_TELEMETRY__LOG_FILTER=warn,una_web=debug`:
+
+```bash
+node load/public-pages.mjs --log server.log
+```
+
 ## Reading from a replica
 
 The compose file's `replica` profile adds `postgres-replica`, a streaming

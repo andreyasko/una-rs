@@ -363,7 +363,11 @@ export function ThreadView(props: { id: string; at: string | null; me: Me; detai
                             class="button small thread-jump"
                             data-ui="thread-jump"
                             onClick={async () => {
-                                if (!thread.atEnd()) await thread.latest();
+                                try {
+                                    if (!thread.atEnd()) await thread.latest();
+                                } catch (e) {
+                                    return notify({ title: problemText(e), kind: 'error' });
+                                }
                                 setAway(0);
                                 queueMicrotask(toBottom);
                             }}

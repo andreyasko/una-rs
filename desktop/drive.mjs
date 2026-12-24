@@ -12,7 +12,7 @@
 //   and the native store, under the offline line, with the conversation the stream brought;
 // - a write made offline goes into the native store's outbox and, once the server is back, is sent once;
 // - another account signing in removes the first's store; signing out from the menu removes the last one;
-// - windows of their own (docs/desktop.md, "Windows"): a double-click on a row opens its conversation in a second
+// - windows of their own (docs/desktop.md, "Windows of their own"): a double-click on a row opens its conversation in a second
 //   window, whose page joins the main window's leader: one native store open for both, one holder of the leader's
 //   Web Lock as either window sees it, the stream's frames reaching both over BroadcastChannel; reloading the main
 //   window hands the store to the item window and back, and closing the item window closes nothing else;
@@ -28,7 +28,7 @@
 // The app's data for the run is its own (a web view data store and a sync directory made for it), not the app's.
 // Quit a copy of the app you run yourself first: its single instance would take the run's start.
 //
-// With WEB_DIR set to another build of the web app (one from before this stage, say), it only signs in and checks
+// With WEB_DIR set to another build of the web app (an older one, say), it only signs in and checks
 // what the worker runs on: `EXPECT=wasm` for a build without the native seam, whose worker runs the wasm core on
 // OPFS in WebKit.
 

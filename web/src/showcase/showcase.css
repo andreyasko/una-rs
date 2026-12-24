@@ -29,9 +29,6 @@
 }
 
 .ui-lab-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.ui-lab-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.ui-lab-section-head h2 { margin: 0; font-size: var(--text-l); }
-.ui-lab-section-head p { margin: 0; color: var(--muted); font-size: var(--text-s); }
 
 .ui-specimen {
     background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
@@ -395,7 +392,6 @@
 .ui-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: var(--space-4); }
 .ui-spec-col { display: grid; gap: var(--space-3); align-content: start; }
 .ui-spec-probe { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px dashed var(--line); border-radius: var(--radius-row); }
-.ui-spec-probe-name { inline-size: 100%; font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
 .ui-spec-probe-part { display: inline-flex; align-items: center; }
 .ui-spec-probe-part > .u-tabs { margin: 0; }
 /* A header sample in the strip, not the page's own: it neither sticks nor spans the column. */

@@ -16,7 +16,7 @@ How una-rs is checked against the PHP UNA it replaces.
   [EXPECTED_DIFFS.md](EXPECTED_DIFFS.md) says how and why.
 
 - **Looks:** `parity/visual` screenshots the same pages on a stock UNA and
-  on una-rs's NEO at phone and desktop sizes, as a guest or signed in, and
+  on una-rs's NEO (not the web app in `web/`) at phone and desktop sizes, as a guest or signed in, and
   writes a side-by-side report to `parity/visual/out/<guest|member>/index.html`.
   The pages, and what to click open (the Plus and account menus), are in
   `pages.json`. Run it after changing what people see:
@@ -32,6 +32,5 @@ How una-rs is checked against the PHP UNA it replaces.
   the sites; `--only=posts,groups` some pages. Credentials come only from
   the environment.
 
-Still to do: comparing what each viewer sees through `api.php` and
-`/api/v1` for seeded scenarios. It needs the NEO adapter (M9), which maps
-UNA's page responses onto the new API.
+Not built: comparing what each viewer sees through `api.php` and `/api/v1`
+for seeded scenarios.

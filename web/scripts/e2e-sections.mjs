@@ -1,6 +1,6 @@
 // The sections' lists have one header and one width (docs/list-navigation.md, "One header"): title, tabs and Search in
 // the same places at the same sizes, the page 1280 px, nothing moving from tab to tab, every tab showing its own list,
-// in the guests' HTML as in the app. Run by scripts/e2e.mjs in the owner's session with the columns' (`E2E_ONLY=columns`).
+// in the guests' HTML as in the app. Run by scripts/e2e.mjs in the owner's session; `E2E_ONLY=sections` runs it alone.
 
 const SECTIONS = ['/discussions', '/posts', '/photos', '/videos', '/files', '/albums', '/events', '/groups', '/people'];
 

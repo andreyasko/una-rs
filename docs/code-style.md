@@ -2,10 +2,9 @@
 
 How code in una-rs should read, beyond what `rustfmt` and clippy hold. The
 architecture rules are in [AGENTS.md](../AGENTS.md); this file is about the
-shape of a function, a handler, a test and a comment. Written 2 December
-2026 from the Laravel Rust docs (laravel.com/rust/docs: routing,
-validation, authorization, errors, testing, structure, configuration) and
-from measuring this repository the same day.
+shape of a function, a handler, a test and a comment. Several rules are
+compared with the Laravel Rust docs (laravel.com/rust/docs: routing,
+validation, authorization, errors, testing, structure, configuration).
 
 ## Already ours, keep it
 
@@ -14,11 +13,10 @@ from measuring this repository the same day.
   does the same with `#[status(409)]` on error types.
 - Identity and state as arguments, never globals.
 - Constants, not strings, for permissions, job kinds and settings.
-- Operation names from a small set of verbs: `list` (76), `get` (48),
-  `delete` (32), `update` (27), `create` (22), then named actions (`set`,
-  `revoke`, `resolve`). Keep it: a new route uses one of these verbs, or
-  names the action as Laravel's `index`/`show`/`store`/`update`/`destroy`
-  do.
+- Operation names from a small set of verbs: `list`, `get`, `delete`,
+  `update`, `create`, then named actions (`set`, `revoke`, `resolve`). Keep
+  it: a new route uses one of these verbs, or names the action as Laravel's
+  `index`/`show`/`store`/`update`/`destroy` do.
 - Test names as sentences about behavior:
   `deleting_a_profile_with_its_content_erases_what_it_wrote`. Laravel's
   read the same (`only_the_author_may_update_a_post`).
@@ -33,10 +31,7 @@ Laravel Rust's handlers are usually three to six lines, because
 validation, permission checks and loading the row happen before the body
 runs.
 
-Today: `create_post` (`modules/posts/src/api.rs`) is about 110 lines of
-checks, a quota, a transaction and inserts, and 128 functions are over 100
-lines, 81 of them outside the importer (`list_people` 406). Split by what
-each part is for, not by line count.
+Split a long function by what each part is for, not by line count.
 
 ### Inputs check themselves
 
@@ -87,9 +82,8 @@ calls `require_edit`. No handler checks visibility in its own way.
 `?` already turns `sqlx::Error`, `anyhow::Error` and `una_core::Error` into
 `ApiError`, and `sqlx::Error` into `una_core::Error`; `anyhow` keeps a pool
 timeout as `overloaded` too. Write `.await?`, not
-`.await.map_err(Error::from)?` (703 were taken out on 2 December). Keep
-`map_err` only where it changes the error (a unique violation into
-`Error::taken(e, "slug_taken")`).
+`.await.map_err(Error::from)?`. Keep `map_err` only where it changes the
+error (a unique violation into `Error::taken(e, "slug_taken")`).
 
 ### Many arguments mean a missing type
 
@@ -136,10 +130,9 @@ derives `Debug` or `Serialize`.
 ### Tests show their data
 
 One behavior a test, named as a sentence. Data comes from `TestApp`
-helpers (`member`, and the builders planned in D4), not from SQL written in
-the test, so the test shows what it relies on. Assert the ids the API
-returned, never fixed ones. The denied paths (guest, non-member, wrong
-owner) are tests of their own.
+helpers (`member`, `grant`), not from SQL written in the test, so the test
+shows what it relies on. Assert the ids the API returned, never fixed ones.
+The denied paths (guest, non-member, wrong owner) are tests of their own.
 
 Assert on answers with `Reply`'s assertions, which name the body when they
 fail: `assert_problem(StatusCode::FORBIDDEN, "permission_denied")`,

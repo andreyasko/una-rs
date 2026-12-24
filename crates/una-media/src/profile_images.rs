@@ -163,15 +163,7 @@ async fn set(
     set_profile_image(&mut tx, state, id, image, media_id).await?;
     if let Some(old) = previous.filter(|old| Some(*old) != media_id) {
         // No longer a picture anywhere: let the cleanup job remove it.
-        sqlx::query!(
-            "UPDATE media SET expires_at = now() + interval '1 hour'
-             WHERE id = $1 AND content_id IS NULL
-               AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1)
-               AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1)",
-            old.get(),
-        )
-        .execute(&mut *tx)
-        .await?;
+        crate::branding::release(&mut tx, old).await?;
     }
     tx.commit().await?;
     let updated = load_profile(state.db(), id)

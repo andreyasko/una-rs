@@ -30209,6 +30209,80 @@
         ]
       }
     },
+    "/payments/orders/{id}/term": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "The term one of the viewer's orders gave: from when, until when, and\nwhether it waits for another paid role to end.",
+        "operationId": "getOrderTerm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderTerm"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/payments/role-prices": {
       "get": {
         "tags": [
@@ -30252,6 +30326,62 @@
         },
         "security": [
           {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/payments/standing": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "How the acting profile stands with the roles on sale: what it holds,\nwhat buying each price would do now, and whether there is anything of\npayments to show it at all.",
+        "operationId": "getPaymentStanding",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStanding"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
           {
             "session": []
           },
@@ -37206,6 +37336,8 @@
           "live",
           "refunds",
           "account_id",
+          "buyer_name",
+          "buyer_handle",
           "failure"
         ],
         "properties": {
@@ -37216,12 +37348,26 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Id",
-                "description": "The buyer's account; `null` once it is gone."
+                "description": "The buyer's account, kept when they delete it."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the profile it was bought for; `null` once that profile\nor its account is deleted."
+          },
+          "buyer_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That profile's handle, without the `@`; `null` when it has none, and\nwith the name."
           },
           "live": {
             "type": "boolean",
@@ -39092,6 +39238,18 @@
             "minimum": 0
           }
         }
+      },
+      "Buying": {
+        "type": "string",
+        "description": "What buying a price would do.",
+        "enum": [
+          "starts_now",
+          "added",
+          "waits",
+          "replaces",
+          "held",
+          "subscribed"
+        ]
       },
       "Card": {
         "type": "object",
@@ -47300,7 +47458,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "In the currency's minor unit, more than 0.",
+            "description": "In the currency's minor unit, more than 0. In a currency of three\ndecimals (KWD) the last must be 0.",
             "example": 999
           },
           "currency": {
@@ -47624,6 +47782,12 @@
             "$ref": "#/components/schemas/InvitesJoinedNotification"
           },
           {
+            "$ref": "#/components/schemas/PaymentsChargeFailedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/PaymentsRenewalAheadNotification"
+          },
+          {
             "$ref": "#/components/schemas/SocialCommentNotification"
           },
           {
@@ -47650,6 +47814,8 @@
             "groups.invited": "#/components/schemas/GroupsInvitedNotification",
             "groups.join_requested": "#/components/schemas/GroupsJoinRequestedNotification",
             "invites.joined": "#/components/schemas/InvitesJoinedNotification",
+            "payments.charge_failed": "#/components/schemas/PaymentsChargeFailedNotification",
+            "payments.renewal_ahead": "#/components/schemas/PaymentsRenewalAheadNotification",
             "social.comment": "#/components/schemas/SocialCommentNotification",
             "social.mentioned": "#/components/schemas/SocialMentionedNotification",
             "social.reacted": "#/components/schemas/SocialReactedNotification",
@@ -48106,7 +48272,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Id",
-                "description": "The profile it was bought for; `null` once that profile is gone."
+                "description": "The profile it was bought for, kept when that profile is deleted."
               },
               {
                 "type": "null"
@@ -48160,6 +48326,26 @@
           "paid",
           "expired",
           "failed"
+        ]
+      },
+      "OrderTerm": {
+        "type": "object",
+        "description": "The term an order gave.",
+        "properties": {
+          "term": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoleTerm",
+                "description": "`null` until the order is paid, for a subscription that starts\nlater, and when what was bought couldn't be given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "term"
         ]
       },
       "PageDefinition": {
@@ -49543,6 +49729,40 @@
           }
         }
       },
+      "PaymentStanding": {
+        "type": "object",
+        "description": "How the viewer stands with what the site sells.",
+        "required": [
+          "selling",
+          "has_orders",
+          "roles",
+          "prices"
+        ],
+        "properties": {
+          "selling": {
+            "type": "boolean",
+            "description": "The site takes payments and has a role on sale."
+          },
+          "has_orders": {
+            "type": "boolean",
+            "description": "The account has orders, whatever became of them."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleStanding"
+            },
+            "description": "The sellable roles the acting profile holds, and the ones it bought\nthat start later."
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceStanding"
+            },
+            "description": "What buying each price of `listRoleOffers` would do for the acting\nprofile now; empty without one."
+          }
+        }
+      },
       "PendingItem": {
         "type": "object",
         "required": [
@@ -50169,6 +50389,37 @@
         "properties": {
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "PriceStanding": {
+        "type": "object",
+        "required": [
+          "id",
+          "buying",
+          "trial_days",
+          "starts_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The price's id."
+          },
+          "buying": {
+            "$ref": "#/components/schemas/Buying"
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When what is bought would start, for `added` and `waits`."
+          },
+          "trial_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The free days this buyer would get: the price's, or 0 for one who\nhad the role or its trial."
           }
         }
       },
@@ -52132,6 +52383,89 @@
         },
         "description": "The roles a request acts with, most specific first."
       },
+      "RoleStanding": {
+        "type": "object",
+        "description": "A sellable role the profile holds, or bought and waits for.",
+        "required": [
+          "role",
+          "title",
+          "renews",
+          "past_due",
+          "starts_at",
+          "until"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it starts, for one that waits; `null` for one held now."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when; `null` for good. A subscription's is its paid period's\nend; with `past_due`, the day the role is lost."
+          },
+          "renews": {
+            "type": "boolean",
+            "description": "A subscription gives it and goes on, charged at `until`, or tried\nagain before then with `past_due`."
+          },
+          "past_due": {
+            "type": "boolean",
+            "description": "The subscription's last charge failed and is tried again: the role\nends at `until` unless a try goes through."
+          }
+        }
+      },
+      "RoleTerm": {
+        "type": "object",
+        "required": [
+          "role",
+          "starts_at",
+          "waits",
+          "ends_at",
+          "ended_at"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`null` for good."
+          },
+          "waits": {
+            "type": "boolean",
+            "description": "It hasn't started: another paid role runs until `starts_at`."
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ended before its time: refunded, replaced or cancelled."
+          }
+        }
+      },
       "RowAction": {
         "type": "object",
         "description": "An action a row offers the viewer.",
@@ -53491,7 +53825,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Id",
-                "description": "The profile it holds the item for; `null` once that profile is\ngone."
+                "description": "The profile it holds the item for, kept when that profile is\ndeleted."
               },
               {
                 "type": "null"
@@ -60601,7 +60935,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60685,7 +61019,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60764,7 +61098,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60843,7 +61177,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -60935,7 +61269,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61014,7 +61348,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61093,7 +61427,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61172,7 +61506,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61223,6 +61557,230 @@
         },
         "description": "Someone the recipient invited has joined."
       },
+      "ChargeFailedNotice": {
+        "type": "object",
+        "description": "`data` of a `payments.charge_failed` notification.",
+        "required": [
+          "subscription_id",
+          "title",
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "subscription_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it was sold as."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the charge was for, in the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          }
+        }
+      },
+      "PaymentsChargeFailedNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "payments.charge_failed"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ChargeFailedNotice"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A charge of the recipient's subscription failed; it will be tried again."
+      },
+      "RenewalAheadNotice": {
+        "type": "object",
+        "description": "`data` of a `payments.renewal_ahead` notification.",
+        "required": [
+          "subscription_id",
+          "title",
+          "amount",
+          "currency",
+          "charges_at",
+          "first"
+        ],
+        "properties": {
+          "subscription_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it was sold as."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What will be charged, in the currency's minor unit."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217."
+          },
+          "charges_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "first": {
+            "type": "boolean",
+            "description": "It is the first charge: a free trial, or the wait for other paid\ntime to end, is over then."
+          }
+        }
+      },
+      "PaymentsRenewalAheadNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "payments.renewal_ahead"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/RenewalAheadNotice"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The recipient's subscription will soon be charged."
+      },
       "CommentNote": {
         "type": "object",
         "description": "What a `social.comment` or `social.reply` notification carries.",
@@ -61264,7 +61822,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61343,7 +61901,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61436,7 +61994,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61515,7 +62073,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -61608,7 +62166,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Profile",
-                "description": "The latest actor."
+                "description": "The latest actor; null for a notice of the site's own."
               },
               {
                 "type": "null"
@@ -63026,6 +63584,12 @@
     },
     "invites.joined": {
       "description": "Someone the recipient invited has joined."
+    },
+    "payments.charge_failed": {
+      "description": "A charge of the recipient's subscription failed; it will be tried again."
+    },
+    "payments.renewal_ahead": {
+      "description": "The recipient's subscription will soon be charged."
     }
   },
   "x-una-sync-types": {

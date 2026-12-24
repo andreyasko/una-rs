@@ -43,7 +43,7 @@ test('/settings is the list, each section its address, /confirm the mailed link�
     assert.deepEqual(settingsAt('/confirm', '?token=abc'), { kind: 'confirm', token: 'abc' });
     assert.deepEqual(settingsAt('/confirm'), { kind: 'confirm', token: '' });
     assert.equal(settingsAt('/confirm', `?token=${'x'.repeat(900)}`).token.length, 512, 'a token is cut to what una-rs makes');
-    for (const id of ['profiles', 'data', 'privacy', 'blocked']) assert.deepEqual(settingsAt(`/settings/${id}`), { kind: 'section', id, moved: false }, id);
+    for (const id of ['profiles', 'data', 'payments', 'privacy', 'blocked']) assert.deepEqual(settingsAt(`/settings/${id}`), { kind: 'section', id, moved: false }, id);
     assert.deepEqual(settingsAt('/settings/profiles/new/'), { kind: 'section', id: 'profiles', moved: false, new: true }, "the new profile's form is Your profiles'");
     assert.equal(NEW_PROFILE, '/settings/profiles/new');
     for (const path of ['/settingsx', '/settings/whatever', '/settings/profiles/12', '/settings/profiles/new/x', '/confirm/x', '/confirmed', '/', '/messages']) assert.equal(settingsAt(path), null, path);
@@ -64,6 +64,7 @@ test('the sections in their groups: the account’s, then the acting profile’s
             ['security', 'account'],
             ['profiles', 'account'],
             ['data', 'account'],
+            ['payments', 'account'],
             ['privacy', 'profile'],
             ['notifications', 'profile'],
             ['blocked', 'profile'],

@@ -255,7 +255,7 @@
         justify-content: flex-start; padding-block-end: var(--space-2); border-block-end: 1px solid var(--line);
     }
     .manage-table tbody > tr > td.manage-actions-cell {
-        justify-content: flex-end; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line);
+        inline-size: 100%; justify-content: flex-end; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line);
     }
     .manage-table tbody > tr.audit-detail:not([hidden]) {
         display: block; padding: var(--space-3); border: 1px solid var(--line);

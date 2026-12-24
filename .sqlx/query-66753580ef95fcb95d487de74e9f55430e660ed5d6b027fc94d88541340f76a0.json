@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", item_group, title, amount, currency,\n                      period_unit, period_count, live, provider_ref, status, cancel_at_period_end,\n                      current_period_end, trial_end, created_at, ended_at, starts_at\n               FROM payment_subscriptions\n               WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)",
+  "query": "SELECT id AS \"id: Id\", order_id AS \"order_id: Id\", account_id AS \"account_id: Id\",\n                      profile_id AS \"profile_id: Id\",\n                      item_kind, item_id AS \"item_id: Id\", item_group, title, amount, currency,\n                      period_unit, period_count, live, provider_ref, status, cancel_at_period_end,\n                      current_period_end, trial_end, created_at, ended_at, starts_at,\n                      updated_at\n               FROM payment_subscriptions\n               WHERE provider = 'stripe' AND (id = $1 OR provider_ref = $2)\n               FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "order_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "order_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "account_id: Id",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "profile_id: Id",
         "type_info": "Int8",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "item_kind",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "item_id: Id",
         "type_info": "Int8",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "item_group",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "amount",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "currency",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "period_unit",
         "type_info": "Text",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "period_count",
         "type_info": "Int4",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "live",
         "type_info": "Bool",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "provider_ref",
         "type_info": "Text",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "cancel_at_period_end",
         "type_info": "Bool",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "current_period_end",
         "type_info": "Timestamptz",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "trial_end",
         "type_info": "Timestamptz",
         "origin": {
@@ -191,7 +202,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "ended_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -213,13 +224,24 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "starts_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "payment_subscriptions",
             "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payment_subscriptions",
+            "name": "updated_at"
           }
         }
       }
@@ -232,26 +254,28 @@
     },
     "nullable": [
       false,
-      true,
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
       false,
       true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
       false,
       true,
-      true
+      false,
+      true,
+      true,
+      false
     ]
   },
-  "hash": "ff376653c14f2878cad8dd1171b7f3aced19d2cbaa154be7bb1dc6e93a75fcd1"
+  "hash": "66753580ef95fcb95d487de74e9f55430e660ed5d6b027fc94d88541340f76a0"
 }

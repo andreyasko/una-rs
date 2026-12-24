@@ -382,6 +382,7 @@ pub struct EmailItem {
 /// key), else `<template>.action` when the catalog has it, else "Open".
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SendEmail {
+    /// Where it goes, unless it names an `account`.
     pub to: String,
     /// The recipient's language as stored for them (an account's
     /// `locale`). It is sent in the served language that resolves to
@@ -391,8 +392,12 @@ pub struct SendEmail {
     pub args: BTreeMap<String, String>,
     #[serde(default)]
     pub class: EmailClass,
-    /// The account it goes to, which its unsubscribe link switches off;
-    /// needed for every class but `system`.
+    /// The account it goes to: at the address the account has confirmed when
+    /// it's sent, which may have changed while it waited, and not at all to
+    /// one that isn't active or has none. Its unsubscribe link switches that
+    /// account's off, so every class but `system` needs it. Left out by an
+    /// email about an address (a link confirming it, a warning to the one
+    /// given up) and by one that must reach an unconfirmed one.
     #[serde(default)]
     pub account: Option<Id>,
     /// A list drawn before the button.
@@ -490,6 +495,18 @@ impl SendEmail {
     }
 }
 
+/// Where `account` is mailed now; `None` for one that isn't active or has
+/// confirmed no address.
+async fn address(state: &AppState, account: Id) -> anyhow::Result<Option<String>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT email::text AS "email!" FROM accounts
+           WHERE id = $1 AND status = 'active' AND email_verified_at IS NOT NULL"#,
+        account.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?)
+}
+
 /// The job that sends a queued [`SendEmail`] once, keyed so that running
 /// it again after it succeeded sends nothing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -518,6 +535,12 @@ impl Job for Delivery {
             }
         }
         let mut email = self.email;
+        if let Some(account) = email.account {
+            let Some(to) = address(&state, account).await? else {
+                return Ok(());
+            };
+            email.to = to;
+        }
         // In the language the site serves the recipient's in now: the tag
         // stored for them may be a region of one (`en-US`), or a language
         // the site has switched off or removed since.

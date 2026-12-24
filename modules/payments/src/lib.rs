@@ -8,11 +8,16 @@
 //! asks the provider and delivers once.
 
 mod api;
+mod events;
+mod export;
 mod jobs;
+mod mails;
 mod orders;
 mod refunds;
+mod reminders;
 mod roles;
 mod seller;
+mod standing;
 mod stripe;
 mod subscriptions;
 mod terms;
@@ -21,12 +26,16 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use una_core::FieldError;
 use una_kernel::{
-    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, roles as kernel_roles,
+    AppState, Envelope, Manifest, Module, NotificationSpec, PermissionSpec, Quota, Registrar,
+    SettingsGroup, roles as kernel_roles,
 };
 
+pub use events::{ChargeFailed, ChargeFailedNotice, RenewalAhead, RenewalAheadNotice};
 pub use jobs::Lapse;
 pub use orders::{Order, OrderStatus};
+pub use reminders::Remind;
 pub use seller::{Buyer, Offer, Refunded, Sale, Seller, Sellers, TrialEnded};
 #[doc(hidden)]
 pub use stripe::sign as stripe_signature;
@@ -45,17 +54,26 @@ impl Module for PaymentsModule {
             name: "payments",
             version: env!("CARGO_PKG_VERSION"),
             core: false,
-            depends_on: &["identity", "admin"],
+            depends_on: &["identity", "admin", "mail", "notify"],
         }
     }
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
+        r.requires::<una_mail::Composers>();
+        r.requires::<una_identity::export::ExportSources>();
         r.config::<PaymentsConfig>("payments");
+        r.settings::<PaymentsSettings>();
         r.extension(|_state: AppState| async { Ok(Sellers::default()) });
         r.extension(|state: AppState| async move { Payments::new(&state) });
         r.install(|state: AppState| async move {
             state.ext::<Sellers>().install(Arc::new(roles::RoleSeller));
+            state
+                .ext::<una_mail::Composers>()
+                .install(Arc::new(mails::Compose));
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::PaymentsExport))?;
             Ok(())
         });
         r.permission(PermissionSpec {
@@ -85,9 +103,88 @@ impl Module for PaymentsModule {
         );
         r.job::<jobs::Lapse>();
         r.cron("payments.lapse", "0 */10 * * * *", jobs::Lapse);
+        r.job::<reminders::Remind>();
+        r.cron("payments.remind", "0 5 * * * *", reminders::Remind);
+        notices(r);
         r.routes(api::routes());
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
+    }
+}
+
+/// What the buyer is told in the app. Both also go out as mails that can't
+/// be switched off (`mails`), so neither offers email or push here. A site
+/// that takes no payments has nothing of them to set.
+fn notices(r: &mut Registrar<'_>) {
+    let taken = |state: &AppState| state.ext::<Payments>().stripe.is_some();
+    r.notification(
+        NotificationSpec::new::<ChargeFailedNotice>(
+            "payments.charge_failed",
+            "A charge of the recipient's subscription failed; it will be tried again.",
+        )
+        .only_where(taken),
+    );
+    r.notification(
+        NotificationSpec::new::<RenewalAheadNotice>(
+            "payments.renewal_ahead",
+            "The recipient's subscription will soon be charged.",
+        )
+        .only_where(taken),
+    );
+    // Each charge is a notice of its own, never one row standing for two.
+    r.on(
+        "tell_charge_failed",
+        |state: AppState, e: Envelope<ChargeFailed>| async move {
+            let ChargeFailed { profile_id, notice } = e.event;
+            let group = format!("payments.charge_failed:{}", e.id);
+            let mut note = una_notify::Note::from_site(profile_id, "payments.charge_failed", group);
+            note.data = serde_json::to_value(notice)?;
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+    r.on(
+        "tell_renewal_ahead",
+        |state: AppState, e: Envelope<RenewalAhead>| async move {
+            let RenewalAhead { profile_id, notice } = e.event;
+            let group = format!("payments.renewal_ahead:{}", e.id);
+            let mut note = una_notify::Note::from_site(profile_id, "payments.renewal_ahead", group);
+            note.data = serde_json::to_value(notice)?;
+            una_notify::deliver(&state, e.id, note).await
+        },
+    );
+}
+
+/// What an admin sets in Studio; the provider and its secrets are
+/// configuration ([`PaymentsConfig`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+pub struct PaymentsSettings {
+    /// Days, 0 to 30, before a subscription's first charge after a trial,
+    /// or a renewal of half a year or longer, that its buyer is reminded of
+    /// it; 0 for never.
+    pub renewal_reminder_days: u16,
+}
+
+impl Default for PaymentsSettings {
+    fn default() -> Self {
+        Self {
+            renewal_reminder_days: 7,
+        }
+    }
+}
+
+impl SettingsGroup for PaymentsSettings {
+    const KEY: &'static str = "payments";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        if self.renewal_reminder_days > 30 {
+            return Err(vec![FieldError::new(
+                "renewal_reminder_days",
+                "out_of_range",
+                "Must be 0 to 30.",
+            )]);
+        }
+        Ok(())
     }
 }
 
@@ -121,7 +218,9 @@ pub struct PaymentsConfig {
     pub stripe_webhook_secret: Option<String>,
     /// A file holding it, in place of the secret.
     pub stripe_webhook_secret_path: Option<String>,
-    /// Another address for Stripe's API than Stripe's. For tests.
+    /// Another address for Stripe's API than Stripe's, for tests: one on
+    /// this machine, with a test key. Refused at startup otherwise, so a
+    /// real key can't be sent anywhere but to Stripe.
     pub stripe_api_url: Option<String>,
 }
 

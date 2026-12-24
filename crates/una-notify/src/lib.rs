@@ -273,7 +273,8 @@ fn blocks(r: &mut Registrar<'_>) {
 pub struct Note {
     pub recipient: Id,
     pub kind: &'static str,
-    pub actor: Id,
+    /// Whose doing it is; `None` for the site's own ([`Note::from_site`]).
+    pub actor: Option<Id>,
     /// Content the recipient must be able to see, or nothing is sent.
     pub object_id: Option<Id>,
     pub data: Value,
@@ -285,7 +286,20 @@ impl Note {
         Self {
             recipient,
             kind,
-            actor,
+            actor: Some(actor),
+            object_id: None,
+            data: json!({}),
+            group_key,
+        }
+    }
+
+    /// A note of the site's own, which is nobody's doing: a payment that
+    /// failed, say.
+    pub fn from_site(recipient: Id, kind: &'static str, group_key: String) -> Self {
+        Self {
+            recipient,
+            kind,
+            actor: None,
             object_id: None,
             data: json!({}),
             group_key,
@@ -449,7 +463,7 @@ async fn undelivered(
     mut notes: Vec<Note>,
 ) -> anyhow::Result<Vec<Note>> {
     let describers = state.ext::<outgoing::Describers>();
-    notes.retain(|n| n.recipient != n.actor);
+    notes.retain(|n| n.actor != Some(n.recipient));
     let recorded: Vec<i64> = notes
         .iter()
         .filter(|n| !describers.has(n.kind))
@@ -472,7 +486,10 @@ async fn undelivered(
     Ok(notes)
 }
 
-/// Writes one note on `channels`, if the recipient may see what it's about.
+/// Writes one note on `channels`, if the recipient may see what it's about
+/// and hasn't been deleted since its channels were read, which in a long
+/// fan-out is a while: what erases a profile's notifications may be over,
+/// and nothing would take this one.
 async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow::Result<()> {
     if channels == 0 {
         return Ok(());
@@ -498,18 +515,24 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         )
         .execute(&mut *tx)
         .await?;
-        if first.rows_affected() == 0
-            || una_graph::block_between(&mut tx, note.actor, note.recipient)
-                .await?
-                .either()
-        {
+        let blocked = match note.actor {
+            Some(actor) if first.rows_affected() == 1 => {
+                una_graph::block_between(&mut tx, actor, note.recipient)
+                    .await?
+                    .either()
+            }
+            _ => false,
+        };
+        if first.rows_affected() == 0 || blocked {
             tx.commit().await?;
             return Ok(());
         }
     }
     let written = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9
+           FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = $2 AND p.status <> 'deleted' AND a.status <> 'deleted'
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors
                    + CASE WHEN $10 AND EXCLUDED.last_event <= notifications.last_event THEN 0 ELSE 1 END,
@@ -524,7 +547,7 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         state.new_id()?.get(),
         note.recipient.get(),
         note.kind,
-        note.actor.get(),
+        note.actor.map(Id::get),
         note.object_id.map(Id::get),
         note.data,
         note.group_key,
@@ -532,8 +555,11 @@ async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow
         channels,
         standing,
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(written) = written else {
+        return Ok(());
+    };
     let id = written.id;
     if channels & Channel::InApp.bit() != 0 {
         let unread = unread(&mut tx, note.recipient).await?;
@@ -629,7 +655,7 @@ pub struct Notification {
     pub id: Id,
     /// For example `social.comment`, `social.reacted`, `graph.followed`.
     pub kind: String,
-    /// The latest actor.
+    /// The latest actor; null for a notice of the site's own.
     pub actor: Option<Profile>,
     /// How many actors this notification stands for.
     pub actors: i32,

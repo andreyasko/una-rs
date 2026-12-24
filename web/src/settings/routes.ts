@@ -10,7 +10,7 @@
  * inside Your profiles.
  */
 
-export type SectionId = 'account' | 'security' | 'profiles' | 'data' | 'privacy' | 'notifications' | 'blocked';
+export type SectionId = 'account' | 'security' | 'profiles' | 'data' | 'payments' | 'privacy' | 'notifications' | 'blocked';
 /** Whose a section is: the account's whichever profile acts, or the acting profile's. */
 export type Group = 'account' | 'profile';
 
@@ -41,6 +41,8 @@ export const SECTIONS: readonly Section[] = [
     section('security', 'account', 'key-round'),
     section('profiles', 'account', 'users'),
     section('data', 'account', 'file-text'),
+    // Listed only where the site sells something or the member has orders (payments/api.ts, `offered`).
+    section('payments', 'account', 'credit-card'),
     section('privacy', 'profile', 'shield'),
     section('notifications', 'profile', 'bell'),
     section('blocked', 'profile', 'shield-check'),

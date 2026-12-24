@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payment_subscriptions SET current_period_end = to_timestamp($2::bigint),\n                created_at = now() - make_interval(days => $3) WHERE provider_ref = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "feb817040d430862cd84fd583f44bd9aa960f6d7ece068bdeca96f2847e607c4"
+}

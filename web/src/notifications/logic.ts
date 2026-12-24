@@ -18,7 +18,8 @@
  * the comment it is about in view: `#comment-{id}`, or
  * `#comment-{id}-in-{parent}` for a reply, so the thread can open the
  * replies it is among (`anchor`, `commentAt`). An item it can't name leads
- * nowhere: the row is plain.
+ * nowhere: the row is plain. One about the reader's own subscription
+ * leads to Settings > Payments.
  *
  * **Grouping** is the API's: unread notifications about the same thing are
  * one row whose `actors` counts who it stands for and whose `actor` is the
@@ -34,17 +35,18 @@ type Of<K extends Kind> = Extract<Notification, { kind: K }>;
 /**
  * A notification in words: a catalog key with its arguments besides `{actor}`, and where it leads. `worded` names
  * arguments the catalog may have words for (a reaction's name, `reaction.like`); without them the argument stays as
- * the API sent it.
+ * the API sent it. `icon` stands where a person's picture would, for a notice of the site's own.
  */
-export type Line = { key: string; args?: Record<string, string>; worded?: Record<string, string>; href: string | null };
-/** A line as a view words it: `worded` holds only keys the catalog has; `known` is false for the plain line. */
-export type Described = Line & { known: boolean };
+export type Line = { key: string; args?: Record<string, string>; worded?: Record<string, string>; href: string | null; icon?: string };
+/** A line as a view words it: `worded` holds only keys the catalog has; `known` is false for the plain line; `icon` is a gone person's or the app's bell where the kind has none. */
+export type Described = Line & { known: boolean; icon: string };
 
 const key = (kind: string) => `web.notifications.kind.${kind}`;
 /** An id as a path segment: ids are digits, and nothing else an answer put there could leave the segment. */
 const seg = (id: string): string => encodeURIComponent(id);
 const person = (n: Notification): string | null => (n.actor ? profilePath({ id: seg(n.actor.id), kind: n.actor.kind }) : null);
 const group = (id: string): string => `/groups/${seg(id)}`;
+const PAYMENTS = '/settings/payments';
 /** A path on this site, as an answer may name one: `/`, then no second `/` or `\`, and only a path's characters. */
 const sitePath = (path: string | null | undefined): string | null => (typeof path === 'string' && /^\/(?![/\\])[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/.test(path) ? path : null);
 
@@ -77,6 +79,9 @@ export const KINDS: { [K in Kind]: (n: Of<K>) => Line } = {
     'social.reacted': (n) => ({ key: key(n.kind), args: { reaction: n.data.kind }, worded: { reaction: `reaction.${n.data.kind}` }, href: item(n) }),
     'social.mentioned': (n) => ({ key: key(n.kind), href: item(n) }),
     'timeline.reposted': (n) => ({ key: key(n.kind), href: item(n) }),
+    // The site's own, about the reader's subscription: where it is, with its next charge and Cancel.
+    'payments.charge_failed': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS, icon: 'credit-card' }),
+    'payments.renewal_ahead': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS, icon: 'credit-card' }),
 };
 
 /** `social.comment` → `social.notification.comment.label`, the name its module gives the kind (settings show it). */
@@ -100,7 +105,7 @@ export function describe(n: Notification, has: (key: string) => boolean): Descri
     const known = make !== undefined && has(line.key);
     const plain: Line = known ? line : { key: OTHER, args: { kind }, worded: { kind: labelKey(kind) }, href: null };
     const worded = Object.fromEntries(Object.entries(plain.worded ?? {}).filter(([, k]) => has(k)));
-    return { ...plain, worded, known };
+    return { ...plain, worded, known, icon: plain.icon ?? (known ? 'user' : 'bell') };
 }
 
 /**

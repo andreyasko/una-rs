@@ -379,3 +379,59 @@ async fn opening_the_list_address_leads_to_the_page_and_changes_nothing(pool: Pg
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(headers[header::LOCATION], "https://app.example/unsubscribe");
 }
+
+/// Emails that wait, one for the account and one about the address, sent
+/// after `change` to the account. Answers who got each.
+async fn sent_after(app: &TestApp, member: &Member, change: &'static str) -> [Vec<String>; 2] {
+    let old = "ana@example.com";
+    let ours = SendEmail {
+        class: EmailClass::System,
+        ..notification(member, old)
+    };
+    let about_the_address = SendEmail {
+        template: "letters.list".into(),
+        args: BTreeMap::from([("count".into(), "2".into())]),
+        account: None,
+        ..ours.clone()
+    };
+    let mut tx = app.state().db().rw().begin().await.unwrap();
+    for email in [&ours, &about_the_address] {
+        email.queue(&mut tx, app.state().ids()).await.unwrap();
+    }
+    sqlx::query(change)
+        .bind(member.account_id.get())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let sent = app.emails().await;
+    ["started following you", "2 new notifications"].map(|subject| {
+        let of = sent.iter().filter(|e| e.subject.contains(subject));
+        of.map(|e| e.to.clone()).collect()
+    })
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_mail_for_an_account_goes_to_the_address_it_has_when_sent(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let moved = "UPDATE accounts SET email = 'ana@new.example' WHERE id = $1";
+    let [ours, about_the_address] = sent_after(&app, &ana, moved).await;
+    assert_eq!(ours, ["ana@new.example"]);
+    // A confirmation, or a warning to an address given up, names no account.
+    assert_eq!(about_the_address, ["ana@example.com"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_mail_for_an_account_that_cant_be_mailed_isnt_sent(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for change in [
+        "UPDATE accounts SET email_verified_at = NULL WHERE id = $1",
+        "UPDATE accounts SET status = 'suspended', email_verified_at = now() WHERE id = $1",
+    ] {
+        let [ours, _] = sent_after(&app, &ana, change).await;
+        assert_eq!(ours, Vec::<String>::new(), "{change}");
+    }
+}

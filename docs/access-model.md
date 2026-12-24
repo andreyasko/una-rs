@@ -809,8 +809,24 @@ How A6 built it (22 November):
   - Its roles, quotas, preferences, saved views, bookmarks and the
     notifications it received go.
   - The audit log keeps its rows about the account until their retention
-    ends, and staff's elevations theirs; reports, payments and the
-    messages others hold stay, by id.
+    ends, and staff's elevations theirs; reports and the messages others
+    hold stay, by id.
+  - What it paid stays as the site's record, by id: its orders and their
+    refunds (with who of the staff made them), its subscriptions with the
+    charge last reminded of (`reminded_for`), and the terms its orders gave
+    (`role_terms`). None holds a name or an address, and Studio shows the
+    buyer's name and handle as `null` from the moment they go. Its
+    subscriptions are cancelled at Stripe, and nothing it bought is given to
+    it any more. What Stripe keeps of its customers isn't una-rs's to
+    erase: a site does that in Stripe's dashboard.
+  - A notification's or a payment's email still waiting for it isn't sent,
+    and its job goes, with the address the job holds. Other emails that wait
+    (a link confirming an address, a role given, an export that is ready) go
+    where they were addressed. A job that had failed for good keeps the
+    address until dead jobs are pruned (`dead_job_retention_days`, 30 by
+    default). A notification being
+    written as the profile goes is erased with the others, and none is
+    written later, notices of charges included.
   - Accounts and profiles deleted before this are found by
     `erased_at` being unset, and told of again by
     `identity.erase_earlier`, hourly, so each module erases what it keeps

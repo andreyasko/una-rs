@@ -759,6 +759,9 @@ export async function transitionChecks(ctx) {
         // the top, not the page's padding lower, with the list right under it from its first frame, as far as under a full
         // one and no further. Back puts the last page back where it was left, with the room it had. The reader pushing up
         // at the top makes the header full again, and the next tab keeps that (member/head-stick.ts).
+        // A Mac draws its scroll bars over the page or beside it as a mouse comes and goes, and changes that while the
+        // browser runs: the title, sized by the window's width, is then 0.09 px another size.
+        const titleAs = (a, b) => Math.abs(a.title - b.title) < 0.1;
         const headAt = async () => js(`(() => {
             const h = document.querySelector('[data-ui="page-header"]');
             const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));
@@ -900,7 +903,7 @@ export async function transitionChecks(ctx) {
         check(
             S,
             "a tab keeps the header compact, at the top though its page opens at the top, the list right under it from the first frame; pushing up there makes it full again, and the next tab keeps it full",
-            switched.compact && switched.scrollY === 0 && switched.top === 0 && switched.gap === rest.gap && gaps.length === 1 && gaps[0] === rest.gap && switched.size === 'sm' && !pushed.compact && pushed.top === rest.top && pushed.y === rest.y && pushed.size === rest.size && pushed.title === rest.title && !afterNext.compact && afterNext.title === rest.title,
+            switched.compact && switched.scrollY === 0 && switched.top === 0 && switched.gap === rest.gap && gaps.length === 1 && gaps[0] === rest.gap && switched.size === 'sm' && !pushed.compact && pushed.top === rest.top && pushed.y === rest.y && pushed.size === rest.size && titleAs(pushed, rest) && !afterNext.compact && titleAs(afterNext, rest),
             { gaps, rest: rest.gap, switched, pushed, afterNext },
         );
         check(

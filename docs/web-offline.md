@@ -655,7 +655,8 @@ offline, and the page is answered from the cache.
   (`.una-sync-<account>`, retried for five seconds while the worker that
   held it lets go: the stream stops as `me()` goes in every tab, which ends
   the worker wherever it runs), every other account's, the service worker
-  with its caches, and the pointer. The account is noted first (`una.wipe`)
+  with its caches, the pointer, and what the settings menu knew of payments
+  (`una.payments`). The account is noted first (`una.wipe`)
   and the note dropped once its directory is gone, so a removal that didn't
   finish (the tab closed, the worker held on) is done by the next page: a
   guest's page, or a leader before it starts its worker (`wipePending`).

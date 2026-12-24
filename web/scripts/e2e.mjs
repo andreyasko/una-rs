@@ -65,6 +65,7 @@ import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
+import { paymentChecks } from './e2e-payments.mjs';
 import { storeChecks } from './e2e-store.mjs';
 import { EVERY_RUN, GROUPS, selected } from './e2e-shards.mjs';
 import { frameChecks } from './e2e-frames.mjs';
@@ -276,6 +277,8 @@ async function webCookies(account) {
 
 // ---------- A sign-in provider standing in ----------
 const IDP_PORT = Number(process.env.IDP_PORT ?? 0);
+// Payments' stand-in provider (scripts/e2e-stripe.mjs), which their scenario starts on this port.
+const STRIPE_PORT = Number(process.env.STRIPE_PORT ?? 0);
 const PROVIDER = 'e2e';
 const IDP = `http://127.0.0.1:${IDP_PORT}`;
 const idp = {
@@ -855,6 +858,7 @@ const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSess
  * which it leaves here; where that scenario didn't run, they are made here as it makes them.
  */
 const people = {};
+const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag });
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
@@ -1327,7 +1331,7 @@ if (group('admin')) {
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk and lists the owner's twelve apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 12, { chunk: STUDIO_CHUNK, detached, areas });
+    check(s, "Studio loads as its own OS shell chunk and lists the owner's thirteen apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 13, { chunk: STUDIO_CHUNK, detached, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-app"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
@@ -1367,12 +1371,12 @@ if (group('admin')) {
     const restored = await js(`${ui('combobox-input')}.value`);
     check(s, 'combobox: Escape closes the list and puts back the chosen name', restored === second, restored);
 
-    // Tabs: the two kinds of roles.
+    // Tabs: the two kinds of roles, and the prices of the first.
     await go('/studio/roles');
     await until(`document.querySelector('[role=tab]') && ${ui('roles-table')}`, 8000);
     const tabs = await js(`[...document.querySelectorAll('[role=tab]')].map((t) => t.textContent + ':' + t.getAttribute('aria-selected'))`);
     const list = await js(`document.querySelector('[role=tablist]')?.getAttribute('aria-label')`);
-    check(s, 'the roles tabs are a named tablist with the first selected', tabs.length === 2 && tabs[0].endsWith(':true') && list === words['web.studio.area.roles'], { list, tabs });
+    check(s, 'the roles tabs are a named tablist with the first selected', tabs.length === 3 && tabs[0].endsWith(':true') && list === words['web.studio.area.roles'], { list, tabs });
     await js(`document.querySelector('[role=tab][aria-selected=true]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-selected')]`);
@@ -1382,8 +1386,8 @@ if (group('admin')) {
     const home = await js(`document.activeElement.textContent`);
     await key('ArrowLeft');
     const wrap = await js(`document.activeElement.textContent`);
-    const [memberTab, studioTab] = [words['web.studio.roles.member'], words['web.studio.roles.studio']];
-    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === studioTab && right[1] === 'true' && end === studioTab && home === memberTab && wrap === studioTab, { right, end, home, wrap });
+    const [memberTab, studioTab, pricesTab] = [words['web.studio.roles.member'], words['web.studio.roles.studio'], words['web.studio.prices.tab']];
+    check(s, 'tabs: ArrowRight selects the next, End the last, Home the first, ArrowLeft wraps', right[0] === studioTab && right[1] === 'true' && end === pricesTab && home === memberTab && wrap === pricesTab, { right, end, home, wrap });
     await key('Home');
     await until(`${ui('roles-table')}`, 5000);
     await key('Tab');
@@ -1471,7 +1475,7 @@ if (group('studio-areas')) {
     await go('/studio');
     const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
     const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
-    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 12, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 13, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
     await shot('studio-home-1280-light');
     await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
     await key('Enter');
@@ -2695,7 +2699,7 @@ if (group('studio-tools')) {
     const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk with the owner's twelve apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 12 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+    check(s, "Studio loads as its own OS shell chunk with the owner's thirteen apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 13 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
     // Custom Launcher categories + accessible app-to-category placement + cleanup.
     await clickOn('[data-ui="launcher-customize"]');
     await until(`${ui('new-category')}`, 5000);
@@ -2743,9 +2747,10 @@ if (group('studio-tools')) {
         for (const n of [1, 2]) {
             const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-            // Read once the row is lit and the fade and the slide are over, however long a busy machine takes to draw them.
+            // Read once the row is lit and the fade, the slide and the menu's own growing in are over, however long a busy
+            // machine takes to draw them: a menu still growing is drawn smaller than what its highlight is measured in.
             await sleep(100);
-            await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.effect?.pseudoElement === '::before' && a.effect.target.matches('[data-glider]') && a.playState === 'running')`, 5000);
+            await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.playState === 'running' && (a.effect?.pseudoElement === '::before' ? a.effect.target.matches('[data-glider]') : a.effect?.target?.querySelector('[data-glider="on"]')))`, 5000);
             out.push(
                 await js(`(() => {
                     const row = document.elementFromPoint(${x}, ${y}).closest('${rows}');
@@ -4365,6 +4370,9 @@ if (group('outbox')) await outboxScenarios();
 
 // ---------- Stage 5.4: pages from the store (scripts/e2e-store.mjs) ----------
 if (group('store')) await storeScenarios();
+
+// ---------- Payments' pages, for members and in Studio (scripts/e2e-payments.mjs) ----------
+if (group('payments')) await paymentScenarios();
 
 // ---------- Stage 4k: settings (scripts/e2e-settings.mjs), last: they end sessions ----------
 if (group('settings')) {

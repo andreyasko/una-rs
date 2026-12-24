@@ -16,7 +16,7 @@ use crate::jobs::{RenewSubscription, SettleOrder, SyncRefund, SyncSubscription};
 use crate::orders::{self, Checkout, Order, OrderRow, OrderStatus};
 use crate::refunds::{self, AdminOrder, NewOrderRefund};
 use crate::subscriptions::{self, Subscription};
-use crate::{Buyer, Payments, permissions, roles};
+use crate::{Buyer, Payments, permissions, roles, standing};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,6 +25,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_orders))
         .routes(routes!(get_order))
         .routes(routes!(confirm_order))
+        .routes(routes!(standing::standing))
+        .routes(routes!(standing::order_term))
         .routes(routes!(stripe_webhook))
         .routes(routes!(list_subscriptions))
         .routes(routes!(cancel_subscription))
@@ -443,10 +445,10 @@ async fn list_subscriptions(
     let after: Option<SubscriptionCursor> = request.after()?;
     let rows = sqlx::query_as!(
         subscriptions::SubscriptionRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", profile_id AS "profile_id: Id",
-                  item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
+        r#"SELECT id AS "id: Id", order_id AS "order_id: Id", account_id AS "account_id: Id",
+                  profile_id AS "profile_id: Id", item_kind, item_id AS "item_id: Id", item_group, title, amount, currency,
                   period_unit, period_count, live, provider_ref, status, cancel_at_period_end,
-                  current_period_end, trial_end, created_at, ended_at, starts_at
+                  current_period_end, trial_end, created_at, ended_at, starts_at, updated_at
            FROM payment_subscriptions
            WHERE account_id = $1 AND id < $2
            ORDER BY id DESC LIMIT $3"#,

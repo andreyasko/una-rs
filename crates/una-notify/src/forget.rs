@@ -16,6 +16,15 @@ pub(crate) async fn forget_profile(state: &AppState, profile: Id) -> anyhow::Res
     )
     .execute(state.db().rw())
     .await?;
+    // Waits for the notifications being written now, whose reference to the
+    // profile locks it: those that began before it was deleted would be left
+    // behind, and later ones aren't written.
+    sqlx::query!(
+        "SELECT 1 AS one FROM profiles WHERE id = $1 FOR UPDATE",
+        profile.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?;
     una_kernel::jobs::in_batches(BATCH as u64, Duration::MAX, || async {
         let done = sqlx::query!(
             "DELETE FROM notifications WHERE id IN (

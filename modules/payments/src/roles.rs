@@ -25,7 +25,7 @@ pub(crate) const KIND: &str = "roles.price";
 
 /// Hours of paid time a subscription's first charge is deferred past: Stripe
 /// defers one by at least 48, and an hour is kept for the checkout.
-const DEFER_AT_LEAST_HOURS: i64 = 49;
+pub(crate) const DEFER_AT_LEAST_HOURS: i64 = 49;
 
 /// Audits a term given, or queued to start later.
 async fn audit_delivered(
@@ -227,7 +227,8 @@ pub(crate) async fn list_prices(
 pub struct NewRolePrice {
     #[schema(example = "premium")]
     pub role: String,
-    /// In the currency's minor unit, more than 0.
+    /// In the currency's minor unit, more than 0. In a currency of three
+    /// decimals (KWD) the last must be 0.
     #[schema(example = 999)]
     pub amount: i64,
     /// ISO 4217, three letters.
@@ -268,6 +269,14 @@ impl Validate for NewRolePrice {
                 "currency",
                 "invalid_currency",
                 "Use the currency's three-letter code.",
+            ));
+        } else if una_core::money::decimals(&self.currency) == 3 && self.amount % 10 != 0 {
+            // Stripe charges such a currency to the hundredth only, and
+            // would refuse every checkout at this price.
+            errors.push(FieldError::new(
+                "amount",
+                "invalid",
+                "In a currency of three decimals, the last must be 0.",
             ));
         }
         if let Some(period) = self.period
@@ -603,7 +612,7 @@ impl Seller for RoleSeller {
             .await?
             .ok_or(Error::not_found("price"))?;
             check_sellable(&state.ext::<Acl>(), &role)?;
-            terms::lock_profile(conn, profile).await?;
+            terms::lock_recipient(conn, profile).await?;
             let order = (sale.order, profile);
             // A subscription that starts when the paid time ends gives
             // nothing now: its first charge, a renewal, does.

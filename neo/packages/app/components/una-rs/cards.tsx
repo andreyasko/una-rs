@@ -328,7 +328,13 @@ export function GroupCard({ item: group }: { item: Schema<'Group'> }) {
  * What happened, after the actor's name, by notification kind. Typed by the
  * server's kinds, so a new one fails the type check until it has words.
  */
-const NOTICES: Record<Schema<'Notification'>['kind'], string> = {
+/** Notices of the site's own, which name nobody: whole sentences. */
+const SITE_NOTICES = {
+    'payments.charge_failed': "A payment for your subscription didn't go through",
+    'payments.renewal_ahead': 'Your subscription will soon be charged',
+} satisfies Partial<Record<Schema<'Notification'>['kind'], string>>;
+
+const NOTICES: Record<Exclude<Schema<'Notification'>['kind'], keyof typeof SITE_NOTICES>, string> = {
     'graph.followed': 'followed you',
     'graph.friend_requested': 'wants to be friends',
     'graph.befriended': 'accepted your friend request',
@@ -347,12 +353,13 @@ const NOTICES: Record<Schema<'Notification'>['kind'], string> = {
 export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) {
     const { t } = useTranslation();
     const others = n.actors > 1 ? t(' and {{count}} others', { count: n.actors - 1 }) : '';
+    const site = (SITE_NOTICES as Record<string, string | undefined>)[n.kind];
     return (
         <Row className={`items-center gap-3 px-3 py-2 ${n.read ? '' : 'bg-accent/40 rounded-xl'}`}>
             <Profile {...profileProps(n.actor)} displayType="unit_wo_info" displaySize="sm" />
             <View className="flex-1 min-w-0">
                 <Text className="text-sm text-foreground">
-                    {(n.actor?.display_name ?? t('Someone')) + others + ' ' + t((NOTICES as Record<string, string | undefined>)[n.kind] ?? 'sent you a notification')}
+                    {site ? t(site) : (n.actor?.display_name ?? t('Someone')) + others + ' ' + t((NOTICES as Record<string, string | undefined>)[n.kind] ?? 'sent you a notification')}
                 </Text>
                 <ElementTime ts={unix(n.updated_at)} addClassName="text-xs text-muted-foreground" />
             </View>

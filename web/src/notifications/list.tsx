@@ -2,7 +2,8 @@
  * A notification as a row, and rows as a list: what the notifications page
  * and the bell's quick view both show.
  *
- * A row is who, what and when: the actor's picture, the kind's sentence in
+ * A row is who, what and when: the actor's picture (an icon for a notice of
+ * the site's own, or of someone who is gone), the kind's sentence in
  * the catalog's words with the actor's name set off (and "and 2 others"
  * when the API grouped several people into it), and how long ago, with the
  * date in full as its title; under the sentence, what the item is called,
@@ -17,6 +18,7 @@ import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
 import type { Args } from '../app/message';
 import { Avatar } from '../frame/frame';
+import { Icon } from '../frame/icon';
 import { about, ago, around, describe, NAME, who, type Notification } from './logic';
 import { clock, fresh, read } from './store';
 import './notifications.css';
@@ -56,7 +58,16 @@ export function Row(props: { n: Notification; onFollow?: () => void }): JSX.Elem
         const [before, name, after] = sentence(props.n);
         return (
             <>
-                <Avatar name={props.n.actor?.display_name ?? '·'} src={props.n.actor?.avatar} />
+                <Show
+                    when={props.n.actor}
+                    fallback={
+                        <span class="avatar" aria-hidden="true">
+                            <Icon name={describe(props.n, has).icon} />
+                        </span>
+                    }
+                >
+                    {(a) => <Avatar name={a().display_name} src={a().avatar} />}
+                </Show>
                 <span class="note-text">
                     <span class="note-words" data-ui="notification-words">
                         {before}

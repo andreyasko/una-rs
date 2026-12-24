@@ -202,6 +202,7 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
         "media.json",
         "messages.json",
         "notifications.json",
+        "payments.json",
         "people.json",
         "posts.json",
     ] {

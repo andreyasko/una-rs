@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM role_terms\n                          WHERE order_id = $1 AND queued AND ended_at IS NOT NULL) AS \"never!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "never!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6a7d78e683b859089021cac99087706898a261dbdb3b5effa7e665b0e71d9576"
+}

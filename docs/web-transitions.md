@@ -355,6 +355,17 @@ never does.
 
 No theme-switch effect.
 
+### Payments
+
+Decided: none of their own (docs/payments.md, "The pages"). Links between the
+roles, an order and Settings > Payments move as every route change does.
+Leaving for the provider's page and coming back are other documents. An order
+settling is an answer that comes while its words are read, not something the
+viewer did, so the words change in place, in room kept for them, and are
+announced. A subscription cancelled or resumed changes one line and one
+button in its row, and focus goes to the button that undoes it: a crossfade
+would put a picture of the old line over the thing to read.
+
 ### The standing notice
 
 When the account's standing changes on a page (a `me` frame from the

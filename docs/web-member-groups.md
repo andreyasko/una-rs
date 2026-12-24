@@ -179,7 +179,9 @@ names none) and has Join.
 | **A. The layout's `/groups` page with the list block as a finder: search, All groups and Your groups, Create a group** (built) | Studio still decides what is on the page; the first page comes with it; Your groups is the job a member has most | — |
 | B. A screen of the app's own | Designed as a whole | Studio's page for groups would mean nothing to members |
 
-A card offers Join or Ask to join by the group's policy, and shows the
+A card shows the group's cover in the shape it was uploaded in, or its own
+picture or first letter without one (docs/web-controls.md, "A context's
+header"). It offers Join or Ask to join by the group's policy, and shows the
 viewer's role in groups they are in (by `GET /me/groups`, asked once). Search, the tabs and Create a group are the
 page's header's since 24 December 2026, as in every section
 (docs/list-navigation.md, "One header").

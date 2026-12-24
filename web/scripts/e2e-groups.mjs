@@ -150,6 +150,14 @@ export async function groupChecks(t) {
     await go('/groups?q=circle');
     await until(q('[data-ui="group-list"]'), 8000);
     const guestGroups = await fetch(API.replace(/\/api\/v1$/, '') + '/groups', { headers: { accept: 'text/html' } }).then((r) => r.text());
+    // A guest's page of each context, from the server: Back alone before the picture, no places, and the desktop app known before the first paint.
+    const guestHeads = {};
+    for (const path of [`/groups/${open.id}`, `/people/${ids.joiner}`, `/events/${meeting.id}`]) {
+        const html = await fetch(API.replace(/\/api\/v1$/, '') + path, { headers: { accept: 'text/html' } }).then((r) => r.text());
+        const top = html.slice(html.indexOf('class="page-head'), html.indexOf('</header>', html.indexOf('class="page-head')));
+        guestHeads[path.split('/')[1]] = { places: /page-head-crumb|item-up/.test(top), back: top.indexOf('up-back') > 0 && top.indexOf('up-back') < top.indexOf('page-head-face'), app: html.slice(0, html.indexOf('</head>')).includes("'__TAURI_INTERNALS__'in window") };
+    }
+    check(s, 'a guest’s page of a group, a person and an event has Back before its picture, and no breadcrumb', Object.values(guestHeads).every((h) => !h.places && h.back && h.app), guestHeads);
     check(s, 'a guest’s HTML has the cover with its size', /class="profile-card-cover" src="\/api\/v1\/images\/\d+\?size=medium" width="640" height="240"/.test(guestGroups), guestGroups.match(/profile-card-cover[^>]*/g));
     // A card's way in is its row's action (the `group_row` menu, docs/web-frame.md, "Row actions").
     const cardAction = (id) => `[data-ui="group-card"][data-id="${id}"] [data-ui="row-action"][data-action="groups.join"]`;

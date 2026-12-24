@@ -597,7 +597,9 @@ async function key(k, { shift = false } = {}) {
 /** Types into the focused field, as a paste of text: what's typed isn't printed. */
 const typeText = (text) => send('Input.insertText', { text });
 async function clickOn(selector) {
-    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
+    // What is in a header stuck to the top is on screen already. Scrolling it to the middle only moves the page under
+    // it, which on a phone brings the top bar back and the header down, away from the point just measured.
+    const point = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; if (!e.closest('.page-head[data-compact]')) e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return [x, y, !!document.elementFromPoint(x, y)?.closest('[data-ui="toast"], .ui-toasts')]; })()`;
     let r = await js(point);
     if (!r) throw new Error('nothing to click: ' + selector);
     // A toast a step before left (bottom-right), or its region around it, can sit over a target at the page's

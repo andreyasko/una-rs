@@ -17,6 +17,8 @@ use una_core::Id;
 use una_kernel::Enqueue;
 use una_testkit::{Auth, Member, TestApp};
 
+#[path = "payments/mails.rs"]
+mod mails;
 #[path = "payments/standing.rs"]
 mod standing;
 
@@ -157,6 +159,7 @@ async fn delete_subscription(
     };
     sub["status"] = json!("canceled");
     sub["ended_at"] = json!(Utc::now().timestamp());
+    sub["cancellation_details"] = json!({ "reason": "cancellation_requested" });
     (StatusCode::OK, Json(sub.clone()))
 }
 
@@ -228,11 +231,14 @@ fn period_days(session: &Value) -> i64 {
 
 fn invoice(fake: &mut Fake, sub: &str, amount: i64, reason: &str, order: &str) -> String {
     let id = format!("in_test_{}", fake.invoices.len() + 1);
+    let mut sessions = fake.sessions.values();
+    let checkout = sessions.find(|s| s["client_reference_id"] == json!(order));
+    let currency = checkout.unwrap()["currency"].clone();
     fake.invoices.insert(
         id.clone(),
         json!({
             "id": id, "object": "invoice", "status": "paid", "amount_paid": amount,
-            "currency": "eur", "billing_reason": reason, "livemode": false,
+            "currency": currency, "billing_reason": reason, "livemode": false,
             "parent": { "type": "subscription_details", "subscription_details": {
                 "subscription": sub, "metadata": { "una_order": order },
             } },
@@ -240,6 +246,13 @@ fn invoice(fake: &mut Fake, sub: &str, amount: i64, reason: &str, order: &str) -
         }),
     );
     id
+}
+
+/// The currency `payment_intent` was paid in.
+fn paid_in(fake: &Fake, payment_intent: &str) -> Value {
+    let mut paid = fake.sessions.values().chain(fake.invoices.values());
+    let paid = paid.find(|p| p["payment_intent"] == json!(payment_intent));
+    paid.map_or(json!("eur"), |p| p["currency"].clone())
 }
 
 async fn create_refund(
@@ -275,7 +288,8 @@ async fn create_refund(
         })
         .collect();
     let refund = json!({
-        "id": id, "object": "refund", "status": "succeeded", "currency": "eur",
+        "id": id, "object": "refund", "status": "succeeded",
+        "currency": paid_in(&fake, &form["payment_intent"]),
         "amount": form["amount"].parse::<i64>().unwrap(),
         "payment_intent": form["payment_intent"], "reason": form.get("reason"),
         "metadata": metadata,
@@ -379,11 +393,12 @@ async fn invoice_payments(
 fn dashboard_refund(fake: &Shared, payment_intent: &str, amount: i64) -> String {
     let mut fake = fake.lock().unwrap();
     let id = format!("re_dash_{}", fake.refunds.len() + 1);
+    let currency = paid_in(&fake, payment_intent);
     fake.refunds.insert(
         id.clone(),
         json!({
-            "id": id, "object": "refund", "status": "succeeded", "currency": "eur",
-            "amount": amount, "payment_intent": payment_intent,
+            "id": id, "object": "refund", "status": "succeeded",
+            "currency": currency, "amount": amount, "payment_intent": payment_intent,
             "reason": "requested_by_customer", "metadata": {},
         }),
     );

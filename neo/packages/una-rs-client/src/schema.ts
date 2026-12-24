@@ -10759,7 +10759,8 @@ export interface components {
             role: string;
             /**
              * Format: int64
-             * @description In the currency's minor unit, more than 0.
+             * @description In the currency's minor unit, more than 0. In a currency of three
+             *     decimals (KWD) the last must be 0.
              * @example 999
              */
             amount: number;

@@ -21,7 +21,9 @@ acl module, paid joins of groups); its code isn't ported.
   formatted prices: clients format by locale. Zero-decimal currencies
   (JPY, KRW, ISK, …) count whole units. Stripe takes ISK and UGX in
   hundredths: only the call to Stripe has them so, never a price, an order
-  or a page. What the server words itself, a mail, is written by one
+  or a page. Stripe charges a currency of three decimals (KWD) to the
+  hundredth only, so a price in one must end in 0 (`createRolePrice`
+  refuses another). What the server words itself, a mail, is written by one
   function, `una_core::format_money`: the currency's own decimals (none for
   JPY, three for KWD), the separators of the reader's language, and the
   code (`1,234.50 EUR`, «1 234,50 EUR»).
@@ -301,7 +303,7 @@ once, so whatever arrives twice from Stripe sends one:
 | Reminder | Before a charge that may be forgotten, below. |
 | Failed charge | A subscription becomes `past_due`: what to do, and until when the role stays. Once for each charge, not for each time Stripe tries. |
 | Cancelled | A subscription won't renew: when it ends, and until when the role stays. |
-| Ended | A subscription ended, saying so when it was for want of payment. One that ends when its cancellation said it would sends no second mail. |
+| Ended | A subscription ended, saying so when it was for want of payment, and not when a past-due one was replaced, refunded or cancelled. One that ends when its cancellation said it would sends no second mail. |
 
 - **When a reminder is sent.** `renewal_reminder_days` (7 by default, 0 to
   30, 0 for never; Studio > Settings > Payments) before a subscription's first charge, after a free
@@ -318,7 +320,9 @@ once, so whatever arrives twice from Stripe sends one:
   verified address; never one that is suspended or deleted. A queued mail
   holds ids only and is worded when it is sent, from the rows as they are
   then, so one that no longer holds (a failed charge paid meanwhile, a
-  cancellation undone) isn't sent.
+  cancellation undone, a reminder of a day that has passed) isn't sent, and
+  a receipt sent after its order was refunded in full doesn't say until when
+  it runs.
 - **What isn't in them.** Nothing about how the buyer paid. A payment that
   didn't match its order (`paid_mismatch`) has no receipt: it was charged
   something else than the order says. Stripe is told nothing more of the

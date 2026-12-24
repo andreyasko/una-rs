@@ -24,6 +24,9 @@ before, and by reading the commits between them.
 - New: `getOrderTerm` (`GET /payments/orders/{id}/term`): the role's term one
   of the viewer's orders gave, from when, until when and whether it waits for
   another paid role to end. `null` when it gave none.
+- Changed: `createRolePrice` refuses an amount that doesn't end in 0 in a
+  currency of three decimals (`422 invalid_input` on `amount`): Stripe
+  would refuse every checkout at it.
 - Added: `buyer_name` and `buyer_handle` on `AdminOrder`, so that a list of
   orders says whose each is without asking for every profile.
 - New: buyers are mailed receipts, refunds, reminders before a trial's end

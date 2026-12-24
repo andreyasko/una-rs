@@ -322,6 +322,10 @@ async fn paid(conn: &mut PgConnection, id: Id, locale: &str) -> una_core::Result
     if order.failure.is_some() {
         return Ok(Some(letter.lines(&["payments.email.line.undelivered"])));
     }
+    // Refunded in full since: it runs no more, as the refund's mail says.
+    if order.refunded_at.is_some() {
+        return Ok(Some(letter));
+    }
     if let Some(row) = subscription {
         let line = if row.status == "ended" || row.cancel_at_period_end {
             "payments.email.line.paid_until"
@@ -411,6 +415,7 @@ async fn charge_ahead(
             matches!(row.status.as_str(), "trialing" | "active")
                 && !row.cancel_at_period_end
                 && row.current_period_end == charges_at
+                && charges_at > Utc::now()
         })
         .map(|row| {
             let template = match (row.status.as_str(), row.starts_at) {

@@ -47434,7 +47434,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "In the currency's minor unit, more than 0.",
+            "description": "In the currency's minor unit, more than 0. In a currency of three\ndecimals (KWD) the last must be 0.",
             "example": 999
           },
           "currency": {

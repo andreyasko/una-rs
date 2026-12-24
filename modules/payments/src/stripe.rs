@@ -106,6 +106,8 @@ pub(crate) struct Subscription {
     /// The newest invoice (`in_…`).
     pub(crate) latest_invoice: Option<String>,
     pub(crate) items: List<SubscriptionItem>,
+    #[serde(default)]
+    pub(crate) cancellation_details: Option<CancellationDetails>,
 }
 
 impl Subscription {
@@ -122,6 +124,20 @@ impl Subscription {
     pub(crate) fn trial_end(&self) -> Option<DateTime<Utc>> {
         self.trial_end.and_then(|t| DateTime::from_timestamp(t, 0))
     }
+
+    /// Whether the buyer, staff or una-rs ended it, rather than Stripe for
+    /// want of payment.
+    pub(crate) fn ended_on_request(&self) -> bool {
+        let details = self.cancellation_details.as_ref();
+        details.and_then(|d| d.reason.as_deref()) == Some("cancellation_requested")
+    }
+}
+
+/// Why Stripe says a subscription was cancelled.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct CancellationDetails {
+    /// `cancellation_requested`, `payment_failed` or `payment_disputed`.
+    pub(crate) reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

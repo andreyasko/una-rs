@@ -352,7 +352,7 @@ async fn apply(
     )
     .execute(&mut *tx)
     .await?;
-    tell(state, tx, &before, status, remote.cancel_at_period_end).await
+    tell(state, tx, &before, status, remote).await
 }
 
 /// Tells the buyer of what just became of the subscription `before`: its
@@ -363,7 +363,7 @@ async fn tell(
     tx: &mut PgConnection,
     before: &SubscriptionRow,
     status: &str,
-    cancelled: bool,
+    remote: &stripe::Subscription,
 ) -> Result<()> {
     let subscription = before.id;
     if status == "ended" {
@@ -371,7 +371,7 @@ async fn tell(
         let as_told = before.cancel_at_period_end
             && before.current_period_end <= Utc::now() + TimeDelta::hours(1);
         if !as_told {
-            let unpaid = before.status == "past_due";
+            let unpaid = before.status == "past_due" && !remote.ended_on_request();
             let mail = Mail::Ended {
                 subscription,
                 unpaid,
@@ -380,7 +380,7 @@ async fn tell(
         }
         return Ok(());
     }
-    if cancelled && !before.cancel_at_period_end {
+    if remote.cancel_at_period_end && !before.cancel_at_period_end {
         let mail = Mail::Cancelled { subscription };
         mails::queue(tx, state, before.account_id, mail).await?;
     }

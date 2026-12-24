@@ -33,7 +33,7 @@ pub fn format_money(amount: i64, currency: &str, locale: &str) -> String {
 
 /// The decimals of `currency`'s minor unit, as orders count it. The ariary
 /// has none here, as at Stripe and in CLDR: its fifth is out of use.
-fn decimals(currency: &str) -> usize {
+pub fn decimals(currency: &str) -> usize {
     match currency {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "MGA" | "PYG" | "RWF"
         | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,

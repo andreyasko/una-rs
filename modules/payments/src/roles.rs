@@ -227,7 +227,8 @@ pub(crate) async fn list_prices(
 pub struct NewRolePrice {
     #[schema(example = "premium")]
     pub role: String,
-    /// In the currency's minor unit, more than 0.
+    /// In the currency's minor unit, more than 0. In a currency of three
+    /// decimals (KWD) the last must be 0.
     #[schema(example = 999)]
     pub amount: i64,
     /// ISO 4217, three letters.
@@ -268,6 +269,14 @@ impl Validate for NewRolePrice {
                 "currency",
                 "invalid_currency",
                 "Use the currency's three-letter code.",
+            ));
+        } else if una_core::money::decimals(&self.currency) == 3 && self.amount % 10 != 0 {
+            // Stripe charges such a currency to the hundredth only, and
+            // would refuse every checkout at this price.
+            errors.push(FieldError::new(
+                "amount",
+                "invalid",
+                "In a currency of three decimals, the last must be 0.",
             ));
         }
         if let Some(period) = self.period

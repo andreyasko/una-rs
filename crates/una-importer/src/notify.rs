@@ -1194,7 +1194,15 @@ mod tests {
         let mapped: HashSet<&str> = MAP.iter().flat_map(|m| m.kinds.iter().copied()).collect();
         let mut unmapped: Vec<&str> = declared.difference(&mapped).copied().collect();
         unmapped.sort_unstable();
-        assert_eq!(unmapped, ["discussions.reply", "invites.joined"]);
+        assert_eq!(
+            unmapped,
+            [
+                "discussions.reply",
+                "invites.joined",
+                "payments.charge_failed",
+                "payments.renewal_ahead"
+            ]
+        );
         // A member of a group followed it on joining, so "a new member" came
         // to them as the group's follower: una-rs's "you were approved".
         assert!(MAP.iter().any(|m| {

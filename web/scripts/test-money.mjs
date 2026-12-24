@@ -5,6 +5,7 @@
 //   node scripts/test-money.mjs
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { decimals, money, plain, typed } from '../src/app/money.ts';
 
 let passed = 0;
@@ -21,9 +22,19 @@ function test(name, run) {
 const bare = (s) => s.replace(/[\s\u00a0\u202f]/g, ' ').replace(/[\u200e\u200f]/g, '');
 
 test('a currency has none, two or three decimals, whatever Intl writes it with', () => {
-    for (const c of ['JPY', 'KRW', 'CLP', 'XAF', 'MGA', 'jpy']) assert.equal(decimals(c), 0, c);
+    for (const c of ['JPY', 'KRW', 'CLP', 'XAF', 'MGA', 'ISK', 'UGX', 'jpy']) assert.equal(decimals(c), 0, c);
     for (const c of ['KWD', 'BHD', 'TND', 'IQD', 'LYD', 'JOD', 'OMR']) assert.equal(decimals(c), 3, c);
-    for (const c of ['EUR', 'USD', 'RUB', 'HUF', 'PKR', 'IDR', 'TWD', 'ISK', 'UGX', 'ZZZ']) assert.equal(decimals(c), 2, c);
+    for (const c of ['EUR', 'USD', 'RUB', 'HUF', 'PKR', 'IDR', 'TWD', 'ZZZ']) assert.equal(decimals(c), 2, c);
+});
+
+test("the server counts each currency the same way, or a price typed here would be charged as another amount", () => {
+    const rs = readFileSync(new URL('../../crates/una-core/src/money.rs', import.meta.url), 'utf8');
+    const body = rs.slice(rs.indexOf('fn decimals('), rs.indexOf('fn separators('));
+    const arms = [...body.matchAll(/((?:"[A-Z]{3}"[\s|]*)+)=> (\d)/g)].map((m) => [Number(m[2]), m[1].match(/[A-Z]{3}/g)]);
+    assert.deepEqual(arms.map(([n]) => n), [0, 3]);
+    for (const [n, codes] of arms) for (const c of codes) assert.equal(decimals(c), n, c);
+    const known = new Set(arms.flatMap(([, codes]) => codes));
+    for (const c of Intl.supportedValuesOf('currency')) if (!known.has(c)) assert.equal(decimals(c), 2, c);
 });
 
 test('an amount is shown by locale, from the minor unit and the code', () => {
@@ -33,14 +44,14 @@ test('an amount is shown by locale, from the minor unit and the code', () => {
     assert.equal(bare(money(500, 'JPY', 'en')), '¥500');
     assert.equal(bare(money(1250, 'KWD', 'en')), 'KWD 1.250');
     assert.equal(bare(money(150000, 'HUF', 'en')), 'HUF 1,500.00', 'not 150,000');
-    assert.equal(bare(money(50000, 'ISK', 'en')), 'ISK 500', 'counted in hundredths, written whole');
+    assert.equal(bare(money(500, 'ISK', 'en')), 'ISK 500', 'counted whole: only what goes to Stripe is in hundredths');
     assert.equal(bare(money(5, 'EUR', 'en')), '€0.05');
     assert.equal(bare(money(9999999999, 'EUR', 'en')), '€99,999,999.99');
     assert.equal(money(999, 'not a code', 'en'), '9.99 not a code', 'never nothing');
 });
 
 test('an amount to edit reads back as itself', () => {
-    const all = { EUR: [1, 5, 99, 999, 9999999999], JPY: [1, 5, 999, 9999999999], KWD: [10, 1250, 1000000], ISK: [100, 50000] };
+    const all = { EUR: [1, 5, 99, 999, 9999999999], JPY: [1, 5, 999, 9999999999], KWD: [10, 1250, 1000000], ISK: [1, 500] };
     for (const [c, amounts] of Object.entries(all)) for (const a of amounts) assert.deepEqual(typed(plain(a, c), c), { amount: a }, `${a} ${c}`);
     assert.equal(plain(5, 'KWD'), '0.005');
     assert.equal(plain(5, 'JPY'), '5');
@@ -54,7 +65,7 @@ test('what is typed becomes minor units, a comma or a point', () => {
     assert.deepEqual(typed('10', 'JPY'), { amount: 10 });
     assert.deepEqual(typed('1.25', 'KWD'), { amount: 1250 });
     assert.deepEqual(typed('1.250', 'KWD'), { amount: 1250 }, 'three decimals are how KWD is written');
-    assert.deepEqual(typed('500', 'ISK'), { amount: 50000 });
+    assert.deepEqual(typed('500', 'ISK'), { amount: 500 });
     assert.deepEqual(typed('4.35', 'EUR'), { amount: 435 }, 'no float in between');
     assert.deepEqual(typed('1.10', 'EUR'), { amount: 110 });
 });

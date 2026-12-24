@@ -28,7 +28,8 @@ before, and by reading the commits between them.
   orders says whose each is without asking for every profile.
 - New: buyers are mailed receipts, refunds, reminders before a trial's end
   or a long period's renewal, failed charges, and the end of a subscription
-  (`docs/payments.md`, "Mails").
+  (`docs/payments.md`, "Mails"). The settings group `payments` has how many
+  days before a charge they are reminded (`renewal_reminder_days`).
 - New: the notification kinds `payments.charge_failed` and
   `payments.renewal_ahead` in `Notification`. They are the site's own:
   `actor` is `null` and `actors` is 1, so word them without a name.

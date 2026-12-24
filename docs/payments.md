@@ -19,10 +19,12 @@ acl module, paid joins of groups); its code isn't ported.
 - **Money is an integer of the currency's minor unit and an ISO 4217
   code** (`amount: 1999`, `currency: "EUR"`). The API never sends
   formatted prices: clients format by locale. Zero-decimal currencies
-  (JPY, KRW, …) count whole units. What the server words itself, a mail,
-  is written by one function, `una_core::format_money`: the currency's own
-  decimals (none for JPY, three for KWD), the separators of the reader's
-  language, and the code (`1,234.50 EUR`, «1 234,50 EUR»).
+  (JPY, KRW, ISK, …) count whole units. Stripe takes ISK and UGX in
+  hundredths: only the call to Stripe has them so, never a price, an order
+  or a page. What the server words itself, a mail, is written by one
+  function, `una_core::format_money`: the currency's own decimals (none for
+  JPY, three for KWD), the separators of the reader's language, and the
+  code (`1,234.50 EUR`, «1 234,50 EUR»).
 - **Prices are rows; orders keep a copy.** An order records the title,
   amount, currency and term it was sold with, so editing or switching off
   a price never changes what someone paid for. A price itself is never
@@ -270,9 +272,9 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
 - **Money** is written and read by `web/src/app/money.ts` alone, from the
   minor unit and the code. How many decimals a currency has is a table there
   and not `Intl`'s, which gives how amounts are usually written (none for
-  HUF) and not how they are counted. ISK and UGX are written whole and
-  counted in hundredths, as Stripe does; a currency of three decimals takes
-  only a last digit of 0. What is typed and could be read two ways
+  HUF) and not how they are counted; it is the server's table, and
+  `scripts/test-money.mjs` fails when the two differ. A currency of three
+  decimals takes only a last digit of 0. What is typed and could be read two ways
   (`1,000`) is refused, never guessed, and the form says back what members
   will see.
 - **An outcome nobody knows yet is said to be so.** An order that isn't
@@ -301,8 +303,8 @@ once, so whatever arrives twice from Stripe sends one:
 | Cancelled | A subscription won't renew: when it ends, and until when the role stays. |
 | Ended | A subscription ended, saying so when it was for want of payment. One that ends when its cancellation said it would sends no second mail. |
 
-- **When a reminder is sent.** `payments.renewal_reminder_days` (7 by
-  default, 0 for never) before a subscription's first charge, after a free
+- **When a reminder is sent.** `renewal_reminder_days` (7 by default, 0 to
+  30, 0 for never; Studio > Configuration > Payments) before a subscription's first charge, after a free
   trial or a deferred start, and before each renewal of a period of half a
   year or longer. A trial shorter than twice that is reminded of halfway
   through, and one of two days or less isn't: the mail that began it has
@@ -326,8 +328,11 @@ once, so whatever arrives twice from Stripe sends one:
   (`payments.renewal_ahead`). A member may switch those off; the mails go
   out all the same. They are the site's own notices, with no `actor`.
 
-The button opens the order's page, `/payments/orders/{id}`; a
-subscription's mails open that of its checkout. Set Stripe to cancel a
+The button opens the order's page, `/payments/orders/{id}` ("The pages"),
+which asks a reader who isn't signed in to do so first; a subscription's
+mails open that of its checkout, which says when a charge failed, and leads
+to Settings > Payments, where it is cancelled. The notices in the app open
+that section. Set Stripe to cancel a
 subscription when all tries of a charge have failed: the failed charge's
 mail says it ends then. Switch off Stripe's own receipts and reminders to
 its customers, or they get both.

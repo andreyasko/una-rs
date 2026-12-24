@@ -4,16 +4,18 @@
 // only the test key scripts/e2e-server.sh gives una-rs, which sends its key nowhere but to Stripe or a loopback
 // address with a test key (docs/payments.md, "Configuration").
 
+import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 
 export const STAND_IN_KEY = 'sk_test_stand_in';
+const WEBHOOK_SECRET = 'whsec_stand_in';
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
 
 /** Listens on `port`; answers the fake, whose `lost` and `down` say how refunds are answered and what it holds. */
 export async function standInStripe(port) {
     const base = `http://127.0.0.1:${port}`;
-    const fake = { base, sessions: new Map(), subscriptions: new Map(), invoices: new Map(), refunds: new Map(), keys: new Map(), /** Make refunds, then answer 503, as if the answer was lost, and don't say which were made. */ lost: false, pay, close: () => server.close() };
+    const fake = { base, sessions: new Map(), subscriptions: new Map(), invoices: new Map(), refunds: new Map(), keys: new Map(), /** Make refunds, then answer 503, as if the answer was lost, and don't say which were made. */ lost: false, pay, tell, close: () => server.close() };
     const missing = [404, { error: { type: 'invalid_request_error', code: 'resource_missing' } }];
     const unit = { day: 1, week: 7, month: 30, year: 365 };
     const list = (data) => [200, { object: 'list', data }];
@@ -41,6 +43,15 @@ export async function standInStripe(port) {
         fake.sessions.set(id, session);
         fake.keys.set(key, session);
         return session;
+    }
+    let told = 0;
+    /** Tells una-rs at `site` of `object`, as Stripe's signed webhook does. */
+    async function tell(site, type, object) {
+        const body = JSON.stringify({ id: `evt_test_${++told}`, object: 'event', type, livemode: false, data: { object } });
+        const at = now();
+        const signature = createHmac('sha256', WEBHOOK_SECRET).update(`${at}.${body}`).digest('hex');
+        const answer = await fetch(`${site}/api/v1/payments/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${at},v1=${signature}` }, body });
+        if (!answer.ok) throw new Error(`the webhook answered ${answer.status}: ${await answer.text()}`);
     }
     /** The buyer pays: a payment, or a subscription with its first invoice (nothing charged in a trial or before a deferred start). */
     function pay(id) {

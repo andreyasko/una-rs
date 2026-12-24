@@ -3079,7 +3079,7 @@ async fn mails_are_in_the_buyers_language_and_currency(pool: PgPool) {
     assert_eq!(mails.len(), 1, "{mails:?}");
     let text = plain(&mails[0].body);
     assert!(text.contains("Оплачено: 123 456 JPY"), "{text}");
-    assert!(text.contains("навсегда"), "{text}");
+    assert!(text.contains("бессрочно"), "{text}");
     assert!(!text.contains("Order number"), "{text}");
 }
 
@@ -3206,6 +3206,44 @@ async fn only_long_periods_are_reminded_of_a_renewal(pool: PgPool) {
     let told = notices(&app, bob, "payments.renewal_ahead").await;
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["data"]["first"], false);
+}
+
+/// Studio lists it among the settings, for who may change them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn when_reminders_go_out_is_a_setting(pool: PgPool) {
+    const URI: &str = "/api/v1/admin/settings/payments";
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let ana = app.member("ana").await;
+    let mut body = monthly();
+    body["period"] = json!({ "unit": "year", "count": 1 });
+    let year = price_of(&app, &boss, body).await;
+    let (_, session) = checkout(&app, &ana, year).await;
+    let sub = subscribe(&fake, &session);
+    event(&app, "evt_1", "checkout.session.completed", &session, None).await;
+    app.kernel.run_pending().await.unwrap();
+    ends_in(&app, &fake, &sub, 5 * 24, 360).await;
+
+    let days = |n: i64| json!({ "renewal_reminder_days": n });
+    let reply = app.put(URI, &ana.auth, days(1)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    let reply = app.put(URI, &Auth::None, days(1)).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+    let reply = app.put(URI, &boss.auth, days(31)).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let listed = app.get("/api/v1/admin/settings", &boss.auth).await;
+    let groups = listed.body.as_array().unwrap();
+    let group = groups.iter().find(|g| g["key"] == "payments").unwrap();
+    assert_eq!(group["value"], days(7), "{group}");
+
+    for (set, mails) in [(0, 1), (4, 1), (6, 2)] {
+        let reply = app.put(URI, &boss.auth, days(set)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        app.sync().await;
+        run_remind(&app).await;
+        assert_eq!(payment_mails(&app, "ana").await.len(), mails, "{set} days");
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

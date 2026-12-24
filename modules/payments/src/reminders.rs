@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use una_core::Id;
 use una_kernel::{AppState, Job};
 
-use crate::Payments;
+use crate::PaymentsSettings;
 use crate::events::{RenewalAhead, RenewalAheadNotice};
 use crate::mails::{self, Mail};
 
@@ -15,7 +15,7 @@ use crate::mails::{self, Mail};
 const BATCH: i64 = 100;
 
 /// Reminds the buyers of subscriptions that will be charged within
-/// `payments.renewal_reminder_days`: once for each charge, by a mail and in
+/// `renewal_reminder_days`: once for each charge, by a mail and in
 /// the app.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Remind;
@@ -24,11 +24,14 @@ impl Job for Remind {
     const KIND: &'static str = "payments.remind";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        let days = state.ext::<Payments>().config.renewal_reminder_days;
+        let days = state
+            .settings()
+            .get::<PaymentsSettings>()
+            .renewal_reminder_days;
         if days == 0 {
             return Ok(());
         }
-        while remind(&state, i32::try_from(days)?).await? == BATCH as usize {}
+        while remind(&state, i32::from(days)).await? == BATCH as usize {}
         Ok(())
     }
 }

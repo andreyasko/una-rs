@@ -1,4 +1,6 @@
 {
+  "form.payments.renewal_reminder_days": "Days a reminder comes before a charge",
+  "form.payments.renewal_reminder_days.help": "For the first charge after a free trial, and renewals of half a year or longer. 0 to 30; 0 sends none.",
   "payments.email.action": "Open the order",
   "payments.email.receipt.subject": "Receipt from {site}: {item}, {amount}",
   "payments.email.receipt.body": "Hello,\n\nThank you: your payment went through.\n\n{link}",
@@ -55,5 +57,7 @@
   "problem.role_not_for_sale": "This role can't be sold.",
   "problem.signature_invalid": "The request's signature doesn't match.",
   "problem.subscribed": "You're already subscribed to this. Manage it in your subscriptions.",
-  "problem.subscription_ended": "This subscription has ended. Subscribe again to renew it."
+  "problem.subscription_ended": "This subscription has ended. Subscribe again to renew it.",
+  "settings.payments": "Payments",
+  "settings.payments.about": "Reminders to people who pay for a subscription."
 }

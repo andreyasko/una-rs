@@ -26,9 +26,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use una_core::FieldError;
 use una_kernel::{
     AppState, Envelope, Manifest, Module, NotificationSpec, PermissionSpec, Quota, Registrar,
-    roles as kernel_roles,
+    SettingsGroup, roles as kernel_roles,
 };
 
 pub use events::{ChargeFailed, ChargeFailedNotice, RenewalAhead, RenewalAheadNotice};
@@ -62,6 +63,7 @@ impl Module for PaymentsModule {
         r.requires::<una_mail::Composers>();
         r.requires::<una_identity::export::ExportSources>();
         r.config::<PaymentsConfig>("payments");
+        r.settings::<PaymentsSettings>();
         r.extension(|_state: AppState| async { Ok(Sellers::default()) });
         r.extension(|state: AppState| async move { Payments::new(&state) });
         r.install(|state: AppState| async move {
@@ -144,6 +146,40 @@ fn notices(r: &mut Registrar<'_>) {
     );
 }
 
+/// What an admin sets in Studio; the provider and its secrets are
+/// configuration ([`PaymentsConfig`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+pub struct PaymentsSettings {
+    /// Days, 0 to 30, before a subscription's first charge after a trial,
+    /// or a renewal of half a year or longer, that its buyer is reminded of
+    /// it; 0 for never.
+    pub renewal_reminder_days: u16,
+}
+
+impl Default for PaymentsSettings {
+    fn default() -> Self {
+        Self {
+            renewal_reminder_days: 7,
+        }
+    }
+}
+
+impl SettingsGroup for PaymentsSettings {
+    const KEY: &'static str = "payments";
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        if self.renewal_reminder_days > 30 {
+            return Err(vec![FieldError::new(
+                "renewal_reminder_days",
+                "out_of_range",
+                "Must be 0 to 30.",
+            )]);
+        }
+        Ok(())
+    }
+}
+
 /// Which service takes payments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -165,10 +201,6 @@ pub struct PaymentsConfig {
     /// while the provider retries a failed charge or a renewal's webhook
     /// is late.
     pub subscription_grace_days: u32,
-    /// Days, 0 to 30, before a subscription's first charge after a trial,
-    /// or a renewal of half a year or longer, that its buyer is reminded of
-    /// it; 0 for never.
-    pub renewal_reminder_days: u32,
     /// Stripe's secret API key (`sk_live_…`, `sk_test_…`, or a restricted
     /// `rk_…` one). Live or test follows from it.
     pub stripe_secret_key: Option<String>,
@@ -190,7 +222,6 @@ impl Default for PaymentsConfig {
             provider: Provider::None,
             checkout_minutes: 60,
             subscription_grace_days: 3,
-            renewal_reminder_days: 7,
             stripe_secret_key: None,
             stripe_secret_key_path: None,
             stripe_webhook_secret: None,
@@ -208,7 +239,6 @@ impl fmt::Debug for PaymentsConfig {
             .field("provider", &self.provider)
             .field("checkout_minutes", &self.checkout_minutes)
             .field("subscription_grace_days", &self.subscription_grace_days)
-            .field("renewal_reminder_days", &self.renewal_reminder_days)
             .field("stripe_secret_key", &set(&self.stripe_secret_key))
             .field("stripe_secret_key_path", &self.stripe_secret_key_path)
             .field("stripe_webhook_secret", &set(&self.stripe_webhook_secret))
@@ -237,10 +267,6 @@ impl Payments {
         anyhow::ensure!(
             config.subscription_grace_days <= 30,
             "payments.subscription_grace_days must be 0 to 30"
-        );
-        anyhow::ensure!(
-            config.renewal_reminder_days <= 30,
-            "payments.renewal_reminder_days must be 0 to 30"
         );
         let stripe = match config.provider {
             Provider::None => None,

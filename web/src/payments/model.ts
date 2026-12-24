@@ -39,18 +39,23 @@ const compare = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
  * - `left`: the buyer came back without paying; `pending`: asked enough, not settled;
  * - `expired`, `failed`: closed with nothing paid, or the payment didn't go through;
  * - `paid`: the role is theirs; `waits`: it starts when another ends; `later`: a subscription charged first later;
+ * - `past_due`: its subscription's last charge failed, and is tried again;
  * - `ended`: what it gave is over; `undelivered`: paid, and nothing given (staff must settle it);
  * - `refunded`: all of it was given back.
  */
-export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'ended' | 'undelivered' | 'refunded';
+export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'past_due' | 'ended' | 'undelivered' | 'refunded';
 
 export function orderState(order: Order, gave: { term: OrderTerm['term']; sub: Subscription | null }, asking: { now: boolean; cancelled: boolean }, now = Date.now()): OrderState {
     if (order.status === 'pending') return asking.now ? 'checking' : asking.cancelled ? 'left' : 'pending';
     if (order.status !== 'paid') return order.status;
     if (order.refunded_amount >= order.amount) return 'refunded';
     const { term, sub } = gave;
+    // A subscription the seller refused ended too, and gave nothing.
+    if (!term && !order.starts_at) return 'undelivered';
     if (sub?.status === 'ended') return 'ended';
-    if (!term) return order.starts_at ? 'later' : 'undelivered';
+    if (sub?.status === 'past_due') return 'past_due';
+    // One that started since gave the role with its renewals, which are orders of their own.
+    if (!term) return sub && sub.status !== 'trialing' ? 'paid' : 'later';
     if (term.ended_at || (term.ends_at && !order.recurring && Date.parse(term.ends_at) <= now)) return 'ended';
     return term.waits ? 'waits' : 'paid';
 }

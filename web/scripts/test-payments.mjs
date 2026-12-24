@@ -73,11 +73,19 @@ test('what an order has come to', () => {
     assert.equal(state({}, { term: term({ ends_at: null }) }), 'paid', 'for good');
     assert.equal(state({}, { term: term({ waits: true, starts_at: at(20), ends_at: at(50) }) }), 'waits');
     assert.equal(state({ recurring: true, starts_at: at(20) }), 'later');
+    assert.equal(state({ recurring: true, starts_at: at(20) }, { sub: { status: 'trialing' } }), 'later');
+    assert.equal(state({ recurring: true, starts_at: at(-2) }, { sub: { status: 'active' } }), 'paid', 'it started, and a renewal gave the role');
     assert.equal(state({}), 'undelivered', 'paid, and nothing given');
     assert.equal(state({}, { term: term({ ended_at: at(-2) }) }), 'ended', 'replaced');
     assert.equal(state({}, { term: term({ ends_at: at(-2) }) }), 'ended', 'run out');
     assert.equal(state({ recurring: true }, { term: term({ ends_at: at(-1) }), sub: { status: 'active' } }), 'paid', 'renewed since');
     assert.equal(state({ recurring: true }, { term: term(), sub: { status: 'ended' } }), 'ended');
+    // What a failed charge's mail opens: never "is yours, the next charge is …".
+    assert.equal(state({ recurring: true }, { term: term(), sub: { status: 'past_due' } }), 'past_due');
+    assert.equal(state({ recurring: true, starts_at: at(-1) }, { sub: { status: 'past_due' } }), 'past_due', 'its first charge failed');
+    // Its receipt says that nothing was given.
+    assert.equal(state({ recurring: true }, { sub: { status: 'ended' } }), 'undelivered');
+    assert.equal(state({ recurring: true, starts_at: at(20) }, { sub: { status: 'ended' } }), 'ended', 'cancelled before it started');
     assert.equal(state({ refunded_amount: 999 }, { term: term({ ended_at: at(0) }) }), 'refunded');
     assert.equal(state({ refunded_amount: 100 }, { term: term() }), 'paid', 'a part given back leaves the role');
 });
@@ -104,7 +112,7 @@ test('every word the pages ask for is in the catalogs', () => {
     const asked = new Set(files.flatMap((s) => [...s.matchAll(/'(web\.payments\.[a-z_.]+[a-z_])'/g)].map((m) => m[1])));
     const units = ['day', 'week', 'month', 'year'];
     for (const u of units) for (const k of ['each', 'for']) asked.add(`web.payments.${k}.${u}`);
-    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'ended', 'undelivered', 'refunded']) {
+    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'past_due', 'ended', 'undelivered', 'refunded']) {
         asked.add(`web.payments.order.${s}`);
         if (s !== 'paid') asked.add(`web.payments.order.${s}.text`);
     }

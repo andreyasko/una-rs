@@ -6,14 +6,16 @@
  * How many decimals a currency has is said here, not asked of `Intl`: its
  * data gives how amounts are usually written (none for HUF, PKR or IQD),
  * and an amount read that way would be a hundred or a thousand times off.
+ * They are the server's (`una_core::money`), which test-money.mjs checks.
  *
  * Pure, with no imports: scripts/test-money.mjs runs it in Node.
  */
 
-/** Currencies the payment provider counts whole: no minor unit. */
-const WHOLE = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
-/** Counted in hundredths by the provider though they are written whole: 500 ISK is 50000, and no fraction is taken. */
-const WHOLE_IN_HUNDREDTHS = new Set(['ISK', 'UGX']);
+/**
+ * Currencies counted whole: no minor unit. ISK and UGX too: Stripe alone takes
+ * them in hundredths, which the server sees to when it sends them.
+ */
+const WHOLE = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'UYI', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
 /** Currencies of a thousand minor units; the provider takes only amounts whose last digit is 0. */
 const THOUSANDTHS = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
 
@@ -36,7 +38,7 @@ export function plain(amount: number, currency: string): string {
 
 /** `amount` minor units of `currency`, written as `locale` does. */
 export function money(amount: number, currency: string, locale = 'en'): string {
-    const n = WHOLE_IN_HUNDREDTHS.has(currency.toUpperCase()) && amount % 100 === 0 ? 0 : decimals(currency);
+    const n = decimals(currency);
     const value = Number(plain(amount, currency));
     try {
         return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: n, maximumFractionDigits: n }).format(value);
@@ -61,7 +63,7 @@ export function typed(raw: string, currency: string): Typed {
     if (!/^\d+([.,]\d+)?$/.test(text)) return { error: /^[1-9]\d{0,2}([.,]\d{3})+([.,]\d+)?$/.test(text) ? 'ambiguous' : 'number' };
     const [whole, part = ''] = text.split(/[.,]/) as [string, string?];
     if (n !== 3 && part.length === 3 && /^[1-9]\d{0,2}$/.test(whole)) return { error: 'ambiguous' };
-    if (part && (n === 0 || (WHOLE_IN_HUNDREDTHS.has(currency.toUpperCase()) && !/^0+$/.test(part)))) return { error: 'whole' };
+    if (part && n === 0) return { error: 'whole' };
     if (part.length > n) return { error: 'decimals' };
     if (n === 3 && part.length === 3 && !part.endsWith('0')) return { error: 'last_zero' };
     const amount = Number(whole + part.padEnd(n, '0'));

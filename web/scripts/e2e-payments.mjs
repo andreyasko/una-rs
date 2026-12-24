@@ -5,16 +5,19 @@
 // - a site that takes payments and sells nothing shows no trace of them, and Studio's prices and orders are only for
 //   who may open them (the content editor, Eda, may not);
 // - Studio (the owner, Ada): a price typed wrong is refused in words, then added after she confirms who she is; prices in
-//   yen and dinars go out in the right minor units; one switched off and one deleted;
+//   krónur and dinars go out in the right minor units; one switched off and one deleted;
 // - a guest is asked to sign in and comes back; Wanda buys a term, leaves, comes back paid; then what the other prices
 //   would do changes with it, a second term is added, and a payment that isn't settled is asked about until it is;
-// - Mira subscribes, cancels, which says until when, and resumes; another member's order isn't hers to see;
+//   the receipt says what the order's page and the provider do, and its link opens that page, signed out too;
+// - Mira subscribes, cancels, which says until when, and resumes; another member's order isn't hers to see; a charge that
+//   fails is told by mail and in the app, and the order the mail opens says so;
 // - Studio's orders: by status and by buyer, a part given back, then a refund whose answer is lost shown as not known
 //   and finished, which refunds once, and Wanda's page says so;
 // - 320 px, right to left, dark and Russian; nothing of it moves the page as it loads.
 //
-// No account of its own. Sign-ins: Wanda and Mira once each, the owner and Eda once each with their codes.
+// No account of its own. Sign-ins: Wanda twice and Mira once, the owner and Eda once each with their codes.
 
+import { readFileSync } from 'node:fs';
 import { standInStripe } from './e2e-stripe.mjs';
 
 export async function paymentChecks(t) {
@@ -76,6 +79,21 @@ export async function paymentChecks(t) {
         }
     };
     const orderText = () => text('[data-ui="payment-order"] .pay-state p');
+    /** The newest mail to `email` about order `id` whose words include `about`, from the server's log: its text and the path of the link in it. */
+    const mailed = async (email, id, about) => {
+        const file = process.env.E2E_SERVER_LOG;
+        const link = `${BASE}/payments/orders/${id}`;
+        for (let i = 0; file && i < 100; i++) {
+            const lines = readFileSync(file, 'utf8')
+                .replace(/\u001b\[[0-9;]*m/g, '')
+                .replace(/\\u\{a0\}|\u00a0/g, ' ')
+                .split('\n')
+                .filter((l) => l.includes('email not sent') && l.includes(email) && l.includes(link) && l.includes(about));
+            if (lines.length) return { text: lines.at(-1), path: /https?:\/\/[^\s"\\]+/.exec(lines.at(-1).slice(lines.at(-1).indexOf(' body=')))[0].slice(BASE.length) };
+            await sleep(100);
+        }
+        return null;
+    };
 
     await viewport(1280, 800);
     await media();
@@ -152,11 +170,11 @@ export async function paymentChecks(t) {
         await confirmIfAsked(`!${q(FORM)}`);
         return (await priceList()).find((p) => p.currency === currency);
     };
-    const yen = await add(maker, '500', 'JPY', '');
+    const krona = await add(maker, '500', 'ISK', '');
     const dinar = await add(maker, '1.250', 'KWD', 'week');
-    const shownYen = await text(`[data-price="${yen?.id}"] .manage-copy`);
+    const shownKrona = await text(`[data-price="${krona?.id}"] .manage-copy`);
     const shownDinar = await text(`[data-price="${dinar?.id}"] .manage-copy`);
-    check(s, 'yen have no minor unit and dinars three decimals: 500 and 1250 go out, shown as ¥500 for good and KWD 1.250 for a week', yen?.amount === 500 && yen.period === null && dinar?.amount === 1250 && dinar.period.unit === 'week' && shownYen.includes('¥500, for good') && shownDinar.includes('KWD 1.250 for 1 week'), { shownYen, shownDinar });
+    check(s, 'krónur have no minor unit and dinars three decimals: 500 and 1250 go out, shown as ISK 500 for good and KWD 1.250 for a week', krona?.amount === 500 && krona.period === null && dinar?.amount === 1250 && dinar.period.unit === 'week' && shownKrona.includes('ISK 500, for good') && shownDinar.includes('KWD 1.250 for 1 week'), { shownKrona, shownDinar });
     await clickOn(`[data-price="${dinar.id}"] [data-ui="price-switch"]`);
     await confirmIfAsked(`${q(`[data-price="${dinar.id}"]`)}?.dataset.active === 'false'`);
     const off = (await priceList()).find((p) => p.id === dinar.id)?.active;
@@ -189,11 +207,11 @@ export async function paymentChecks(t) {
     await has(offer(quarter.id));
     const fresh = await js(`[...document.querySelectorAll('[data-ui="payment-offer"]')].map((o) => [o.dataset.offer, o.dataset.buying])`);
     const cards = await js(`[...document.querySelectorAll('[data-ui="payment-role"] h2')].map((h) => h.textContent)`);
-    const about = [await text(`${offer(monthly.id)} [data-ui="payment-outcome"]`), await text(`${offer(makerMonthly.id)} [data-ui="payment-trial"]`), await text(`${offer(yen.id)} .pay-price`)];
+    const about = [await text(`${offer(monthly.id)} [data-ui="payment-outcome"]`), await text(`${offer(makerMonthly.id)} [data-ui="payment-trial"]`), await text(`${offer(krona.id)} .pay-price`)];
     check(
         s,
         'the roles on sale: a card a role, each price with its term and what buying it would do; all start now for who has none',
-        cards.length === 2 && cards.includes('Patron') && cards.includes('Maker') && fresh.length === 5 && fresh.every(([, b]) => b === 'starts_now') && about[0] === words['web.payments.buying.starts_now.recurring'] && about[1] === 'The first 14 days are free.' && about[2] === '¥500, for good',
+        cards.length === 2 && cards.includes('Patron') && cards.includes('Maker') && fresh.length === 5 && fresh.every(([, b]) => b === 'starts_now') && about[0] === words['web.payments.buying.starts_now.recurring'] && about[1] === 'The first 14 days are free.' && about[2] === 'ISK 500, for good',
         { cards, fresh: fresh.length, about },
     );
     await shot('roles-1280-light');
@@ -219,18 +237,18 @@ export async function paymentChecks(t) {
     await go('/payments/roles');
     await has(offer(quarter.id));
     const after = Object.fromEntries(await js(`[...document.querySelectorAll('[data-ui="payment-offer"]')].map((o) => [o.dataset.offer, o.dataset.buying])`));
-    const outcomes = [await text('[data-ui="payment-held"]'), await text(`${offer(quarter.id)} [data-ui="payment-outcome"]`), await text(`${offer(swap.id)} [data-ui="payment-outcome"]`), await text(`${offer(yen.id)} [data-ui="payment-outcome"]`)];
+    const outcomes = [await text('[data-ui="payment-held"]'), await text(`${offer(quarter.id)} [data-ui="payment-outcome"]`), await text(`${offer(swap.id)} [data-ui="payment-outcome"]`), await text(`${offer(krona.id)} [data-ui="payment-outcome"]`)];
     check(
         s,
         'now what she holds shows, and each price says what it would do: added to it, replacing it, or waiting for its end',
-        after[quarter.id] === 'added' && after[swap.id] === 'replaces' && after[yen.id] === 'waits' && outcomes[0] === `Yours until ${day(held.until)}` && outcomes[1].includes(day(held.until)) && outcomes[2] === words['web.payments.buying.replaces'] && outcomes[3].includes(day(held.until)),
+        after[quarter.id] === 'added' && after[swap.id] === 'replaces' && after[krona.id] === 'waits' && outcomes[0] === `Yours until ${day(held.until)}` && outcomes[1].includes(day(held.until)) && outcomes[2] === words['web.payments.buying.replaces'] && outcomes[3].includes(day(held.until)),
         { after, outcomes },
     );
     await shot('roles-held-1280-light');
 
     // A payment that isn't settled when she comes back: asked about again, with a way to ask herself, then paid.
-    await clickOn(`${offer(yen.id)} [data-ui="payment-buy"]`);
-    await atCheckout('later');
+    await clickOn(`${offer(krona.id)} [data-ui="payment-buy"]`);
+    const kronur = await atCheckout('later');
     const checking = await state('checking', 5000);
     const session = [...stripe.sessions.values()].at(-1);
     const asks = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/confirm') && r.url.includes('/payments/orders/')).length;
@@ -241,6 +259,18 @@ export async function paymentChecks(t) {
     const waitsWords = [await text('#pay-order-heading'), await orderText()];
     check(s, 'a payment not settled yet is asked about again by itself, and once it is, the role waits for the end of the one she has', checking && askedAgain && waits && waitsWords[1].includes(day(held.until)), { checking, askedAgain, waitsWords });
     await shot('order-waits-1280-light');
+    const waitsId = await js(`${ui('payment-order')}.dataset.order`);
+    const waitsPrice = await text('[data-ui="payment-price"]');
+    const receipt = await mailed(writer.email, waitsId, 'your payment went through');
+    check(s, 'a price in krónur is one amount everywhere: typed 500, the provider asked for its hundredths, the page and the receipt say 500', kronur === '50000 isk' && waitsPrice === 'ISK 500, for good' && receipt?.text.includes('500 ISK') && !receipt.text.includes('000 ISK'), { kronur, waitsPrice, receipt });
+    await clearSession();
+    await go(receipt?.path ?? '/').catch(() => {});
+    await until(`location.pathname === '/sign-in' && document.querySelector('input[name=email]')`, 8000);
+    await into('input[name=email]', writer.email);
+    await into('input[name=password]', writer.password);
+    await key('Enter');
+    const opened = [await state('waits'), await js('location.pathname'), await js(`${ui('payment-order')}?.dataset.order`)];
+    check(s, "the receipt's link opens the order it names, after signing in", opened[0] && opened[1] === `/payments/orders/${waitsId}` && opened[2] === waitsId, opened);
 
     // Given up on: asked a limited number of times, then the button asks.
     await go('/payments/roles');
@@ -314,10 +344,41 @@ export async function paymentChecks(t) {
     check(s, 'resumed from the same place, it renews again, here and at the provider', again[0] === next && again[1] === false, again);
     const answered = sent.filter((r) => r.method === 'POST' && /\/payments\/(checkout|subscriptions)/.test(r.url));
     await go('/payments/roles');
-    await has(offer(yen.id));
-    const warned = await text(`${offer(yen.id)} [data-ui="payment-outcome"]`);
+    await has(offer(krona.id));
+    const warned = await text(`${offer(krona.id)} [data-ui="payment-outcome"]`);
     check(s, 'while she is subscribed, another role’s price says her subscription would stop', warned.endsWith(words['web.payments.buying.stops']), warned);
     check(s, 'every write carries an Idempotency-Key', answered.length > 0 && answered.every((r) => Object.keys(r.headers).some((h) => h.toLowerCase() === 'idempotency-key')), answered.length);
+
+    // Her next charge fails at the provider, which says so; then it goes through.
+    const [remote] = [...stripe.subscriptions.values()];
+    const becomes = async (status) => {
+        remote.status = status;
+        await stripe.tell(BASE, 'customer.subscription.updated', remote);
+        return until(`fetch('/api/v1/payments/subscriptions').then((r) => r.json()).then((p) => p.items[0].status === ${JSON.stringify(status)})`, 10000);
+    };
+    const failedCharge = await becomes('past_due');
+    const firstOrder = (await api('GET', '/payments/orders', undefined, member.token)).items.at(-1).id;
+    const warning = await mailed(member.email, firstOrder, "couldn't be charged");
+    await go('/notifications');
+    const NOTICE = '[data-ui="notification"][data-kind="payments.charge_failed"]';
+    await has(NOTICE);
+    const notice = await text(`${NOTICE} [data-ui="notification-words"]`);
+    await shot('notice-charge-failed-1280-light');
+    await clickOn(`${NOTICE} a`);
+    const toPayments = (await has(row)) && (await js('location.pathname')) === '/settings/payments';
+    const rowSays = await text(`${row} [data-ui="payment-next"]`);
+    await go(warning?.path ?? '/');
+    const pastDue = await state('past_due');
+    const pastDueWords = [await text('#pay-order-heading'), await orderText()];
+    await shot('order-past-due-1280-light');
+    check(
+        s,
+        'a failed charge: a notice that leads to her payments, a mail whose order says it failed, not that the role is hers till the next charge',
+        failedCharge && notice === "A payment for Patron didn't go through" && toPayments && rowSays === words['web.payments.sub.past_due'] && warning?.text.includes('9.99 EUR') && pastDue && pastDueWords[0] === "A payment for Patron didn't go through" && pastDueWords[1] === words['web.payments.order.past_due.text'],
+        { failedCharge, notice, toPayments, rowSays, warning, pastDueWords },
+    );
+    const recovered = await becomes('active');
+    check(s, 'paid after all, the subscription runs on', recovered, recovered);
 
     // Widths, direction, colours and language, and nothing moving as the pages load.
     const looks = {};
@@ -358,7 +419,7 @@ export async function paymentChecks(t) {
     await js(`localStorage.setItem('una.locale', 'ru')`);
     await go('/payments/roles');
     await until(`document.documentElement.lang === 'ru' && ${q(offer(monthly.id))}`, 8000);
-    const russian = [await text('h1'), await text(`${offer(quarter.id)} .pay-price`), await text(`${offer(yen.id)} .pay-price`)];
+    const russian = [await text('h1'), await text(`${offer(quarter.id)} .pay-price`), await text(`${offer(krona.id)} .pay-price`)];
     check(s, 'in Russian the money and the plurals are written its way', russian[0] === 'Членство' && russian[1] === '25,00 € за 3 месяца' && russian[2].endsWith(', бессрочно'), russian);
     await shot('roles-1280-ru');
     await go('/settings/payments');
@@ -450,6 +511,12 @@ export async function paymentChecks(t) {
     check(s, 'the buyer’s order says it was refunded and how much, and what it gave is gone', refundedWords[0] === words['web.payments.order.refunded'] && refundedWords[1].startsWith('€25.00') && !!gave?.ended_at, { refundedWords, gave });
     await shot('order-refunded-1280-light');
     await as(admin);
+    await go('/studio/settings/payments');
+    const REMIND = '[data-ui="setting"][data-path="renewal_reminder_days"]';
+    await has(REMIND);
+    const setting = [await text(REMIND), await js(`${q(`${REMIND} input`)}?.value`)];
+    await shot('studio-settings-payments-1280-light');
+    check(s, 'Configuration has when reminders of a charge go out, in words', !!setting[0]?.includes('Days a reminder comes before a charge') && setting[1] === '7', setting);
     // What this group put on sale goes off it, for the scenarios after it.
     await confirmed(admin);
     for (const p of await priceList()) await api('PATCH', `/admin/role-prices/${p.id}`, { active: false }, admin.token);

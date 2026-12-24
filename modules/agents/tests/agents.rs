@@ -456,3 +456,63 @@ async fn events_and_webhooks_set_agents_off(pool: PgPool) {
         StatusCode::NO_CONTENT
     );
 }
+
+/// An agent writes through the same routes as anyone: what the site has
+/// switched off is refused to its tools too, and it's told so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_agents_comment_is_refused_while_comments_are_off(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let ana = app.member("ana").await;
+    let claude = FakeClaude::default();
+    let base = claude.start().await;
+    let provider = app
+        .post(
+            "/api/v1/admin/agents/providers",
+            &boss.auth,
+            json!({ "name": "Claude", "kind": "anthropic", "base_url": base, "model": "claude-opus-5-5", "api_key": "sk-test-secret" }),
+        )
+        .await;
+    let agent = app
+        .post(
+            "/api/v1/admin/agents",
+            &boss.auth,
+            json!({ "name": "Helper", "provider_id": provider.body["id"], "instructions": "Be brief.",
+                    "tools": ["comment"], "active": true }),
+        )
+        .await;
+    assert_eq!(agent.status, StatusCode::CREATED, "{}", agent.body);
+    let post = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "A post", "body_html": "<p>Words</p>" }),
+        )
+        .await;
+    assert_eq!(post.status, StatusCode::CREATED, "{}", post.body);
+    let switches = una_admin::FeatureSwitches {
+        comments_enabled: false,
+        ..Default::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), switches)
+        .await
+        .unwrap();
+    claude.replies.lock().unwrap().extend([
+        FakeClaude::tool("comment", json!({ "id": post.body["id"], "text": "Hello" })),
+        FakeClaude::text("I couldn't."),
+    ]);
+    let chat = format!("/api/v1/agents/{}/chat", agent.body["id"].as_str().unwrap());
+    let said = json!({ "message": "Comment on my post" });
+    let (status, body) = app.post_text(&chat, &ana.auth, said).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let seen = claude.seen.lock().unwrap().clone();
+    let result = &seen[1].1["messages"][2]["content"][0];
+    assert_eq!(result["is_error"], true, "{result}");
+    assert!(result.to_string().contains("feature_off"), "{result}");
+    let comments: i64 = sqlx::query_scalar("SELECT count(*) FROM comments")
+        .fetch_one(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(comments, 0);
+}

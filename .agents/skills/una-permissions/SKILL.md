@@ -42,6 +42,7 @@ async fn create_note(
 
 - `Ext` is `una_kernel::http::Ext`. A service or a job, which has the state, uses `state.ext::<una_acl::Acl>()`.
 - When the permission has a quota, call `consume` as the action happens: `check` doesn't count a use.
+- A permission to write comments, reactions, uploads or reports goes under the site's switch for them: `state.ext::<una_acl::Acl>().switched(PERMISSION, una_acl::Switch::Comments)` in `Registrar::install`. The same checks then answer `feature_off` while it's off, for staff too; don't check the switch in a route.
 - Ask for a permission, never for a role by name. Sites change which roles hold what.
 - An unconfirmed, pending or suspended account holds only that standing's role, and the refusal's `code` says which.
 

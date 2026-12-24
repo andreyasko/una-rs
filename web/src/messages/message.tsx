@@ -19,6 +19,7 @@
 import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { copyLink, copyText } from '../app/copy';
+import { can } from '../app/session';
 import { t } from '../app/i18n';
 import { fileSize, mediaUrl } from '../member/model';
 import { Menu, type MenuEntry } from '../ui/menu';
@@ -92,15 +93,14 @@ export function MessageView(props: {
         return props.c.members.find((p) => p.id === r.author_id)?.display_name ?? t('web.messages.someone');
     };
     const entries = (): MenuEntry[] => {
-        const out: MenuEntry[] = [
-            { kind: 'action', value: 'react', label: t('web.messages.react') },
-            { kind: 'action', value: 'reply', label: t('web.messages.reply') },
-        ];
+        const out: MenuEntry[] = [];
+        if (can('messages.react')) out.push({ kind: 'action', value: 'react', label: t('web.messages.react') });
+        out.push({ kind: 'action', value: 'reply', label: t('web.messages.reply') });
         if (m().viewer.can_edit) out.push({ kind: 'action', value: 'edit', label: t('web.messages.edit') });
         out.push({ kind: 'action', value: m().viewer.saved ? 'unsave' : 'save', label: t(m().viewer.saved ? 'web.messages.unsave' : 'web.messages.save') });
         if (m().text) out.push({ kind: 'action', value: 'copy', label: t('web.messages.copy') });
         out.push({ kind: 'action', value: 'link', label: t('web.messages.copy_link') });
-        if (!mine() && m().author) out.push({ kind: 'action', value: 'report', label: t('web.messages.report') });
+        if (!mine() && m().author && can('social.report')) out.push({ kind: 'action', value: 'report', label: t('web.messages.report') });
         if (m().viewer.can_delete) out.push({ kind: 'separator' }, { kind: 'action', value: 'delete', label: t('web.messages.delete'), destructive: true });
         return out;
     };
@@ -263,7 +263,8 @@ export function MessageView(props: {
                                     data-emoji={r.emoji}
                                     aria-pressed={r.mine ? 'true' : 'false'}
                                     aria-label={t('web.messages.reaction', { emoji: r.emoji, count: r.count })}
-                                    onClick={() => props.actions.react(m(), r.emoji, r.mine)}
+                                    aria-disabled={r.mine || can('messages.react') ? undefined : 'true'}
+                                    onClick={() => (r.mine || can('messages.react')) && props.actions.react(m(), r.emoji, r.mine)}
                                 >
                                     <span aria-hidden="true">{r.emoji}</span> <span aria-hidden="true">{r.count}</span>
                                 </button>
@@ -304,7 +305,7 @@ export function MessageView(props: {
             </div>
             <Show when={!m().deleted}>
                 <div class="msg-tools" role="toolbar" aria-label={t('web.messages.actions')} data-ui="message-tools">
-                    <For each={props.quick.slice(0, 3)}>
+                    <For each={can('messages.react') ? props.quick.slice(0, 3) : []}>
                         {(emoji) => {
                             const mineNow = () => !!m().reactions.find((r) => r.emoji === emoji)?.mine;
                             return (

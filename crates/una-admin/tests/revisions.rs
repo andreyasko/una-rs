@@ -62,7 +62,7 @@ async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
             "/api/v1/admin/revisions",
             &owner.auth,
             json!({
-                "title": "Enable invite-only and pause sample module",
+                "title": "Pause uploads and the sample module",
                 "summary": "Tighten onboarding for beta",
                 "operations": [
                     {
@@ -71,10 +71,8 @@ async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
                         "value_json": json!({
                             "comments_enabled": true,
                             "reactions_enabled": true,
-                            "uploads_enabled": true,
-                            "reports_enabled": true,
-                            "member_agents_enabled": false,
-                            "invite_only_signup": true
+                            "uploads_enabled": false,
+                            "reports_enabled": true
                         }).to_string()
                     },
                     {
@@ -103,12 +101,12 @@ async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
             "/api/v1/admin/revisions",
             &owner.auth,
             json!({
-                "title": "Toggle member agents",
+                "title": "Pause reports",
                 "operations": [
                     {
                         "kind": "set_setting",
                         "group": "feature_switches",
-                        "value_json": json!({ "member_agents_enabled": true }).to_string()
+                        "value_json": json!({ "reports_enabled": false }).to_string()
                     }
                 ]
             }),
@@ -144,10 +142,10 @@ async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
     assert_eq!(published["status"], "published");
     assert_eq!(published["revision"], 1);
     assert!(
-        app.state()
+        !app.state()
             .settings()
             .get::<FeatureSwitches>()
-            .invite_only_signup
+            .uploads_enabled
     );
     assert!(!app.state().modules().is_enabled("sample_opt"));
 
@@ -196,10 +194,10 @@ async fn draft_diff_publish_conflict_and_rollback(pool: PgPool) {
     assert_eq!(rolled["revision"], 2);
     assert_eq!(rolled["rolled_back_from"], 1);
     assert!(
-        !app.state()
+        app.state()
             .settings()
             .get::<FeatureSwitches>()
-            .invite_only_signup
+            .uploads_enabled
     );
     assert!(app.state().modules().is_enabled("sample_opt"));
 
@@ -373,4 +371,80 @@ async fn client_configuration_tracks_revisions_and_feature_switches(pool: PgPool
     assert_eq!(after.status, StatusCode::OK, "{}", after.body);
     assert_eq!(after.body["revision"], 1);
     assert_eq!(after.body["features"]["comments_enabled"], false);
+}
+
+/// Two switches that enforced nothing are other modules' settings: turning
+/// one on is refused with where it is, by the settings and by a revision,
+/// and a revision from when one was on can still be rolled back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_switch_that_moved_is_refused_and_rolled_back_over(pool: PgPool) {
+    let app = boot(&pool).await;
+    let boss = app.member("owner").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    let settings = "/api/v1/admin/settings/feature_switches";
+    for moved in ["invite_only_signup", "member_agents_enabled"] {
+        let put = app.put(settings, &boss.auth, json!({ moved: true })).await;
+        assert_eq!(put.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", put.body);
+        assert_eq!(put.body["errors"][0]["field"], moved);
+        assert_eq!(put.body["errors"][0]["code"], "moved");
+        // Off is what it always did: a form that still sends it goes through.
+        let off = app.put(settings, &boss.auth, json!({ moved: false })).await;
+        assert!(off.status.is_success(), "{}", off.body);
+    }
+    let staged = json!({
+        "title": "Invite only",
+        "operations": [{ "kind": "set_setting", "group": "feature_switches", "value_json": "{\"invite_only_signup\":true}" }]
+    });
+    let refused = app
+        .post("/api/v1/admin/revisions", &boss.auth, staged)
+        .await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+
+    let draft = app
+        .post(
+            "/api/v1/admin/revisions",
+            &boss.auth,
+            json!({
+                "title": "Pause comments",
+                "operations": [{ "kind": "set_setting", "group": "feature_switches", "value_json": "{\"comments_enabled\":false}" }]
+            }),
+        )
+        .await;
+    let id = draft.body["id"].as_str().unwrap().to_owned();
+    let published = app
+        .post(
+            &format!("/api/v1/admin/revisions/{id}/publish"),
+            &boss.auth,
+            json!({ "digest": draft.body["digest"] }),
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    // As published before the switch moved.
+    sqlx::query(
+        "UPDATE config_revisions SET before_snapshot =
+             jsonb_set(before_snapshot, '{settings,feature_switches,invite_only_signup}', 'true')",
+    )
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    let rolled = app
+        .post(
+            &format!("/api/v1/admin/revisions/{id}/rollback"),
+            &boss.auth,
+            json!({}),
+        )
+        .await;
+    assert_eq!(rolled.status, StatusCode::CREATED, "{}", rolled.body);
+    assert!(
+        app.state()
+            .settings()
+            .get::<FeatureSwitches>()
+            .comments_enabled
+    );
 }

@@ -287,6 +287,14 @@ async fn scripted_parallel_reads_rules_approvals_budget_and_emergency_stop(pool:
     assert_eq!(stop.status, StatusCode::OK, "{}", stop.body);
     assert_eq!(stop.body["emergency_stop"], true);
     assert_eq!(stop.body["pending_approvals"], 0);
+    // Clients are told what holds.
+    let told = async || {
+        let config = app
+            .get("/api/v1/configuration/client", &una_testkit::Auth::None)
+            .await;
+        config.body["features"]["member_agents_enabled"].clone()
+    };
+    assert_eq!(told().await, false);
 
     let blocked_run = app
         .post(
@@ -308,6 +316,7 @@ async fn scripted_parallel_reads_rules_approvals_budget_and_emergency_stop(pool:
         .await;
     assert_eq!(resume.status, StatusCode::OK);
     assert_eq!(resume.body["emergency_stop"], false);
+    assert_eq!(told().await, true);
 
     // 8. Daily budget ceiling refuses runs once exhausted.
     app.state()

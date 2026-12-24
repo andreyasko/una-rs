@@ -57,6 +57,10 @@ impl Module for InvitesModule {
         r.settings::<InvitesSettings>();
         r.install(|state: AppState| async move {
             state.ext::<SignupChecks>().install(Arc::new(InviteCheck));
+            // What clients are told is what `InviteCheck` asks.
+            if let Some(config) = state.try_ext::<una_kernel::ClientConfigInfo>() {
+                config.fill(|state, features| features.invite_only_signup = invite_only(state));
+            }
             if let Some(topics) = state.try_ext::<una_realtime::Topics>() {
                 // Whoever handles requests hears of new ones.
                 let handlers: una_realtime::Authorize =
@@ -231,6 +235,11 @@ pub(crate) async fn usable(
     Ok(row.map(|r| (r.id, r.email)))
 }
 
+/// Whether joining takes an invitation.
+pub(crate) fn invite_only(state: &AppState) -> bool {
+    state.settings().get::<InvitesSettings>().invite_only
+}
+
 /// Requires an invitation on invite-only sites, and uses up the one given.
 struct InviteCheck;
 
@@ -241,7 +250,7 @@ impl SignupCheck for InviteCheck {
         attempt: &'a SignupAttempt,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if !state.settings().get::<InvitesSettings>().invite_only {
+            if !invite_only(state) {
                 return Ok(());
             }
             let Some(code) = &attempt.invite else {
@@ -268,7 +277,7 @@ impl SignupCheck for InviteCheck {
         profile_id: Id,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let invite_only = state.settings().get::<InvitesSettings>().invite_only;
+            let invite_only = invite_only(state);
             let Some(code) = &attempt.invite else {
                 return Ok(());
             };

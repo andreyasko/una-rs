@@ -28,16 +28,16 @@ export function keeps(room: number | null): void {
     if (place) Object.assign(place, { room, cover: header.cover });
 }
 
-addEventListener(
-    'scroll',
-    () => {
-        // Until the page is drawn again its scroll is the short page's, not the reader's.
-        if (returning()) return;
-        pending = null;
-        positions.set(index(), { y: scrollY, room: header.room, cover: header.cover });
-    },
-    { passive: true },
-);
+function remember(): void {
+    // Until the page is drawn again its scroll is the short page's, not the reader's.
+    if (returning()) return;
+    pending = null;
+    positions.set(index(), { y: scrollY, room: header.room, cover: header.cover });
+}
+addEventListener('scroll', remember, { passive: true });
+// Where the page is as a link is followed, before the router sees the press: a header that changed its size can leave
+// the page a pixel from where the last `scroll` said (the browser's scroll anchoring).
+addEventListener('click', remember, { capture: true });
 // Captured, so it is known before the router draws the page, whichever of the two listened first.
 addEventListener(
     'popstate',

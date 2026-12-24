@@ -401,3 +401,22 @@ async fn notices_of_payments_are_set_only_where_they_are_taken(pool: PgPool) {
     let with = app(&pool, Some(&base)).await;
     assert_eq!(notices(&with, &ana, &boss).await, (2, 2));
 }
+
+/// Its cron jobs and an account deleted find nothing to do.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn without_a_provider_nothing_fails_in_the_background(pool: PgPool) {
+    let app = app(&pool, None).await;
+    let ana = app.member("ana").await;
+    run_remind(&app).await;
+    run_lapse(&app).await;
+    app.confirm(&ana).await;
+    let deleted = app.post("/api/v1/me/delete", &ana.auth, json!({})).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+    app.kernel.run_pending().await.unwrap();
+    let failed = "SELECT count(*) FROM jobs WHERE last_error IS NOT NULL";
+    let failed: i64 = sqlx::query_scalar(failed)
+        .fetch_one(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(failed, 0);
+}

@@ -110,3 +110,14 @@ async fn update_defaults(
     .await?;
     Ok(Json(request))
 }
+
+/// Drops a deleted profile's defaults, which only it wrote with.
+pub(crate) async fn forget(state: &AppState, profile: Id) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM content_defaults WHERE profile_id = $1",
+        profile.get(),
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(())
+}

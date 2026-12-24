@@ -29,7 +29,8 @@ mod tabs;
 mod views;
 
 use serde::{Deserialize, Serialize};
-use una_kernel::{AppState, BlockSpec, Manifest, Module, Registrar, SettingsGroup};
+use una_identity::events::ProfileDeleted;
+use una_kernel::{AppState, BlockSpec, Envelope, Manifest, Module, Registrar, SettingsGroup};
 
 pub use forms::{FormBlock, FormsSettings, LabelStyle};
 pub use navigation::{
@@ -121,6 +122,12 @@ impl Module for LayoutModule {
         r.on_change("layout", |state: AppState| async move {
             cache::reload(&state).await
         });
+        r.on(
+            "forget_saved_views",
+            |state: AppState, e: Envelope<ProfileDeleted>| async move {
+                saved::forget(&state, e.event.profile_id).await
+            },
+        );
         // A profile's `visible_to` changed (a trigger on `profiles` says so):
         // a page kept for guests may show what the profile no longer lets
         // them see.

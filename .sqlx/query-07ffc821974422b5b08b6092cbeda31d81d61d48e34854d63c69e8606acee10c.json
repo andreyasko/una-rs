@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO retired_handles (hash) VALUES (identity_handle_hash($1)) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07ffc821974422b5b08b6092cbeda31d81d61d48e34854d63c69e8606acee10c"
+}

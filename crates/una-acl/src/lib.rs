@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction};
 use una_core::{Error, Id, Result};
 use una_db::Db;
 use una_kernel::{
@@ -1271,6 +1271,49 @@ pub async fn take_role_in(
         }
     };
     Ok(done.rows_affected())
+}
+
+/// Drops what a deleted account may do, in the caller's transaction: the
+/// roles it and its profiles held, those in Studio, and its quotas. It can't
+/// sign in any more, so nothing here is a change of who may do what, and the
+/// audit log says when each role was given.
+pub async fn forget_account_in(conn: &mut PgConnection, account: Id) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM profile_roles WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM account_roles WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM account_studio_roles WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM permission_usage WHERE account_id = $1",
+        account.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Drops the roles a deleted profile held, in the caller's transaction.
+pub async fn forget_profile_in(conn: &mut PgConnection, profile: Id) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM profile_roles WHERE profile_id = $1",
+        profile.get()
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Takes a role away from an account and from every profile of it, in the

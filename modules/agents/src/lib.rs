@@ -11,13 +11,15 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 use una_core::{FieldError, Id};
+use una_identity::events::AccountDeleted;
 use una_kernel::{
-    AnyEvent, AppState, BlockSpec, Enqueue, ItemParams, Job, Manifest, Module, PermissionSpec,
-    Quota, Registrar, SettingsGroup, roles,
+    AnyEvent, AppState, BlockSpec, Enqueue, Envelope, ItemParams, Job, Manifest, Module,
+    PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 
 mod api;
+mod erase;
 mod export;
 pub mod governance;
 mod provider;
@@ -102,6 +104,14 @@ impl Module for AgentsModule {
                 state.modules().is_enabled("agents") && state.ext::<EventAgents>().wants(event_type)
             },
             on_event,
+        );
+        r.job::<erase::EraseAccount>();
+        r.on(
+            "forget_account",
+            |state: AppState, e: Envelope<AccountDeleted>| async move {
+                erase::queue(&state, e.event.account_id).await?;
+                Ok(())
+            },
         );
         r.job::<RunAgent>();
         r.job::<Tick>();

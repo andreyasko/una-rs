@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE id IN (\n                 SELECT id FROM notifications WHERE recipient_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0e102e981d3946ada68ec174dfc2fddc17f86e9c93cae89c6bbae1ba30a54a0"
+}

@@ -4559,9 +4559,12 @@ export interface paths {
          *     both ways, friendships, friend requests, the mutes and blocks they made,
          *     group memberships but an owner's), and so does what they marked:
          *     reactions, votes, poll votes, favorites, reactions to and saves of
-         *     messages, with the counts they added to. What its profiles wrote stays
-         *     unless `delete_content` asks for it to go too; the groups it made stay,
-         *     with their owners. The site's last administrator can't
+         *     messages, with the counts they added to. So do its chats with agents,
+         *     the notifications it received, its preferences and roles, and its
+         *     address on invitations. What its profiles wrote stays
+         *     unless `delete_content` asks for it to go too, under a profile with no
+         *     handle or about text and a name that says it was deleted; the groups it
+         *     made stay, with their owners. The site's last administrator can't
          *     delete theirs, nor its last permanent one (an active account holding
          *     `admin` with no end date) while the others' roles have end dates, and
          *     the same goes for Studio's owners; the other owners are emailed when an
@@ -5909,8 +5912,10 @@ export interface paths {
          *     and for good (there is no grace period): it is gone from the site, its
          *     page and from `/me`, and no session can act as it; one that did acts as
          *     another of the account's profiles. Its fields go and the unique values
-         *     they held are free for others; the roles granted to it go; its handle
-         *     stays taken, as a deleted account's does. Its ties go in the
+         *     they held are free for others; the roles granted to it go. Its name,
+         *     handle and about text go in the background: what it wrote is shown
+         *     under a name that says it was deleted, and nobody can take its handle,
+         *     as a deleted account's. Its ties go in the
          *     background, the others' counts with them: follows both ways,
          *     friendships, friend requests either way, the mutes and blocks it made,
          *     its group memberships. Its conversations stay, and so does what it
@@ -9375,7 +9380,10 @@ export interface components {
         InvitationRequestStatus: "pending" | "approved" | "rejected";
         Invite: {
             id: components["schemas"]["Id"];
-            /** @description Where it was emailed; absent for a link to share. */
+            /**
+             * @description Where it was emailed; `null` for a link to share, and once whoever
+             *     joined by it deleted their account.
+             */
             email: string | null;
             status: components["schemas"]["InviteStatus"];
             /** @description Whether the link was opened. */

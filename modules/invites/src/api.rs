@@ -39,7 +39,8 @@ pub enum InviteStatus {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Invite {
     pub id: Id,
-    /// Where it was emailed; absent for a link to share.
+    /// Where it was emailed; `null` for a link to share, and once whoever
+    /// joined by it deleted their account.
     pub email: Option<String>,
     pub status: InviteStatus,
     /// Whether the link was opened.

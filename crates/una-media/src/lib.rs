@@ -391,7 +391,8 @@ pub(crate) fn percent_encode(text: &str) -> String {
 }
 
 /// Attaches the account's unattached uploads to `content_id`, in order.
-/// Fails without changes if any id isn't such an upload.
+/// Fails without changes if any id isn't such an upload, or is one that
+/// expired: its files may be going.
 pub async fn attach(
     conn: &mut PgConnection,
     account_id: Id,
@@ -404,7 +405,8 @@ pub async fn attach(
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
     let attached = sqlx::query!(
         "UPDATE media SET content_id = $1, expires_at = NULL, position = array_position($3::bigint[], id) - 1
-         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'",
+         WHERE id = ANY($3) AND account_id = $2 AND content_id IS NULL AND state <> 'failed'
+           AND (expires_at IS NULL OR expires_at > now())",
         content_id.get(),
         account_id.get(),
         &ids,
@@ -662,6 +664,14 @@ pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Resu
         return Ok(());
     }
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
+    // Locked in a statement of its own: the next one then sees the place that
+    // whoever held a row gave it, or took from it.
+    sqlx::query_scalar!(
+        "SELECT id FROM media WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     sqlx::query!(
         "UPDATE media m SET expires_at = now() + interval '1 hour'
          WHERE m.id = ANY($1) AND m.content_id IS NULL
@@ -987,12 +997,7 @@ pub async fn put_object(state: &AppState, key: &str, bytes: Vec<u8>) -> Result<(
 
 /// Deletes an object stored with [`put_object`]; a missing one is fine.
 pub async fn delete_object(state: &AppState, key: &str) {
-    if let Err(e) = state
-        .ext::<Storage>()
-        .store
-        .delete(&StorePath::from(key))
-        .await
-    {
+    if let Err(e) = process::remove(&state.ext::<Storage>(), key).await {
         tracing::warn!(key, error = %e, "failed to delete a stored object");
     }
 }

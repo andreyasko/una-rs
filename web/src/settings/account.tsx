@@ -11,6 +11,7 @@
 import { createSignal, For, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
+import { patient } from '../app/chunks';
 import { applyLocale, catalog, languages, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
@@ -22,7 +23,7 @@ import { ChoiceControl } from '../ui/form-controls';
 import { Failed, problemCode } from './parts';
 import { Wait } from '../ui/wait';
 
-const AccessChoices = lazy(() => import('../frame/access').then((m) => ({ default: m.AccessChoices })));
+const AccessChoices = lazy(patient(() => import('../frame/access').then((m) => ({ default: m.AccessChoices }))));
 const THEMES: Theme[] = ['light', 'dark', 'system'];
 
 export function AccountSection(props: { me: Me }): JSX.Element {

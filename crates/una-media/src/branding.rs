@@ -281,14 +281,11 @@ async fn set_image(
         )
         .into());
     }
-    // The previous image of this slot, if another, is let go.
-    sqlx::query!(
-        "UPDATE media SET expires_at = now() + interval '1 hour'
-         WHERE id = (SELECT media_id FROM site_images WHERE slot = $1) AND id <> $2",
+    let previous = sqlx::query_scalar!(
+        r#"SELECT media_id AS "media_id: Id" FROM site_images WHERE slot = $1 FOR UPDATE"#,
         slot.as_str(),
-        request.media_id.get(),
     )
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
     sqlx::query!(
         "UPDATE media SET expires_at = NULL WHERE id = $1",
@@ -304,6 +301,9 @@ async fn set_image(
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(old) = previous {
+        crate::release_pictures(&mut tx, &[old]).await?;
+    }
     audit_in(
         &mut tx,
         &state,
@@ -339,14 +339,7 @@ async fn clear_image(
     .fetch_optional(&mut *tx)
     .await?;
     if let Some(media) = removed {
-        sqlx::query!(
-            "UPDATE media SET expires_at = now() + interval '1 hour' WHERE id = $1",
-            media.get()
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if removed.is_some() {
+        crate::release_pictures(&mut tx, &[media]).await?;
         audit_in(
             &mut tx,
             &state,

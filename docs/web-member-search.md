@@ -1,8 +1,7 @@
 # Search (web client stage 4j)
 
-Built 24 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
-"Web client track", "Stage 4: the member app" and "A design pass in every
-stage"), on the member app of [web-member.md](web-member.md), the palette of
+Built 24 November 2026 for stage 4 of the web client, on the member app of
+[web-member.md](web-member.md), the palette of
 [web-frame.md](web-frame.md) ("The main navigation") and the row actions of
 slice M1 (web-frame.md, "Row actions"). Before it, `/search` was a layout
 page with the `search.content` and `search.profiles` blocks, which no

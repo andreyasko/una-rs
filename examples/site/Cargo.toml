@@ -27,7 +27,7 @@ expect_used = "warn"
 # The platform. Here they are paths into the una-rs checkout this example
 # lives in, so its CI builds the site against every change. A site in its
 # own repository pins one tag of una-rs instead, the same on every line:
-#   una-server = { git = "ssh://git@github.com/OWNER/una-rs.git", tag = "v0.6.0" }
+#   una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
 una-acl = { path = "../../crates/una-acl" }
 una-core = { path = "../../crates/una-core" }
 una-identity = { path = "../../crates/una-identity" }

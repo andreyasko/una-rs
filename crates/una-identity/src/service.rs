@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use una_core::{Error, FieldError, Id, Result};
 use una_db::Db;
 use una_kernel::{AppState, publish};
@@ -454,6 +454,28 @@ pub(crate) async fn retire_tokens(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Spends every open token of the account, whatever it was issued for: no
+/// link, code or challenge from before works any more.
+pub(crate) async fn retire_all_tokens(conn: &mut PgConnection, account_id: Id) -> Result<()> {
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now() WHERE account_id = $1 AND used_at IS NULL",
+        account_id.get(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether two-factor is on for `account`.
+pub async fn two_factor(db: impl PgExecutor<'_>, account: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM totp_credentials WHERE account_id = $1 AND enabled_at IS NOT NULL) AS "on!""#,
+        account.get(),
+    )
+    .fetch_one(db)
+    .await?)
 }
 
 /// Turns the account's second factor off: the authenticator and its

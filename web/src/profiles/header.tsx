@@ -33,6 +33,7 @@ import { viaWorker } from '../app/realtime';
 import { holdView, keepView } from '../app/views';
 import { patient } from '../app/chunks';
 import { screen } from '../app/screen';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
@@ -180,13 +181,9 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
 
     const share = async () => {
         const url = shareUrl(window.location.origin, profile());
+        if (typeof navigator.share !== 'function') return copyLink(url);
         try {
-            if (typeof navigator.share === 'function') {
-                await navigator.share({ url, title: profile().display_name });
-                return;
-            }
-            await navigator.clipboard.writeText(url);
-            notify({ title: t('web.profile.link_copied'), kind: 'success' });
+            await navigator.share({ url, title: profile().display_name });
         } catch (e) {
             // Closed without sharing: nothing to say.
             if ((e as Error)?.name === 'AbortError') return;

@@ -214,21 +214,37 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
     }
 
     let settings = state.settings().get::<IdentitySettings>();
-    if (Utc::now() - row.last_seen_at).num_seconds() > TOUCH_AFTER_SECS {
-        let mut tx = state.db().rw().begin().await?;
-        sqlx::query!(
-            "UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(secs => $2) WHERE id = $1",
-            row.id.get(),
-            settings.session_ttl().as_secs_f64(),
-        )
-        .execute(&mut *tx)
-        .await?;
-        crate::service::mark_active(&mut tx, state, row.account_id).await?;
-        tx.commit().await?;
-        identity.sessions.touched(&token_hash, Utc::now());
+    if (Utc::now() - row.last_seen_at).num_seconds() > TOUCH_AFTER_SECS
+        && identity.sessions.touch(&token_hash, row.last_seen_at)
+        && let Err(e) = mark_seen(state, &row, &settings).await
+    {
+        identity.sessions.untouch(&token_hash, row.last_seen_at);
+        return Err(e.into());
     }
 
     Ok(Some(viewer_of(row, &settings)))
+}
+
+/// Slides a session forward and records its account as in use. The cache
+/// lets one request of a server do it; the age is asked again here for
+/// other servers' and for sessions that aren't kept, which find it done
+/// once they have waited for the row.
+async fn mark_seen(state: &AppState, row: &SessionRow, settings: &IdentitySettings) -> Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    let marked = sqlx::query!(
+        "UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(secs => $2)
+         WHERE id = $1 AND last_seen_at < now() - make_interval(secs => $3)",
+        row.id.get(),
+        settings.session_ttl().as_secs_f64(),
+        TOUCH_AFTER_SECS as f64,
+    )
+    .execute(&mut *tx)
+    .await?;
+    if marked.rows_affected() > 0 {
+        crate::service::mark_active(&mut tx, state, row.account_id).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {

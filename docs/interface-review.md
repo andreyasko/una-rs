@@ -3,7 +3,7 @@
 A review of NEO (web and native) and Studio against accessibility, colour,
 typography and interface-polish rules, on 2026-11-06. Contrast figures are
 WCAG 2 ratios measured from the token values on the surfaces they render on.
-What was fixed is summarised under M11 in [rewrite-plan.md](rewrite-plan.md);
+What was fixed is summarised under M11 in [decisions.md](decisions.md);
 this file keeps what is still open.
 
 ## Open items

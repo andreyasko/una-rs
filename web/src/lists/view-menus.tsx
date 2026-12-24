@@ -6,6 +6,7 @@
  */
 import { createEffect, createSignal, For, merge, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { copyLink } from '../app/copy';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
@@ -353,8 +354,7 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
     const onAction = async (value: string, v: View) => {
         if (value === 'copy') {
             // Its settings alone: `v` names it for its owner only.
-            await navigator.clipboard?.writeText(location.origin + v.link).catch(() => {});
-            notify({ kind: 'success', title: t('web.lists.view.copied') });
+            await copyLink(location.origin + v.link, t('web.lists.view.copied'));
             return;
         }
         if (value !== 'rename' && value !== 'duplicate' && value !== 'delete') return;

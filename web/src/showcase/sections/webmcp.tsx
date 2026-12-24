@@ -357,7 +357,7 @@ function WebMcpComparisonLab(): JSX.Element {
                             <tbody>
                                 <tr>
                                     <td><strong>First-load JS budget</strong></td>
-                                    <td><strong>0 KB</strong> — safe on guest SSR and the 50 KB takeover budget (currently 49.7 KB).</td>
+                                    <td><strong>0 KB</strong> — safe on guest SSR and within the first-load and takeover budgets (<code>npm run budget</code>).</td>
                                     <td>Shared popup/core chunks are ~24–35 KB gz; <strong>must stay lazy</strong> (route or hover/focus intent).</td>
                                 </tr>
                                 <tr>

@@ -464,14 +464,20 @@ async fn delete_media(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let row = load_row(&state, id)
-        .await?
-        .filter(|r| r.account_id == viewer.account_id && r.content_id.is_none())
-        .ok_or(Error::not_found("media"))?;
-    crate::process::delete_objects(&state, &row.storage_key, &row.variants).await;
-    sqlx::query!("DELETE FROM media WHERE id = $1", id.get())
-        .execute(state.db().rw())
-        .await?;
+    // Claimed before its files go, as `PruneUploads` does, which finishes
+    // what storage refuses here. One that doesn't expire is in use without
+    // being attached: a profile's picture, a message's file.
+    let claimed = sqlx::query!(
+        "UPDATE media SET state = 'failed', expires_at = now()
+         WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND expires_at IS NOT NULL
+         RETURNING storage_key, variants",
+        id.get(),
+        viewer.account_id.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    .ok_or(Error::not_found("media"))?;
+    crate::process::delete_claimed(&state, id, &claimed.storage_key, &claimed.variants).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

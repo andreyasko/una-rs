@@ -1,5 +1,27 @@
 # Load results
 
+## 2026-12-24: statements saved in jobs and sessions
+
+Counted by tests on an M1 Max against the compose Postgres, which hold the
+new numbers; no throughput or latency was measured, and none of it under
+load.
+
+| What | Before | After | Held by |
+|---|---|---|---|
+| Inserts into `jobs` for a batch of 3 events with 3 subscribers | 9 | 1 | `una-kernel/tests/batches.rs` |
+| Statements of a notification job run again for a recipient it had reached | 8 | 1 | `una-notify/tests/redelivery.rs` |
+| Writes of `last_seen_at` for 6 requests of an idle session at once | 6 | 1 | `una-identity/tests/last_seen.rs` |
+
+- The first run of a notification job makes one more lookup by primary key.
+- The daily clean-ups of `view_marks`, the spam checks, rate limits, dead
+  jobs and mail deliveries delete 5,000 rows a statement in place of all at
+  once. On a copy of `view_marks` with 3M rows, 1M of them old, the old rows
+  went in about 1.1 s. The table still has no index on `day`, so each batch
+  searches it.
+- Password hashing takes one turn a core, and link previews decode two
+  pictures at a time within 128 MiB each (512 MiB before, 16 at a time). What
+  that does to sign-in under a burst isn't measured.
+
 ## 2026-12-22: how many items each category holds
 
 `GET /discussions/categories` counts what the viewer would find in each

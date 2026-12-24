@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET state = 'draft', publish_at = NULL, updated_at = now()\n         WHERE id IN (\n             SELECT id FROM content\n             WHERE id = ANY($1) AND state = 'scheduled' AND publish_at <= now()\n             ORDER BY publish_at FOR UPDATE SKIP LOCKED\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "25d936813e54908499225c0bd7c7ab7cd6f3e9a58422712df9a456c10b287313"
+}

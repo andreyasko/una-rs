@@ -5,8 +5,9 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use una_graph::events::{Befriended, Followed};
 use una_invites::InvitesSettings;
-use una_testkit::{Auth, TestApp};
+use una_testkit::{Auth, Member, TestApp};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -437,6 +438,256 @@ async fn studio_handles_requests_too(pool: PgPool) {
         vec![
             ("invites.request.approve".to_owned(), owner.account_id.get()),
             ("invites.request.reject".to_owned(), mod_.account_id.get()),
+        ]
+    );
+}
+
+/// Someone new, who joined with an invitation from `inviter`: how to act as
+/// them, and their profile. What follows from joining hasn't run yet.
+async fn invited_by(app: &TestApp, inviter: &Member) -> (Auth, String) {
+    let sent = app.post("/api/v1/invites", &inviter.auth, json!({})).await;
+    sent.assert_status(StatusCode::CREATED);
+    let code = code_of(sent.body["link"].as_str().unwrap());
+    let joined = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            sign_up("new@example.org", Some(&code)),
+        )
+        .await;
+    joined.assert_status(StatusCode::CREATED);
+    let token = joined.body["session"]["token"].as_str().unwrap().to_owned();
+    let profile = joined.body["profile"]["id"].as_str().unwrap().to_owned();
+    (Auth::Bearer(token), profile)
+}
+
+/// A profile's friends, followers and following, as it counts them.
+async fn counts(app: &TestApp, profile: &str) -> [i64; 3] {
+    let view = app
+        .get(
+            &format!("/api/v1/profiles/{profile}/connections"),
+            &Auth::None,
+        )
+        .await;
+    view.assert_ok();
+    ["friends", "followers", "following"].map(|key| view.body[key].as_i64().unwrap())
+}
+
+async fn friendships(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM friendships")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn friends_by_invitation_are_counted_and_follow_each_other(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let anas = ana.profile_id.to_string();
+    for (from, to) in [(&ana, &bob), (&bob, &ana)] {
+        app.post(
+            &format!("/api/v1/profiles/{}/friend", to.profile_id),
+            &from.auth,
+            json!({}),
+        )
+        .await
+        .assert_ok();
+    }
+    app.kernel.run_pending().await.unwrap();
+    let announced = async || {
+        let follows = app.published::<Followed>().await.len();
+        (follows, app.published::<Befriended>().await.len())
+    };
+    let before = announced().await;
+
+    // Delivered twice by `run_pending`, and counted once.
+    let (new, news) = invited_by(&app, &ana).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(counts(&app, &anas).await, [2, 2, 2]);
+    assert_eq!(counts(&app, &news).await, [1, 1, 1]);
+
+    // The inviter hears that the person joined, and nothing more; the new
+    // member isn't told of a follow nobody chose.
+    assert_eq!(announced().await, before);
+    let told = app.notified(ana.profile_id, "invites.joined").await;
+    assert_eq!(told.len(), 1);
+    app.get("/api/v1/notifications", &new)
+        .await
+        .assert_page_len(0);
+
+    // Ending it takes off what it added.
+    app.delete(&format!("/api/v1/profiles/{anas}/friend"), &new)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(counts(&app, &anas).await, [1, 2, 2]);
+    assert_eq!(counts(&app, &news).await, [0, 1, 1]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_request_sent_meanwhile_is_answered_by_the_friendship(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let (new, _) = invited_by(&app, &ana).await;
+    let account: i64 = sqlx::query_scalar("SELECT joined_account_id FROM invites")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    una_identity::mark_email_verified(app.state().db(), una_core::Id::from_raw(account))
+        .await
+        .unwrap();
+    let asked = app
+        .post(
+            &format!("/api/v1/profiles/{}/friend", ana.profile_id),
+            &new,
+            json!({}),
+        )
+        .await;
+    assert_eq!(asked.assert_ok()["status"], "requested");
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(friendships(&pool).await, 1);
+    app.get("/api/v1/me/friend-requests", &ana.auth)
+        .await
+        .assert_page_len(0);
+}
+
+/// A new member may still be waiting for approval; one gone by then would
+/// leave the inviter a friend nobody is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_new_member_waiting_for_approval_makes_a_friend_and_one_gone_none(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let anas = ana.profile_id.to_string();
+    for (status, friends) in [("deleted", 0), ("pending", 1)] {
+        let (_, news) = invited_by(&app, &ana).await;
+        sqlx::query(
+            "UPDATE profiles SET status = $2::text::profile_status, handle = NULL WHERE id = $1",
+        )
+        .bind(news.parse::<i64>().unwrap())
+        .bind(status)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE accounts SET email = id || '@example.org' WHERE email = 'new@example.org'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(friendships(&pool).await, friends, "{status}");
+        assert_eq!(counts(&app, &anas).await, [friends; 3], "{status}");
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_inviter_who_is_gone_makes_no_friend(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let suspended = "UPDATE profiles SET status = 'suspended' WHERE id = $1";
+    let sent = app.post("/api/v1/invites", &bob.auth, json!({})).await;
+    let bobs = code_of(sent.body["link"].as_str().unwrap());
+
+    // Suspended between the sign-up and what follows from it.
+    let (_, news) = invited_by(&app, &ana).await;
+    sqlx::query(suspended)
+        .bind(ana.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Gone before the link was used; it still lets people in.
+    app.post(
+        "/api/v1/me/delete",
+        &bob.auth,
+        json!({ "current_password": "a long passphrase" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    let joined = app
+        .post(
+            "/api/v1/auth/register",
+            &Auth::None,
+            sign_up("other@example.org", Some(&bobs)),
+        )
+        .await;
+    joined.assert_status(StatusCode::CREATED);
+    app.kernel.run_pending().await.unwrap();
+
+    assert_eq!(friendships(&pool).await, 0);
+    let others = joined.body["profile"]["id"].as_str().unwrap();
+    for profile in [news.as_str(), others] {
+        assert_eq!(counts(&app, profile).await, [0, 0, 0]);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn staff_revoking_someones_invitation_is_recorded(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moderator) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moderator, "moderator").await;
+    let invite = async |by: &Member| -> String {
+        let made = app.post("/api/v1/invites", &by.auth, json!({})).await;
+        made.assert_status(StatusCode::CREATED);
+        made.body["invite"]["id"].as_str().unwrap().to_owned()
+    };
+    let revoke = async |id: &str, by: &Auth| {
+        app.delete(&format!("/api/v1/invites/{id}"), by)
+            .await
+            .status
+    };
+    let recorded = async || -> Vec<(String, String, i64, Option<i64>)> {
+        sqlx::query_as(
+            "SELECT action, target, account_id, subject_profile_id FROM admin_audit
+             WHERE action LIKE 'invites.%' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    // One's own leaves no record, nor does being refused.
+    let (own, anas, staffs) = (
+        invite(&ana).await,
+        invite(&ana).await,
+        invite(&moderator).await,
+    );
+    assert_eq!(revoke(&own, &ana.auth).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        revoke(&staffs, &moderator.auth).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(revoke(&anas, &bob.auth).await, StatusCode::NOT_FOUND);
+    assert_eq!(revoke(&anas, &Auth::None).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(recorded().await, []);
+
+    // Someone else's does, once, naming whose it was.
+    assert_eq!(revoke(&anas, &moderator.auth).await, StatusCode::NO_CONTENT);
+    assert_eq!(revoke(&anas, &moderator.auth).await, StatusCode::NOT_FOUND);
+    // One the site sent is nobody's.
+    let sites = una_core::Id::from_raw(77);
+    sqlx::query(
+        "INSERT INTO invites (id, email, token_hash, expires_at)
+         VALUES ($1, 'dee@example.org', 'hash', now() + interval '1 day')",
+    )
+    .bind(sites.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        revoke(&sites.to_string(), &moderator.auth).await,
+        StatusCode::NO_CONTENT
+    );
+    let by = moderator.account_id.get();
+    let action = || "invites.revoke".to_owned();
+    assert_eq!(
+        recorded().await,
+        [
+            (action(), anas, by, Some(ana.profile_id.get())),
+            (action(), sites.to_string(), by, None),
         ]
     );
 }

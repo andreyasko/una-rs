@@ -1,9 +1,11 @@
 // The member app's pure logic (docs/web-member.md): the gate's matcher
 // against the cases the server's is held to, where a member elsewhere is
 // sent, a feed's list as pages and arrivals change it, and an item as its
-// page shows it. Also reads the member app's sources for the two rules a
-// review would ask about: no markup from the API but `*_html` fields, and no
-// timers that ask.
+// page shows it; a profile's section lists held for one viewer only; and a
+// copy that failed told apart from one that was made. Also reads the
+// sources for the rules a review would ask about: no markup from the API but
+// `*_html` fields, no timers that ask, section lists forgotten with the
+// viewer, and no copy that fails in silence.
 //
 //   node scripts/test-member.mjs
 
@@ -35,6 +37,8 @@ import {
     streamList,
     without,
 } from '../src/member/model.ts';
+import { wrote } from '../src/app/clipboard.ts';
+import { closed, heldPages } from '../src/profiles/held.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -46,6 +50,58 @@ function test(name, run) {
         process.exitCode = 1;
     }
 }
+
+// ---------- A profile's section lists (src/profiles/held.ts) ----------
+test('a section list is held until the viewer changes, the latest few of them', () => {
+    const held = heldPages(2);
+    for (const key of ['a', 'b', 'a', 'c']) held.keep(key, `page ${key}`, held.era());
+    assert.equal(held.get('a'), 'page a');
+    assert.equal(held.get('b'), undefined, 'the one held longest ago goes first');
+    held.forget();
+    assert.equal(held.get('a'), undefined);
+    assert.equal(held.get('c'), undefined);
+});
+test('an answer asked for by the last viewer is not held for the next', () => {
+    const held = heldPages(2);
+    const asked = held.era();
+    held.forget();
+    held.keep('a', 'page', asked);
+    assert.equal(held.get('a'), undefined);
+    held.keep('a', 'theirs', held.era());
+    assert.equal(held.get('a'), 'theirs');
+});
+test('a refusal closes the list, and what passes does not', () => {
+    for (const status of [401, 403, 404]) assert.ok(closed(status), `${status}`);
+    for (const status of [0, 409, 429, 500, 503]) assert.ok(!closed(status), `${status}`);
+});
+test('the member store forgets the section lists with the rest', () => {
+    const src = readFileSync(new URL('../src/profiles/sections.tsx', import.meta.url), 'utf8');
+    assert.match(src, /^const held = heldPages/m);
+    assert.match(src, /^dropped\.add\(held\.forget\);$/m);
+    assert.doesNotMatch(src, /^(const|let) \w+ = new (Map|Set)\b/m, 'nothing else kept outside the component');
+});
+
+// ---------- Copying (src/app/clipboard.ts) ----------
+await (async () => {
+    const texts = [];
+    const outcomes = [
+        await wrote({ writeText: async (text) => void texts.push(text) }, 'a link'),
+        await wrote({ writeText: () => Promise.reject(new Error('NotAllowedError')) }, 'x'),
+        await wrote({ writeText: () => { throw new Error('at once'); } }, 'x'),
+        await wrote(undefined, 'x'),
+    ];
+    test('a copy refused, or with no clipboard, is not told as copied', () => {
+        assert.deepEqual(texts, ['a link']);
+        assert.deepEqual(outcomes, [true, false, false, false]);
+    });
+})();
+test('every copy says how it went: the clipboard is written through app/clipboard.ts, or in a try of its own', () => {
+    const src = new URL('../src/', import.meta.url);
+    // A group's links say it beside the field, which they select to copy by hand.
+    const own = ['app/clipboard.ts', 'groups/dialogs.tsx'];
+    const writes = readdirSync(src, { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('showcase/') && /\.writeText\(/.test(readFileSync(new URL(f, src), 'utf8')));
+    assert.deepEqual(writes.sort(), own);
+});
 
 // ---------- The gate ----------
 const cases = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/member-routes.json', import.meta.url)), 'utf8'));

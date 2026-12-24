@@ -215,8 +215,22 @@ fn forms(r: &mut Registrar<'_>) {
     ));
 }
 
+/// Marks an album's photos and videos deleted, as they go with it.
+pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    sqlx::query!(
+        "UPDATE content SET state = 'deleted', updated_at = now()
+         WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND state <> 'deleted'",
+        album.get(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// An album approved in the shared queue is announced, and its media,
-/// held with it, are approved too.
+/// held with it, are approved too. One rejected or deleted through a report
+/// takes them along: each has a page of its own, which reads its own state
+/// and not the album's.
 struct AlbumModeration;
 
 impl una_social::ModerationHooks for AlbumModeration {
@@ -235,6 +249,34 @@ impl una_social::ModerationHooks for AlbumModeration {
             .execute(&mut *conn)
             .await?;
             Ok(true)
+        })
+    }
+
+    fn deleted<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(delete_items(conn, item.id))
+    }
+
+    fn rejected<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut sqlx::PgConnection,
+        item: &'a una_content::ContentMeta,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE content SET moderation = 'rejected', updated_at = now()
+                 WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)
+                   AND state <> 'deleted' AND moderation <> 'rejected'",
+                item.id.get()
+            )
+            .execute(conn)
+            .await?;
+            Ok(())
         })
     }
 }

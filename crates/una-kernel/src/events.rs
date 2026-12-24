@@ -154,6 +154,7 @@ impl Dispatcher {
             return Ok(0);
         }
 
+        let mut jobs = Vec::new();
         for event in &events {
             for subscriber in self
                 .subscribers
@@ -161,15 +162,15 @@ impl Dispatcher {
                 .into_iter()
                 .flatten()
             {
-                Enqueue::raw(
-                    subscriber.kind.clone(),
-                    json!({ "id": event.id, "event": event.payload }),
-                    subscriber.max_attempts,
-                )
-                .unique_key(format!("{}:{}", subscriber.kind, event.id))
-                .queued_in(event.trace.clone())
-                .send(&mut tx, self.state.ids())
-                .await?;
+                jobs.push(
+                    Enqueue::raw(
+                        subscriber.kind.clone(),
+                        json!({ "id": event.id, "event": event.payload }),
+                        subscriber.max_attempts,
+                    )
+                    .unique_key(format!("{}:{}", subscriber.kind, event.id))
+                    .queued_in(event.trace.clone()),
+                );
             }
             for any in self.any_subscribers.iter() {
                 if !(any.wants)(&self.state, &event.event_type) {
@@ -180,17 +181,19 @@ impl Dispatcher {
                     event_type: event.event_type.clone(),
                     event: event.payload.clone(),
                 };
-                Enqueue::raw(
-                    any.subscriber.kind.clone(),
-                    serde_json::to_value(&payload)?,
-                    any.subscriber.max_attempts,
-                )
-                .unique_key(format!("{}:{}", any.subscriber.kind, event.id))
-                .queued_in(event.trace.clone())
-                .send(&mut tx, self.state.ids())
-                .await?;
+                jobs.push(
+                    Enqueue::raw(
+                        any.subscriber.kind.clone(),
+                        serde_json::to_value(&payload)?,
+                        any.subscriber.max_attempts,
+                    )
+                    .unique_key(format!("{}:{}", any.subscriber.kind, event.id))
+                    .queued_in(event.trace.clone()),
+                );
             }
         }
+        // In one statement: this transaction holds the batch's rows.
+        Enqueue::send_all(jobs, &mut tx, self.state.ids()).await?;
         let ids: Vec<i64> = events.iter().map(|e| e.id.get()).collect();
         sqlx::query!(
             "UPDATE outbox SET dispatched_at = now() WHERE id = ANY($1)",

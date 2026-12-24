@@ -1,14 +1,19 @@
 //! The kernel's own module: retention of processed outbox events and dead jobs.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use una_core::FieldError;
 
-use crate::jobs::Job;
+use crate::jobs::{Job, in_batches};
 use crate::module::{Manifest, Module, Registrar};
 use crate::settings::SettingsGroup;
 use crate::state::AppState;
 
+/// Rows deleted per statement when old ones are pruned, and how long one
+/// prune goes on: what's left waits for its next run.
 const PRUNE_BATCH: i64 = 5_000;
+const PRUNE_BUDGET: Duration = Duration::from_mins(1);
 
 pub(crate) struct KernelModule;
 
@@ -97,8 +102,8 @@ impl Job for PruneOutbox {
             .settings()
             .get::<KernelSettings>()
             .outbox_retention_days as i32;
-        loop {
-            let deleted = sqlx::query!(
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
                 "DELETE FROM outbox WHERE id IN (
                      SELECT id FROM outbox
                      WHERE dispatched_at < now() - make_interval(days => $1)
@@ -108,12 +113,11 @@ impl Job for PruneOutbox {
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())
-            .await?
-            .rows_affected();
-            if deleted < PRUNE_BATCH as u64 {
-                return Ok(());
-            }
-        }
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
+        Ok(())
     }
 }
 
@@ -128,11 +132,22 @@ impl Job for PruneDeadJobs {
             .settings()
             .get::<KernelSettings>()
             .dead_job_retention_days as i32;
-        sqlx::query!(
-            "DELETE FROM jobs WHERE status = 'dead' AND updated_at < now() - make_interval(days => $1)",
-            days,
-        )
-        .execute(state.db().rw())
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            // `status` is asked again outside the batch: a job an admin
+            // retries while this waits for its row is no longer dead.
+            let done = sqlx::query!(
+                "DELETE FROM jobs WHERE status = 'dead' AND id IN (
+                     SELECT id FROM jobs
+                     WHERE status = 'dead' AND updated_at < now() - make_interval(days => $1)
+                     LIMIT $2
+                 )",
+                days,
+                PRUNE_BATCH,
+            )
+            .execute(state.db().rw())
+            .await?;
+            Ok(done.rows_affected())
+        })
         .await?;
         Ok(())
     }
@@ -181,9 +196,18 @@ impl Job for PruneRateLimits {
     const KIND: &'static str = "kernel.prune_rate_limits";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'")
+        in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            let done = sqlx::query!(
+                "DELETE FROM rate_limits WHERE (key, window_start) IN (
+                     SELECT key, window_start FROM rate_limits
+                     WHERE window_start < now() - interval '1 day' LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }

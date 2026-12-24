@@ -552,7 +552,10 @@ pub async fn insert(conn: &mut PgConnection, id: Id, new: &NewContent) -> Result
 }
 
 /// Limits who may see items to `roles` (on top of their audience), or
-/// lifts the limit with `None`. Staff and authors always see their items.
+/// lifts the limit with `None`. Besides holders of a listed role only the
+/// author sees them: lists make no exception for staff, who open one by id
+/// only through an open report or an elevation, each read audited
+/// ([`visible`]).
 pub async fn set_allowed_roles(
     conn: &mut PgConnection,
     ids: &[Id],

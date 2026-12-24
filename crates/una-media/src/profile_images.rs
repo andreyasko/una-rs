@@ -189,6 +189,7 @@ async fn set(
     )
     .await?;
     if let Some(old) = previous.filter(|old| Some(*old) != media_id) {
+        // No longer a picture anywhere: let the cleanup job remove it.
         crate::release_pictures(&mut tx, &[old]).await?;
     }
     tx.commit().await?;

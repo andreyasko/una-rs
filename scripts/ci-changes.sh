@@ -91,6 +91,15 @@ while IFS= read -r path; do
         crates/una-sync-core/*|crates/una-sync-sqlite/*|crates/una-sync-wasm/*|scripts/build-sync-core.sh)
             rust=true; sync_core=true; web=true; image=true ;;
 
+        # The core as a native library: the sync-core job generates its Swift and
+        # Kotlin bindings. The server doesn't link it.
+        crates/una-sync-ffi/*)
+            rust=true; sync_core=true ;;
+
+        # Only the desktop app, a workspace of its own, links this one.
+        crates/una-sync-host/*)
+            rust=true ;;
+
         # Server/web boundary crates and embedded assets affect both Rust and web.
         crates/una-web/*|crates/una-api/*|crates/una-server/*|bin/una/*|openapi.json)
             rust=true; site=true; web=true; image=true ;;

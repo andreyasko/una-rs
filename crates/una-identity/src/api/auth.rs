@@ -519,7 +519,7 @@ pub(crate) async fn login(
         account.as_ref().and_then(|a| a.password_hash.clone()),
         identity.dummy_hash.clone(),
     )
-    .await;
+    .await?;
     let account = match (account, check) {
         (Some(account), PasswordCheck::Valid | PasswordCheck::ValidNeedsRehash)
             if account.status != AccountStatus::Deleted =>

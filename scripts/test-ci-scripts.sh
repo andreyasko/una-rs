@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Self-tests for CI helper scripts (scripts/ci-changes.sh and scripts/ci-shards.sh).
+# Self-tests for the CI helper scripts, and a check that the tool versions
+# pinned in several files agree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,6 +51,19 @@ assert_eq "sync-core rust" "$(val_of "$out" rust)" "true"
 assert_eq "sync-core sync_core" "$(val_of "$out" sync_core)" "true"
 assert_eq "sync-core web" "$(val_of "$out" web)" "true"
 assert_eq "sync-core image" "$(val_of "$out" image)" "true"
+
+# 3b. The native library runs the job that generates its bindings, not the site or image.
+out="$(run_changes "crates/una-sync-ffi/src/lib.rs")"
+assert_eq "sync-ffi rust" "$(val_of "$out" rust)" "true"
+assert_eq "sync-ffi sync_core" "$(val_of "$out" sync_core)" "true"
+assert_eq "sync-ffi site" "$(val_of "$out" site)" "false"
+assert_eq "sync-ffi web" "$(val_of "$out" web)" "false"
+assert_eq "sync-ffi image" "$(val_of "$out" image)" "false"
+out="$(run_changes "crates/una-sync-host/src/lib.rs")"
+assert_eq "sync-host rust" "$(val_of "$out" rust)" "true"
+assert_eq "sync-host sync_core" "$(val_of "$out" sync_core)" "false"
+assert_eq "sync-host site" "$(val_of "$out" site)" "false"
+assert_eq "sync-host image" "$(val_of "$out" image)" "false"
 
 # 4. Feature module change triggers Rust, site, image (not web/sync_core/deny).
 out="$(run_changes "modules/posts/src/lib.rs")"
@@ -125,5 +139,139 @@ assert doc["result"] == "passed", doc
 ids = [s["id"] for s in doc["steps"]]
 assert ids == ["ci-scripts", "fmt-lint", "sqlx", "rust-tests", "openapi", "upgrade", "web", "e2e"], ids
 '
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/una-ci-scripts.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+# 13. wasm-bindgen-cli is the crate's version, and binaryen one version, wherever they are pinned.
+WASM_PINS=(Dockerfile deploy/railway/una.Dockerfile .github/workflows/ci.yml)
+check_wasm_pins() {
+    local root="$1" bindgen binaryen file found
+    bindgen="$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' "$root/crates/una-sync-wasm/Cargo.toml")"
+    [ -n "$bindgen" ] || fail "crates/una-sync-wasm/Cargo.toml pins no wasm-bindgen version"
+    binaryen="$(grep -oE 'version_[0-9]+' "$root/Dockerfile" | head -n 1)" || fail "Dockerfile pins no binaryen version"
+    for file in "${WASM_PINS[@]}"; do
+        # The install line, and in ci.yml the cache key.
+        found="$(sed -nE 's/.*wasm-bindgen-cli(-| --version )([0-9][0-9A-Za-z.]*).*/\2/p' "$root/$file" | sort -u)"
+        assert_eq "$file wasm-bindgen-cli" "$found" "$bindgen"
+        found="$(grep -oE 'version_[0-9]+' "$root/$file" | sort -u)" || true
+        assert_eq "$file binaryen" "$found" "$binaryen"
+    done
+}
+check_wasm_pins .
+for file in crates/una-sync-wasm/Cargo.toml "${WASM_PINS[@]}"; do
+    mkdir -p "$TMP/pins/$(dirname "$file")"
+    cp "$file" "$TMP/pins/$file"
+done
+check_wasm_pins "$TMP/pins"
+# A bump that misses a file fails, whichever line it misses.
+expect_pin_failure() {
+    local file="$1" edit="$2" out
+    sed -E "$edit" "$file" > "$TMP/pins/$file"
+    if cmp -s "$file" "$TMP/pins/$file"; then fail "'$edit' changes nothing in $file"; fi
+    if out="$(check_wasm_pins "$TMP/pins" 2>&1)"; then fail "pins agree after '$edit' in $file"; fi
+    case "$out" in "FAIL: "*) ;; *) fail "'$edit' in $file: $out" ;; esac
+    cp "$file" "$TMP/pins/$file"
+}
+expect_pin_failure crates/una-sync-wasm/Cargo.toml 's/^(wasm-bindgen = "=).*"/\10.0.1"/'
+for file in "${WASM_PINS[@]}"; do
+    expect_pin_failure "$file" 's/(wasm-bindgen-cli --version )[0-9.]+/\10.0.1/'
+    expect_pin_failure "$file" 's/wasm-bindgen-cli/another-cli/'
+    expect_pin_failure "$file" 's/version_[0-9]+/version_1/'
+done
+expect_pin_failure .github/workflows/ci.yml 's/(wasm-bindgen-cli-)[0-9.]+/\10.0.1/'
+
+# 14. The link checker reads what GitHub renders, and names what is broken and where.
+DOCS="$TMP/docs-links"
+mkdir -p "$DOCS/docs/private" "$DOCS/neo" "$DOCS/scripts"
+git -C "$DOCS" init -q
+printf '/docs/private\n/built.md\n' > "$DOCS/.gitignore"
+echo '# Notes' > "$DOCS/docs/private/review.md"
+echo '# Built' > "$DOCS/built.md"
+printf '# NEO\n\n[not read](gone.md)\n' > "$DOCS/neo/README.md"
+cat > "$DOCS/docs/guide.md" <<'MD'
+# Guide
+
+## Adoption & `una_core` loading (28 November)
+## Twice
+## Twice
+### _Emphasis_ and a [link](../README.md)
+### See [`una_core`](../README.md)
+<a id="By-hand"></a>
+```sh
+# Not a heading
+```
+MD
+cat > "$DOCS/README.md" <<'MD'
+# Read me
+
+[file](docs/guide.md), [folder](docs/), [into neo](neo/README.md#neo), [web](https://example.com/gone.md),
+[here](#read-me), [root](/docs/guide.md "Titled"), [query](docs/guide.md?plain=1), [a wrapped
+link](docs/guide.md#adoption--una_core-loading-28-november), [second](docs/guide.md#twice-1),
+[emphasis](docs/guide.md#emphasis-and-a-link), [linked code](docs/guide.md#see-una_core), [by hand](docs/guide.md#By-hand), [by name][name].
+
+[name]: docs/guide.md#twice
+
+`[code](gone.md)` and `code that
+wraps [too](gone.md)`
+
+- ```md
+  [fenced](gone.md)
+  ```
+
+<!-- [comment](gone.md) -->
+MD
+links_out() { node scripts/check-doc-links.mjs --root "$DOCS" 2>&1; }
+out="$(links_out)" || fail "links that are fine: $out"
+assert_eq "links that are fine" "$out" "Links in 2 Markdown files are fine (0 exceptions)."
+
+cat > "$DOCS/docs/broken.md" <<'MD'
+[file](gone.md) and [wrapped
+link](guide.md#gone), [repeat](guide.md#twice-2), [in code](guide.md#not-a-heading)
+[case](Guide.md) [ignored](../built.md) [outside](../../elsewhere.md)
+[notes](private/review.md) [notes](https://github.com/o/r/blob/main/docs/private/review.md)
+
+[name]: gone-too.md
+
+- a stray ` tick, [then a link](gone.md)
+- another ` tick
+<img src="gone.png"> <https://github.com/o/r/blob/main/docs/private/review.md>
+<!--
+## Commented out
+-->
+[comment](#commented-out)
+MD
+want="docs/broken.md:1: (gone.md) no file docs/gone.md
+docs/broken.md:2: (guide.md#gone) no heading #gone in docs/guide.md
+docs/broken.md:2: (guide.md#twice-2) no heading #twice-2 in docs/guide.md
+docs/broken.md:2: (guide.md#not-a-heading) no heading #not-a-heading in docs/guide.md
+docs/broken.md:3: (Guide.md) no file docs/Guide.md
+docs/broken.md:3: (../built.md) no file built.md
+docs/broken.md:3: (../../elsewhere.md) no file ../elsewhere.md
+docs/broken.md:4: (private/review.md) links into docs/private
+docs/broken.md:4: (https://github.com/o/r/blob/main/docs/private/review.md) links into docs/private
+docs/broken.md:6: (gone-too.md) no file docs/gone-too.md
+docs/broken.md:8: (gone.md) no file docs/gone.md
+docs/broken.md:10: (gone.png) no file docs/gone.png
+docs/broken.md:10: (https://github.com/o/r/blob/main/docs/private/review.md) links into docs/private
+docs/broken.md:14: (#commented-out) no heading #commented-out in docs/broken.md
+14 problems with links in 3 Markdown files."
+rc=0
+out="$(links_out)" || rc=$?
+assert_eq "broken links exit code" "$rc" "1"
+assert_eq "broken links" "$out" "$want"
+
+# An exception allows its link in its file only, and has to go when the link is mended.
+printf '# Open pull request.\ndocs/broken.md gone.md\n' > "$DOCS/scripts/doc-link-exceptions.txt"
+echo '[file](gone.md)' > "$DOCS/docs/broken.md"
+out="$(links_out)" || fail "an excepted link: $out"
+echo '[file](gone.md)' > "$DOCS/docs/other.md"
+if links_out >/dev/null; then fail "an exception covers another file"; fi
+rm "$DOCS/docs/other.md"
+echo '[file](guide.md)' > "$DOCS/docs/broken.md"
+rc=0
+out="$(links_out)" || rc=$?
+assert_eq "stale exception exit code" "$rc" "1"
+assert_eq "stale exception" "${out%%$'\n'*}" "exception no longer needed, remove it: docs/broken.md gone.md"
 
 echo "All CI script checks passed."

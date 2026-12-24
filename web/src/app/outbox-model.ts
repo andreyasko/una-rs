@@ -81,5 +81,3 @@ export function entriesOf(writes: OutWrite[], waiting: Waiting, rules: typeof Ru
 
 /** Entries that will still be sent (or may be, when the person says so): what signing out would lose. */
 export const unsent = (all: Entry[]): Entry[] => all.filter((e) => e.state !== 'refused' && e.state !== 'void');
-/** Entries that are only shown, never sent again by themselves: refused, or void (what they were about is gone). */
-export const settledOut = (state: EntryState): boolean => state === 'refused' || state === 'void';

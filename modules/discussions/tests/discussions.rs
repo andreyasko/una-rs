@@ -451,6 +451,63 @@ async fn questions_get_resolved(pool: PgPool) {
     );
 }
 
+/// A moderator who deletes the answer through a report takes it off the
+/// question, as deleting it any other way does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_answer_deleted_through_a_report_is_no_longer_the_answer(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let question = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let first = replied(&app, &ana, &question, "Anyone?").await;
+    let answer = replied(&app, &bob, &question, "Like this").await;
+    app.post(
+        &format!("/api/v1/discussions/{question}/resolution"),
+        &ana.auth,
+        json!({ "answer_id": answer }),
+    )
+    .await
+    .assert_ok();
+    app.post(
+        &format!("/api/v1/content/{answer}/report"),
+        &ana.auth,
+        json!({ "reason": "spam" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let report = open.assert_page_len(1)[0]["id"].as_str().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/reports/{report}/resolve"),
+        &mod_.auth,
+        json!({ "action": "delete" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+
+    let seen = get(&app, &Auth::None, &question).await.body;
+    assert_eq!(
+        (&seen["resolved"], &seen["answer_id"]),
+        (&json!(true), &Value::Null)
+    );
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT last_reply_id FROM discussions WHERE id = $1")
+            .bind(question.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(last, first.parse().ok());
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn subscribers_hear_about_replies(pool: PgPool) {
     let app = app(&pool).await;

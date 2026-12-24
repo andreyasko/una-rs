@@ -560,6 +560,9 @@ impl Job for Delivery {
     }
 }
 
+/// Rows deleted per statement when old deliveries are forgotten.
+const PRUNE_BATCH: i64 = 5_000;
+
 /// Forgets deliveries older than a week; no job is retried that late.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct PruneDeliveries;
@@ -568,9 +571,19 @@ impl Job for PruneDeliveries {
     const KIND: &'static str = "mail.prune_deliveries";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
-        sqlx::query!("DELETE FROM mail_deliveries WHERE sent_at < now() - interval '7 days'")
+        let budget = std::time::Duration::from_mins(1);
+        una_kernel::jobs::in_batches(PRUNE_BATCH as u64, budget, || async {
+            let done = sqlx::query!(
+                "DELETE FROM mail_deliveries WHERE key IN (
+                     SELECT key FROM mail_deliveries
+                     WHERE sent_at < now() - interval '7 days' LIMIT $1)",
+                PRUNE_BATCH,
+            )
             .execute(state.db().rw())
             .await?;
+            Ok(done.rows_affected())
+        })
+        .await?;
         Ok(())
     }
 }

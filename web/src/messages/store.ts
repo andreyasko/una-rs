@@ -435,6 +435,7 @@ export function openThread(id: string, at: string | null): Thread {
             readingOlder = false;
         }
     }
+    /** The end of the conversation in place of what is shown; what is shown stays when it can't be read, which the caller says. */
     async function latest() {
         const page = await api.history(id, {});
         if (closed) return;
@@ -617,6 +618,3 @@ export function openThread(id: string, at: string | null): Thread {
     });
     return t;
 }
-
-/** The count of conversations with unread messages, as the stream says it. */
-export const unreadConversations = count;

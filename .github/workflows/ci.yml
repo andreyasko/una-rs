@@ -91,6 +91,8 @@ jobs:
           shared-key: rust-lint
       - name: CI scripts self-test and shard partition check
         run: scripts/test-ci-scripts.sh
+      - name: Links in the docs
+        run: node scripts/check-doc-links.mjs
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -117,6 +119,24 @@ jobs:
         run: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check -- --all-targets
       - name: Doc tests
         run: cargo test --workspace --locked --doc
+
+  # lint-static starts with these checks, but a pull request that changes only
+  # docs, a Dockerfile (which pins tool versions) or the link checker skips it.
+  static-scripts:
+    needs: changes
+    if: needs.changes.outputs.rust != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The shard check reads the workspace with cargo.
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: CI scripts self-test and shard partition check
+        run: scripts/test-ci-scripts.sh
+      - name: Links in the docs
+        run: node scripts/check-doc-links.mjs
 
   deny:
     needs: changes
@@ -709,6 +729,7 @@ jobs:
     needs:
       - changes
       - lint-static
+      - static-scripts
       - deny
       - build-una
       - upgrade

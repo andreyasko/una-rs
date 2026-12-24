@@ -16,15 +16,17 @@
 //! for by the client's next round, as with `NOTIFY`.
 
 use std::collections::{BTreeSet, HashSet};
+use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use fred::clients::{Client, SubscriberClient};
 use fred::error::Error;
 use fred::interfaces::{ClientLike, EventInterface, PubsubInterface};
-use fred::types::Builder;
-use fred::types::config::{Config, ReconnectPolicy};
+use fred::types::config::{Config, ReconnectPolicy, Server};
+use fred::types::{Builder, Message};
 use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use una_kernel::{AppState, Config as ServerConfig};
@@ -85,6 +87,13 @@ const BYTES_PER_MESSAGE: usize = 256 * 1024;
 /// How long an idle server waits between looks at the outbox, at most.
 const IDLE_MAX: Duration = Duration::from_millis(50);
 const IDLE_MIN: Duration = Duration::from_millis(5);
+/// How long a command waits for its answer. A publish waits inside the
+/// transaction that holds its batch, so it may not wait for ever.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a step that failed waits for its next try: twice as long each
+/// time, from the first to the second.
+const RETRY_MIN: Duration = Duration::from_millis(100);
+const RETRY_MAX: Duration = Duration::from_secs(5);
 
 /// What this server sent and heard over Valkey, for tests; the metrics
 /// count the same.
@@ -96,22 +105,11 @@ pub struct ValkeyStats {
     pub published: AtomicU64,
     /// Messages this server received.
     pub received: AtomicU64,
-    /// Whether this server's subscriber finished its initial `SUBSCRIBE`.
+    /// Whether this server's subscriber sent its first `SUBSCRIBE`.
     pub subscribed: AtomicBool,
 }
 
 pub(crate) async fn run(state: AppState, shutdown: CancellationToken, url: String) {
-    let database: String = match sqlx::query_scalar!(r#"SELECT current_database() AS "name!""#)
-        .fetch_one(state.db().rw())
-        .await
-    {
-        Ok(name) => name,
-        Err(e) => {
-            tracing::error!(error = %e, "realtime: couldn't read the database name; Valkey off");
-            return;
-        }
-    };
-    let prefix = format!("una:{database}:");
     let (publisher, subscriber) = match clients(&url) {
         Ok(clients) => clients,
         Err(e) => {
@@ -119,52 +117,115 @@ pub(crate) async fn run(state: AppState, shutdown: CancellationToken, url: Strin
             return;
         }
     };
-    // Both reconnect by themselves; `init` returns once connected.
-    let connected = tokio::select! {
-        r = async { publisher.init().await?; subscriber.init().await } => r,
-        () = shutdown.cancelled() => return,
+    let database = retried(&shutdown, "couldn't read the database name", || {
+        sqlx::query_scalar!(r#"SELECT current_database() AS "name!""#).fetch_one(state.db().rw())
+    });
+    let Some(database) = database.await else {
+        return;
     };
-    if let Err(e) = connected {
-        tracing::error!(error = %e, "realtime: couldn't reach Valkey; messages wait in the outbox");
-    }
+    let prefix = format!("una:{database}:");
+    // Listened to before connecting, so the first connection is heard of.
+    let (messages, connections) = (subscriber.message_rx(), subscriber.reconnect_rx());
+    let failures = publisher.on_error(|(error, _)| async move {
+        tracing::warn!(%error, "realtime: no connection to Valkey; messages wait in the outbox");
+        Ok(())
+    });
+    // Both keep connecting until they're stopped: Valkey may come up after
+    // this server, or go away and come back.
+    let connecting = [publisher.connect(), subscriber.connect()];
     tracing::info!(prefix, "realtime messages travel over Valkey");
     tokio::join!(
-        relay(&state, &shutdown, &publisher, &prefix),
-        receive(&state, &shutdown, &subscriber, &prefix),
+        relay(&state, &shutdown, &publisher, &subscriber, &prefix),
+        receive(&state, &shutdown, messages, &prefix),
+        stay_subscribed(&state, &shutdown, &subscriber, connections, &prefix),
     );
-    let _ = publisher.quit().await;
-    let _ = subscriber.quit().await;
+    tokio::join!(close(&publisher), close(&subscriber));
+    for task in connecting {
+        task.abort();
+    }
+    failures.abort();
 }
 
 fn clients(url: &str) -> Result<(Client, SubscriberClient), Error> {
-    let config = Config::from_url(url)?;
+    let mut config = Config::from_url(url)?;
+    // With it, a first connection that fails is the last one tried.
+    config.fail_fast = false;
     let builder = {
         let mut b = Builder::from_config(config);
-        b.with_performance_config(|p| p.broadcast_channel_capacity = 4_096)
-            .set_policy(ReconnectPolicy::new_exponential(0, 100, 5_000, 2));
+        b.with_performance_config(|p| {
+            p.broadcast_channel_capacity = 4_096;
+            p.default_command_timeout = COMMAND_TIMEOUT;
+        })
+        .set_policy(ReconnectPolicy::new_exponential(0, 100, 5_000, 2));
         b
     };
     Ok((builder.build()?, builder.build_subscriber_client()?))
 }
 
-/// Moves the outbox to Valkey, a batch at a time.
-async fn relay(state: &AppState, shutdown: &CancellationToken, publisher: &Client, prefix: &str) {
+/// Says goodbye to Valkey, if it's there to hear it: a client that is
+/// connecting answers nothing until it has.
+async fn close(client: &impl ClientLike) {
+    if client.is_connected() {
+        let _ = client.quit().await;
+    }
+}
+
+/// `step`'s result once it succeeds, however often it fails first; none
+/// when the server stops before that.
+async fn retried<T, E, F, Fut>(shutdown: &CancellationToken, failed: &str, step: F) -> Option<T>
+where
+    E: Display,
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+{
+    let mut wait = RETRY_MIN;
+    let trying = async {
+        loop {
+            match step().await {
+                Ok(done) => return done,
+                Err(error) => tracing::warn!(%error, "realtime: {failed}; retrying"),
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(RETRY_MAX);
+        }
+    };
+    shutdown.run_until_cancelled(trying).await
+}
+
+/// Moves the outbox to Valkey, a batch at a time, while this server also
+/// hears what it sends: after an outage its publisher may be back seconds
+/// before its subscriber, and what waited would go out to nobody here.
+async fn relay(
+    state: &AppState,
+    shutdown: &CancellationToken,
+    publisher: &Client,
+    subscriber: &SubscriberClient,
+    prefix: &str,
+) {
+    let stats = state.ext::<ValkeyStats>();
     let mut idle = IDLE_MIN;
     while !shutdown.is_cancelled() {
-        let wait = match drain(state, publisher, prefix).await {
-            Ok(n) if n as i64 >= BATCH => Duration::ZERO,
-            Ok(0) => {
-                idle = (idle * 2).min(IDLE_MAX);
-                idle
+        let hears = subscriber.is_connected() && stats.subscribed.load(Ordering::Acquire);
+        let wait = if publisher.is_connected() && hears {
+            match drain(state, publisher, prefix).await {
+                Ok(n) if n as i64 >= BATCH => Duration::ZERO,
+                Ok(0) => {
+                    idle = (idle * 2).min(IDLE_MAX);
+                    idle
+                }
+                Ok(_) => {
+                    idle = IDLE_MIN;
+                    IDLE_MIN
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "realtime: couldn't relay the outbox; retrying");
+                    Duration::from_secs(1)
+                }
             }
-            Ok(_) => {
-                idle = IDLE_MIN;
-                IDLE_MIN
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "realtime: couldn't relay the outbox; retrying");
-                Duration::from_secs(1)
-            }
+        } else {
+            // Without a publisher, a batch taken now would only be held until
+            // its publish gave up.
+            IDLE_MAX
         };
         if wait.is_zero() {
             continue;
@@ -177,7 +238,12 @@ async fn relay(state: &AppState, shutdown: &CancellationToken, publisher: &Clien
 }
 
 /// Takes a batch, publishes it and only then deletes it: if Valkey is down
-/// the batch stays for the next try.
+/// the batch stays for the next try. What was published of it by then, or
+/// is still on its way when a publish gives up waiting, is sent again with
+/// each try, so a message may be heard more than once. That is harmless: a
+/// socket passes a hint on again, which names what to read or says how
+/// things are and never adds to what came before, and its extra round of
+/// the stream finds nothing new.
 async fn drain(state: &AppState, publisher: &Client, prefix: &str) -> anyhow::Result<usize> {
     let mut tx = state.db().rw().begin().await?;
     let rows = sqlx::query!(
@@ -248,28 +314,43 @@ async fn drain(state: &AppState, publisher: &Client, prefix: &str) -> anyhow::Re
     Ok(rows.len())
 }
 
+/// Subscribes on every connection the client makes, the first one
+/// included. fred's own `manage_subscriptions` tries once after each
+/// reconnect, and not at all for channels it couldn't subscribe to before.
+async fn stay_subscribed(
+    state: &AppState,
+    shutdown: &CancellationToken,
+    subscriber: &SubscriberClient,
+    mut connections: Receiver<Server>,
+    prefix: &str,
+) {
+    let channels = [ITEMS_CHANNEL, CHANNEL].map(|channel| format!("{prefix}{channel}"));
+    let stats = state.ext::<ValkeyStats>();
+    // Missing some of many connections (`Lagged`) is no matter: it's the
+    // latest that is subscribed on.
+    while let Some(Ok(_) | Err(RecvError::Lagged(_))) =
+        shutdown.run_until_cancelled(connections.recv()).await
+    {
+        let subscribed = retried(shutdown, "couldn't subscribe to Valkey", || {
+            subscriber.subscribe(channels.to_vec())
+        });
+        if subscribed.await.is_some() {
+            stats.subscribed.store(true, Ordering::Release);
+        }
+    }
+}
+
 /// Hands what arrives over Valkey to this server's connections.
 async fn receive(
     state: &AppState,
     shutdown: &CancellationToken,
-    subscriber: &SubscriberClient,
+    mut messages: Receiver<Message>,
     prefix: &str,
 ) {
     let items_channel = format!("{prefix}{ITEMS_CHANNEL}");
     let hints_channel = format!("{prefix}{CHANNEL}");
-    let mut messages = subscriber.message_rx();
-    // Subscribes again after every reconnect.
-    let manage = subscriber.manage_subscriptions();
     let hub = state.ext::<Hub>();
     let stats = state.ext::<ValkeyStats>();
-    if let Err(e) = subscriber
-        .subscribe(vec![items_channel.clone(), hints_channel.clone()])
-        .await
-    {
-        tracing::warn!(error = %e, "realtime: couldn't subscribe yet; will on reconnect");
-    } else {
-        stats.subscribed.store(true, Ordering::Release);
-    }
     loop {
         let message = tokio::select! {
             m = messages.recv() => m,
@@ -299,5 +380,4 @@ async fn receive(
             Err(RecvError::Closed) => break,
         }
     }
-    manage.abort();
 }

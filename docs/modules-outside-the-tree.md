@@ -36,9 +36,9 @@ async fn main() -> anyhow::Result<()> {
 ```
 
 It has every command `una` has: `serve`, `worker`, `migrate` (with
-`--status` and `--dry-run`), `openapi` and `admin`. A site adds commands of
-its own with `Site::with_commands` and a `clap` subcommand implementing
-`una_server::Commands`. `seed` and `import` stay in una-rs's own binary:
+`--status` and `--dry-run`), `openapi` and `admin` among them. A site adds
+commands of its own with `Site::with_commands` and a `clap` subcommand
+implementing `una_server::Commands`. `seed` and `import` stay in una-rs's own binary:
 they need the importer and write the standard modules' tables directly.
 
 A site lists all of una-rs's standard modules and adds to them. It can't
@@ -264,4 +264,6 @@ NEO and its client package forkable is a later item of the plan.
   release is proposed, not yet kept.
 - A site upgrades by moving its tag, running `cargo update`,
   `scripts/sqlx-prepare.sh` and its tests, then `migrate` as for any
-  una-rs release.
+  una-rs release. `skills sync` then brings the site's agent skills
+  (`.agents/skills/`) and una-rs's part of its `AGENTS.md` to that
+  version, and `docs upgrade` prints what the release asks for.

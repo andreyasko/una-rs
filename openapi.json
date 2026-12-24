@@ -1739,6 +1739,7 @@
           "agents"
         ],
         "summary": "Approves or rejects a pending digest-bound agent tool call.",
+        "description": "An approved call runs once, before this answers. One that uses the admin\nAPI runs with the permissions of whoever approved it, who must hold the\none it needs. `run_error` says why the tool failed, if it did.",
         "operationId": "decideAgentApproval",
         "parameters": [
           {
@@ -1781,6 +1782,21 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, also for a permission the tool needs and the viewer lacks.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
           },
           "404": {
             "content": {
@@ -37557,7 +37573,8 @@
           "created_at",
           "decided_by",
           "decision_note",
-          "decided_at"
+          "decided_at",
+          "run_error"
         ],
         "properties": {
           "id": {
@@ -37616,6 +37633,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "run_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the run the call belongs to failed or was stopped: for an approved\ncall, what its tool answered."
           }
         }
       },
@@ -37623,6 +37647,7 @@
         "type": "string",
         "enum": [
           "pending",
+          "running",
           "approved",
           "rejected",
           "cancelled"

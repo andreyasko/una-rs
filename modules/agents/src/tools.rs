@@ -3,22 +3,31 @@
 //! Built-in tools and external modules register typed [`ToolSpec`] entries with
 //! a fixed [`ToolSeverity`] (`read`, `low`, `medium`, `high`, `critical`) and a
 //! `personal_data` declaration. Models cannot downgrade tool severity. Built-in
-//! tools execute through the site's in-process API router under the agent's
-//! Bearer session so ACLs, quotas, and audit rules apply identically.
+//! tools execute through the site's in-process API router, so ACLs, quotas and
+//! audit rules apply identically: under the agent's Bearer session, except that
+//! an approved call to the admin API runs as the person who approved it
+//! ([`Approver`]).
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 
 use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::request::Builder;
 use axum::http::{Method, Request, header};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use una_admin::permissions;
+use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
+use una_kernel::http::ClientIp;
 use utoipa::ToSchema;
 
 use crate::provider::ToolDef;
+use crate::run::Agent;
 
 /// What a tool sends back to the model, at most.
 const MAX_RESULT_CHARS: usize = 12_000;
@@ -63,11 +72,24 @@ impl ToolSeverity {
     }
 }
 
+/// Who approved a call, as they were when they did.
+#[derive(Debug, Clone)]
+pub struct Approver {
+    pub viewer: Viewer,
+    pub ip: ClientIp,
+}
+
 /// Runtime context passed to a custom tool handler.
 pub struct ToolInvocation<'a> {
     pub state: &'a AppState,
+    /// The agent's own session: what the tool does with it, the agent did.
     pub token: &'a str,
     pub input: &'a Value,
+    /// Who approved this call, when it waited for approval. A tool that
+    /// changes how the site is run does it with this person's permissions,
+    /// never the agent's; one that speaks for the agent (a post, a comment)
+    /// stays the agent's.
+    pub approver: Option<&'a Approver>,
 }
 
 /// Async handler for a registered tool returning `(output_text, failed)`.
@@ -185,7 +207,7 @@ fn api_tool(
         severity,
         personal_data,
         schema,
-        handler: Arc::new(move |inv| Box::pin(run_api_tool(inv.state, inv.token, name, inv.input))),
+        handler: Arc::new(move |inv| Box::pin(run_api_tool(inv, name))),
     }
 }
 
@@ -392,6 +414,9 @@ struct Call {
     method: Method,
     path: String,
     body: Option<Value>,
+    /// The Studio permission an admin route asks for. Such a call, once
+    /// approved, is made as the approver, who must hold it.
+    admin: Option<&'static str>,
 }
 
 fn string<'a>(input: &'a Value, field: &str, max: usize) -> Result<&'a str, String> {
@@ -442,6 +467,7 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
         method: Method::GET,
         path,
         body: None,
+        admin: None,
     };
     Ok(match name {
         "search" => {
@@ -473,6 +499,7 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
             method: Method::POST,
             path: "/api/v1/feed-posts".into(),
             body: Some(json!({ "body_html": paragraphs(string(input, "text", 5000)?) })),
+            admin: None,
         },
         "comment" => {
             let parent = match &input["parent_id"] {
@@ -483,12 +510,14 @@ fn plan(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::POST,
                 path: format!("/api/v1/content/{}/comments", id(input, "id")?),
                 body: Some(json!({ "body": string(input, "text", 5000)?, "parent_id": parent })),
+                admin: None,
             }
         }
         "react" => Call {
             method: Method::PUT,
             path: format!("/api/v1/content/{}/reaction", id(input, "id")?),
             body: Some(json!({ "kind": string(input, "kind", 24)? })),
+            admin: None,
         },
         "config_propose" | "type_catalog" | "type_draft" | "type_publish" => {
             plan_admin_tool(name, input)?
@@ -526,6 +555,7 @@ fn plan_pack_tool(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::GET,
                 path,
                 body: None,
+                admin: Some(permissions::APPS),
             })
         }
         "pack_draft" => {
@@ -543,6 +573,7 @@ fn plan_pack_tool(name: &str, input: &Value) -> Result<Call, String> {
                     "description_ru": input["description_ru"].as_str().unwrap_or(""),
                     "manifest": input["manifest"],
                 })),
+                admin: Some(permissions::APPS),
             })
         }
         "pack_install" => {
@@ -555,6 +586,7 @@ fn plan_pack_tool(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::POST,
                 path: format!("/api/v1/admin/packs/{pack_id}/install"),
                 body: Some(json!({ "digest": digest })),
+                admin: Some(permissions::APPS),
             })
         }
         _ => Err(format!("there's no tool called {name}")),
@@ -579,6 +611,7 @@ fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::POST,
                 path: "/api/v1/admin/revisions".into(),
                 body: Some(json!({ "title": title, "summary": summary, "operations": ops })),
+                admin: Some(permissions::CONFIGURATION),
             })
         }
         "type_catalog" => {
@@ -607,6 +640,7 @@ fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::GET,
                 path,
                 body: None,
+                admin: Some(permissions::STRUCTURE),
             })
         }
         "type_draft" => {
@@ -627,6 +661,7 @@ fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {
                     "description_ru": input["description_ru"].as_str().unwrap_or(""),
                     "fields": fields,
                 })),
+                admin: Some(permissions::STRUCTURE),
             })
         }
         "type_publish" => {
@@ -639,6 +674,7 @@ fn plan_admin_tool(name: &str, input: &Value) -> Result<Call, String> {
                 method: Method::POST,
                 path: format!("/api/v1/admin/types/{manifest_id}/publish"),
                 body: Some(json!({ "digest": digest })),
+                admin: Some(permissions::STRUCTURE),
             })
         }
         _ => Err(format!("there's no tool called {name}")),
@@ -657,19 +693,28 @@ pub(crate) fn rehearse(name: &str, input: &Value) -> Result<String, String> {
     }
 }
 
-async fn run_api_tool(state: &AppState, token: &str, name: &str, input: &Value) -> (String, bool) {
-    let call = match plan(name, input) {
+/// The Studio permission whoever approves this call must hold themselves, for
+/// a built-in tool that uses the admin API.
+pub(crate) fn admin_permission(name: &str, input: &Value) -> Option<&'static str> {
+    plan(name, input).ok()?.admin
+}
+
+async fn run_api_tool(inv: ToolInvocation<'_>, name: &str) -> (String, bool) {
+    let call = match plan(name, inv.input) {
         Ok(call) => call,
         Err(problem) => return (format!("Invalid input: {problem}."), true),
     };
-    let Some(api) = state.internal_api() else {
+    let Some(api) = inv.state.internal_api() else {
         return ("The site isn't ready to take requests yet.".into(), true);
     };
     let mut request = Request::builder()
         .method(call.method)
         .uri(&call.path)
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::USER_AGENT, "una-agent");
+    request = match inv.approver.filter(|_| call.admin.is_some()) {
+        Some(approver) => as_approver(request, approver),
+        None => request.header(header::AUTHORIZATION, format!("Bearer {}", inv.token)),
+    };
     let body = match call.body {
         Some(body) => {
             request = request.header(header::CONTENT_TYPE, "application/json");
@@ -701,15 +746,26 @@ async fn run_api_tool(state: &AppState, token: &str, name: &str, input: &Value) 
     (text, false)
 }
 
-/// Runs one call as the agent; returns what to tell the model and whether it failed.
+/// Makes a request the approver's: their session, which has just confirmed
+/// it's them, and the address they decided from, for the audit log.
+fn as_approver(request: Builder, approver: &Approver) -> Builder {
+    let request = request.extension(MaybeViewer(Some(approver.viewer.clone())));
+    match approver.ip.0 {
+        Some(ip) => request.extension(ConnectInfo(SocketAddr::new(ip, 0))),
+        None => request,
+    }
+}
+
+/// Runs one call as the agent, or as its `approver` where the tool uses the
+/// admin API; returns what to tell the model and whether it failed.
 pub(crate) async fn run(
     state: &AppState,
-    token: &str,
-    allowed: &[String],
+    agent: &Agent,
     name: &str,
     input: Option<&Value>,
+    approver: Option<&Approver>,
 ) -> (String, bool) {
-    if !allowed.iter().any(|t| t == name) {
+    if !agent.tools.iter().any(|t| t == name) {
         return (format!("You don't have the `{name}` tool."), true);
     }
     let Some(input) = input else {
@@ -726,8 +782,9 @@ pub(crate) async fn run(
     };
     (spec.handler)(ToolInvocation {
         state,
-        token,
+        token: &agent.token,
         input,
+        approver,
     })
     .await
 }
@@ -759,6 +816,40 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn calls_to_the_admin_api_name_the_permission_they_need() {
+        let digest = "a".repeat(64);
+        for (name, input, permission) in [
+            (
+                "config_propose",
+                json!({ "title": "T", "operations": [{}] }),
+                Some(permissions::CONFIGURATION),
+            ),
+            (
+                "type_publish",
+                json!({ "id": "1", "digest": digest }),
+                Some(permissions::STRUCTURE),
+            ),
+            (
+                "pack_install",
+                json!({ "id": "1", "digest": digest }),
+                Some(permissions::APPS),
+            ),
+            ("type_catalog", json!({}), Some(permissions::STRUCTURE)),
+            ("pack_catalog", json!({}), Some(permissions::APPS)),
+            ("post_to_feed", json!({ "text": "hi" }), None),
+            ("react", json!({ "id": "1", "kind": "like" }), None),
+        ] {
+            let call = plan(name, &input).unwrap();
+            assert_eq!(call.admin, permission, "{name}");
+            assert_eq!(
+                call.path.starts_with("/api/v1/admin/"),
+                call.admin.is_some(),
+                "{name}"
+            );
+        }
     }
 
     #[test]

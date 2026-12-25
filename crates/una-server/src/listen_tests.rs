@@ -148,24 +148,26 @@ async fn headers_sent_a_byte_at_a_time_dont_buy_time() {
     })
     .await;
     let mut stream = server.connect().await;
+    let since = Instant::now();
+    // A head that could go on for ever, each byte of it as it should be.
+    send(&mut stream, "GET / HTTP/1.1\r\nx: ").await;
+    let (mut read, mut write) = stream.split();
     let trickle = async {
-        for byte in GET.as_bytes().iter().cycle() {
-            if stream.write_all(&[*byte]).await.is_err() {
-                return;
-            }
-            sleep(SHORT / 10).await;
-            if byte == &b'1' {
-                // Never the end of the head.
-                break;
-            }
-        }
-        while stream.write_all(b"x").await.is_ok() {
+        while write.write_all(b"a").await.is_ok() {
             sleep(SHORT / 10).await;
         }
+        pending::<()>().await;
     };
-    timeout(PATIENCE, trickle)
-        .await
-        .expect("the server closes the connection");
+    let mut said = Vec::new();
+    tokio::select! {
+        // One that is closed with what it sent unread is reset.
+        _ = read.read_to_end(&mut said) => {}
+        () = trickle => {}
+        () = sleep(PATIENCE) => panic!("the server closes the connection"),
+    }
+    assert_eq!(String::from_utf8_lossy(&said), "");
+    let took = since.elapsed();
+    assert!(took >= SHORT / 2 && took < SHORT * 5, "{took:?}");
 }
 
 #[tokio::test]
@@ -287,11 +289,19 @@ async fn a_handler_sees_who_connected() {
     answer(&mut stream, &me).await;
 }
 
+/// Over HTTP/2 without TLS, as a proxy may speak it.
+async fn get_h2(client: &reqwest::Client, server: &Server, path: &str) -> String {
+    let url = format!("http://{}{path}", server.addr);
+    let answer = una_kernel::outbound::send(client.get(url)).await.unwrap();
+    assert_eq!(answer.version(), reqwest::Version::HTTP_2);
+    answer.text().await.unwrap()
+}
+
 #[tokio::test]
-async fn a_proxy_may_speak_http2_without_tls() {
+async fn an_http2_connection_answers_again_until_it_has_been_idle() {
     let server = Server::start(Limits {
         headers: Some(SHORT),
-        idle: Some(SHORT),
+        idle: Some(SHORT * 2),
         ..LIMITS
     })
     .await;
@@ -299,16 +309,37 @@ async fn a_proxy_may_speak_http2_without_tls() {
         .http2_prior_knowledge()
         .build()
         .unwrap();
-    let get = async || {
-        let url = format!("http://{}/slow", server.addr);
-        let answer = una_kernel::outbound::send(client.get(url)).await.unwrap();
-        assert_eq!(answer.version(), reqwest::Version::HTTP_2);
-        answer.text().await.unwrap()
-    };
-    assert_eq!(get().await, "at last");
-    // Idle, the connection is asked whether it is alive and kept.
-    sleep(SHORT * 3).await;
-    assert_eq!(get().await, "at last");
+    // The port says which connection it is.
+    let first = get_h2(&client, &server, "/peer").await;
+    // An answer may take longer than a connection may be idle.
+    assert_eq!(get_h2(&client, &server, "/slow").await, "at last");
+    sleep(SHORT).await;
+    assert_eq!(get_h2(&client, &server, "/peer").await, first);
+    // The client answers pings all along: being alive isn't asking.
+    sleep(SHORT * 5).await;
+    assert_ne!(get_h2(&client, &server, "/peer").await, first);
+}
+
+/// One that takes no notice of being told to go holds its place no longer.
+#[tokio::test]
+async fn an_http2_connection_told_to_go_is_cut() {
+    let server = Server::start(Limits {
+        idle: Some(SHORT),
+        ..LIMITS
+    })
+    .await;
+    let mut stream = server.connect().await;
+    // The preface and empty settings, then GET / as indexed header fields:
+    // the method, the scheme, the path. Nothing it is told is answered.
+    stream
+        .write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0")
+        .await
+        .unwrap();
+    stream
+        .write_all(b"\0\0\x03\x01\x05\0\0\0\x01\x82\x86\x84")
+        .await
+        .unwrap();
+    assert!(until_closed(&mut stream).await.contains("here"));
 }
 
 #[tokio::test]

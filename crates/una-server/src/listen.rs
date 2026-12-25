@@ -1,23 +1,25 @@
 //! The server's listeners: how many connections a process holds, how long
 //! one may stay silent, and what becomes of them when the process stops.
 
+use std::convert::Infallible;
 use std::future::pending;
 use std::net::SocketAddr;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::ConnectInfo;
-use hyper::Request;
-use hyper::body::Incoming;
+use hyper::body::{Frame, Incoming, SizeHint};
 use hyper::service::service_fn;
+use hyper::{Request, Version};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
@@ -113,6 +115,7 @@ pub(crate) async fn serve(
                 stream,
                 peer,
                 headers: limits.headers,
+                idle: limits.idle,
                 shutdown: shutdown.clone(),
                 _place: place,
             },
@@ -139,7 +142,8 @@ fn builder(limits: &Limits) -> Builder<TokioExecutor> {
         // Hyper starts this as soon as it waits for a request, so it is the
         // time a connection may be idle as well.
         .header_read_timeout(limits.idle);
-    // An idle connection of HTTP/2 is asked whether anyone is there.
+    // Whoever is at the other end of a long answer over HTTP/2 is asked
+    // whether they still are. An idle connection is `idle`'s.
     builder
         .http2()
         .timer(TokioTimer::new())
@@ -147,10 +151,77 @@ fn builder(limits: &Limits) -> Builder<TokioExecutor> {
     builder
 }
 
+/// Requests of an HTTP/2 connection that aren't answered to the last byte;
+/// `None` before the first.
+#[derive(Default)]
+struct Open(watch::Sender<Option<usize>>);
+
+impl Open {
+    fn one(self: &Arc<Self>) -> OpenOne {
+        self.0
+            .send_modify(|open| *open = Some(open.unwrap_or(0) + 1));
+        OpenOne(self.clone())
+    }
+
+    /// Ends once none has been open for `idle`. Never when there is no such
+    /// time, before the first request, or over HTTP/1.1, which hyper times.
+    async fn idle(&self, idle: Option<Duration>) {
+        let Some(idle) = idle else {
+            return pending().await;
+        };
+        let mut open = self.0.subscribe();
+        loop {
+            let none = *open.borrow_and_update() == Some(0);
+            // The sender is `self`'s, so this ends with a change alone.
+            let changed = open.changed();
+            if !none {
+                let _ = changed.await;
+            } else if timeout(idle, changed).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+struct OpenOne(Arc<Open>);
+
+impl Drop for OpenOne {
+    fn drop(&mut self) {
+        self.0.0.send_modify(|open| *open = open.map(|n| n - 1));
+    }
+}
+
+/// An answer's body, which keeps its request open until it is sent.
+struct Answer {
+    body: Body,
+    _open: OpenOne,
+}
+
+impl HttpBody for Answer {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
 struct Connection {
     stream: TcpStream,
     peer: SocketAddr,
     headers: Option<Duration>,
+    idle: Option<Duration>,
     shutdown: CancellationToken,
     /// Given back when the connection ends or becomes a WebSocket, which
     /// `realtime.max_connections` counts.
@@ -162,17 +233,27 @@ async fn answer(builder: Arc<Builder<TokioExecutor>>, app: Router, connection: C
         stream,
         peer,
         headers,
+        idle,
         shutdown,
         _place,
     } = connection;
     let asked = Arc::new(AtomicBool::new(false));
+    let open = Arc::new(Open::default());
     let service = service_fn({
-        let asked = asked.clone();
+        let (asked, open) = (asked.clone(), open.clone());
         move |request: Request<Incoming>| {
             asked.store(true, Ordering::Relaxed);
+            let one = (request.version() == Version::HTTP_2).then(|| open.one());
             let mut request = request.map(Body::new);
             request.extensions_mut().insert(ConnectInfo(peer));
-            app.clone().oneshot(request)
+            let answered = app.clone().oneshot(request);
+            async move {
+                let answer = answered.await?;
+                Ok::<_, Infallible>(match one {
+                    Some(_open) => answer.map(|body| Body::new(Answer { body, _open })),
+                    None => answer,
+                })
+            }
         }
     });
     let mut served = pin!(builder.serve_connection_with_upgrades(TokioIo::new(stream), service));
@@ -184,7 +265,8 @@ async fn answer(builder: Arc<Builder<TokioExecutor>>, app: Router, connection: C
             None => pending().await,
         }
     });
-    let (mut waiting, mut stopping) = (true, false);
+    let mut unused = pin!(open.idle(idle));
+    let (mut waiting, mut stopping, mut leaving) = (true, false, false);
     loop {
         tokio::select! {
             ended = served.as_mut() => {
@@ -198,6 +280,16 @@ async fn answer(builder: Arc<Builder<TokioExecutor>>, app: Router, connection: C
                     return;
                 }
                 waiting = false;
+            }
+            // Told to go, a client that stays without asking anything is
+            // cut when it has been idle as long again.
+            () = &mut unused => {
+                if leaving {
+                    return;
+                }
+                served.as_mut().graceful_shutdown();
+                leaving = true;
+                unused.set(open.idle(idle));
             }
             () = shutdown.cancelled(), if !stopping => {
                 served.as_mut().graceful_shutdown();

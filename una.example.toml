@@ -38,8 +38,8 @@ cors_origins = []              # other origins whose pages may call the API with
 request_timeout_ms = 30000     # a request still unanswered by then gets 503 timeout
 # The most requests one process answers at once. One more is refused at once
 # with 503 overloaded and Retry-After, so a server that can't keep up answers
-# quickly instead of slowly. /healthz and /readyz are never refused, and an
-# open WebSocket or a download in progress doesn't count. 0 turns it off.
+# quickly instead of slowly. /healthz and /readyz aren't counted or refused
+# for it, nor is an open WebSocket or a download in progress. 0 turns it off.
 max_in_flight = 512
 # The most of those one client address may hold (an IPv6 /64 is one client),
 # so a single client that opens many requests and never finishes them can't
@@ -49,7 +49,8 @@ max_in_flight = 512
 # connections per address at the proxy as well. 0 turns it off.
 max_in_flight_per_client = 64
 # The most connections one process holds, idle ones too; one more is closed
-# unanswered. An open WebSocket isn't one of them (realtime.max_connections).
+# unanswered, a probe's as well. They aren't shared out by address: limit
+# connections per address at the proxy. An open WebSocket isn't one of them (realtime.max_connections).
 # Each takes a file descriptor (ulimit -n). 0 turns it off.
 max_connections = 8192
 # How long a new connection has to send the headers of its first request, or

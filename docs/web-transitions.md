@@ -352,6 +352,10 @@ never does.
   changes it, and a reload starts from where the page is. The browser
   check covers the sizes, the transitions, the size kept across a tab and
   the list's place in every frame after a tab, Back and Forward.
+- **A form that says it was sent** (`same`: a request for an invitation, a
+  message to the site): the form gives way to the line that says so in one
+  crossfade (`landing/ask-live.ts`), focus on the line; a refusal, which
+  stays in the form, runs none. `E2E_ONLY=sign-up` checks the message's.
 - **An item's Back bar**: the transition back, as the browser's Back
   (`app/back.ts` goes back in history past the item's own `#fragment`
   moves); opened from outside the app, its link to the nearest place runs

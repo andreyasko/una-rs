@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use serde_json::json;
-use sqlx::{PgConnection, PgPool};
-use una_testkit::{Auth, Member, TestApp};
+use sqlx::PgPool;
+use una_testkit::{Auth, Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -22,6 +22,7 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_media::MediaModule),
             Arc::new(una_realtime::RealtimeModule),
             Arc::new(una_notify::NotifyModule),
+            Arc::new(una_groups::GroupsModule),
             Arc::new(una_timeline::TimelineModule),
             Arc::new(una_files::PhotosModule),
             Arc::new(una_files::VideosModule),
@@ -50,6 +51,10 @@ fn mp4() -> Vec<u8> {
 
 /// An album's id, and the paths of its two photos.
 async fn album(app: &TestApp, author: &Member) -> (String, Vec<String>) {
+    album_in(app, author, None).await
+}
+
+async fn album_in(app: &TestApp, author: &Member, group: Option<&str>) -> (String, Vec<String>) {
     let mut media = Vec::new();
     for name in ["one.jpg", "two.jpg"] {
         let uploaded = app.upload(&author.auth, name, &jpeg()).await;
@@ -60,7 +65,7 @@ async fn album(app: &TestApp, author: &Member) -> (String, Vec<String>) {
         .post(
             "/api/v1/albums",
             &author.auth,
-            json!({ "title": "Trip", "media_ids": media }),
+            json!({ "title": "Trip", "media_ids": media, "context_id": group }),
         )
         .await;
     created.assert_status(StatusCode::CREATED);
@@ -548,30 +553,112 @@ async fn photos_and_videos_added_to_two_albums_at_once_all_go_in(pool: PgPool) {
     assert_eq!(both, (StatusCode::CREATED, StatusCode::CREATED));
 }
 
-/// Waits until `n` statements in this test's database wait for a row
-/// another transaction holds. `conn` is the one holding it.
-async fn blocked(conn: &mut PgConnection, n: i64) {
-    for _ in 0..3_000 {
-        // A transaction otherwise keeps seeing the activity it saw first.
-        sqlx::query("SELECT pg_stat_clear_snapshot()")
-            .execute(&mut *conn)
+/// The album and its photos are all being deleted, by their author's erasure
+/// or with the group they are in, when the author deletes a photo, or the
+/// album, by hand. One that holds a photo wants no album then, nor its
+/// document while someone who has that wants the photo.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_and_its_photos_go_in_one_order_whoever_deletes_them(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for (n, (with_group, whole, held)) in [
+        (false, false, 0),
+        (false, false, 1),
+        (false, true, 0),
+        (false, true, 1),
+        (true, false, 0),
+        (true, false, 1),
+        (true, true, 0),
+        (true, true, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let group = app
+            .post(
+                "/api/v1/groups",
+                &ana.auth,
+                json!({ "display_name": format!("Club {n}") }),
+            )
+            .await;
+        group.assert_status(StatusCode::CREATED);
+        let group = group.body["id"].as_str().unwrap().to_owned();
+        let (id, photos) = album_in(&app, &ana, Some(&group)).await;
+        app.kernel.run_pending().await.unwrap();
+
+        // The table has the album after its photos, as it has any row changed
+        // since it was written.
+        sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+            .bind(id.parse::<i64>().unwrap())
+            .execute(&pool)
             .await
             .unwrap();
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-        if waiting >= n {
-            return;
-        }
-        sqlx::query("SELECT pg_sleep(0.01)")
-            .execute(&mut *conn)
+
+        // The deletion of them all stops at one photo, and whoever deletes
+        // by hand comes to the other.
+        let photo = |at: usize| -> i64 { photos[at].rsplit('/').next().unwrap().parse().unwrap() };
+        let mut gate = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+            .bind(photo(held))
+            .execute(&mut *gate)
             .await
             .unwrap();
+        let path = if whole {
+            format!("/api/v1/albums/{id}")
+        } else {
+            photos[1 - held].clone()
+        };
+        let (kind, payload) = if with_group {
+            sqlx::query("UPDATE profiles SET status = 'deleted' WHERE id = $1")
+                .bind(group.parse::<i64>().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+            ("groups.delete", json!({ "group_id": group }))
+        } else {
+            (
+                "social.erase_profile",
+                json!({ "profile_id": ana.profile_id, "content": true }),
+            )
+        };
+        sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES ($1, $2, $3)")
+            .bind(n as i64 + 1)
+            .bind(kind)
+            .bind(payload)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (ran, by_hand) = futures::join!(app.kernel.run_pending(), async {
+            blocked(&mut gate, 1).await;
+            let mut request = std::pin::pin!(app.delete(&path, &ana.auth));
+            // It needn't wait for the others; if it does, all are let go on.
+            let answer = tokio::select! {
+                answer = &mut request => Some(answer),
+                () = blocked(&mut gate, 2) => None,
+            };
+            gate.commit().await.unwrap();
+            match answer {
+                Some(answer) => answer,
+                None => request.await,
+            }
+        });
+        ran.unwrap();
+        let case = (with_group, whole, held);
+        assert!(
+            [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND].contains(&by_hand.status),
+            "{case:?}: {}",
+            by_hand.body
+        );
+        let failed: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(failed, [], "{case:?}");
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{case:?}");
     }
-    panic!("{n} statements should be waiting for a row by now");
 }

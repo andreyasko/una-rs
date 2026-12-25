@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH picked AS MATERIALIZED (\n                       SELECT id FROM content\n                       WHERE author_id = $1 AND kind <> 'comment' AND (kind = 'album') = $3\n                         AND state <> 'deleted'\n                       LIMIT $2\n                   ), held AS MATERIALIZED (\n                       SELECT id FROM content WHERE id IN (SELECT id FROM picked)\n                       ORDER BY id FOR NO KEY UPDATE\n                   ), hidden AS (\n                       UPDATE content SET state = 'deleted', updated_at = now()\n                       WHERE id IN (SELECT id FROM held)\n                   )\n                   SELECT count(*) AS \"n!\" FROM picked",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5a708ca1281dfe74b8f96b0ccf7ac581caf909afa9b74f33b77ed807e396946d"
+}

@@ -10,7 +10,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::Id;
-use una_testkit::{Member, TestApp};
+use una_testkit::{Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -151,7 +151,8 @@ async fn an_item_deleted_for_good_takes_its_comments_rows_along(pool: PgPool) {
 }
 
 /// Comments go before the item they are on, so that no statement has more
-/// of them to delete than it has time for.
+/// of them to delete than it has time for: also when someone deletes one of
+/// them at the same moment, which leaves a batch short.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_erased_items_many_comments_go_a_batch_at_a_time(pool: PgPool) {
     let app = app(&pool).await;
@@ -160,20 +161,37 @@ async fn an_erased_items_many_comments_go_a_batch_at_a_time(pool: PgPool) {
     for (item, first) in [(one, 1), (other, 2_001)] {
         rows(&pool, &bob, item, first, 1_250).await;
     }
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")
-        .bind(json!({ "profile_id": ana.profile_id, "content": true }))
-        .execute(&pool)
+    for sql in [
+        "CREATE TABLE batches (at bigserial, n bigint)",
+        "CREATE FUNCTION batch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+             INSERT INTO batches (n) SELECT count(*) FROM old_rows HAVING count(*) > 0;
+             RETURN NULL;
+         END $$",
+        "CREATE TRIGGER batch AFTER DELETE ON comments REFERENCING OLD TABLE AS old_rows
+         FOR EACH STATEMENT EXECUTE FUNCTION batch()",
+        "INSERT INTO jobs (id, kind, payload)
+         SELECT 1, 'social.erase_profile', jsonb_build_object('profile_id', author_id::text, 'content', true)
+         FROM content WHERE kind = 'note' LIMIT 1",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    // The newest on each item: whichever goes first has one in its batch.
+    let mut by_hand = pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM comments WHERE id IN (1250, 3250)")
+        .execute(&mut *by_hand)
         .await
         .unwrap();
-    let (ran, statements) = app.statements(|| app.kernel.run_pending()).await;
+    let (ran, ()) = futures::join!(app.kernel.run_pending(), async {
+        blocked(&mut by_hand, 1).await;
+        by_hand.commit().await.unwrap();
+    });
     ran.unwrap();
-    let batches: i64 = statements
-        .iter()
-        .filter(|(sql, _)| sql.starts_with("DELETE FROM comments ") && sql.contains("LATERAL"))
-        .map(|(_, calls)| calls)
-        .sum();
-    // 1,000, 1,000 and 500; delivered again there are no items left.
-    assert_eq!(batches, 3);
+    let batches: Vec<i64> = sqlx::query_scalar("SELECT n FROM batches ORDER BY at")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(batches.iter().sum::<i64>(), 2_500);
+    assert_eq!(batches.iter().max(), Some(&1_000), "{batches:?}");
     assert_eq!(count(&pool, "content").await, 0);
 }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -2029,4 +2029,76 @@ async fn a_deleted_groups_pictures_go(pool: PgPool) {
         .unwrap();
     app.kernel.run_pending().await.unwrap();
     assert_eq!(uploads().await, [(shared, false)]);
+}
+
+/// An owner deletes the group and then the account: the group's removal and
+/// the erasure go over the same comments at the same moment, and both take
+/// a comment's own row before its shared row.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_removed_while_its_owner_is_erased_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    join(&app, &bob, &club, json!({})).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    posted.assert_status(StatusCode::CREATED);
+    let item = posted.body["id"].as_str().unwrap();
+    let mut comments = Vec::new();
+    for _ in 0..3 {
+        let reply = app
+            .post(
+                &format!("/api/v1/content/{item}/comments"),
+                &bob.auth,
+                json!({ "body": "Hi" }),
+            )
+            .await;
+        reply.assert_status(StatusCode::CREATED);
+        comments.push(reply.body["id"].as_str().unwrap().parse::<i64>().unwrap());
+    }
+    app.kernel.run_pending().await.unwrap();
+
+    // The table has the first comment's row last, as it has any row changed
+    // since it was written, and is read whole while it is small.
+    sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+        .bind(comments[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The erasure stops at the first comment's shared row.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(comments[0])
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")
+        .bind(json!({ "profile_id": ana.profile_id, "content": true }))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (erased, removed) = futures::join!(app.kernel.run_pending(), async {
+        blocked(&mut gate, 1).await;
+        app.delete(&format!("/api/v1/groups/{club}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.kernel.run_pending(), release).0
+    });
+    erased.unwrap();
+    removed.unwrap();
+    let failed: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(failed, []);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

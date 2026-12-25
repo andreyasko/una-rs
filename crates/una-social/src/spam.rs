@@ -429,6 +429,8 @@ impl Job for RecheckSpam {
             return Ok(());
         };
         let mut tx = state.db().rw().begin().await?;
+        // A photo's album comes before the photo, as when a moderator decides.
+        crate::reportables::hold(&state, &mut tx, self.content_id).await?;
         let held = sqlx::query!(
             "UPDATE content SET moderation = 'pending', updated_at = now() WHERE id = $1 AND moderation = 'approved'",
             self.content_id.get()

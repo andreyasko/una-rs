@@ -139,21 +139,38 @@ impl Job for EraseProfile {
     }
 }
 
-/// Gone for everyone at once, as an item its author deletes.
+/// Gone for everyone at once, as an item its author deletes. Albums in
+/// statements of their own before the rest: whatever changes a photo locks
+/// its album first (`una_files`' `hold_album`), and what changes a whole
+/// album writes its document before its photos, which a photo's change
+/// writes after the photo.
 async fn hide_items(state: &AppState, author: i64) -> anyhow::Result<()> {
-    una_kernel::jobs::in_batches(ITEM_BATCH as u64, BUDGET, || async {
-        let done = sqlx::query!(
-            "UPDATE content SET state = 'deleted', updated_at = now() WHERE id IN (
-                     SELECT id FROM content
-                     WHERE author_id = $1 AND kind <> 'comment' AND state <> 'deleted' LIMIT $2)",
-            author,
-            ITEM_BATCH,
-        )
-        .execute(state.db().rw())
+    for albums in [true, false] {
+        una_kernel::jobs::in_batches(ITEM_BATCH as u64, BUDGET, || async {
+            sqlx::query_scalar!(
+                r#"WITH picked AS MATERIALIZED (
+                       SELECT id FROM content
+                       WHERE author_id = $1 AND kind <> 'comment' AND (kind = 'album') = $3
+                         AND state <> 'deleted'
+                       LIMIT $2
+                   ), held AS MATERIALIZED (
+                       SELECT id FROM content WHERE id IN (SELECT id FROM picked)
+                       ORDER BY id FOR NO KEY UPDATE
+                   ), hidden AS (
+                       UPDATE content SET state = 'deleted', updated_at = now()
+                       WHERE id IN (SELECT id FROM held)
+                   )
+                   SELECT count(*) AS "n!" FROM picked"#,
+                author,
+                ITEM_BATCH,
+                albums,
+            )
+            .fetch_one(state.db().rw())
+            .await
+            .map(|n| n as u64)
+        })
         .await?;
-        Ok(done.rows_affected())
-    })
-    .await?;
+    }
     Ok(())
 }
 
@@ -189,9 +206,16 @@ async fn delete_items(
         if started.elapsed() >= BUDGET {
             return Ok(None);
         }
-        sqlx::query!("DELETE FROM content WHERE id = ANY($1)", &doomed)
-            .execute(state.db().rw())
-            .await?;
+        // An album before the photos in it, as `hide_items`.
+        sqlx::query!(
+            "WITH held AS MATERIALIZED (
+                 SELECT id FROM content WHERE id = ANY($1) ORDER BY kind <> 'album', id FOR UPDATE
+             )
+             DELETE FROM content WHERE id IN (SELECT id FROM held)",
+            &doomed
+        )
+        .execute(state.db().rw())
+        .await?;
         match items.last() {
             Some(last) if items.len() as i64 == ITEM_BATCH => after_item = last.get(),
             _ => break,
@@ -206,7 +230,9 @@ async fn delete_items(
 /// Deletes the comments on `items`, whoever wrote them: they go with the
 /// items by themselves, but each with all that hangs on it, and an item may
 /// have more of them than one statement has time for. Newest first, so a
-/// reply goes before what it answers.
+/// reply goes before what it answers, and locked in that order, as whatever
+/// deletes comments locks them. Counts those it picked: one that someone else
+/// deletes meanwhile doesn't make the batch the last.
 async fn delete_comments_on(
     state: &AppState,
     items: &[i64],
@@ -216,18 +242,25 @@ async fn delete_comments_on(
         return Ok(());
     }
     una_kernel::jobs::in_batches(ITEM_COMMENT_BATCH as u64, budget, || async {
-        let done = sqlx::query!(
-            "DELETE FROM comments WHERE id IN (
-                 SELECT cm.id FROM UNNEST($1::bigint[]) AS item (id)
-                 CROSS JOIN LATERAL (SELECT id FROM comments WHERE target_id = item.id
-                                     ORDER BY id DESC LIMIT $2) cm
-                 LIMIT $2)",
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT cm.id FROM UNNEST($1::bigint[]) AS item (id)
+                   CROSS JOIN LATERAL (SELECT id FROM comments WHERE target_id = item.id
+                                       ORDER BY id DESC LIMIT $2) cm
+                   LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM comments WHERE id IN (SELECT id FROM picked)
+                   ORDER BY id DESC FOR UPDATE
+               ), gone AS (
+                   DELETE FROM comments WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
             items,
             ITEM_COMMENT_BATCH,
         )
-        .execute(state.db().rw())
-        .await?;
-        Ok(done.rows_affected())
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
     })
     .await?;
     Ok(())

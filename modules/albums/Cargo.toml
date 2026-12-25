@@ -29,11 +29,13 @@ utoipa-axum = { workspace = true }
 [dev-dependencies]
 una-db = { workspace = true }
 una-graph = { workspace = true }
+una-groups = { workspace = true }
 una-notify = { workspace = true }
 una-realtime = { workspace = true }
 una-timeline = { workspace = true }
 una-testkit = { workspace = true }
 image = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

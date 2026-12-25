@@ -157,20 +157,7 @@ impl Job for DeleteGroup {
             tx.commit().await?;
             return Ok(());
         }
-        una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
-            // Newest first: a comment goes before the item it is on, which
-            // would take all of its comments in one statement.
-            let done = sqlx::query!(
-                "DELETE FROM content WHERE id IN (
-                     SELECT id FROM content WHERE context_id = $1 ORDER BY id DESC LIMIT $2)",
-                group,
-                DELETE_BATCH,
-            )
-            .execute(state.db().rw())
-            .await?;
-            Ok(done.rows_affected())
-        })
-        .await?;
+        delete_content(&state, group).await?;
         let mut tx = state.db().rw().begin().await?;
         let left = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM content WHERE context_id = $1) AS "left!""#,
@@ -196,6 +183,83 @@ impl Job for DeleteGroup {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Deletes what was posted in `group`, as far as the time goes, locking rows
+/// in the order everything else does, which an author's erasure or a change
+/// to one photo may be doing at the same moment.
+async fn delete_content(state: &AppState, group: i64) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    let left = || DELETE_BUDGET.saturating_sub(started.elapsed());
+    // Albums are marked deleted first: a change to a photo writes its album's
+    // document after the photo, and deleting the album does it before.
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT id FROM content
+                   WHERE context_id = $1 AND kind = 'album' AND state <> 'deleted' LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM content WHERE id IN (SELECT id FROM picked)
+                   ORDER BY id FOR NO KEY UPDATE
+               ), hidden AS (
+                   UPDATE content SET state = 'deleted', updated_at = now()
+                   WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
+    })
+    .await?;
+    // Comments by their own rows, newest first, which their shared rows
+    // follow, and before the items they are on, which would take all of their
+    // comments in one statement.
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT c.id FROM content c JOIN comments cm ON cm.id = c.id
+                   WHERE c.context_id = $1 AND c.kind = 'comment' ORDER BY c.id DESC LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM comments WHERE id IN (SELECT id FROM picked)
+                   ORDER BY id DESC FOR UPDATE
+               ), gone AS (
+                   DELETE FROM comments WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
+    })
+    .await?;
+    if left().is_zero() {
+        return Ok(());
+    }
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT id FROM content WHERE context_id = $1 ORDER BY id DESC LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM content WHERE id IN (SELECT id FROM picked)
+                   ORDER BY kind <> 'album', id FOR UPDATE
+               ), gone AS (
+                   DELETE FROM content WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
+    })
+    .await?;
+    Ok(())
 }
 
 /// A profile that owns groups isn't deleted (`409 owns_groups`): a group

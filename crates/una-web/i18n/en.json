@@ -1630,7 +1630,7 @@
     "web.social.edit": "Edit",
     "web.social.delete": "Delete",
     "web.social.report": "Report",
-    "web.social.delete.item": "Delete this post?",
+    "web.social.delete.item": "Delete this?",
     "web.social.delete.comment": "Delete this comment?",
     "web.social.delete.text": "This can't be undone.",
     "web.social.deleted.item": "Deleted.",

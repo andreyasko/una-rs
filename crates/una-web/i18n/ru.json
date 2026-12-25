@@ -1630,7 +1630,7 @@
     "web.social.edit": "Редактировать",
     "web.social.delete": "Удалить",
     "web.social.report": "Пожаловаться",
-    "web.social.delete.item": "Удалить эту запись?",
+    "web.social.delete.item": "Удалить?",
     "web.social.delete.comment": "Удалить этот комментарий?",
     "web.social.delete.text": "Это действие нельзя отменить.",
     "web.social.deleted.item": "Удалено.",

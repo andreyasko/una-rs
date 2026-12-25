@@ -15,6 +15,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "agent_budget_exceeded",
     "agent_high_severity_limit",
     "agent_stopped",
+    "already_member",
     "already_published",
     "already_reported",
     "already_reposted",

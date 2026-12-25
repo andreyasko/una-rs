@@ -192,7 +192,10 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
 
     let at = (app.clock.now() + chrono::Duration::hours(1)).to_rfc3339();
     let past = app.post("/api/v1/posts", &ana.auth, json!({ "title": "Late", "body_html": "<p>x</p>", "status": "scheduled", "publish_at": "2000-01-01T00:00:00Z" })).await;
-    assert_eq!(past.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        (past.status, &past.body["errors"][0]["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("not_in_future"))
+    );
     let scheduled = post(&app, &ana, json!({ "title": "Later", "body_html": "<p>soon</p>", "status": "scheduled", "publish_at": at })).await;
     assert_eq!(scheduled["state"], "scheduled");
     assert_eq!(
@@ -203,6 +206,38 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
         ),
         ["Later"]
     );
+    // A new time alone moves it, checked as on creation.
+    let scheduled_uri = format!("/api/v1/posts/{}", scheduled["id"].as_str().unwrap());
+    let later = app.clock.now() + chrono::Duration::hours(5);
+    let moved = app
+        .patch(&scheduled_uri, &ana.auth, json!({ "publish_at": later }))
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
+    let time = |post: &Value| -> chrono::DateTime<chrono::Utc> {
+        serde_json::from_value(post["publish_at"].clone()).unwrap()
+    };
+    assert_eq!(
+        (time(&moved.body).timestamp(), &moved.body["state"]),
+        (later.timestamp(), &json!("scheduled"))
+    );
+    let missed = app
+        .patch(
+            &scheduled_uri,
+            &ana.auth,
+            json!({ "publish_at": "2000-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert_eq!(
+        (missed.status, &missed.body["errors"][0]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({ "field": "publish_at", "code": "not_in_future", "message": "Choose a time in the future." })
+        )
+    );
+    let kept = app
+        .patch(&scheduled_uri, &ana.auth, json!({ "title": "Later" }))
+        .await;
+    assert_eq!(time(&kept.body).timestamp(), later.timestamp());
 
     // The minute cron publishes what's due.
     sqlx::query(
@@ -569,6 +604,118 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
             edited["media"].as_array().unwrap().len()
         ),
         (Value::Null, 0)
+    );
+}
+
+/// The cover an edit replaces or takes off leaves the post, but for one the
+/// same edit names as an attachment. A cover is an image.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_cover_leaves_the_post(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let upload = async |name: &str, bytes: &[u8]| {
+        app.upload(&ana.auth, name, bytes).await.body["id"].clone()
+    };
+    let (one, two) = (
+        upload("one.jpg", &jpeg()).await,
+        upload("two.jpg", &jpeg()).await,
+    );
+    let photo = upload("photo.jpg", &jpeg()).await;
+    let pdf = upload("doc.pdf", b"%PDF-1.4\n%%EOF\n").await;
+
+    let not_image = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "cover_media_id": pdf }),
+        )
+        .await;
+    let refused = (json!("cover_media_id"), json!("not_an_image"));
+    let error = |reply: &una_testkit::Reply| {
+        let e = &reply.body["errors"][0];
+        (e["field"].clone(), e["code"].clone())
+    };
+    assert_eq!(not_image.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&not_image), refused);
+
+    let created = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "y", "cover_media_id": one, "media_ids": [photo, pdf] }),
+    )
+    .await;
+    let uri = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
+    let edit = async |changes: Value| {
+        let edited = app.patch(&uri, &ana.auth, changes).await;
+        assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+        let media: Vec<Value> = edited.body["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].clone())
+            .collect();
+        (edited.body["cover"]["id"].clone(), media)
+    };
+    let files = vec![photo.clone(), pdf.clone()];
+    assert_eq!(
+        edit(json!({ "cover_media_id": two })).await,
+        (two.clone(), files.clone())
+    );
+    for media in [json!(null), json!([photo])] {
+        let as_cover = app
+            .patch(
+                &uri,
+                &ana.auth,
+                json!({ "cover_media_id": pdf, "media_ids": media }),
+            )
+            .await;
+        assert_eq!(error(&as_cover), refused, "{}", as_cover.body);
+    }
+    // Kept as an attachment by the edit that takes it off as the cover.
+    assert_eq!(
+        edit(json!({ "cover_media_id": null, "media_ids": [two, photo] })).await,
+        (Value::Null, vec![two.clone(), photo.clone()])
+    );
+    assert_eq!(
+        edit(json!({ "cover_media_id": two })).await,
+        (two, vec![photo.clone()])
+    );
+    assert_eq!(
+        edit(json!({ "cover_media_id": null })).await,
+        (Value::Null, vec![photo])
+    );
+}
+
+/// A summary its author wrote stays when only the text changes; one that
+/// was the start of the old text follows the new one, and so does one
+/// emptied.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edited_text_keeps_the_authors_summary(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let own = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "<p>Old</p>", "summary": "Mine" }),
+    )
+    .await;
+    let made = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "<p>Tom &amp; Jerry &lt;3</p><p>Old</p>" }),
+    )
+    .await;
+    let edit = async |id: &Value, changes: Value| {
+        let uri = format!("/api/v1/posts/{}", id.as_str().unwrap());
+        app.patch(&uri, &ana.auth, changes).await.body["summary"].clone()
+    };
+    let new_text = json!({ "body_html": "<p>New</p>" });
+    assert_eq!(edit(&own["id"], new_text.clone()).await, "Mine");
+    assert_eq!(edit(&made["id"], new_text).await, "New");
+    assert_eq!(edit(&own["id"], json!({ "summary": "" })).await, "New");
+    assert_eq!(
+        edit(&own["id"], json!({ "body_html": "<p>Newer</p>" })).await,
+        "Newer"
     );
 }
 

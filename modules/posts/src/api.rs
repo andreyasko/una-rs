@@ -202,7 +202,7 @@ fn check_schedule(
         (Status::Scheduled, Some(at)) if at > now + Duration::seconds(30) => Ok(Some(at)),
         (Status::Scheduled, _) => Err(Error::invalid(
             "publish_at",
-            "invalid_schedule",
+            "not_in_future",
             "Choose a time in the future.",
         )),
         _ => Ok(None),
@@ -320,7 +320,8 @@ async fn create_post(
     };
     una_content::insert(&mut tx, id, &new).await?;
     una_content::insert_picks(&mut tx, id, &shared.picks).await?;
-    una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
+    una_media::attach_with_cover(&mut tx, viewer.account_id, id, input.cover_media_id, &media)
+        .await?;
     sqlx::query!(
         "INSERT INTO posts (id, title, summary, body_html, body_text, cover_media_id, category_id, reading_minutes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -421,6 +422,9 @@ pub struct PostChanges {
     pub media_ids: Option<Vec<Id>>,
     pub comments_enabled: Option<bool>,
     pub status: Option<Status>,
+    /// When the post is published, in the future: with the `status`
+    /// `scheduled`, or alone to move a post that is scheduled already.
+    /// Otherwise it changes nothing.
     pub publish_at: Option<DateTime<Utc>>,
 }
 
@@ -471,6 +475,13 @@ async fn update_post(
     Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
 
+/// The summary the post's author wrote. `None` for one that is only the
+/// start of its text: an edit makes that anew from the text it saves.
+fn own_summary(current: &view::Row) -> Option<&str> {
+    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
+    (current.summary != made).then_some(&*current.summary)
+}
+
 /// A post's fields after an edit, checked.
 struct PostEdit {
     text_changed: bool,
@@ -493,14 +504,7 @@ impl PostEdit {
             changes.title.is_some() || changes.summary.is_some() || changes.body_html.is_some();
         let text = validate_text(
             changes.title.as_deref().unwrap_or(&current.title),
-            changes
-                .summary
-                .as_deref()
-                .or(if changes.body_html.is_some() {
-                    None
-                } else {
-                    Some(&current.summary)
-                }),
+            changes.summary.as_deref().or_else(|| own_summary(current)),
             changes.body_html.as_deref().unwrap_or(&current.body_html),
         )
         .map_err(Error::Invalid)?;
@@ -521,13 +525,14 @@ impl PostEdit {
         {
             return Err(Error::conflict("already_published"));
         }
-        let publish_at = match changes.status {
-            Some(status) => check_schedule(
-                status,
-                changes.publish_at.or(current.publish_at),
-                state.clock().now(),
-            )?,
-            None => current.publish_at,
+        let now = state.clock().now();
+        let publish_at = match (changes.status, changes.publish_at) {
+            (Some(status), at) => check_schedule(status, at.or(current.publish_at), now)?,
+            // A new time alone moves a scheduled post.
+            (None, Some(at)) if item.state == ContentState::Scheduled => {
+                check_schedule(Status::Scheduled, Some(at), now)?
+            }
+            _ => current.publish_at,
         };
         Ok(Self {
             text_changed,
@@ -573,7 +578,7 @@ async fn save_edit(
         viewer.account_id,
         id,
         edit.cover,
-        edit.cover != current.cover_media_id,
+        current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )

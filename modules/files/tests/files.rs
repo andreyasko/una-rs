@@ -165,6 +165,32 @@ async fn photos_one_per_upload_with_their_permissions(pool: PgPool) {
         .await;
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
     assert_eq!(edited.body["title"], "The beach");
+    // An emptied title is refused, not passed over; an emptied text goes.
+    let untitled = app
+        .patch(
+            &format!("/api/v1/photos/{first}"),
+            &ana.auth,
+            json!({ "title": " " }),
+        )
+        .await;
+    assert_eq!(
+        (untitled.status, &untitled.body["errors"][0]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({ "field": "title", "code": "invalid_length", "message": "Use 1 to 200 characters." })
+        )
+    );
+    let cleared = app
+        .patch(
+            &format!("/api/v1/photos/{first}"),
+            &ana.auth,
+            json!({ "text_html": "" }),
+        )
+        .await;
+    assert_eq!(
+        (&cleared.body["title"], &cleared.body["text_html"]),
+        (&json!("The beach"), &json!(""))
+    );
     for who in [&Auth::None, &bob.auth] {
         let hidden = app.get(&format!("/api/v1/photos/{first}"), who).await;
         assert_eq!(

@@ -21,6 +21,8 @@
   "problem.event_ended": "Это событие уже закончилось.",
   "problem.event_full": "На этом событии не осталось мест.",
   "problem.event_not_published": "Это событие ещё не опубликовано.",
+  "problem.https_required": "Введите адрес целиком, начиная с https://.",
+  "problem.invalid_timezone": "Укажите существующий часовой пояс, например Europe/Berlin.",
   "settings.events": "События",
   "settings.events.about": "События, которые устраивают люди.",
   "form.events.moderate_new_events": "Сначала одобрять новые события",

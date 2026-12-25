@@ -156,6 +156,13 @@ async fn creating_editing_and_deleting(pool: PgPool) {
         error_fields(&invalid),
         ["title", "ends_at", "timezone", "online_url", "capacity"]
     );
+    let codes: Vec<&Value> = invalid.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["code"])
+        .collect();
+    assert_eq!(codes[2..4], ["invalid_timezone", "https_required"]);
 
     // Only the author, or staff, edits it.
     let refused = app.patch(&uri, &bob.auth, json!({ "title": "Mine" })).await;
@@ -224,6 +231,99 @@ async fn creating_editing_and_deleting(pool: PgPool) {
     );
     assert_eq!(app.get(&uri, &ana.auth).await.status, StatusCode::NOT_FOUND);
     assert_eq!(list(&app, &Auth::None, "").await, ["Bare"]);
+}
+
+/// A time zone is one the world's database of them has, under any of its
+/// names; an event that has another from before can still be edited.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_time_zone_is_a_real_one(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = create(&app, &ana, simple(&app, "Fair", 5)).await;
+    let uri = format!("/api/v1/events/{id}");
+    for zone in ["Mars/Phobos", "posixrules", "Europe"] {
+        let mut new = simple(&app, "Fair", 5);
+        new["timezone"] = json!(zone);
+        let refused = [
+            app.post("/api/v1/events", &ana.auth, new).await,
+            app.patch(&uri, &ana.auth, json!({ "timezone": zone }))
+                .await,
+        ];
+        for reply in refused {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{zone}");
+            assert_eq!(
+                (
+                    &reply.body["errors"][0]["field"],
+                    &reply.body["errors"][0]["code"]
+                ),
+                (&json!("timezone"), &json!("invalid_timezone"))
+            );
+        }
+    }
+    for (sent, kept) in [
+        ("Asia/Calcutta", "Asia/Calcutta"),
+        ("Europe/Kiev", "Europe/Kiev"),
+        ("Europe/Kyiv", "Europe/Kyiv"),
+        ("Etc/GMT+3", "Etc/GMT+3"),
+        ("europe/berlin", "Europe/Berlin"),
+        ("UTC", "UTC"),
+    ] {
+        let edited = app
+            .patch(&uri, &ana.auth, json!({ "timezone": sent }))
+            .await;
+        assert_eq!(edited.body["timezone"], kept, "{}", edited.body);
+    }
+    sqlx::query("UPDATE events SET timezone = 'Mars/Phobos'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let edited = app
+        .patch(
+            &uri,
+            &ana.auth,
+            json!({ "title": "Faire", "timezone": "Mars/Phobos" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+}
+
+/// One grey pixel.
+const PNG: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\
+\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00\x3a\x7e\x9b\x55\x00\x00\x00\
+\x0a\x49\x44\x41\x54\x78\x9c\x63\x68\x00\x00\x00\x82\x00\x81\x77\xcd\x72\
+\xb6\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+/// An edit keeps a summary its author wrote and makes anew one that was the
+/// start of the old description; the cover it replaces goes, and only an
+/// image is one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_keeps_the_summary_and_drops_the_old_cover(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let upload = async |name: &str, bytes: &[u8]| {
+        app.upload(&ana.auth, name, bytes).await.body["id"].clone()
+    };
+    let one = upload("one.png", PNG).await;
+    let two = upload("two.png", PNG).await;
+    let pdf = upload("doc.pdf", b"%PDF-1.4\n%%EOF\n").await;
+    let mut new = simple(&app, "Fair", 5);
+    new["body_html"] = json!("<p>Old</p>");
+    new["cover_media_id"] = pdf.clone();
+    let refused = app.post("/api/v1/events", &ana.auth, new.clone()).await;
+    assert_eq!(refused.body["errors"][0]["code"], "not_an_image");
+    new["cover_media_id"] = one;
+    let uri = format!("/api/v1/events/{}", create(&app, &ana, new).await);
+
+    let edit = async |changes: Value| app.patch(&uri, &ana.auth, changes).await.body;
+    let edited = edit(json!({ "cover_media_id": two, "body_html": "<p>New</p>" })).await;
+    assert_eq!(edited["cover"]["id"], two);
+    assert_eq!(edited["media"], json!([]));
+    assert_eq!(edited["summary"], "New");
+    let refused = edit(json!({ "cover_media_id": pdf })).await;
+    assert_eq!(refused["errors"][0]["code"], "not_an_image");
+    edit(json!({ "summary": "Mine" })).await;
+    let edited = edit(json!({ "body_html": "<p>Newer</p>" })).await;
+    assert_eq!(edited["summary"], "Mine");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -2,6 +2,7 @@
   "dashboard.posts": "Posts",
   "problem.already_published": "Published posts can't go back to drafts or schedules.",
   "problem.anonymous_disabled": "This site doesn't allow anonymous posts.",
+  "problem.not_in_future": "Choose a time in the future.",
   "settings.posts": "Posts",
   "settings.posts.about": "Articles with covers, categories and scheduling.",
   "form.posts.allow_anonymous": "Anonymous posts",

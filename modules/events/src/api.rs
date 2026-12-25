@@ -159,6 +159,8 @@ pub struct Validated {
     online_url: Option<String>,
 }
 
+/// Whether `zone` could be a time zone's name. That it is one is asked
+/// where the database can be, for a zone someone gives ([`known_timezone`]).
 fn valid_timezone(zone: &str) -> bool {
     (1..=64).contains(&zone.len())
         && zone
@@ -166,11 +168,30 @@ fn valid_timezone(zone: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-' | b'/'))
 }
 
+/// The time zone of that name, as the tz database spells it. Its files hold
+/// a few that aren't places' zones, which no browser takes.
+async fn known_timezone(state: &AppState, zone: &str) -> Result<String> {
+    sqlx::query_scalar!(
+        r#"SELECT name AS "name!" FROM pg_timezone_names
+           WHERE lower(name) = lower($1) AND name NOT IN ('Factory', 'localtime', 'posixrules')
+             AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'
+           LIMIT 1"#,
+        zone,
+    )
+    .fetch_optional(state.db().ro())
+    .await?
+    .ok_or_else(|| {
+        Error::invalid(
+            "timezone",
+            "invalid_timezone",
+            "Use a time zone name such as Europe/Berlin.",
+        )
+    })
+}
+
 fn valid_url(url: &str) -> bool {
-    url.len() <= 500
-        && url
-            .strip_prefix("https://")
-            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+    url.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
@@ -238,8 +259,14 @@ fn validate(fields: &Fields<'_>) -> std::result::Result<Validated, Vec<FieldErro
     if online_url.as_deref().is_some_and(|u| !valid_url(u)) {
         errors.push(FieldError::new(
             "online_url",
-            "invalid_url",
-            "Use an https:// link of at most 500 characters.",
+            "https_required",
+            "Use a whole https:// link.",
+        ));
+    } else if online_url.as_ref().is_some_and(|u| u.len() > 500) {
+        errors.push(FieldError::new(
+            "online_url",
+            "too_long",
+            "Use at most 500 characters.",
         ));
     }
     if fields
@@ -345,9 +372,10 @@ async fn create_event(
     Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
-    Valid(CheckedEvent { input, text }): Valid<NewEvent>,
+    Valid(CheckedEvent { input, mut text }): Valid<NewEvent>,
 ) -> ApiResult<(StatusCode, Json<Event>)> {
     let author = viewer.require_profile()?;
+    text.timezone = known_timezone(&state, &text.timezone).await?;
     let settings = state.settings().get::<EventsSettings>();
     let shared = kind::resolve_audience(
         &state,
@@ -399,7 +427,8 @@ async fn create_event(
     };
     una_content::insert(&mut tx, id, &new).await?;
     una_content::insert_picks(&mut tx, id, &shared.picks).await?;
-    una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
+    una_media::attach_with_cover(&mut tx, viewer.account_id, id, input.cover_media_id, &media)
+        .await?;
     sqlx::query!(
         "INSERT INTO events (id, title, summary, body_html, body_text, cover_media_id, starts_at, ends_at,
                              all_day, timezone, location, online_url, capacity)
@@ -503,6 +532,13 @@ async fn update_event(
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
+/// The summary the event's author wrote. `None` for one that is only the
+/// start of its description: an edit makes that anew from the description it saves.
+fn own_summary(current: &view::Row) -> Option<&str> {
+    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
+    (current.summary != made).then_some(&*current.summary)
+}
+
 /// An event's fields after an edit, checked.
 struct EventEdit {
     text_changed: bool,
@@ -534,17 +570,9 @@ impl EventEdit {
             .online_url
             .clone()
             .unwrap_or(current.online_url.clone());
-        let text = validate(&Fields {
+        let mut text = validate(&Fields {
             title: changes.title.as_deref().unwrap_or(&current.title),
-            // A new description gives a new summary unless one comes with it.
-            summary: changes
-                .summary
-                .as_deref()
-                .or(if changes.body_html.is_some() {
-                    None
-                } else {
-                    Some(&current.summary)
-                }),
+            summary: changes.summary.as_deref().or_else(|| own_summary(current)),
             body_html: changes.body_html.as_deref().unwrap_or(&current.body_html),
             starts_at,
             ends_at,
@@ -554,6 +582,10 @@ impl EventEdit {
             capacity,
         })
         .map_err(Error::Invalid)?;
+        // One it has from before stays, so that the event can be edited.
+        if text.timezone != current.timezone {
+            text.timezone = known_timezone(state, &text.timezone).await?;
+        }
         let shared = kind::resolve_change(
             state,
             &SPEC,
@@ -611,7 +643,7 @@ async fn save_edit(
         viewer.account_id,
         id,
         edit.cover,
-        edit.cover != current.cover_media_id,
+        current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )

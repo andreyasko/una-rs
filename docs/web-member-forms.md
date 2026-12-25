@@ -42,6 +42,11 @@ decide what is drawn.
   member set, so una-rs's defaults apply to the rest. An edit sends only
   what changed. A date and time is sent as an instant, from the browser's
   time zone, which also fills an event's `timezone`.
+- **What an edit leaves alone stays.** una-rs keeps a summary the author
+  wrote when only the text changes, and makes anew one that was the start of
+  the old text. A new publish time alone moves a scheduled post, and must be
+  in the future as on creation. A cover that is replaced or taken off leaves
+  the item: it doesn't stay among the attachments.
 - **A cover is placed before it goes up.** The field `cover_media_id` opens
   its picture in a 16:9 frame ([web-controls.md](web-controls.md), "Placing a
   cover"), and the one there was is replaced only on Apply. A new group's

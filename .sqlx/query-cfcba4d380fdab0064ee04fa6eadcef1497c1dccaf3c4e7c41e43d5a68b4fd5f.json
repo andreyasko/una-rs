@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name AS \"name!\" FROM pg_timezone_names\n           WHERE lower(name) = lower($1) AND name NOT IN ('Factory', 'localtime', 'posixrules')\n             AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_timezone_names",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cfcba4d380fdab0064ee04fa6eadcef1497c1dccaf3c4e7c41e43d5a68b4fd5f"
+}

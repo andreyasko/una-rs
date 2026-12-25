@@ -15,6 +15,35 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: `deleteComment`, and a report resolved with `delete`, keep a
+  comment that has replies as a placeholder (`Comment.deleted`, with no
+  `body` and no `author`), as erasing its author does; before, its replies
+  could no longer be read and were still counted. It counts as the comments
+  shown do and goes with its last reply. A placeholder's `viewer.can_delete`
+  is `false`, and deleting it again is `404`.
+- Fixed: `updatePost` with `publish_at` and no `status` gives a scheduled
+  post its new time, checked as `createPost` checks it; it was ignored.
+- Fixed: `updatePost` and `updateEvent` with a new `body_html` and no
+  `summary` keep a summary the author wrote. One that was only the start of
+  the old text is still made anew from the new one, as an empty `summary`
+  is.
+- Fixed: a `cover_media_id` that replaces a cover, or `null`, takes the old
+  cover off the post or event; it stayed in `media`. One that `media_ids`
+  of the same request names stays as an attachment.
+- Changed: the cover of a post or an event is an image: `422 invalid_input`
+  on `cover_media_id` with `not_an_image` for any other upload.
+- Changed: an event's `timezone` is one of the tz database, under any of its
+  names (`invalid_timezone` otherwise), and is answered as the database
+  spells it. An event that has another from before keeps it until it is
+  changed.
+- Changed: a publish time that is missing or past is refused with the
+  field's code `not_in_future`, where it was `invalid_schedule`, and an
+  event's `online_url` that isn't `https://` with `https_required`, where it
+  was `invalid_url`: those two are the agents' and say something else.
+- Changed: `updatePhoto`, `updateVideo` and `updateFileItem` refuse an empty
+  `title` (`invalid_length`), where they kept the old one and said nothing.
+- Changed: `inviteToGroup` answers `409 already_member` (a new code) for
+  someone who is in the group, where it was `204` and did nothing.
 - New: tabs added to a profile's page. `createProfileTab`,
   `updateProfileTab`, `deleteProfileTab` and `orderProfileTabs`
   (`/profiles/{id}/tabs`) keep up to 10 tabs (`409 profile_tabs_full`) on a

@@ -15828,7 +15828,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Deletes a comment: its author, the author of the item it's on, or a moderator.",
+        "summary": "Deletes a comment: its author, the author of the item it's on, or a\nmoderator. One with replies stays as a placeholder (`Comment.deleted`),\nso that they can still be read.",
         "operationId": "deleteComment",
         "parameters": [
           {
@@ -23021,6 +23021,21 @@
               }
             },
             "description": "Not Found."
+          },
+          "409": {
+            "description": "`already_member`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -40258,7 +40273,7 @@
           },
           "deleted": {
             "type": "boolean",
-            "description": "A placeholder: its author deleted their profile or account with\nwhat they wrote (`delete_content`), and it was kept, with no words\nand no author, because replies hang under it; it goes once none is\nleft. It can't be edited.\nLeft out for every other comment."
+            "description": "A placeholder: the comment was deleted, or its author's profile or\naccount was with what they wrote (`delete_content`), and it was\nkept, with no words and no author, because replies hang under it; it\ngoes once none is left. It is counted as the comments shown are, and\ncan't be edited or deleted (`404`).\nLeft out for every other comment."
           },
           "viewer": {
             "oneOf": [
@@ -50857,7 +50872,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When a scheduled post is published, in the future; not used for one\nin any other state."
           }
         }
       },
@@ -50996,6 +51012,7 @@
           "agent_budget_exceeded",
           "agent_high_severity_limit",
           "agent_stopped",
+          "already_member",
           "already_published",
           "already_reported",
           "already_reposted",

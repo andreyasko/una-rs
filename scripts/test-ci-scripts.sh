@@ -109,6 +109,7 @@ assert_eq "ci.yml site" "$(val_of "$out" site)" "true"
 assert_eq "ci.yml sync_core" "$(val_of "$out" sync_core)" "true"
 assert_eq "ci.yml web" "$(val_of "$out" web)" "true"
 assert_eq "ci.yml deny" "$(val_of "$out" deny)" "true"
+assert_eq "ci-template.sh rust" "$(val_of "$(run_changes "scripts/ci-template.sh")" rust)" "true"
 
 # 9. Upgrade fixture change triggers Rust / U1 upgrade lane.
 out="$(run_changes "fixtures/upgrade/v0.6.0.sql.gz")"
@@ -428,6 +429,14 @@ expect_workflow_failure neo.yml 's/^  group: .*/  group: neo-${{ github.ref }}/'
 expect_workflow_failure ci.yml '/^      - web-e2e$/d' "ci.yml: CI Gate doesn't wait for web-e2e"
 expect_workflow_failure ci.yml 's/^    if: always\(\)$/    if: success()/' "ci.yml: CI Gate doesn't always run"
 expect_workflow_failure ci.yml 's/^    name: CI Gate$/    name: Gate/' "ci.yml: no job is called CI Gate"
+# A shard whose template1 isn't migrated is only slow, which nothing else would say.
+expect_workflow_failure ci.yml '/^        run: scripts\/ci-template\.sh/d' "ci.yml: the job test-rust doesn't run ci-postgres.sh, then ci-template.sh, before its tests"
+expect_workflow_failure ci.yml '/^        run: scripts\/ci-template\.sh/d' "ci.yml: the job test-importer doesn't run ci-postgres.sh, then ci-template.sh, before its tests"
+expect_workflow_failure ci.yml 's/^(        run: scripts\/)(ci-upgrade-check\.sh)$/\1ci-template.sh id url \&\& scripts\/\2/' "ci.yml: the job upgrade checks upgrades on a server whose template1 is migrated"
+# It changes a server for good, so it runs nowhere but in CI.
+rc=0
+CI="" scripts/ci-template.sh none postgres://una@localhost:1/una >/dev/null 2>&1 || rc=$?
+assert_eq "ci-template.sh outside CI" "$rc" "2"
 # Every action is pinned by commit, its version beside it: a tag can be moved to other code.
 unpinned="$(grep -nE '^ *(- )?uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40} # v[0-9.]+$')" || true
 assert_eq "actions the workflows don't pin" "$unpinned" ""

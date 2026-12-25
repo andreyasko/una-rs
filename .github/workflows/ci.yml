@@ -260,6 +260,21 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest
+      # Kept apart from the build's cache, which a new lockfile empties.
+      - name: sqlx-cli, as last built
+        id: sqlx-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.9.1-${{ runner.os }}
+      - name: Install sqlx-cli
+        if: steps.sqlx-cli.outputs.cache-hit != 'true'
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked --force
+      # Each test's database is a copy of template1: migrated once here, not once a test.
+      - name: Migrate the tests' template
+        run: scripts/ci-template.sh "${{ job.services.postgres.id }}" "$DATABASE_URL"
       - name: Load the UNA fixture
         run: |
           for f in schema seed; do
@@ -316,6 +331,21 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest
+      # Kept apart from the build's cache, which a new lockfile empties.
+      - name: sqlx-cli, as last built
+        id: sqlx-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.9.1-${{ runner.os }}
+      - name: Install sqlx-cli
+        if: steps.sqlx-cli.outputs.cache-hit != 'true'
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked --force
+      # Each test's database is a copy of template1: migrated once here, not once a test.
+      - name: Migrate the tests' template
+        run: scripts/ci-template.sh "${{ job.services.postgres.id }}" "$DATABASE_URL"
       - name: Test (${{ matrix.shard }} shard)
         run: scripts/ci-shards.sh "${{ matrix.shard }}"
 

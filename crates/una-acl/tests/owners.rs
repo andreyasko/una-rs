@@ -14,6 +14,15 @@ use una_core::{Error, Id};
 
 const STUDIO_ROLES: i64 = 20261121000271;
 
+/// The database as `CREATE DATABASE` makes it from an untouched template: CI's
+/// template1 holds the migrations (scripts/ci-template.sh).
+async fn empty(pool: &PgPool) {
+    sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn account(pool: &PgPool, id: i64) -> Id {
     sqlx::query("INSERT INTO accounts (id, email) VALUES ($1, $2)")
         .bind(id)
@@ -290,6 +299,7 @@ async fn waits_for_a_lock(pool: &PgPool) {
 /// API's two-factor switch becomes Studio's.
 #[sqlx::test(migrations = false)]
 async fn admins_become_owners(pool: PgPool) {
+    empty(&pool).await;
     let before = Migrator::with_migrations(
         una_db::MIGRATOR
             .iter()
@@ -377,6 +387,7 @@ async fn admins_become_owners(pool: PgPool) {
 /// theirs.
 #[sqlx::test(migrations = false)]
 async fn temporary_admins_leave_a_permanent_owner(pool: PgPool) {
+    empty(&pool).await;
     let before = Migrator::with_migrations(
         una_db::MIGRATOR
             .iter()

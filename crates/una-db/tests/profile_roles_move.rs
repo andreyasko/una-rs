@@ -20,6 +20,15 @@ fn config(pool: &PgPool) -> DbConfig {
     }
 }
 
+/// The database as `CREATE DATABASE` makes it from an untouched template: CI's
+/// template1 holds the migrations (scripts/ci-template.sh).
+async fn empty(pool: &PgPool) {
+    sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn run(pool: &PgPool, sql: &'static str) {
     sqlx::raw_sql(sql).execute(pool).await.unwrap();
 }
@@ -31,6 +40,7 @@ async fn run(pool: &PgPool, sql: &'static str) {
 /// made a second organization here. Cy has no profile.
 #[sqlx::test(migrations = false)]
 async fn account_roles_move_to_profiles(pool: PgPool) {
+    empty(&pool).await;
     let db = Db::connect(&config(&pool), "una-test").await.unwrap();
     let before = Migrator::with_migrations(
         MIGRATOR

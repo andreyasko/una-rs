@@ -17,6 +17,15 @@ fn embedded() -> usize {
         .count()
 }
 
+/// The database as `CREATE DATABASE` makes it from an untouched template: CI's
+/// template1 holds the migrations (scripts/ci-template.sh).
+async fn empty(pool: &PgPool) {
+    sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn last_version(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
         .fetch_one(pool)
@@ -26,6 +35,7 @@ async fn last_version(pool: &PgPool) -> i64 {
 
 #[sqlx::test(migrations = false)]
 async fn an_empty_database_has_everything_pending(pool: PgPool) {
+    empty(&pool).await;
     let db = Db::from_pool(pool.clone());
     let status = db.migration_status(&MIGRATOR).await.unwrap();
     assert_eq!(status.migrations.len(), embedded());
@@ -228,6 +238,7 @@ async fn index_valid(pool: &PgPool, index: &str) -> Option<bool> {
 
 #[sqlx::test(migrations = false)]
 async fn a_concurrent_index_build_applies_outside_a_transaction(pool: PgPool) {
+    empty(&pool).await;
     let db = Db::connect(&config(&pool), "una-test").await.unwrap();
     let migrator = migrator("concurrent", &[TABLE, CONCURRENT_INDEX]).await;
     assert!(migrator.iter().any(|m| m.no_tx), "the marker is read");
@@ -244,6 +255,7 @@ async fn a_concurrent_index_build_applies_outside_a_transaction(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn ddl_behind_a_lock_fails_at_the_lock_timeout(pool: PgPool) {
+    empty(&pool).await;
     let mut config = config(&pool);
     config.migrate_lock_timeout_ms = 300;
     let db = Db::connect(&config, "una-test").await.unwrap();
@@ -278,6 +290,7 @@ async fn ddl_behind_a_lock_fails_at_the_lock_timeout(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_migration_may_outlast_the_statement_timeout(pool: PgPool) {
+    empty(&pool).await;
     let mut config = config(&pool);
     config.statement_timeout_ms = 200;
     let db = Db::connect(&config, "una-test").await.unwrap();
@@ -303,6 +316,7 @@ async fn a_migration_may_outlast_the_statement_timeout(pool: PgPool) {
 /// each time a transaction was open for longer than the timeout.
 #[sqlx::test(migrations = false)]
 async fn a_concurrent_build_waits_out_an_open_transaction(pool: PgPool) {
+    empty(&pool).await;
     let mut config = config(&pool);
     config.migrate_lock_timeout_ms = 200;
     let db = Db::connect(&config, "una-test").await.unwrap();
@@ -331,6 +345,7 @@ async fn a_concurrent_build_waits_out_an_open_transaction(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_second_run_waits_for_the_first(pool: PgPool) {
+    empty(&pool).await;
     let mut config = config(&pool);
     config.migrate_lock_timeout_ms = 200;
     let db = Db::connect(&config, "una-test").await.unwrap();
@@ -354,6 +369,7 @@ async fn a_second_run_waits_for_the_first(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn a_failed_concurrent_build_is_not_taken_for_the_index(pool: PgPool) {
+    empty(&pool).await;
     let db = Db::connect(&config(&pool), "una-test").await.unwrap();
     let unique = (
         "2_probe_n.sql",
@@ -474,6 +490,7 @@ fn composed_migrations_run_in_version_order_across_sources() {
 
 #[sqlx::test(migrations = false)]
 async fn a_composed_migrator_applies_every_source_into_one_table(pool: PgPool) {
+    empty(&pool).await;
     let db = Db::connect(&config(&pool), "una-test").await.unwrap();
     let platform = source(&[
         (1, "CREATE TABLE probe (n int)"),

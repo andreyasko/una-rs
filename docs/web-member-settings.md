@@ -1132,7 +1132,15 @@ download goes through a signed link as well as the session.
     card leaves out, which for these is an excerpt or a summary (a post's
     body, an event's time, place and body, a discussion's body and
     category, an album's or an item's text, an item's upload, link and
-    album), an event's answers, the discussions followed.
+    album), an event's answers, the discussions followed and how far
+    each opened one was read, and a post's earlier versions
+    (`earlier_versions`, as `listPostRevisions` shows its author; the one
+    that stands is the post).
+  - `type_items` (types): the same for items of custom types: the type,
+    the version of it each was saved under, and what was filled in, by
+    the fields' names. A type since switched off is in it. The profiles
+    its fields name go to `people.json`.
+  - `studio` (admin): the Studio apps an account keeps at hand.
   - `views` (layout): the tabs the profiles added to their pages, and the
     views of the sections' lists they saved for themselves.
   - `graph`: whom the profiles follow and who follows them, friends,
@@ -1180,7 +1188,12 @@ download goes through a signed link as well as the session.
     `files/`, named by its id.
 - **Not in it** (open question 18, answered 25 November): invitations
   sent by address (the address is the invitee's), the spam check's log,
-  quota counters, what is derived (feeds, counts, search).
+  quota counters, what is derived (feeds, counts, search). Every column
+  that refers to an account or a profile, and every content kind's table,
+  is listed with the part that has it or why none does in
+  `una_testkit::guardrails::PLATFORM_EXPORT`; `export_is_declared` fails
+  for one that isn't, so a new table is in the export or left out on
+  purpose.
 - **Deleting it early** (25 November). `DELETE /me/export`
   (`deleteMyExport`) deletes every copy of the account's that is ready or
   failed (up to seven may be kept, one a day for `keep_days`, and only

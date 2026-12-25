@@ -51,7 +51,8 @@ Use one when work has several steps that must not repeat, or waits for hours. Im
 - `run` starts from the top on every turn. Anything outside a step (a clock, a random value, a query) can differ between turns: put it in a step. Keep step keys unique, and don't rename one while workflows are in flight.
 - `ctx.sleep`, `ctx.wait_until`, `ctx.wait_for_event` and `ctx.wait_for_approval` release the worker. They pause by returning an error, so pass it on with `?` and never catch it.
 - `workflow::signal_in` delivers an event, and `workflow::decide_approval_in` an approval, bound to the digest of what was shown.
-- An error is retried like a job's. `WorkflowError::fail(err)` ends the workflow.
+- An error is retried like a job's. After the last attempt the workflow is `failed`, and its `unique_key` is free for another. Retrying its dead job (Studio, `una jobs retry`) brings it back: finished steps answer what they stored, and the one that failed runs again. `WorkflowError::fail(err)` ends the workflow for good, with no job to retry.
+- Two turns of one workflow can overlap, as any job's runs can. The result recorded first for a step stands, and the other turn is given it; both have done the step's work.
 
 ## 4. Operating and Testing
 

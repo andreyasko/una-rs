@@ -749,7 +749,7 @@ export async function paymentChecks(t) {
     await state('failed');
     unopenedSays.push(await text('#pay-order-heading'), await orderText());
     await shot('order-failed-1280-light');
-    check(s, 'an order whose checkout never opened says that it did not go through, and nothing of a failed payment', unopenedSays[0] === 'failed' && unopenedSays[1] === 'Not completed' && unopenedSays[2] === "This order didn't go through" && unopenedSays[3] === words['web.payments.order.failed.text'], unopenedSays);
+    check(s, 'an order whose checkout never opened says that nothing was charged, and nothing of a failed payment', unopenedSays[0] === 'failed' && unopenedSays[1] === 'Not completed' && unopenedSays[2] === "This order didn't go through" && unopenedSays[3] === words['web.payments.order.failed.checkout_not_opened'], unopenedSays);
 
     await go('/payments/roles');
     await has(offer(makerMonthly.id));

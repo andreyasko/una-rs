@@ -42,14 +42,17 @@ const compare = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
  * - `stopped`: such a subscription stopped before that charge, so it never starts;
  * - `past_due`: its subscription's last charge failed, and is tried again;
  * - `ended`: what it gave is over; `undelivered`: paid, and nothing given (staff must settle it);
+ * - `refused`: nothing given either, by a subscription that hadn't charged yet;
  * - `refunded`: all of it was given back.
  */
-export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'stopped' | 'past_due' | 'ended' | 'undelivered' | 'refunded';
+export type OrderState = 'checking' | 'left' | 'pending' | 'expired' | 'failed' | 'paid' | 'waits' | 'later' | 'stopped' | 'past_due' | 'ended' | 'undelivered' | 'refused' | 'refunded';
 
 export function orderState(order: Order, gave: { term: OrderTerm['term']; sub: Subscription | null }, asking: { now: boolean; cancelled: boolean }, now = Date.now()): OrderState {
     if (order.status === 'pending') return asking.now ? 'checking' : asking.cancelled ? 'left' : 'pending';
     if (order.status !== 'paid') return order.status;
     if (order.refunded_amount >= order.amount) return 'refunded';
+    // una-rs says that it gave nothing, also of one that was to start later.
+    if (order.failure) return chargedNothing(order) ? 'refused' : 'undelivered';
     const { term, sub } = gave;
     // A subscription the seller refused ended too, and gave nothing.
     if (!term && !order.starts_at) return 'undelivered';
@@ -60,6 +63,30 @@ export function orderState(order: Order, gave: { term: OrderTerm['term']; sub: S
     if (term.ended_at || (term.ends_at && !order.recurring && Date.parse(term.ends_at) <= now)) return 'ended';
     return term.waits ? 'waits' : 'paid';
 }
+
+/**
+ * The word for what `state` means for the buyer of an order that gave
+ * nothing, by una-rs's reason where it is known (`Order.failure`). That
+ * nothing was charged is said only where una-rs is sure: a `mismatch` hadn't
+ * been paid when it was read, which a slow payment may still be.
+ */
+export function orderText(order: Order, state: OrderState): string {
+    const why = order.failure;
+    if (state === 'failed') {
+        if (order.refunded_amount > 0) return 'web.payments.order.refunded.text';
+        if (why === 'checkout_not_opened') return 'web.payments.order.failed.checkout_not_opened';
+        if (why === 'payment_failed') return 'web.payments.order.failed.payment_failed';
+        if (why === 'paid_mismatch') return 'web.payments.order.failed.paid_mismatch';
+    }
+    if (why === 'duplicate_subscription') {
+        if (state === 'undelivered') return 'web.payments.order.undelivered.duplicate_subscription';
+        if (state === 'refused') return 'web.payments.order.refused.duplicate_subscription';
+    }
+    return `web.payments.order.${state}.text`;
+}
+
+/** Whether an order's page leads back to the roles on sale: it is over with nothing paid, not one a payment was taken for. */
+export const buyAgain = (order: Order, state: OrderState): boolean => ['left', 'expired', 'failed'].includes(state) && order.failure !== 'paid_mismatch';
 
 /**
  * Whether an order's checkout charged nothing: a subscription's with free

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { answers } from '../src/app/gate.ts';
 import { formatMessage } from '../src/app/message.ts';
-import { ASK_AGAIN_MS, byRole, chargedNothing, endsNow, orderState, safeCheckout, startsLater, statusWord } from '../src/payments/model.ts';
+import { ASK_AGAIN_MS, buyAgain, byRole, chargedNothing, endsNow, orderState, orderText, safeCheckout, startsLater, statusWord } from '../src/payments/model.ts';
 import { orderPath, paymentsAt, ROLES_PATH } from '../src/payments/routes.ts';
 
 let passed = 0;
@@ -91,6 +91,32 @@ test('what an order has come to', () => {
     assert.equal(state({ refunded_amount: 999 }, { term: term({ ended_at: at(0) }) }), 'refunded');
     assert.equal(state({ refunded_amount: 100 }, { term: term() }), 'paid', 'a part given back leaves the role');
 });
+test('an order that gave nothing says why', () => {
+    const says = (o) => [state(o), orderText(order(o), state(o))];
+    assert.deepEqual(says({ status: 'failed', failure: 'checkout_not_opened' }), ['failed', 'web.payments.order.failed.checkout_not_opened']);
+    assert.deepEqual(says({ status: 'failed', failure: 'payment_failed' }), ['failed', 'web.payments.order.failed.payment_failed']);
+    assert.deepEqual(says({ status: 'failed', failure: 'paid_mismatch' }), ['failed', 'web.payments.order.failed.paid_mismatch']);
+    assert.deepEqual(says({ status: 'failed', failure: 'paid_mismatch', refunded_amount: 500 }), ['failed', 'web.payments.order.refunded.text'], 'given back since, whatever was charged');
+    // Not paid when it was read, and a slow payment may still come: nobody is told that nothing was charged.
+    for (const failure of ['mismatch', null, undefined, 'later_code']) assert.deepEqual(says({ status: 'failed', failure }), ['failed', 'web.payments.order.failed.text'], String(failure));
+    assert.deepEqual(says({ failure: 'undelivered' }), ['undelivered', 'web.payments.order.undelivered.text']);
+    assert.deepEqual(says({ failure: 'duplicate_subscription', recurring: true }), ['undelivered', 'web.payments.order.undelivered.duplicate_subscription']);
+    // A second subscription that was to start later was stopped: it never starts, and was never charged.
+    const later = { recurring: true, starts_at: at(20) };
+    assert.deepEqual(says({ ...later, failure: 'duplicate_subscription' }), ['refused', 'web.payments.order.refused.duplicate_subscription']);
+    assert.deepEqual(says({ ...later, failure: 'undelivered' }), ['refused', 'web.payments.order.refused.text']);
+    assert.deepEqual(says({ recurring: true, trial_days: 14, failure: 'undelivered' }), ['refused', 'web.payments.order.refused.text']);
+    assert.deepEqual(says({ failure: 'undelivered', refunded_amount: 999 }), ['refunded', 'web.payments.order.refunded.text']);
+});
+test('nobody is asked to buy again what they were just charged for', () => {
+    const again = (o) => buyAgain(order(o), state(o));
+    assert.ok(again({ status: 'failed', failure: 'checkout_not_opened' }));
+    assert.ok(again({ status: 'failed', failure: 'payment_failed' }));
+    assert.ok(again({ status: 'expired' }));
+    assert.ok(!again({ status: 'failed', failure: 'paid_mismatch' }));
+    assert.ok(!again({ status: 'pending' }));
+    assert.ok(!again({}));
+});
 test('an order that charged nothing is no paid one, and has nothing to refund', () => {
     const word = (o) => statusWord(order(o));
     assert.ok(chargedNothing(order({ recurring: true, trial_days: 14 })));
@@ -132,7 +158,7 @@ test('every word the pages ask for is in the catalogs', () => {
     const asked = new Set(files.flatMap((s) => [...s.matchAll(/'(web\.payments\.[a-z_.]+[a-z_])'/g)].map((m) => m[1])));
     const units = ['day', 'week', 'month', 'year'];
     for (const u of units) for (const k of ['each', 'for']) asked.add(`web.payments.${k}.${u}`);
-    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'stopped', 'past_due', 'ended', 'undelivered', 'refunded']) {
+    for (const s of ['checking', 'left', 'pending', 'expired', 'failed', 'paid', 'waits', 'later', 'stopped', 'past_due', 'ended', 'undelivered', 'refused', 'refunded']) {
         asked.add(`web.payments.order.${s}`);
         if (s !== 'paid') asked.add(`web.payments.order.${s}.text`);
     }
@@ -157,6 +183,9 @@ test('every reason una-rs gives an order for staff is worded', () => {
     const rs = ['orders', 'subscriptions', 'jobs'].map((f) => read(`../../modules/payments/src/${f}.rs`)).join('\n');
     const codes = new Set([...rs.matchAll(/(?:why: "|failure = ')([a-z_]+)["']/g)].map((m) => m[1]));
     assert.ok(codes.has('mismatch') && codes.size >= 6, [...codes].join());
+    // The buyer is told each too: `Order.failure` leaves out one it doesn't list.
+    const { enum: told } = JSON.parse(read('../../openapi.json')).components.schemas.OrderFailure;
+    assert.deepEqual([...codes].sort(), [...told].sort());
     for (const l of ['en', 'ru']) {
         const words = JSON.parse(read(`../../crates/una-web/i18n/${l}.json`));
         for (const c of codes) assert.ok(words[`web.studio.payments.failure.${c}`], `${l}: ${c}`);

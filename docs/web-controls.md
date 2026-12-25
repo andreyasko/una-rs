@@ -298,6 +298,10 @@ title. A new kind of context (spaces) takes it as it is.
   "An item's way back").
 - **A cover** only when one was uploaded, a band above the line. It scrolls
   away with the page; the line under it is what stays (`--head-cover`).
+  Those who may change it have Change cover at its end corner (`Subject.onCover`,
+  `profiles/cover-button.tsx`), a small capsule on a ground of its own
+  (`.page-cover-act`), so that it reads the same over any picture; without a
+  cover there is neither band nor button, and nothing moves when it comes.
 - **The tabs** are capsules, links as in every section, with the header's
   line under them at full size and compact. After the page's own come the
   ones its people added (docs/list-navigation.md, "Tabs on a profile's

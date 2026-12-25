@@ -16,7 +16,7 @@
  *   what the page may show, so the page is asked for again.
  * - **One's own.** Edit profile opens the editor in the page's main
  *   column (edit.tsx, member/page.tsx), and saved, the page is asked for again
- *   with what changed.
+ *   with what changed. A cover is changed on it too (cover-button.tsx).
  * - **Sections.** Timeline, About, Content, Followers, Following and Friends
  *   are links (paths under the page, `/people/12/followers`, address.ts)
  *   with the counts in their names; the
@@ -45,6 +45,7 @@ import { HeadMenu } from '../member/head-menu';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { changing } from './added-tabs';
+import { coverButton } from './cover-button';
 import { pageOf, sectionAt, sectionHref, type Section } from './address';
 import { after, asksFirst, friendActions, friendship, messageHref, shareUrl, type Action, type Counts, type Relation } from './logic';
 import './profiles.css';
@@ -72,6 +73,8 @@ export type HeaderProps = {
     onEdit: () => void;
     /** The page read again after its tabs changed. */
     changed: () => Promise<void>;
+    /** A newer copy of the page held back while its cover was being changed, drawn. */
+    catchUp: (then?: () => void) => void;
     /** Draws the page's header with this profile in it. */
     draw: (subject: Subject) => JSX.Element;
 };
@@ -263,10 +266,20 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
               ];
     const waiting = () => (busy() ? 'true' : undefined);
 
+    const cover = coverButton({
+        of: id,
+        // Its own account's: una-rs takes only that account's uploads for it, so staff who may edit it can't.
+        may: mine,
+        onAnswer: (now) => setProfile({ ...profile(), ...now }),
+        changed: props.changed,
+        catchUp: props.catchUp,
+    });
+
     const subject: Subject = {
         kind: 'profile',
         id: id(),
         cover: () => profile().cover && `${profile().cover}?size=large`,
+        onCover: cover.onCover,
         lead: () => (
             <Lead kind="profile" name={profile().display_name} picture={profile().avatar} online={!mine() && (profile() as { online?: boolean }).online}>
                 <Show when={profile().handle}>
@@ -351,6 +364,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     return (
         <>
             {props.draw(subject)}
+            {cover.Dialog()}
             <Show when={reporting()}>
                 <Loading>
                     <Report

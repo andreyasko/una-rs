@@ -50,11 +50,23 @@ const isFeed = (b: Block) => b.kind.startsWith('timeline.') && Array.isArray((b.
 export const inPlace = (b: Block): boolean => isFeed(b) || b.kind in ITEM_BLOCKS || b.kind === 'social.comments' || b.kind === 'discussions.participants';
 
 /**
+ * What two answers of a block must share for the second to be put in the first's place. A group's or a profile's own,
+ * which the page's header shows, takes a newer one as it is (page.tsx, View): a name, a picture or somebody joining
+ * mustn't close what is open on the page. But a profile that is now shown restricted, or no longer, is another page.
+ */
+const answered = (b: Block): unknown => {
+    if (inPlace(b)) return null;
+    if (b.kind === 'groups.view') return b.data != null;
+    if (b.kind === 'identity.profile') return b.data != null && ((b.data as { restricted?: boolean }).restricted ?? false);
+    return b.data;
+};
+
+/**
  * What a page is made of: its blocks, which of them answered, and what every one not put in place answered. The same
  * in two answers means the second is put in place in the first; otherwise it is drawn anew.
  */
 export const shape = (p: PageLike): string =>
-    JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[]).map((b) => [b.id, b.kind, b.error ?? null, inPlace(b) ? null : b.data])])]);
+    JSON.stringify([p.layout, p.cells.map((c) => [c.name, (c.blocks as Block[]).map((b) => [b.id, b.kind, b.error ?? null, answered(b)])])]);
 
 /**
  * The soonest a signed file link in `data` stops working, in seconds since the epoch, or null when it has none. A

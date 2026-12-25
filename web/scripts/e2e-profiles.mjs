@@ -47,7 +47,7 @@ function png(w, h, rgb, below = rgb) {
 }
 
 export async function profileChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew } = t;
     const s = 'profiles';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -310,6 +310,17 @@ export async function profileChecks(t) {
     await clickOn('[data-ui="profile-edit-cancel"]');
     const caughtUp = await until(`!${ui('profile-editor')} && ${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'From another device.'`, 4000);
     check(s, 'and closed, the page shows what came meanwhile, focus back on Edit profile', caughtUp && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { caughtUp, focus: await focused() });
+    // A page of other blocks isn't put in place: it waits for the editor, and is drawn anew once that is closed.
+    await clickOn('[data-ui="profile-edit"]');
+    await until(q('[data-ui="profile-editor"] [name="about"]'), 8000);
+    await pushPage(`/people/${readerId}`, 'timeline.post');
+    const tooSoon = await drawnAnew(1500);
+    await clickOn('[data-ui="profile-edit-cancel"]');
+    const anew = await drawnAnew(6000);
+    await until(`document.activeElement?.dataset.ui === 'profile-edit'`, 3000);
+    check(s, 'a page of other blocks waits for the editor, and is drawn once it is closed, focus on Edit profile', !tooSoon && anew && !(await js(`!!${ui('profile-editor')}`)) && (await js(`document.activeElement?.dataset.ui`)) === 'profile-edit', { under: tooSoon, anew, focus: await focused() });
+    await pushPage(`/people/${readerId}`, null);
+    await drawnAnew(4000);
     await api('PATCH', `/profiles/${readerId}`, { about: 'Reads the check.' }, reader.token);
     await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     await until(`${q('[data-ui="profile-header"] .page-head-about')}?.textContent === 'Reads the check.'`, 6000);
@@ -429,6 +440,20 @@ export async function profileChecks(t) {
     await until(`!${ui('profile-editor')} && ${ui('profile-edit')}`, 8000);
     await go(`/people/${readerId}`);
     await until(`${ui('profile-edit')} && ${q('[data-ui="profile-header"] > .page-cover img')}?.complete`, 8000);
+    // Changed on itself too, by whose it is.
+    const older = await coverNow();
+    await js(`(() => { const b = atob('${tall}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([a], 'cover.png', { type: 'image/png' }));
+        const input = ${q('[data-ui="cover-change-file"]')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+    await until(ui('cover-crop-stage'), 8000);
+    await sleep(400);
+    await clickOn('[data-ui="cover-crop-apply"]');
+    const swapped = await until(`!${ui('cover-crop-stage')} && ${ui('cover-change')}?.getAttribute('aria-disabled') !== 'true' && !${q('[data-ui="profile-header"] > .page-cover img')}?.src.includes(${JSON.stringify(older)})`, 12000);
+    const newer = await coverNow();
+    check(s, 'the owner changes the cover on the cover itself, and it is there at once', swapped && newer !== older && (await js(`${q('[data-ui="profile-header"] > .page-cover img')}.src.includes(${JSON.stringify(newer)})`)), { older, newer });
+    await until(`document.activeElement?.dataset.ui === 'cover-change'`, 3000);
+    check(s, 'and focus is back on its button, the page drawn as it is now', (await js(`document.activeElement?.dataset.ui`)) === 'cover-change', await focused());
+    await sleep(400);
     await js(`${q('.layout-main')}.style.minHeight = '3000px'`);
     await sleep(400);
     const placed = () => js(`(() => { const h = ${ui('profile-header')}; return { y: scrollY, row: Math.round(h.querySelector('.page-head-row').getBoundingClientRect().top), under: Math.round(${q('.layout-main')}.getBoundingClientRect().top + scrollY), compact: h.hasAttribute('data-compact') }; })()`);

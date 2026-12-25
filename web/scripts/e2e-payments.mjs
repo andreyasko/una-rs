@@ -294,6 +294,8 @@ export async function paymentChecks(t) {
     await state('left');
     const checkoutsOpened = posts('/payments/checkout') - checkoutsBefore;
     check(s, 'two presses of a price at once open one checkout', checkoutsOpened === 1, { checkoutsOpened });
+    // It is offered once the roles on sale are known, which are asked for apart from the order.
+    await until(ui('payment-again'), 8000);
     const leftWords = [await text('#pay-order-heading'), await orderText(), await js('location.search'), await text('[data-ui="payment-again"]')];
     check(s, 'buying goes to the provider with the price; giving up comes back to the order, which says nothing was charged and offers the roles again', total === '2500 eur' && leftWords[0] === words['web.payments.order.left'] && leftWords[1] === words['web.payments.order.left.text'] && leftWords[2] === '?cancelled=1' && !!leftWords[3], { total, leftWords });
     await shot('order-left-1280-light');

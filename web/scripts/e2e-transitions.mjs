@@ -399,6 +399,30 @@ export async function transitionChecks(ctx) {
             const o = ranOne(opened);
             check(S, 'a group’s card → a group this tab holds: its cover and name morph into the header’s', o?.vt === 'forward' && has(o.old, 'vt-media', 'vt-name') && !has(o.old, 'vt-face') && has(o.new, 'vt-media', 'vt-name') && unique(o.old) && unique(o.new), said(opened));
             check(S, 'and Back morphs the header’s cover into the same card', returned?.vt === 'back' && has(returned.old, 'vt-media', 'vt-name') && has(returned.new, 'vt-media', 'vt-name') && unique(returned.old) && unique(returned.new), returned && said([returned]));
+            // Its cover changed on itself (profiles/cover-button.tsx): one crossfade, once the new picture is loaded.
+            const recover = async () => {
+                const before = await js(`${ui('group-header')}.querySelector('.page-cover img').src`);
+                // Whether the new picture was loaded in the very moment it was put on the page.
+                await js(`(() => { window.__put = null; const img = () => ${ui('group-header')}?.querySelector('.page-cover img');
+                    new MutationObserver((_, o) => { const i = img(); if (i && i.src !== ${JSON.stringify(before)}) { window.__put = performance.getEntriesByName(i.src).some((r) => r.responseEnd > 0 && r.responseEnd <= performance.now()); o.disconnect(); } }).observe(document.body, { subtree: true, childList: true, attributes: true }); })()`);
+                const bytes = (await png(640, 360, [40, 140, 90])).toString('base64');
+                await js(`(() => { window.__vts.length = 0; const b = atob('${bytes}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+                    const dt = new DataTransfer(); dt.items.add(new File([a], 'cover.png', { type: 'image/png' }));
+                    const input = ${ui('cover-change-file')}; input.files = dt.files; input.dispatchEvent(new Event('change')); })()`);
+                await until(ui('cover-crop-stage'), 8000);
+                await sleep(300);
+                await clickOn('[data-ui="cover-crop-apply"]');
+                const put = await until(`window.__put !== null`, 12000);
+                const drawn = await js(`window.__put`);
+                await sleep(450);
+                return { put, drawn, vts: await records() };
+            };
+            await until(ui('cover-change'), 8000);
+            const changed = await recover();
+            await media({ reduce: true });
+            const calm = await recover();
+            await media({});
+            check(S, 'a cover changed on itself crossfades in place once, its new picture already loaded, and at once with reduced motion', changed.drawn && changed.vts.length === 1 && changed.vts[0].vt === 'same' && unique(changed.vts[0].old) && unique(changed.vts[0].new) && calm.put && calm.drawn && calm.vts.length === 0, { drawn: changed.drawn, calm: calm.drawn, vts: said(changed.vts), reduced: said(calm.vts) });
             // The same card once its group has no cover: the first letter moves to the header's, nothing left over.
             await api('DELETE', `/profiles/${covered.id}/cover`, undefined, me.token);
             await ready('/groups', card);

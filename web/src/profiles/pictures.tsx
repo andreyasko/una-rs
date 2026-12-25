@@ -1,24 +1,21 @@
 /**
  * The picture and the cover in a profile's header, changed where the rest of it is: in its own editor (edit.tsx), and in
- * a group's settings, for its admins (groups/settings.tsx). Each is changed at once, not with Save: an upload
- * (compose/upload.ts) made the profile's with `PUT /profiles/{id}/avatar|cover`, or taken off with `DELETE`. A cover is
- * placed in its frame before it is sent (compose/crop.tsx); giving that up keeps the one there was.
+ * a group's settings, for its admins (groups/settings.tsx). Each is changed at once, not with Save (change-picture.ts).
+ * A cover that is there is changed on it too (cover-button.tsx).
  */
-import { createSignal, createUniqueId, onCleanup, onSettled, Show } from 'solid-js';
+import { createUniqueId, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
-import { notify } from '../app/notify';
 import { can } from '../app/session';
-import { coverCrop } from '../compose/crop';
-import { upload } from '../compose/upload';
 import { refusalWords } from '../social/words';
-import * as api from './api';
+import type * as api from './api';
+import { changePicture, type Changed } from './change-picture';
 import './profiles.css';
 
 type Pictured = Pick<api.Profile, 'id' | 'avatar' | 'cover'>;
 
 /** The picture and the cover: each replaced or taken off at once, as una-rs answers. */
-export function Pictures(props: { of: Pictured; onAnswer: (p: api.Profile) => void }): JSX.Element {
+export function Pictures(props: { of: Pictured; onAnswer: (now: Changed) => void }): JSX.Element {
     return (
         <div class="profile-pictures" data-ui="profile-pictures">
             <Picture which="avatar" of={props.of} onAnswer={props.onAnswer} />
@@ -27,50 +24,13 @@ export function Pictures(props: { of: Pictured; onAnswer: (p: api.Profile) => vo
     );
 }
 
-function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p: api.Profile) => void }): JSX.Element {
-    const [progress, setProgress] = createSignal<number | null>(null);
-    const [error, setError] = createSignal<unknown>(null);
+function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (now: Changed) => void }): JSX.Element {
     let input: HTMLInputElement | undefined;
-    let stop: (() => void) | null = null;
-    onCleanup(() => stop?.());
     const id = createUniqueId();
     const path = () => props.of[props.which];
-    const busy = () => progress() !== null;
     const noUpload = () => (can('media.upload') ? undefined : t('problem.permission_denied'));
-    const crop = props.which === 'cover' ? coverCrop() : null;
-
-    const take = async (chosen: File) => {
-        setError(null);
-        const file = crop ? await crop.ask(chosen, document.getElementById(`${id}-pick`)) : chosen;
-        if (!file) return;
-        setProgress(0);
-        try {
-            const sending = upload(file, setProgress);
-            stop = sending.abort;
-            const media = await sending.done;
-            props.onAnswer(await api.setPicture(props.of.id, props.which, media.id));
-            notify({ title: t(`web.profile.picture.set.${props.which}`), kind: 'success' });
-        } catch (e) {
-            setError(e);
-        } finally {
-            stop = null;
-            setProgress(null);
-        }
-    };
-    const remove = async () => {
-        if (busy()) return;
-        setError(null);
-        setProgress(0);
-        try {
-            props.onAnswer(await api.clearPicture(props.of.id, props.which));
-            notify({ title: t(`web.profile.picture.removed.${props.which}`), kind: 'success' });
-            queueMicrotask(() => document.getElementById(`${id}-pick`)?.focus());
-        } catch (e) {
-            setError(e);
-        } finally {
-            setProgress(null);
-        }
-    };
+    const pick = () => document.getElementById(`${id}-pick`);
+    const { busy, progress, error, take, remove, Dialog } = changePicture(props.which, { of: () => props.of.id, opener: pick, onAnswer: (now) => props.onAnswer(now) });
     onSettled(() => {
         input?.addEventListener('change', () => {
             const file = input?.files?.[0];
@@ -95,7 +55,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
                     {path() ? t('web.profile.picture.replace') : t('web.profile.picture.choose')}
                 </button>
                 <Show when={path() && !busy()}>
-                    <button type="button" class="button small" data-ui={`profile-${props.which}-remove`} onClick={() => void remove()}>
+                    <button type="button" class="button small" data-ui={`profile-${props.which}-remove`} onClick={() => void remove().then(() => path() || pick()?.focus())}>
                         {t('web.profile.picture.remove')}
                     </button>
                 </Show>
@@ -112,7 +72,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (p:
                     </span>
                 )}
             </Show>
-            {crop?.Dialog()}
+            {Dialog()}
         </div>
     );
 }

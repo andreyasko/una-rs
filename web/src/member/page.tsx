@@ -57,7 +57,7 @@ import { messagesAt } from '../messages/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { paymentsAt } from '../payments/routes';
-import { groupOf } from '../groups/store';
+import { groupOf, keepGroup } from '../groups/store';
 import { sectionAt } from '../profiles/address';
 import { ColumnEdges } from '../frame/columns';
 import { focusOn, useTitle } from '../frame/title';
@@ -312,7 +312,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
 }
 
 /** `held`: a copy this tab kept, reached by a link, drawn at once and asked for again behind it. */
-type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean };
+type State = { path: string; page?: ResolvedPage; error?: unknown; held?: boolean; back?: boolean };
 
 const trimmed = (path: string) => path.replace(/\/+$/, '');
 /** Whether `at` is another list of the section `page` is: its header and its columns stay while its rows are asked for. */
@@ -375,7 +375,7 @@ function Answered(props: { me: Me }): JSX.Element {
         }
         if (came) keepPage(path, came);
         const page = came ?? pageAt(path);
-        return { path, page, held: !came && !!page && !arrival.back };
+        return { path, page, held: !came && !!page && !arrival.back, back: !came && !!page && arrival.back };
     };
     const [state, setState] = createSignal<State>({ path: pageFor(location.pathname + location.search) });
     /** The page on its way, or shown when none is: a press on it again asks for nothing, one on the page shown drops it. */
@@ -429,9 +429,15 @@ function Answered(props: { me: Me }): JSX.Element {
         ahead = undefined;
         arrive(prepared, () => {
             if (mine !== turn) return done?.();
+            // Begun to be edited while this was on its way: drawn once that is over.
+            if (next.path === state().path && state().page && editor()) {
+                behind = next;
+                return done?.();
+            }
             behind = null;
             // A held copy's feeds open as they were left: drawn now, while the flag says so.
             drawing.held = !!next.held;
+            drawing.back = !!next.back;
             const cur = state();
             // When switching tabs or categories within the same section and matching block slots, keep <View>
             // mounted so the page header, categories sidebar, and sort controls stay motionless while rows update.
@@ -448,7 +454,7 @@ function Answered(props: { me: Me }): JSX.Element {
                 setState(next);
             }
             flush();
-            drawing.held = false;
+            drawing.held = drawing.back = false;
             then?.();
             done?.();
         });
@@ -470,31 +476,59 @@ function Answered(props: { me: Me }): JSX.Element {
             () => {},
         );
     };
+    /** Whether a cover is being chosen, placed or uploaded on itself (profiles/cover-button.tsx). */
+    const placing = () => !!document.querySelector('main [data-ui="cover-change"][data-changing]');
     /**
      * Whether the profile or the group the page is about is being edited on it: drawn anew, it would take the form and
-     * what is written in it. Its own change of a picture is one the stream answers with a newer copy, too.
+     * what is written in it, or the cover being changed (`placing`). Its own change of a picture is one the stream
+     * answers with a newer copy, too.
      */
-    const editor = () => !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
+    const editor = () => placing() || !!document.querySelector('main :is([data-ui="profile-editor"], [data-ui="group-form"])');
     /** What came for the page shown while it was edited, drawn once that is over (`catchUp`). */
     let behind: State | null = null;
-    /** The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn. */
+    /**
+     * The editor is closed: the page as it is by now. Whether there was a newer one; `then` is called once it is drawn.
+     * It waits on for a cover being changed, which calls it again (`freed`).
+     */
     const catchUp = (then?: () => void): boolean => {
+        if (placing()) return false;
         const next = behind;
         behind = null;
         if (!next || next.path !== state().path || going !== next.path) return false;
         // What has focus (the tab that closed it, or the heading of what it shows) is drawn anew with the page: it keeps it.
         const on = document.activeElement?.closest('main') ? document.activeElement : null;
         const href = on?.getAttribute('href');
-        draw(next, turn, () => {
+        const after = () => {
             then?.();
             if (!on || document.activeElement !== document.body) return;
             const again = (href && document.querySelector<HTMLElement>(`main a[href="${CSS.escape(href)}"]`)) || document.querySelector<HTMLElement>('main h1');
             if (!again) return;
             if (again.localName === 'h1') again.tabIndex = -1;
             again.focus({ preventScroll: true });
-        });
+        };
+        if (viaWorker()) draw(next, turn, after);
+        else {
+            // No stream kept it current: what was saved since it came isn't in it. It is read again, and drawn itself only
+            // when that fails.
+            const mine = turn;
+            askPage(next.path).then(
+                (page) => {
+                    if (mine !== turn) return;
+                    keepPage(next.path, page);
+                    if (editor()) behind = { path: next.path, page };
+                    else draw({ path: next.path, page }, mine, after);
+                },
+                () => {
+                    if (mine !== turn) return;
+                    if (editor()) behind = next;
+                    else draw(next, mine, after);
+                },
+            );
+        }
         return true;
     };
+    /** A cover is no longer being changed: the page as it is by now, unless it is still being edited. */
+    const freed = (then?: () => void) => void (editor() || catchUp(then));
     /** A newer copy of the page `held` shows: drawn anew when its blocks changed, unless it is being edited, else put in place. `done` as `draw`'s. */
     const anew = (held: State, page: ResolvedPage, mine: number, done?: () => void) => {
         const other = !held.page || shape(page) !== shape(held.page);
@@ -592,7 +626,7 @@ function Answered(props: { me: Me }): JSX.Element {
             await after;
             if (mine !== turn || answered) return;
             rememberPage(path, page);
-            const next: State = { path, page, held: true };
+            const next: State = { path, page, held: true, back: arrival.back };
             stored = new Promise((drawn) => draw(next, mine, () => (landing(), drawn(next))));
         });
     };
@@ -690,7 +724,7 @@ function Answered(props: { me: Me }): JSX.Element {
                                 flush();
                                 then?.();
                             }, true)
-                        } catchUp={catchUp} />}
+                        } catchUp={catchUp} freed={freed} />}
             </Show>
         </Show>
     );
@@ -780,7 +814,7 @@ const hostsItems = (page: ResolvedPage) => blocksOf(page, false).some((b) => b.k
 
 const words = (b: Block) => b.title || (b.title_key && has(b.title_key) ? t(b.title_key) : '');
 
-function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void; catchUp: (then?: () => void) => boolean }): JSX.Element {
+function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; latest: () => ResolvedPage | undefined; follow: (now: Kept<ResolvedPage> | null) => void; reread: () => Promise<void>; me: Me; refresh: (then?: () => void) => void; catchUp: (then?: () => void) => boolean; freed: (then?: () => void) => void }): JSX.Element {
     /** Where the page is shown, which isn't yet the browser's address while the page is being left (`Answered`). */
     const location: Where = {
         get pathname() {
@@ -849,6 +883,15 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     const group = head?.kind === 'group' ? (head.block.data as Group) : null;
     const groupNow = () => (group && groupOf(group.id)) ?? group!;
     const [profile, setProfile] = createSignal(person!);
+    // What a newer copy of the page says of it: in the header and the sections, which stay as they are.
+    createEffect(
+        () => (group || person) && newest(head!.block as unknown as Block),
+        (now) => {
+            if (!now || now === (head!.block as unknown as Block) || (now.data as { id?: string } | null)?.id !== (group ?? person)!.id) return;
+            if (group) keepGroup(now.data as Group);
+            else setProfile(now.data as Schemas['Profile']);
+        },
+    );
     // Its section the address names is shown in the timeline's place, under the header, which stays.
     const groupSection = createMemo(() => (group ? (groupSectionAt(location.pathname)?.section ?? null) : null));
     const section = () => (person && (!person.restricted || props.me.profiles.some((p) => p.id === person.id)) ? sectionAt(location.pathname, location.search) : null);
@@ -991,13 +1034,13 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         if (group)
             return (
                 <Loading fallback={plain()}>
-                    <GroupHeader group={group} section={() => (tab() ? null : (groupSection() ?? 'timeline'))} refresh={props.refresh} at={location} page={currentPage} changed={props.reread} draw={drawHead} />
+                    <GroupHeader group={group} section={() => (tab() ? null : (groupSection() ?? 'timeline'))} refresh={props.refresh} at={location} page={currentPage} changed={props.reread} catchUp={props.freed} draw={drawHead} />
                 </Loading>
             );
         if (person)
             return (
                 <Loading fallback={plain()}>
-                    <ProfileHeader profile={profile()} me={props.me} refresh={props.refresh} connections={connections} at={location} page={currentPage} onProfile={setProfile} onEdit={() => setEditing(true)} changed={props.reread} draw={drawHead} />
+                    <ProfileHeader profile={profile()} me={props.me} refresh={props.refresh} connections={connections} at={location} page={currentPage} onProfile={setProfile} onEdit={() => setEditing(true)} changed={props.reread} catchUp={props.freed} draw={drawHead} />
                 </Loading>
             );
         return drawHead(eventSubject(id, shown, () => eventTabs(currentPage(), { page: eventAt(location.pathname)?.page ?? location.pathname, part: part()! })));

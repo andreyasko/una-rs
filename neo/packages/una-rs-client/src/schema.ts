@@ -10631,6 +10631,8 @@ export interface components {
             display_name: string;
             handle?: string | null;
             about?: string;
+            avatar_media_id?: components["schemas"]["Id"] | null;
+            cover_media_id?: components["schemas"]["Id"] | null;
             /** @default public */
             visibility?: components["schemas"]["Visibility"];
             /** @default open */
@@ -30422,6 +30424,16 @@ export interface operations {
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invalid_input`: `avatar_media_id` and `cover_media_id` with `unknown_media` or `not_an_image`. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
                 };
                 content: {

@@ -21,6 +21,7 @@ import { fieldWords, refusalWords } from '../social/words';
 import { ChoiceSelect, DateControl } from '../ui/form-controls';
 import * as api from './api';
 import { current, editBody, errorField, ownChoices, richToText, type EditHint } from './logic';
+import type { Changed } from './change-picture';
 import { Pictures } from './pictures';
 import './profiles.css';
 import { Wait } from '../ui/wait';
@@ -59,7 +60,6 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
     const [failed, setFailed] = createSignal<unknown>(null);
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
-    const [profile, setProfile] = createSignal(props.profile);
     const [pictures, setPictures] = createSignal(false);
     let root: HTMLFormElement | undefined;
     let gone = false;
@@ -109,10 +109,9 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
         }
     };
 
-    const picked = (p: api.Profile) => {
+    const picked = (now: Changed) => {
         setPictures(true);
-        setProfile(p);
-        props.onProfile(p);
+        props.onProfile({ ...props.profile, ...now });
         void loadMe().catch(() => {});
     };
 
@@ -123,7 +122,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
             <h2 id={heading} class="profile-editor-title">
                 {t('web.profile.edit.title')}
             </h2>
-            <Pictures of={profile()} onAnswer={picked} />
+            <Pictures of={props.profile} onAnswer={picked} />
             <Show
                 when={form()}
                 fallback={

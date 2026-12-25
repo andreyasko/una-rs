@@ -11,8 +11,8 @@
  *   invitation is a line of its own with Accept and Decline; a ban and an
  *   invite-only group say so instead of offering a button that would fail.
  * - Invite (for those `viewer.can_invite` says may) and Group chat (for
- *   members) beside it; Share, Leave and Report in the menu after them. The
- *   owner leaves only by giving the group away, so they have no Leave.
+ *   members) beside it; Edit group (its Settings, for those who may), Share,
+ *   Leave and Report in the menu after them. The owner leaves only by giving the group away, so they have no Leave.
  *   Report, for everyone but its owner, asks with the dialog items are
  *   reported with (social/ask.tsx).
  * - Sections are links, each an address of its own; the current one is
@@ -30,11 +30,13 @@ import { screen } from '../app/screen';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
-import { arrival, navigate, type Where } from '../app/router';
+import { navigate, type Where } from '../app/router';
 import { can } from '../app/session';
 import { addedTabs, Lead, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
+import { drawing } from '../member/store';
 import { changing } from '../profiles/added-tabs';
+import { coverButton } from '../profiles/cover-button';
 import type { MenuEntry } from '../ui/menu';
 import * as api from './api';
 import { sectionPath, type Section } from './routes';
@@ -95,13 +97,15 @@ export type HeaderProps = {
     page: () => ResolvedPage;
     /** The page read again after its tabs changed. */
     changed: () => Promise<void>;
+    /** A newer copy of the page held back while its cover was being changed, drawn. */
+    catchUp: (then?: () => void) => void;
     /** Draws the page's header with this group in it. */
     draw: (subject: Subject) => JSX.Element;
 };
 
 export function GroupHeader(props: HeaderProps): JSX.Element {
-    // A page reached by Back is as this tab held it, which may be older than what a write here answered since.
-    if (!arrival.back || !groupOf(props.group.id)) keepGroup(props.group);
+    // Back draws the page as this tab held it, which may be older than what a write here answered since.
+    if (!drawing.back || !groupOf(props.group.id)) keepGroup(props.group);
     const g = () => groupOf(props.group.id) ?? props.group;
     const may = () => groupMay(g());
     const [busy, setBusy] = createSignal(false);
@@ -194,6 +198,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
     /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
     const entries = (compact: boolean): MenuEntry[] => [
+        ...(g().viewer?.can_edit ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
         ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
@@ -208,11 +213,20 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
         else setAsking(value as Asking);
     };
 
+    const cover = coverButton({
+        of: () => g().id,
+        may: () => g().viewer?.can_edit === true,
+        onAnswer: (now) => void keepGroup({ ...g(), ...now }),
+        changed: props.changed,
+        catchUp: props.catchUp,
+    });
+
     const subject: Subject = {
         kind: 'group',
         id: g().id,
         standing: () => s().kind,
         cover: () => g().cover && `${g().cover}?size=large`,
+        onCover: cover.onCover,
         lead: () => (
             <Lead kind="group" name={g().display_name} picture={g().avatar}>
                 <span data-ui="group-visibility" data-visibility={g().visibility}>
@@ -302,6 +316,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     return (
         <>
             {props.draw(subject)}
+            {cover.Dialog()}
             <Show when={reporting()}>
                 <Loading>
                     <Report kind="report" what="item" id={g().id} subject={{ type: 'group', id: g().id }} opener={opener} onClosed={() => setReporting(false)} />

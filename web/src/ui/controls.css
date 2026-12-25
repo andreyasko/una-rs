@@ -755,6 +755,10 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     box-shadow: var(--shadow-card);
 }
 .page-cover img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+/* A button on a cover (profiles/cover-button.tsx): on a ground of its own, so it reads the same over any picture. */
+.page-cover-act { position: absolute; inset-block-end: var(--space-3); inset-inline-end: var(--space-3); display: flex; border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-1); font-variant-numeric: tabular-nums; }
+/* Its ring too: the ground reaches past it (2 px off, 2 px wide). */
+.page-cover-act:has(:focus-visible) { box-shadow: 0 0 0 6px var(--surface); }
 .page-head-row {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
     flex-wrap: wrap; min-inline-size: 0;

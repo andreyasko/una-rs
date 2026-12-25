@@ -121,6 +121,10 @@ Since 24 December 2026 the header is the page's own
 ([web-controls.md](web-controls.md), "A context's header"), as a person's and
 an event's, and its admins may add tabs to it (docs/list-navigation.md, "Tabs
 on a profile's page"); Settings has the group's picture and cover.
+Its menu starts with Edit group, at both sizes, which is Settings, for those who may edit
+it, and its cover has Change cover on it (`profiles/cover-button.tsx`). The
+form that makes a group takes both pictures too. A group with no cover has
+no band for the button: its first is chosen in Settings.
 Scrolled, the header is compact: an invited person has Accept in its line
 and Decline in its menu, and on a phone Group chat is in the menu too.
 
@@ -132,8 +136,8 @@ group information block for the side column yet: "Not done").
 anywhere) draws the copy this tab holds at once, its feeds as they were left
 as by Back, and asks for the page again behind it: what is new in its feeds
 waits behind "N new posts" (`refreshed` in `member/store.ts`), and only a
-page whose blocks or whose other blocks' answers changed (Studio changed it,
-the group's count moved, a comment was written) is drawn anew. The copies
+page whose blocks or whose other blocks' answers changed (Studio changed it)
+is drawn anew; the group itself, its name or its count, changes in the header. The copies
 are the viewer's: another profile or another person signing in forgets them
 (`claim`).
 
@@ -304,7 +308,8 @@ signs in no more than before and no sign-up is added.
   memberships only, so a card doesn't say "Invited"; the group's page does.
 - **Pictures for groups.** The API has them since 24 December 2026:
   `Group` answers `avatar` and `cover`, which the group's admins set (`PUT`
-  and `DELETE /profiles/{id}/avatar|cover`).
+  and `DELETE /profiles/{id}/avatar|cover`), and `createGroup` takes
+  `avatar_media_id` and `cover_media_id`.
 - **A request's count in the header**, and a notification of a request
   leading to `?status=pending` (the notifications' targets are 4b's
   `logic.ts`).

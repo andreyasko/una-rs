@@ -563,6 +563,25 @@ async function js(expr) {
     if (r.result?.exceptionDetails) throw new Error(expr.slice(0, 200) + ': ' + JSON.stringify(r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text));
     return r.result?.result?.value;
 }
+/**
+ * The page at `path` as the stream would answer it with other blocks, less those of the kind `less` (null for the page as
+ * it is): on the sync worker's channel, as its frames come. `drawnAnew` then says whether the page was drawn anew for it.
+ */
+async function pushPage(path, less) {
+    await js(`window.__page = document.querySelector('[data-ui="member-page"]')`);
+    return js(`(async () => {
+        const bus = new BroadcastChannel('una-sync-v1');
+        const k = await new Promise((r) => { bus.onmessage = (e) => e.data.k && r(e.data.k); document.dispatchEvent(new Event('visibilitychange')); setTimeout(() => r(null), 3000); });
+        // What the worker's own round answers comes first.
+        await new Promise((r) => setTimeout(r, 800));
+        const page = await (await fetch('/api/v1/layout/resolve?platform=web&path=${path}')).json();
+        for (const cell of page.cells) cell.blocks = cell.blocks.filter((b) => b.kind !== ${JSON.stringify(less)});
+        bus.postMessage({ t: 'frame', k, text: JSON.stringify({ type: 'sync', data: { changes: [{ type: 'page', id: page.params.id, version: 'another', data: page }] } }) });
+        setTimeout(() => bus.close(), 500);
+        return !!k;
+    })()`);
+}
+const drawnAnew = (ms) => until(`document.querySelector('[data-ui="member-page"]') && document.querySelector('[data-ui="member-page"]') !== window.__page`, ms);
 async function until(expr, ms = 5000) {
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(25)) if (await js(`!!(${expr})`).catch(() => false)) return true;
     return false;
@@ -811,7 +830,7 @@ const memberCtx = { API, api, reader: other, author: member, js, until, go, key,
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
-const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, other, writer, member });
+const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
@@ -841,7 +860,7 @@ const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, g
 /** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
 const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
-const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, member, other });
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });

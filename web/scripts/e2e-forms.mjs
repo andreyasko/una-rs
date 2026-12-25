@@ -5,7 +5,8 @@
 // kind behind the sidebar's Create button, writes in a group from its Content tab, where the post is made in that
 // group for whom it said, edits it and its files come along, keeps a draft with a poll, opens the feed's post box from
 // the add menu's Update, and creates an event at 375 px from its header, in another time zone than the browser's, its
-// cover placed in a 16:9 frame first, each opening the item made.
+// cover placed in a 16:9 frame first, each opening the item made. Discussions, photos, files, videos and albums are
+// made and edited a field at a time, each field shown again and the rest kept.
 //
 // No accounts of its own: the run's writer (Wanda) signs in once, and the session the scenario found is put back
 // at the end.
@@ -208,6 +209,71 @@ export async function formChecks(t) {
     await js(`history.replaceState({}, '')`);
     await clickOn('[data-ui="form-cancel"]');
     check(s, 'Cancel on a page opened by itself leads to the list, not out of the app', await until(`location.pathname === '/posts'`, 5000), await js('location.href'));
+
+    // ---------- Every other kind: made with its form, and edited without losing what the edit leaves alone ----------
+    // A discussion's replies are closed by locking it, not in its form.
+    const KINDS = [
+        { kind: 'discussions', field: 'body_html', replies: true },
+        { kind: 'photos', field: 'text_html', file: 'media_ids' },
+        { kind: 'files', field: 'text_html', file: 'media_ids' },
+        { kind: 'videos', field: 'text_html', embed: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' },
+        { kind: 'albums', field: 'text_html', file: 'media_ids' },
+    ];
+    const comments = '[data-ui="form-field-comments_enabled"] [data-ui="switch"]';
+    for (const { kind, field, file, embed, replies } of KINDS) {
+        const text = `[data-ui="layout-form"] [data-ui="form-field-${field}"] [data-ui="editor-text"]`;
+        await go(`/${kind}/new`);
+        await until(ready(`${kind}.new`), 10000);
+        await typeInto('[data-ui="layout-form"] input[name="title"]', `One of ${kind} ${tag}`);
+        await typeInto(text, 'Its words.');
+        if (embed) await typeInto('[data-ui="layout-form"] input[name="embed_url"]', embed);
+        if (file) {
+            await pick(file, 'one.png');
+            await until(`${q(`[data-ui="form-field-${file}"] [data-ui="form-file"]`)}?.dataset.state === 'ready'`, 10000);
+        }
+        await choose('audience', 'followers');
+        if (!replies) await clickOn(comments);
+        await clickOn('[data-ui="form-submit"]');
+        const id = await madeAt(kind);
+        const read = async () => {
+            const it = id ? await api('GET', `/${kind}/${id}`, undefined, writer.token) : null;
+            const words = (it?.[field] ?? '').replace(/<[^>]+>/g, '');
+            return { title: it?.title, words, audience: it?.audience, comments: replies ? undefined : it?.comments_enabled, files: it?.media?.original_name ?? it?.media_count ?? it?.embed_url ?? null };
+        };
+        const madeSo = await read();
+        await go(`/${kind}/${id}/edit`);
+        await until(ready(`${kind}.edit`), 10000);
+        const shows = {
+            title: await js(`${q('[data-ui="layout-form"] input[name="title"]')}?.value ?? null`),
+            words: await js(`${q(text)}?.textContent ?? null`),
+            audience: await js(`${q('[data-ui="layout-form"] [name="audience"]')}?.value ?? null`),
+            comments: replies ? undefined : await js(`${q(comments)}?.getAttribute('aria-checked') === 'true'`),
+        };
+        let from = sent.length;
+        await setValue('[data-ui="layout-form"] input[name="title"]', `Another title ${tag}`);
+        await clickOn('[data-ui="form-submit"]');
+        await until(`location.pathname === '/${kind}/${id}'`, 10000);
+        const titled = bodyOf('PATCH', `/${kind}/${id}`, from);
+        const kept = await read();
+        // And the rest of it: its words, who sees it, and comments again.
+        await go(`/${kind}/${id}/edit`);
+        await until(ready(`${kind}.edit`), 10000);
+        await js(`(() => { const e = ${q(text)}; e.focus(); getSelection().selectAllChildren(e); getSelection().collapseToEnd(); })()`);
+        await typeText(' And more.');
+        await choose('audience', 'members');
+        if (!replies) await clickOn(comments);
+        await clickOn('[data-ui="form-submit"]');
+        await until(`location.pathname === '/${kind}/${id}'`, 10000);
+        const after = await read();
+        const first = { title: `One of ${kind} ${tag}`, words: 'Its words.', audience: 'followers', comments: replies ? undefined : false };
+        const holds = (got, want) => Object.entries(want).every(([k, v]) => got[k] === v);
+        check(
+            s,
+            `${kind}: made with its form as it says, shown again by its edit form, and edited a field at a time`,
+            holds(madeSo, first) && holds(shows, first) && Object.keys(titled ?? {}).join() === 'title' && holds(kept, { ...madeSo, title: `Another title ${tag}` }) && holds(after, { title: `Another title ${tag}`, words: 'Its words. And more.', audience: 'members', comments: replies ? undefined : true, files: madeSo.files }),
+            { madeSo, shows, titled, kept, after },
+        );
+    }
 
     // ---------- The add menu's Update: the feed's post box ----------
     await go('/feed#compose');

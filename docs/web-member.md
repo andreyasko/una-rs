@@ -399,10 +399,11 @@ around it, and get to what you may do with it.
   marks (pinned, locked, resolved) as chips, the title as the page's `h1`
   (a feed post, which has none, is named by its first 80 characters, to
   the tab and to a screen reader), the author and when, who may see it, an
-  event's time (in its own time zone) and place, the body, what is
-  attached, the poll, link previews, the counts and the action row's
-  place. The layout's other blocks follow as they are: comments, an album's
-  items, an event's attendees.
+  event's time (in its own time zone), place, online link and how many can
+  go, the body, what is attached (a video on another site is a link to it,
+  unless a preview of that link is shown), the poll, link previews, the
+  counts and the action row's place. The layout's other blocks follow as
+  they are: comments, an album's items, an event's attendees.
 - **What the viewer may do** is what the API answered for them:
   `viewer.can_edit`, `can_delete`, `can_comment`, `can_react` (and the
   activity's `can_repost`) are handed to the action row (`ItemActions`,

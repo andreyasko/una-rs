@@ -11,7 +11,7 @@ import { createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { catalog, has, t } from '../app/i18n';
 import { formatDuration, profileHref } from '../blocks/parts';
-import { ago, fileSize, mediaUrl, safeUrl, type LinkPreview, type Media, type Profile, type Shown } from './model';
+import { ago, fileSize, hasPreview, mediaUrl, safeUrl, type LinkPreview, type Media, type Profile, type Shown } from './model';
 
 const locale = () => catalog()?.locale ?? 'en';
 
@@ -213,7 +213,7 @@ export function MediaList(props: { media: Media[]; alt: string; href?: string | 
 
 /** Previews of the links in an item's text: each a link out, in a new tab, that tells the other site nothing. */
 export function Links(props: { links: LinkPreview[] }): JSX.Element {
-    const shown = () => props.links.filter((l) => safeUrl(l.url) && (l.title || l.description));
+    const shown = () => props.links.filter(hasPreview);
     return (
         <For each={shown()}>
             {(l) => (
@@ -229,6 +229,21 @@ export function Links(props: { links: LinkPreview[] }): JSX.Element {
                 </a>
             )}
         </For>
+    );
+}
+
+/** A video on another site, by its address: there to be watched, in a new tab. */
+export function Embed(props: { url: string | null | undefined }): JSX.Element {
+    return (
+        <Show when={props.url}>
+            {(url) => (
+                <a class="link-preview" data-ui="embed-link" href={url()} target="_blank" rel="noopener noreferrer nofollow">
+                    <span class="link-words">
+                        <span class="link-title">{url()}</span>
+                    </span>
+                </a>
+            )}
+        </Show>
     );
 }
 

@@ -50,6 +50,9 @@ pub struct Config {
 /// A server that misses a change notification lags by at most this long.
 const MAX_SESSION_CACHE_SECS: u64 = 300;
 const MAX_ITEM_CACHE_SECS: u64 = 3_600;
+/// A job's lease is renewed at a third of its length, by tries a second long
+/// at least.
+const MIN_LEASE_SECS: u64 = 3;
 /// Ids start this long after a process does and come back this long after
 /// it was frozen or lost its node id, and queueing a job or an event waits
 /// that long for them: more would hold requests and their connections.
@@ -274,6 +277,12 @@ impl Config {
         if self.worker.heavy_concurrency == 0 {
             bail!("worker.heavy_concurrency must be at least 1");
         }
+        if self.worker.lease_secs < MIN_LEASE_SECS {
+            bail!(
+                "worker.lease_secs must be at least {MIN_LEASE_SECS}: \
+                 a shorter lease ends before a running job can renew it"
+            );
+        }
         if self.database.url.is_empty() {
             bail!("database.url is required");
         }
@@ -493,7 +502,8 @@ pub struct WorkerConfig {
     /// Fallback polling interval; new work normally wakes the worker at once.
     pub poll_interval_ms: u64,
     /// How long a claimed job is reserved before another worker may retry it.
-    /// Running jobs renew their lease, so this bounds recovery after a crash.
+    /// Running jobs renew their lease, so this bounds recovery after a crash,
+    /// and a run that can't renew it for this long is stopped.
     pub lease_secs: u64,
 }
 
@@ -543,6 +553,17 @@ mod tests {
         assert!(config.validate().is_err());
         config.http.idempotency_key_days = 366;
         assert!(config.validate().is_err(), "a year at most");
+    }
+
+    /// A lease is renewed at a third of its length, and tries that fail are
+    /// a second apart: a shorter one couldn't be held.
+    #[test]
+    fn a_job_lease_is_three_seconds_at_least() {
+        let mut config = Config::default();
+        config.worker.lease_secs = 3;
+        config.validate().expect("the shortest there is");
+        config.worker.lease_secs = 2;
+        assert!(config.validate().is_err());
     }
 
     /// A file written for 0.5 sets `node_id`; it still means that id.

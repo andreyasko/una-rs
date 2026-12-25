@@ -601,6 +601,13 @@ Traefik and AWS's load balancers as they come. Before upgrading:
   `realtime.max_connections` together.
   `una_http_shed_total{reason="connection"}` counts those it refused.
 
+## From 0.6: a job's run stops with its lease
+
+A worker holds each job it runs by a lease (`worker.lease_secs`, 300 seconds by default), which it renews. A run that lost its lease went on beside the one that took the job; now it is stopped, and counted in `una_jobs_total` as `lost`, where it was `ok` or `retry`. Nothing needs doing, except:
+
+- **A site that sets `worker.lease_secs` to 1 or 2** raises it to at least 3: a server refuses to start with less.
+- **A module outside this repository** may have a job stopped at any `await`, as when a process ends there. A handler that is idempotent, as every one must be, needs no change.
+
 ## From 0.6: the contact form
 
 - `20261226000143` creates `contact_messages`, empty, and adds the page `/contact` with its form, a link to it in the footer after Privacy, and one in the visitors' menu after About. A site that has a page at `/contact` keeps it and gets none of these; a menu that was arranged in Studio, or that links to `/contact` already, is left as it is.

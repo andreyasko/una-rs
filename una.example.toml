@@ -104,7 +104,7 @@ trace_sample_ratio = 1.0       # the share of requests traced, 0 to 1, with the 
 concurrency = 16               # jobs one worker process runs at once
 heavy_concurrency = 2          # of those, video and image processing
 poll_interval_ms = 1000        # the fallback; new work normally wakes a worker at once
-lease_secs = 300               # a job whose worker died is retried after this long
+lease_secs = 300               # a job whose worker died, or can't renew its lease, is retried after this long; at least 3
 
 [cache]
 # How long servers answer from memory. Changes reach every server at once

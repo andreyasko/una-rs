@@ -32,6 +32,11 @@ before, and by reading the commits between them.
 - Fixed: the document no longer gives `withdrawEventRsvp` a `404`, which it
   never answered, and `setBrandingImage` says that an image something else
   still shows doesn't expire.
+- Added: `Order.failure` tells the buyer why an order `failed`
+  (`checkout_not_opened`, `payment_failed`, `mismatch`, `paid_mismatch`), or
+  why a `paid` one gave nothing (`undelivered`, `duplicate_subscription`);
+  `null` for any other. It was only in `AdminOrder`. A member's export has it
+  with their orders.
 - Changed: `deleteComment`, and a report resolved with `delete`, keep a
   comment that has replies as a placeholder (`Comment.deleted`, with no
   `body` and no `author`), as erasing its author does; before, its replies

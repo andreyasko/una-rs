@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', o.id::text, 'profile', o.profile_id::text, 'status', o.status,\n                       'item_kind', o.item_kind, 'item', o.item_id::text, 'title', o.title,\n                       'amount', o.amount, 'currency', o.currency,\n                       'period_unit', o.period_unit, 'period_count', o.period_count,\n                       'recurring', o.recurring, 'trial_days', o.trial_days,\n                       'subscription', o.subscription_id::text, 'created_at', o.created_at,\n                       'paid_at', o.paid_at, 'starts_at', o.starts_at,\n                       'refunded_amount', o.refunded_amount, 'refunded_at', o.refunded_at,\n                       'failure', o.failure,\n                       'role', t.role, 'role_from', t.starts_at, 'role_until', t.ends_at,\n                       'role_ended_at', t.ended_at\n                   ) ORDER BY o.id), '[]') AS \"rows!\"\n                   FROM payment_orders o LEFT JOIN role_terms t ON t.order_id = o.id\n                   WHERE o.account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3f6eb86099cefcb581701caf55d6d2781768a8da0755e999c63686296c66306c"
+}

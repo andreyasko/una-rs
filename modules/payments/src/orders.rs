@@ -49,6 +49,47 @@ impl OrderStatus {
     }
 }
 
+/// Why an order didn't go through, or was paid and gave nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderFailure {
+    /// The provider's page never opened: nobody was asked to pay.
+    CheckoutNotOpened,
+    /// The provider refused the payment.
+    PaymentFailed,
+    /// What the provider said of the checkout didn't match the order; it
+    /// hadn't been paid then.
+    Mismatch,
+    /// As `mismatch`, and the provider had taken a payment, which the site's
+    /// staff give back.
+    PaidMismatch,
+    /// Paid, or a subscription's checkout that charges later, and what was
+    /// bought couldn't be given.
+    Undelivered,
+    /// The buyer already had a subscription to the same thing, so this
+    /// one was cancelled and gave nothing.
+    DuplicateSubscription,
+}
+
+impl OrderFailure {
+    /// The code `payment_orders.failure` has. One this version doesn't know
+    /// is logged and left out, rather than sent to clients that can't word it.
+    fn parse(order: Id, code: &str) -> Option<Self> {
+        Some(match code {
+            "checkout_not_opened" => Self::CheckoutNotOpened,
+            "payment_failed" => Self::PaymentFailed,
+            "mismatch" => Self::Mismatch,
+            "paid_mismatch" => Self::PaidMismatch,
+            "undelivered" => Self::Undelivered,
+            "duplicate_subscription" => Self::DuplicateSubscription,
+            _ => {
+                tracing::warn!(%order, code, "an order failed for a reason this version doesn't know");
+                return None;
+            }
+        })
+    }
+}
+
 /// A term: `count` days, weeks, months or years.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Period {
@@ -107,6 +148,9 @@ pub struct Order {
     pub refunded_amount: i64,
     /// When it was refunded in full and what it gave was taken back.
     pub refunded_at: Option<DateTime<Utc>>,
+    /// Why a `failed` order failed, or why a `paid` one gave nothing;
+    /// `null` for any other.
+    pub failure: Option<OrderFailure>,
 }
 
 pub(crate) struct OrderRow {
@@ -172,6 +216,10 @@ impl OrderRow {
             starts_at: self.starts_at,
             refunded_amount: self.refunded_amount,
             refunded_at: self.refunded_at,
+            failure: self
+                .failure
+                .as_deref()
+                .and_then(|code| OrderFailure::parse(self.id, code)),
         })
     }
 }

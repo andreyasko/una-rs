@@ -33,6 +33,7 @@ impl ExportSource for PaymentsExport {
                        'subscription', o.subscription_id::text, 'created_at', o.created_at,
                        'paid_at', o.paid_at, 'starts_at', o.starts_at,
                        'refunded_amount', o.refunded_amount, 'refunded_at', o.refunded_at,
+                       'failure', o.failure,
                        'role', t.role, 'role_from', t.starts_at, 'role_until', t.ends_at,
                        'role_ended_at', t.ended_at
                    ) ORDER BY o.id), '[]') AS "rows!"

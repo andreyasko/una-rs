@@ -48727,7 +48727,8 @@
           "profile_id",
           "paid_at",
           "starts_at",
-          "refunded_at"
+          "refunded_at",
+          "failure"
         ],
         "properties": {
           "id": {
@@ -48834,8 +48835,31 @@
             ],
             "format": "date-time",
             "description": "When it was refunded in full and what it gave was taken back."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderFailure",
+                "description": "Why a `failed` order failed, or why a `paid` one gave nothing;\n`null` for any other."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "OrderFailure": {
+        "type": "string",
+        "description": "Why an order didn't go through, or was paid and gave nothing.",
+        "enum": [
+          "checkout_not_opened",
+          "payment_failed",
+          "mismatch",
+          "paid_mismatch",
+          "undelivered",
+          "duplicate_subscription"
+        ]
       },
       "OrderStatus": {
         "type": "string",

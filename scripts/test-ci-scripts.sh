@@ -305,10 +305,6 @@ for runs in "" "$(run_json pull_request completed success)" "$(run_json push in_
     if ci_passed "$runs"; then fail "counts as passed: [$runs]"; fi
 done
 
-# release.yml pins every action by commit.
-unpinned="$(grep -nE '^ *(- )?uses:' .github/workflows/release.yml | grep -vE '@[0-9a-f]{40} # v[0-9.]+$')" || true
-assert_eq "actions release.yml doesn't pin" "$unpinned" ""
-
 # 16. Backups, with stand-ins for the Postgres clients that say what they were given.
 STUBS="$TMP/pg-stubs"
 mkdir -p "$STUBS"
@@ -432,6 +428,9 @@ expect_workflow_failure neo.yml 's/^  group: .*/  group: neo-${{ github.ref }}/'
 expect_workflow_failure ci.yml '/^      - web-e2e$/d' "ci.yml: CI Gate doesn't wait for web-e2e"
 expect_workflow_failure ci.yml 's/^    if: always\(\)$/    if: success()/' "ci.yml: CI Gate doesn't always run"
 expect_workflow_failure ci.yml 's/^    name: CI Gate$/    name: Gate/' "ci.yml: no job is called CI Gate"
+# Every action is pinned by commit, its version beside it: a tag can be moved to other code.
+unpinned="$(grep -nE '^ *(- )?uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40} # v[0-9.]+$')" || true
+assert_eq "actions the workflows don't pin" "$unpinned" ""
 # What the gate's step makes of the lanes' results, by the step's own script.
 if command -v jq >/dev/null 2>&1; then
     node scripts/check-workflows.mjs --gate-script > "$TMP/gate.sh"

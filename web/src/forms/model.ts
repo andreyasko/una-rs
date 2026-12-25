@@ -272,7 +272,9 @@ export function bodyValue(field: Field, value: unknown, zone: string, editing = 
     const text = typeof value === 'string' ? value : value == null ? '' : String(value);
     // Text keeps its spaces (a body's are its own); only a choice or a number is trimmed.
     const empty = text.trim() === '';
-    // Text taken out of an item is sent as empty text: `null` in an edit leaves it as it is.
+    // Text taken out of an item is sent as empty text: `null` in an edit leaves it as it is. A handle is taken away
+    // with `null`, as una-rs documents.
+    if (empty && editing && field.name === 'handle') return null;
     if (empty) return field.required || (editing && WORDS.has(field.widget)) ? '' : field.nullable ? null : undefined;
     if (field.widget === 'number') return Number(text.trim());
     if (field.widget === 'date_time') return fromZonedInput(text, zone) ?? text;

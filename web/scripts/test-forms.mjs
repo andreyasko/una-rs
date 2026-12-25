@@ -290,6 +290,12 @@ test('what una-rs could not name the field of is said before anything is sent', 
     assert.deepEqual(edited({ title: 'Other' }), []);
     assert.deepEqual(edited({ starts_at: '2027-01-06T18:00' }), [['timezone', 'invalid_timezone']]);
     assert.deepEqual(edited({ timezone: 'Foo/Baz' }), [['timezone', 'invalid_timezone']]);
+    // As the edit form opens such an event, and sends it.
+    const stored = startValues(fields, { ...event, method: 'PATCH', values: { title: 'E', starts_at: '2027-01-05T18:00:00Z', timezone: 'Foo/Bar' } });
+    const renamed = { ...stored, title: 'Other' };
+    assert.equal(stored.timezone, 'Foo/Bar');
+    assert.deepEqual(problemsOf(fields, renamed, [], stored), []);
+    assert.deepEqual(bodyOf(fields, renamed, stored, true), { title: 'Other' });
     // An empty title alone is una-rs's to refuse, in its own words.
     assert.deepEqual(codes({ ...whole, title: '' }), []);
     const posts = describe(post);

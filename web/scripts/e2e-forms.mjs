@@ -238,7 +238,7 @@ export async function formChecks(t) {
         const read = async () => {
             const it = id ? await api('GET', `/${kind}/${id}`, undefined, writer.token) : null;
             const words = (it?.[field] ?? '').replace(/<[^>]+>/g, '');
-            return { title: it?.title, words, audience: it?.audience, comments: replies ? undefined : it?.comments_enabled, files: it?.media?.original_name ?? it?.media_count ?? it?.embed_url ?? null };
+            return { title: it?.title, words, audience: it?.audience, comments: replies ? undefined : it?.comments_enabled, files: it?.media?.original_name ?? it?.preview?.map((m) => m.original_name).join() ?? it?.embed_url ?? null };
         };
         const madeSo = await read();
         await go(`/${kind}/${id}/edit`);
@@ -266,11 +266,12 @@ export async function formChecks(t) {
         await until(`location.pathname === '/${kind}/${id}'`, 10000);
         const after = await read();
         const first = { title: `One of ${kind} ${tag}`, words: 'Its words.', audience: 'followers', comments: replies ? undefined : false };
+        const attached = file ? 'one.png' : (embed ?? null);
         const holds = (got, want) => Object.entries(want).every(([k, v]) => got[k] === v);
         check(
             s,
             `${kind}: made with its form as it says, shown again by its edit form, and edited a field at a time`,
-            holds(madeSo, first) && holds(shows, first) && Object.keys(titled ?? {}).join() === 'title' && holds(kept, { ...madeSo, title: `Another title ${tag}` }) && holds(after, { title: `Another title ${tag}`, words: 'Its words. And more.', audience: 'members', comments: replies ? undefined : true, files: madeSo.files }),
+            holds(madeSo, { ...first, files: attached }) && holds(shows, first) && Object.keys(titled ?? {}).join() === 'title' && holds(kept, { ...madeSo, title: `Another title ${tag}` }) && holds(after, { title: `Another title ${tag}`, words: 'Its words. And more.', audience: 'members', comments: replies ? undefined : true, files: madeSo.files }),
             { madeSo, shows, titled, kept, after },
         );
     }

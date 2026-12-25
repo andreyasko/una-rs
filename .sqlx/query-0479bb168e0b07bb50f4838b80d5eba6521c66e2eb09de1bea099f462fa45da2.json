@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id AS \"id!: Id\" FROM UNNEST($1::bigint[]) AS u (id)\n           WHERE NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.id = u.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0479bb168e0b07bb50f4838b80d5eba6521c66e2eb09de1bea099f462fa45da2"
+}

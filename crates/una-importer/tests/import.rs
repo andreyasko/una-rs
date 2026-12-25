@@ -6062,6 +6062,52 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     );
 }
 
+/// A comment deleted in una-rs whose row is gone, with the last answer to
+/// it, stays deleted while UNA has both, and what UNA's members answer to it
+/// since stands alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn comments_gone_here_stay_gone(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "comments_gone", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    // Brook's comment on Ada's post, which she answered.
+    let answer = Entity::PostComment.id(2, 1_750_011_100).get();
+    for id in [post_comment_one(), answer] {
+        let gone = app.delete(&format!("/api/v1/comments/{id}"), &ada).await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    }
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE id = ANY($1)")
+        .bind(vec![post_comment_one(), answer])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let before = comments_of(&app, post(1), &Auth::None).await;
+    source
+        .run(
+            "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time)
+             VALUES (700, 1, 1, 3, 1, 'It did.', 1752000002)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced(&report);
+        let now = comments_of(&app, post(1), &Auth::None).await;
+        assert_eq!(now.len(), before.len() + 1, "full: {full}: {now:?}");
+        assert!(now.contains(&"It did.".to_owned()), "{now:?}");
+        let skipped = &counts(&report, "post_comment").skipped;
+        assert_eq!(
+            skipped.get("deleted_in_una_rs"),
+            full.then_some(&2),
+            "full: {full}: {report}"
+        );
+    }
+}
+
 /// UNA's likes and reactions are una-rs's reactions, one of a member on
 /// an item, and its scores una-rs's votes; favorites are favorites. What
 /// someone did in UNA they see done here, and the counts are the rows.

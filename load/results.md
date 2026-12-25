@@ -1,5 +1,29 @@
 # Load results
 
+## 2026-12-26: old view marks, found by the day
+
+M1 Max, Postgres 18 in Docker through Kiri, on databases of their own, while
+other builds ran (load average 20 to 30): the pages read are the firm
+numbers, the times are ranges over three runs. The clean-up's statement was
+called from a procedure, 5,000 rows a batch, before and after the key of
+`view_marks` began with the day.
+
+| `view_marks` | | Before | After |
+|---|---|---:|---:|
+| 3M rows, 1M of them old | All 201 batches | 1.4 to 2.0 s | 1.9 to 2.6 s |
+| | Slowest batch | 95 to 124 ms | 36 to 53 ms |
+| 5M rows, 20,000 of them old | All 5 batches | 410 to 482 ms | 17 to 19 ms |
+| | The last, which finds nothing | 200 to 264 ms | 0.5 to 0.6 ms |
+| | Pages that last one reads | 38,186 | 243 |
+| 200,000 more marks inserted | | 228 to 257 ms | 258 to 267 ms |
+| Indexes, after filling the 5M | | 248 MB | 385 MB |
+
+- Before, a batch cost what the table holds, and the last one always read all
+  of it; now it costs what it drops. Where a third of the table is old the
+  whole run is no faster.
+- The table keeps one index, so a counted view writes no more of them. It is
+  larger as filled here, because the rows came in the old key's order.
+
 ## 2026-12-24: statements saved in jobs and sessions
 
 Counted by tests on an M1 Max against the compose Postgres, which hold the

@@ -534,9 +534,12 @@ impl Job for PruneViewMarks {
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         una_kernel::jobs::in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            // In the key's order: without it a plan may read the whole table
+            // from its start, past every mark it keeps.
             let done = sqlx::query!(
                 "DELETE FROM view_marks WHERE ctid IN (
-                     SELECT ctid FROM view_marks WHERE day < current_date - 1 LIMIT $1)",
+                     SELECT ctid FROM view_marks WHERE day < current_date - 1
+                     ORDER BY day LIMIT $1)",
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())

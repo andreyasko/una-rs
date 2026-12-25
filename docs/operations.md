@@ -422,7 +422,8 @@ made, to be deleted again.
 
 Invitations, requests for one and agents' run logs of accounts that aren't
 deleted have no retention of their own: they are kept until someone removes
-them.
+them. What is written through the contact form goes after 30 days, whoever
+wrote it ("The contact form" below).
 
 ## Members' data exports
 
@@ -531,3 +532,29 @@ rate_limited`):
 
 A mailed confirmation code also takes five wrong tries before it stops
 working, whatever the account's count says.
+
+## The contact form
+
+`POST /contact` mails what someone writes to the site to `email` of the
+`contact` settings group, in the site's language. While that is empty it
+goes to the first administrator: the oldest active account that holds
+`admin` and has confirmed its address, at the address it has when the email
+goes out and in its own language. With neither, the form answers `403
+contact_closed` and nothing is stored. Set an address on a site whose first
+administrator doesn't read the site's mail.
+
+- **Limits** (`rate_limits`, `429 rate_limited`): `contact.send:<ip>`, 5 an
+  hour (an IPv6 /64 is one address, as in every limit by address), and
+  `contact.send`, 100 an hour for the whole site. A refused body counts for
+  neither, nor does a guest's message sent again with its `Idempotency-Key`,
+  which is taken once. Behind a proxy the first needs
+  `http.trusted_proxy_hops`, or every visitor shares one address's five.
+- **What is kept.** `contact_messages` holds the text for the email to be
+  worded from; the queued job holds only its id. There is no list of
+  messages in the API or in Studio. `contact.prune_messages` deletes rows
+  older than 30 days, daily, a thousand at a time for at most a minute a
+  run.
+- **Answering.** `Reply-To` is the sender's address as they typed it, which
+  nobody has confirmed is theirs; `reply_to` in the settings leaves it out.
+  An address a header can't carry (one that isn't ASCII, for example)
+  leaves it out too, and stands in the email's text either way.

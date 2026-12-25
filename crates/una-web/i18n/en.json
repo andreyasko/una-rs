@@ -1342,6 +1342,7 @@
     "web.studio.module.admin": "Studio",
     "web.studio.module.agents": "Agents",
     "web.studio.module.albums": "Albums",
+    "web.studio.module.contact": "Contact form",
     "web.studio.module.content": "Content",
     "web.studio.module.discussions": "Discussions",
     "web.studio.module.events": "Events",

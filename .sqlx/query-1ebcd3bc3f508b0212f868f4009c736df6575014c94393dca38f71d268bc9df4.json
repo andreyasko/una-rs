@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', id::text, 'name', name, 'email', email, 'subject', subject,\n                       'body', body, 'created_at', created_at\n                   ) ORDER BY id), '[]') AS \"rows!\"\n                   FROM contact_messages WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1ebcd3bc3f508b0212f868f4009c736df6575014c94393dca38f71d268bc9df4"
+}

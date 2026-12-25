@@ -1,0 +1,8 @@
+# This crate's checked queries read the database named by
+# SQLX_PLATFORM_DATABASE_URL, which only scripts/sqlx-prepare.sh sets, and
+# otherwise compile from the query data in the repository's .sqlx/. A site
+# that builds this crate sets DATABASE_URL for its own queries and tests;
+# a variable of the platform's own keeps that database, and whatever schema
+# it has, away from these queries (docs/modules-outside-the-tree.md).
+[common]
+database-url-var = "SQLX_PLATFORM_DATABASE_URL"

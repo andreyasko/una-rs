@@ -16113,6 +16113,100 @@
         ]
       }
     },
+    "/contact": {
+      "post": {
+        "tags": [
+          "contact"
+        ],
+        "summary": "Sends the site a message. It is emailed to the address the site set for\nthem, or else to its first administrator, and to nobody else. Five an\nhour may be sent from one address, and a hundred to the site.",
+        "operationId": "sendContactMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContactMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Received.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied`, or `contact_closed`: the site has nobody to send it to.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "description": "Too Many Requests."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/content/audience-roles": {
       "get": {
         "tags": [
@@ -46835,6 +46929,40 @@
           }
         }
       },
+      "NewContactMessage": {
+        "type": "object",
+        "description": "What someone writes to the site. Lengths are in characters, without the\nspaces around.",
+        "required": [
+          "name",
+          "email",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Who writes, on one line.",
+            "maxLength": 150,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "description": "Where the site may answer."
+          },
+          "subject": {
+            "type": "string",
+            "description": "What it's about, on one line.",
+            "maxLength": 250,
+            "minLength": 5
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text.",
+            "maxLength": 5000,
+            "minLength": 10
+          }
+        }
+      },
       "NewConversation": {
         "type": "object",
         "description": "A conversation to start.\n\nStrict: a field this server doesn't know is refused with\n`422 invalid_body`, so check the server's version before sending a\nfield added after 0.5.",
@@ -51028,6 +51156,7 @@
           "comments_closed",
           "confirm_with_password",
           "confirmation_required",
+          "contact_closed",
           "contact_restricted",
           "contended",
           "context_conversation",
@@ -64012,6 +64141,10 @@
     {
       "name": "invites",
       "description": "Invitations to join, invite-only sign-up and requests for an invitation."
+    },
+    {
+      "name": "contact",
+      "description": "The contact form: messages to the site."
     },
     {
       "name": "layout",

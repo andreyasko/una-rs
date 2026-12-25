@@ -10,7 +10,8 @@
 // Links that aren't good say so, and so does the first link once Resend sent another. The sign-in page leads to
 // sign-up and to the reset. An optional choice starts at one that says none, and what can't be read is said before
 // anything is sent. Then, as a guest, a mail's unsubscribe link (`/unsubscribe`), whose button alone switches
-// the account's emails off, and a request for an invitation (`/request-invite`), refused and then sent.
+// the account's emails off, a request for an invitation (`/request-invite`), refused and then sent, and a message to
+// the site (`/contact`), refused under its fields and then sent and mailed; signed in, its name and email are filled in.
 //
 // Mail is the server's log (scripts/e2e-server.sh, E2E_SERVER_LOG). una-rs takes ten sign-ups an hour from one
 // address, and the run spends all ten through the API: each sign-up here comes from an address of its own
@@ -503,6 +504,90 @@ export async function signUpChecks(t) {
         check(s, 'a guest asks for an invitation, and the page says it was sent, focused', asked && (await focused()).includes(words['form.invites.request.done'].slice(0, 20)) && requests.some((r) => r.email === `web-e2e-asks-${tag}@example.test` && r.note === 'My choir meets here'), { focus: await focused(), requests });
     } finally {
         await api('PUT', '/admin/settings/invites', joining, admin.token);
+        await from(undefined);
+    }
+
+    // ---------- Writing to the site, as a guest and then signed in ----------
+    const taking = await group('contact');
+    const desk = `web-e2e-desk-${tag}@example.test`;
+    await api('PUT', '/admin/settings/contact', { ...taking, email: desk }, admin.token);
+    /** The lines of the server's log that say a mail went out about `subject`, to anyone, once there is one. */
+    const delivered = async (subject) => {
+        const file = process.env.E2E_SERVER_LOG;
+        for (let i = 0; file && i < 100; i++) {
+            const lines = readFileSync(file, 'utf8')
+                .replace(/\u001b\[[0-9;]*m/g, '')
+                .split('\n')
+                .filter((l) => l.includes('email not sent') && l.includes(subject));
+            if (lines.length) return lines;
+            await sleep(100);
+        }
+        return [];
+    };
+    const field = (name) => q(`[data-ui="contact-form"] [name="${name}"]`);
+    const write = async (values) => {
+        for (const [name, value] of Object.entries(values)) await typeInto(`[data-ui="contact-form"] [name="${name}"]`, value);
+        await clickOn('[data-ui="contact-send"]');
+    };
+    const values = () => js(`Object.fromEntries(new FormData(${ui('contact-form')}))`);
+    try {
+        await from(address());
+        await go('/contact');
+        await until(ui('contact-form'), 8000);
+        const blank = await js(`({ heading: document.querySelector('main h1')?.textContent.trim(), labels: ['name', 'email', 'subject', 'body'].map((n) => ${ui('contact-form')}.elements.namedItem(n).labels[0].querySelector('.ui-label').textContent.trim()), fill: ['name', 'email'].map((n) => ${ui('contact-form')}.elements.namedItem(n).autocomplete), values: Object.values(Object.fromEntries(new FormData(${ui('contact-form')}))) })`);
+        check(s, "a guest's Contact page has the form under its name, each field labelled, nothing filled in", blank.heading === words['page.contact'] && blank.labels.join('|') === ['name', 'email', 'subject', 'body'].map((n) => words[`form.contact.send.${n}`]).join('|') && blank.fill.join() === 'name,email' && blank.values.join('') === '', blank);
+        const typed = { name: 'Una Visitor', email: `web-e2e-writes-${tag}@example.test`, subject: 'Hey', body: 'Short' };
+        await write(typed);
+        await until(`${q('[data-ui="contact-form"] [data-field="body"]')}`, 8000);
+        const refusal = await js(`({ said: [...document.querySelectorAll('[data-ui="contact-form"] [data-ui="field-error"]')].map((e) => [e.dataset.field, e.textContent.trim()]), focus: document.activeElement?.name, described: ['subject', 'body'].every((n) => { const f = ${ui('contact-form')}.elements.namedItem(n); return f.getAttribute('aria-invalid') === 'true' && document.getElementById(f.getAttribute('aria-describedby'))?.dataset.field === n; }), above: !!document.querySelector('[data-ui="contact-form"] [data-ui="form-error"]') })`);
+        const kept = await values();
+        check(s, 'a message too short says so under each wrong field, the first of them focused, and what was typed stays', refusal.said.map((x) => x.join(':')).join('|') === ['subject', 'body'].map((n) => `${n}:${words['problem.invalid_length']}`).join('|') && refusal.focus === 'subject' && refusal.described && !refusal.above && JSON.stringify(kept) === JSON.stringify(typed), { ...refusal, kept });
+        await js(`(() => { const start = document.startViewTransition; window.__swaps = 0; if (start) document.startViewTransition = function (a) { window.__swaps++; return start.call(this, a); }; })()`);
+        const subject = `A question ${tag}`;
+        await write({ subject, body: 'When does the choir meet?' });
+        const sentOne = await until(ui('contact-done'), 8000);
+        await sleep(300);
+        const mails = await delivered(subject);
+        check(
+            s,
+            'a guest writes to the site: the page says it was sent, focused, as one transition, and one mail with what was written goes to the site alone',
+            sentOne && (await focused()).includes(words['form.contact.send.done'].slice(0, 20)) && (await js('window.__swaps')) === 1 && !(await js(`!!${ui('contact-form')}`)) && mails.length === 1 && mails[0].includes('When does the choir meet?') && mails[0].includes(typed.email) && mails[0].includes(`to="${desk}"`),
+            { focus: await focused(), swaps: await js('window.__swaps'), mails },
+        );
+
+        // Signed in: from the `/me` the app has. The other form of this block, which fills nothing in, says how often a
+        // page asks for it anyway.
+        await go('/sign-in');
+        await until(`document.querySelector('input[name=email]')`, 8000);
+        await typeInto('input[name=email]', email);
+        await typeInto('input[name=password]', `another long password ${tag}`);
+        await key('Enter');
+        await until(ui('member-home'), 10000);
+        const asks = () => js(`performance.getEntriesByType('resource').filter((r) => new URL(r.name).pathname === '/api/v1/me').length`);
+        await go('/request-invite');
+        await until(ui('request-invite-form'), 10000);
+        const usual = await asks();
+        await go('/contact');
+        await until(ui('contact-form'), 10000);
+        const filled = { ...(await values()), elsewhere: await js(`!!${ui('not-here-yet')}`), asked: await asks() };
+        await js(`${field('name')}.focus()`);
+        await key('End');
+        await typeText(' II');
+        await write({ subject: 'Hey', body: 'Is there room for one more?' });
+        await until(`${field('subject')}?.getAttribute('aria-invalid') === 'true'`, 8000);
+        const edited = await values();
+        const again = `Signed in ${tag}`;
+        await write({ subject: again });
+        const sentTwo = await until(ui('contact-done'), 8000);
+        const second = await delivered(again);
+        check(
+            s,
+            "a member finds their name and email filled in, with no request of the form's own, may change them, a refusal leaves the change, and what is sent has it",
+            filled.name === name && filled.email === email && !filled.subject && !filled.body && !filled.elsewhere && filled.asked === usual && edited.name === `${name} II` && edited.email === email && sentTwo && second.length === 1 && second[0].includes(`to="${desk}"`) && second[0].includes(`${name} II`) && second[0].includes(email),
+            { ...filled, usual, edited, second },
+        );
+    } finally {
+        await api('PUT', '/admin/settings/contact', taking, admin.token);
         await from(undefined);
     }
 

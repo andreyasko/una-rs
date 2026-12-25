@@ -31,6 +31,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "comments_closed",
     "confirm_with_password",
     "confirmation_required",
+    "contact_closed",
     "contact_restricted",
     "contended",
     "context_conversation",

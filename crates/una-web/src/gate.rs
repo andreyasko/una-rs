@@ -352,9 +352,10 @@ mod tests {
             "/posts/7/edit",
             "/events/7/edit",
             "/albums/new",
-            // Inviting people, asking for an invitation, and an email's unsubscribe link.
+            // Inviting people, asking for an invitation, writing to the site, and an email's unsubscribe link.
             "/invite",
             "/request-invite",
+            "/contact",
             "/unsubscribe",
         ] {
             assert!(gate.answers(path), "{path}");

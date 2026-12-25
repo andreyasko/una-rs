@@ -1178,6 +1178,8 @@ download goes through a signed link as well as the session.
     `getMyAgentThread` stopped showing an OpenAI-shaped tool answer
     (`role: tool`) as the agent's words; both read one function
     (`turn_text`).
+  - `contact`: what the account wrote to the site through the contact form
+    while signed in, for the 30 days it is kept.
   - `groups`: their memberships, requests, invitations and bans, with role
     and dates; not the groups' other members.
   - `media`: every upload of the account (kind, type, size, the name it was

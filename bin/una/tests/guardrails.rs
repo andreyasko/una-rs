@@ -2406,8 +2406,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        22,
-        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
+        25,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin, and finds the first admin, whom the site is reached through",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -2533,6 +2533,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         2,
         "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
          else's; nothing is allowed by it",
+    ),
+    (
+        "modules/contact/src/lib.rs",
+        2,
+        "declares who may write to the site by default, written out since `roles::EVERYONE` leaves suspended people out; not a check",
     ),
 ];
 

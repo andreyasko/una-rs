@@ -941,7 +941,7 @@ async function guestScenarios() {
         s,
         "a guest's page ends with the full footer: the footer menu's links, the copyright line and Powered by UNA, at the end of the page or the window's bottom, in the server's HTML too",
         footer &&
-            ['/about', '/terms', '/privacy'].every((h) => drawn.links.includes(h)) &&
+            ['/about', '/terms', '/privacy', '/contact'].every((h) => drawn.links.includes(h)) &&
             drawn.copyright.includes(String(new Date().getFullYear())) &&
             drawn.powered &&
             Math.abs(drawn.end - drawn.bottom) <= 1 &&
@@ -2967,7 +2967,7 @@ if (group('navigation')) {
     await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
     const visitor = await visibleLabels('header.bar [data-ui="sections"] a');
     const guestNav = await navMenu();
-    check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
+    check(s, "a guest's navigation is the visitors' menu (Home, About, Contact) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about'], words['menu.contact']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
     await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { member_home: '/feed', guest_menu: 'main', guest: VERTICAL }, admin.token);
     await go('/');
@@ -3480,7 +3480,7 @@ if (group('new-build')) {
     await viewport(1280, 800);
     await go('/');
     // About, a link both menus have, as the guest below follows it: a member's sidebar, a guest's top bar (by default
-    // guests have the visitors' menu, Home and About).
+    // guests have the visitors' menu: Home, About and Contact).
     const href = '/about';
     const LINK = `:is([data-ui="rail"], header.bar [data-ui="sections"]) a[href="${href}"]`;
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);

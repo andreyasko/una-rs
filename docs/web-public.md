@@ -99,7 +99,7 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `comments` | `social.comments` | Each comment: author, day, text, how many replies it has; where the page has not all of them (a next page, any reply), a link to sign in that comes back to them |
 | `profile_info` | `fields.profile_info` | The profile's fields by type: words, a text's own lines, numbers, both ends of a range, yes or no, dates, choices, sanitized HTML |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
-| `form` | `layout.form` of `identity.login`, `invites.request` and `identity.unsubscribe` | The form, or for an unsubscribe link with no token that it isn't good; other forms are members' and draw nothing ([web-member-forms.md](web-member-forms.md)) |
+| `form` | `layout.form` of `identity.login`, `invites.request`, `contact.send` and `identity.unsubscribe` | The form, or for an unsubscribe link with no token that it isn't good; other forms are members' and draw nothing ([web-member-forms.md](web-member-forms.md)) |
 
 Every page has one `<h1>`. The subject's blocks and the splash draw their own
 (`OWN_HEADING` in `render.rs`); on any other page the first block's title is

@@ -3209,6 +3209,7 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
     ("blocks.blocker_id", TIES),
     ("config_revisions.created_by", STAFF),
     ("config_revisions.published_by", STAFF),
+    ("contact_messages.account_id", By("contact.forget_account")),
     ("content.author_id", CONTENT),
     ("content.context_id", Kept("others' items in it")),
     ("content_defaults.profile_id", By("social.erase_profile")),

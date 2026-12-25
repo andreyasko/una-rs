@@ -82,7 +82,7 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   ([web-member-search.md](web-member-search.md)), and 4k's `/settings`,
   `/settings/account`, `/settings/security` and `/confirm`
   ([web-member-settings.md](web-member-settings.md)), and `/invite`,
-  `/request-invite` and `/unsubscribe`
+  `/request-invite`, `/contact` and `/unsubscribe`
   ([web-member-forms.md](web-member-forms.md), "Forms with an outcome").
   `neo_url`: empty. So
   out of the box a member on a page the app hasn't built sees "Not here yet";

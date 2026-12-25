@@ -1,0 +1,20 @@
+{
+  "page.contact": "Contact us",
+  "menu.contact": "Contact",
+  "block.contact.send": "Contact us",
+  "contact.email.message.subject": "Contact form on {site}: {subject}",
+  "contact.email.message.body": "You were contacted through the contact form on {site}.\n\nName: {name}\nEmail: {email}\nSubject: {subject}\n\n{message}",
+  "problem.contact_closed": "This site doesn't take messages through its contact form.",
+  "settings.contact": "Contact",
+  "settings.contact.about": "Who receives what people write through the contact form.",
+  "form.contact.email": "Email address to receive messages",
+  "form.contact.email.help": "Leave it empty to send them to the site's first administrator.",
+  "form.contact.reply_to": "Reply to the sender",
+  "form.contact.reply_to.help": "Your answer to a message goes to the email address its sender gave (the Reply-To header).",
+  "form.contact.send.name": "Your name",
+  "form.contact.send.email": "Your email",
+  "form.contact.send.subject": "Message subject",
+  "form.contact.send.body": "Message text",
+  "form.contact.send.submit": "Send",
+  "form.contact.send.done": "Your message has been sent."
+}

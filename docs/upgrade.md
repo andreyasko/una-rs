@@ -582,3 +582,10 @@ code `moved`; a draft revision that turns one on has to be made again, and
 rolling back an older revision leaves them out. `GET /configuration/client`
 still has both, and they now say what holds: whether an account needs an
 invitation, and whether the agents module is on and agents aren't stopped.
+
+## From 0.6: the contact form
+
+- `20261226000143` creates `contact_messages`, empty, and adds the page `/contact` with its form, a link to it in the footer after Privacy, and one in the visitors' menu after About. A site that has a page at `/contact` keeps it and gets none of these; a menu that was arranged in Studio, or that links to `/contact` already, is left as it is.
+- **Anyone may write to the site from then on**, and until an address is set (Studio's `contact` settings, `email`) it is the first administrator who is mailed. Set the address, or, for a site that wants no form, switch the module `contact` off and take the page and the two links out in Studio: they stay when the module is off, as other modules' do, and the page then shows no form.
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
+- **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).

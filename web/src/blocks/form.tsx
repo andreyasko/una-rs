@@ -7,6 +7,7 @@
  *   authenticator code when the account has two-factor on, and goes to `/`,
  *   the member's home.
  * - `invites.request` (`/request-invite`): asks for an invitation.
+ * - `contact.send` (`/contact`): writes to the site.
  * - `identity.unsubscribe` (`/unsubscribe?token=`): switches off the emails
  *   the link came with, once its button is pressed.
  *
@@ -15,15 +16,16 @@
  * chunk of its own, asked for by the first press. Other forms are drawn by
  * the member app's (forms/form.tsx).
  */
-import { createSignal, flush, lazy, Show } from 'solid-js';
+import { createSignal, flush, lazy, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { newBuild, pressed } from '../app/chunks';
 import { t } from '../app/i18n';
+import { activeProfile, me } from '../app/session';
 import { Frame, type BlockProps } from './parts';
 
 type Link = { name: string; path: string; label_key: string };
 type Notice = { key: string; links: Link[] };
-type Data = { name: string; switch?: Notice | null; notice?: Notice | null };
+type Data = { name: string; allowed?: boolean; switch?: Notice | null; notice?: Notice | null };
 
 /** Where the web app has a page NEO names otherwise; the twin of `web_path` in crates/una-web/src/public/render.rs. */
 const webPath = (path: string): string => ({ '/register': '/sign-up', '/login': '/sign-in' })[path] ?? path;
@@ -142,8 +144,35 @@ function SignIn(props: BlockProps): JSX.Element {
     );
 }
 
-/** Asking for an invitation (`invites.request`), open to guests: sent, the page says so. */
-function RequestInvite(props: BlockProps): JSX.Element {
+/** What someone writes in a form of `ASKS`: `rows` makes it a text of many lines, `max` is una-rs's limit in characters. */
+type Asked = { name: string; rows?: number; max?: number; optional?: boolean };
+type Ask = { ui: string; to: string; fields: Asked[]; own?: boolean };
+
+/**
+ * The forms that send what someone writes and then say so, by name; their twins are in the template. `ui` is the
+ * page's address too, `to` where una-rs takes it, and the words are `form.<name>.*`. With `own`, a signed-in person
+ * finds their name and email filled in, from the `/me` the app holds.
+ */
+const ASKS: Record<string, Ask> = {
+    'invites.request': { ui: 'request-invite', to: '/invites/requests', fields: [{ name: 'name' }, { name: 'email' }, { name: 'note', rows: 3, optional: true }] },
+    'contact.send': { ui: 'contact', to: '/contact', fields: [{ name: 'name', max: 150 }, { name: 'email' }, { name: 'subject', max: 250 }, { name: 'body', rows: 8, max: 5000 }], own: true },
+};
+
+function AskForm(props: BlockProps): JSX.Element {
+    // Said before anything is written: a site may keep the form from guests, or from a role.
+    return (
+        <Show when={(props.block.data as Data).allowed !== false} fallback={<p class="muted" data-ui="form-denied">{t('problem.permission_denied')}</p>}>
+            <Asks block={props.block} />
+        </Show>
+    );
+}
+
+function Asks(props: BlockProps): JSX.Element {
+    const name = untrack(() => (props.block.data as Data).name);
+    const { ui, to, fields, own } = ASKS[name]!;
+    // Read once, and set once as the field's default (a `value` in the JSX is written again with each refusal), so
+    // nothing writes over what was typed.
+    const mine: Record<string, string | undefined> = untrack(() => (own ? { name: activeProfile()?.display_name, email: me()?.account.email } : {}));
     const { error, setError, press, busy } = usePress(asking);
     const [refused, setRefused] = createSignal<Record<string, string>>({});
     const [sent, setSent] = createSignal(false);
@@ -153,55 +182,52 @@ function RequestInvite(props: BlockProps): JSX.Element {
         const form = e.currentTarget as HTMLFormElement;
         const body = Object.fromEntries(new FormData(form));
         void press(async ({ ask }) => {
-            const refusal = await ask('/invites/requests', body, () => setSent(true));
+            const refusal = await ask(to, body, () => setSent(true));
             setRefused(refusal?.fields ?? {});
             setError(refusal?.words || null);
             flush();
             (refusal ? form.querySelector<HTMLElement>('[aria-invalid="true"]') : said)?.focus();
         });
     };
-    const wrong = (name: string) => (refused()[name] ? 'true' : undefined);
-    const Refused = (p: { name: string }) => (
-        <Show when={refused()[p.name]}>
-            {(words) => (
-                <span class="field-error" id={`request-invite-${p.name}`} data-ui="field-error" data-field={p.name}>
-                    {words()}
-                </span>
-            )}
-        </Show>
-    );
-    const by = (name: string) => (refused()[name] ? `request-invite-${name}` : undefined);
+    const Field = (f: Asked) => {
+        const wrong = () => refused()[f.name];
+        const id = `${ui}-${f.name}`;
+        const known = f.name === 'name' || f.name === 'email' ? f.name : undefined;
+        return (
+            <label class="ui-field">
+                <span class="ui-label">{t(`form.${name}.${f.name}`)}</span>
+                {f.rows ? (
+                    <textarea class="ui-input" name={f.name} rows={f.rows} maxlength={f.max} required={!f.optional} aria-invalid={wrong() ? 'true' : undefined} aria-describedby={wrong() ? id : undefined} />
+                ) : (
+                    <input ref={(el) => void (el.defaultValue = mine[f.name] ?? '')} class="ui-input" name={f.name} type={known === 'email' ? 'email' : undefined} autocomplete={known} maxlength={f.max} required={!f.optional} aria-invalid={wrong() ? 'true' : undefined} aria-describedby={wrong() ? id : undefined} />
+                )}
+                <Show when={wrong()}>
+                    {(words) => (
+                        <span class="field-error" id={id} data-ui="field-error" data-field={f.name}>
+                            {words()}
+                        </span>
+                    )}
+                </Show>
+            </label>
+        );
+    };
     return (
         <Show
             when={!sent()}
             fallback={
-                <p role="status" tabindex="-1" data-ui="request-invite-done" ref={(el) => (said = el)}>
-                    {t('form.invites.request.done')}
+                <p role="status" tabindex="-1" data-ui={`${ui}-done`} ref={(el) => (said = el)}>
+                    {t(`form.${name}.done`)}
                 </p>
             }
         >
-            <form class="stack" method="post" action="/request-invite" data-ui="request-invite-form" onSubmit={submit}>
+            <form class="stack" method="post" action={`/${ui}`} data-ui={`${ui}-form`} onSubmit={submit}>
                 <Show when={!props.block.title}>
-                    <h2>{t('block.invites.request')}</h2>
+                    <h2>{t(`block.${name}`)}</h2>
                 </Show>
-                <label class="ui-field">
-                    <span class="ui-label">{t('form.invites.request.name')}</span>
-                    <input class="ui-input" name="name" autocomplete="name" required aria-invalid={wrong('name')} aria-describedby={by('name')} />
-                    <Refused name="name" />
-                </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('form.invites.request.email')}</span>
-                    <input class="ui-input" name="email" type="email" autocomplete="email" required aria-invalid={wrong('email')} aria-describedby={by('email')} />
-                    <Refused name="email" />
-                </label>
-                <label class="ui-field">
-                    <span class="ui-label">{t('form.invites.request.note')}</span>
-                    <textarea class="ui-input" name="note" rows="3" aria-invalid={wrong('note')} aria-describedby={by('note')} />
-                    <Refused name="note" />
-                </label>
+                {fields.map(Field)}
                 <Wrong words={error()} />
-                <button class="button primary wide" type="submit" data-ui="request-invite-send" aria-disabled={busy()}>
-                    {t('form.invites.request.submit')}
+                <button class="button primary wide" type="submit" data-ui={`${ui}-send`} aria-disabled={busy()}>
+                    {t(`form.${name}.submit`)}
                 </button>
             </form>
         </Show>
@@ -258,10 +284,10 @@ function Unsubscribe(props: BlockProps): JSX.Element {
 }
 
 /** The forms drawn here, by name: what a guest fills in, and for a member too (member/page.tsx). */
-const FORMS: Record<string, (props: BlockProps) => JSX.Element> = { 'identity.login': SignIn, 'invites.request': RequestInvite, 'identity.unsubscribe': Unsubscribe };
+const FORMS: Record<string, (props: BlockProps) => JSX.Element> = { 'identity.login': SignIn, 'invites.request': AskForm, 'contact.send': AskForm, 'identity.unsubscribe': Unsubscribe };
 
 /** Whether a member's page draws the form with this block too, not with the member's own renderer (forms/form.tsx). */
-export const forEveryone = (name: string): boolean => name === 'invites.request' || name === 'identity.unsubscribe';
+export const forEveryone = (name: string): boolean => name in ASKS || name === 'identity.unsubscribe';
 
 export function Form(props: BlockProps): JSX.Element {
     const Drawn = FORMS[(props.block.data as Data).name];

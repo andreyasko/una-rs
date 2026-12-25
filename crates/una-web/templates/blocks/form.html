@@ -1,5 +1,14 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
+{#- A form that sends what someone writes and then says so: the twin of `AskForm` in web/src/blocks/form.tsx, whose `ASKS` has the same fields. -#}
+{% macro ask(ui, fields) %}{% call m.frame(block, "form") %}{% if d.allowed == false %}<p class="muted" data-ui="form-denied">{{ t("problem.permission_denied") }}</p>{% else %}<form class="stack" method="post" action="/{{ ui }}" data-ui="{{ ui }}-form">
+{% if not block.title %}<h2>{{ t("block." ~ d.name) }}</h2>{% endif %}
+{% for f in fields %}<label class="ui-field"><span class="ui-label">{{ t("form." ~ d.name ~ "." ~ f.name) }}</span>
+{%- if f.rows %}<textarea class="ui-input" name="{{ f.name }}" rows="{{ f.rows }}"
+{%- else %}<input class="ui-input" name="{{ f.name }}"{% if f.name == "email" %} type="email"{% endif %}{% if f.name in ["name", "email"] %} autocomplete="{{ f.name }}"{% endif %}
+{%- endif %}{% if f.max %} maxlength="{{ f.max }}"{% endif %}{% if not f.optional %} required{% endif %}>{% if f.rows %}</textarea>{% endif %}</label>
+{% endfor %}
+<button class="button primary wide" type="submit" data-ui="{{ ui }}-send">{{ t("form." ~ d.name ~ ".submit") }}</button></form>{% endif %}{% endcall %}{% endmacro %}
 {% if d.name == "identity.login" %}{% call m.frame(block, "form") %}<form class="stack sign-in-form" method="post" action="/sign-in" data-ui="sign-in-form">
 {% if not block.title %}<h2>{{ t("page.sign_in") }}</h2>{% endif %}<p class="muted">{{ t("web.sign_in.lead") }}</p>
 <label class="ui-field"><span class="ui-label">{{ t("form.identity.email") }}</span><input class="ui-input" name="email" type="email" autocomplete="username" required></label>
@@ -8,11 +17,7 @@
 <button class="button primary wide" type="submit">{{ t("menu.sign_in") }}</button>
 {% if d.switch %}<p class="muted small center" data-ui="sign-in-switch">{{ notice(d.switch) }}</p>{% endif %}
 {% if d.notice %}<p class="muted small center" data-ui="sign-in-notice">{{ notice(d.notice) }}</p>{% endif %}</form>{% endcall %}
-{% elif d.name == "invites.request" %}{% call m.frame(block, "form") %}<form class="stack" method="post" action="/request-invite" data-ui="request-invite-form">
-{% if not block.title %}<h2>{{ t("block.invites.request") }}</h2>{% endif %}
-<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.name") }}</span><input class="ui-input" name="name" autocomplete="name" required></label>
-<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.email") }}</span><input class="ui-input" name="email" type="email" autocomplete="email" required></label>
-<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.note") }}</span><textarea class="ui-input" name="note" rows="3"></textarea></label>
-<button class="button primary wide" type="submit" data-ui="request-invite-send">{{ t("form.invites.request.submit") }}</button></form>{% endcall %}
+{% elif d.name == "invites.request" %}{{ ask("request-invite", [{"name": "name"}, {"name": "email"}, {"name": "note", "rows": 3, "optional": true}]) }}
+{% elif d.name == "contact.send" %}{{ ask("contact", [{"name": "name", "max": 150}, {"name": "email"}, {"name": "subject", "max": 250}, {"name": "body", "rows": 8, "max": 5000}]) }}
 {#- An address with no token, the only one rendered here: with one the app asks before anything is switched off. -#}
 {% elif d.name == "identity.unsubscribe" %}{% call m.frame(block, "form") %}<div class="stack" data-ui="unsubscribe" data-step="no-token"><p class="form-error" role="alert" data-ui="form-error">{{ t("problem.invalid_token") }}</p></div>{% endcall %}{% endif %}

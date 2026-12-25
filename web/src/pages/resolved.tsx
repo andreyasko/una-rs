@@ -149,7 +149,11 @@ function Layout(): JSX.Element {
             })()}
         >
             <Show when={shown()} fallback={<div class="page narrow" aria-busy="true" />}>
-                {(p) => <Page page={p()} />}
+                {(p) => (
+                    <Show when={refused(p())} fallback={<Page page={p()} />}>
+                        {(e) => <Loading>{e().status === 404 ? <NotFound /> : <Failed error={e()} />}</Loading>}
+                    </Show>
+                )}
             </Show>
         </Show>
     );
@@ -181,6 +185,19 @@ function heading(page: ResolvedPage): string {
         }
     }
     return '';
+}
+
+/** The components of what a page with a `{segment}` is about, as the server's SUBJECTS (render.rs). */
+const SUBJECTS = new Set<unknown>([Post, Discussion, Profile, Group, Activity, Media, Album, Event]);
+
+/**
+ * Why a page has nothing to be about: what its first subject block answered, when it wasn't the item. The server sends
+ * the shell for such a page (`public_blocks`), and an item a guest may not see answers as one that never was.
+ */
+function refused(page: ResolvedPage): Problem | null {
+    if (!Object.keys(page.params).length) return null;
+    const block = page.cells.flatMap((c) => c.blocks).find((b) => SUBJECTS.has(BLOCKS[b.kind]));
+    return block && (block.error || block.data == null) ? new Problem(block.error?.status ?? 404, block.error?.code ?? 'not_found') : null;
 }
 
 /** Components that draw the page's own <h1>, as the server's OWN_HEADING (render.rs). */

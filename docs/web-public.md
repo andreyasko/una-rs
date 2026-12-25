@@ -58,8 +58,10 @@ For a `GET` or `HEAD` outside the API, after the build's files
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
   members-only post, a profile closed to the public, a secret group, a path
-  that names nothing. A page about something with no subject block is the shell
-  too. Other blocks that failed are left out.
+  that names nothing. The app then draws the not-found page when that block
+  answered `404`, else what una-rs said (`refused` in
+  `web/src/pages/resolved.tsx`). A page about something with no subject block
+  is the shell too. Other blocks that failed are left out.
 - A page with nothing to render is the shell.
 
 The page is the shell with its `<title>` replaced by the page's head

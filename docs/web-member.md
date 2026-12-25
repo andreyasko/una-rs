@@ -423,8 +423,9 @@ around it, and get to what you may do with it.
   feed a picture is a link to the item instead.
 - **Not there.** An item the API answers `404` for (it never was, or it
   isn't this viewer's to see: the API doesn't tell them apart, on purpose)
-  is the not-found page, with nothing of it shown. One this tab had shown
-  (a feed held it) that the API no longer answers, or that the stream sent
+  is the not-found page, with nothing of it shown, and so is its edit
+  page, whose form is all it has (`noForm` in `page.tsx`). One this tab
+  had shown (a feed held it) that the API no longer answers, or that the stream sent
   a tombstone for while its page was open, is "No longer available": the
   page changes by itself, its card leaves every open feed, and Back and
   Forward keep saying so. A feed post's page holds its activity, so its

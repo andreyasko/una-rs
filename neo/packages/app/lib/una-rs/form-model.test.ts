@@ -244,3 +244,72 @@ test('only the statuses una-rs would keep are offered', () => {
     assert.deepEqual(model.statusesFor(STATUSES, 'published', true), ['published', 'hidden']);
     assert.deepEqual(model.statusesFor(STATUSES, 'hidden', true), ['published', 'hidden']);
 });
+
+/** `contact.send` as `/contact` comes with it: everyone's form, with nothing in it of who opened it. */
+const CONTACT = {
+    name: 'contact.send',
+    method: 'POST',
+    values: null,
+    fields: [hint('name', 'text'), hint('email', 'email'), hint('subject', 'text'), hint('body', 'textarea')],
+    schema: { required: ['name', 'email', 'subject', 'body'], properties: { name: text, email: text, subject: text, body: text } },
+};
+
+test('writing to the site starts with the name and email of who is signed in, and sends them untouched', () => {
+    const viewer = { id: '1', display_name: 'Ann', email: 'ann@example.com' };
+    const preset = model.presetOf(CONTACT as any, {}, viewer);
+    assert.deepEqual(preset, { name: 'Ann', email: 'ann@example.com' });
+    assert.deepEqual(opened(CONTACT, {}, preset).initial, { name: 'Ann', email: 'ann@example.com', subject: '', body: '' });
+    const written = { subject: 'Hello', body: 'Is anyone there?' };
+    assert.deepEqual(sent(CONTACT, written, preset), { name: 'Ann', email: 'ann@example.com', ...written });
+    // Another name and address may be given.
+    assert.equal(sent(CONTACT, { ...written, email: 'ann@work.example' }, preset).email, 'ann@work.example');
+});
+
+test('a guest writes to the site from an empty form, and what they left empty is sent for una-rs to name', () => {
+    for (const viewer of [false, null] as const) assert.deepEqual(model.presetOf(CONTACT as any, { name: 'x' }, viewer), {});
+    assert.deepEqual(wrong(CONTACT), {});
+    assert.deepEqual(sent(CONTACT), { name: '', email: '', subject: '', body: '' });
+});
+
+test('only the contact form starts from who is signed in; a link names the group to post in', () => {
+    const viewer = { display_name: 'Ann', email: 'ann@example.com' };
+    assert.deepEqual(model.presetOf(NEW as any, {}, viewer), {});
+    assert.deepEqual(model.presetOf(NEW as any, { context_id: '7', title: 'x' }, viewer), { context_id: '7' });
+    assert.deepEqual(model.presetOf({ ...CONTACT, name: 'invites.request' } as any, {}, viewer), {});
+});
+
+test('a form that words its own button and its end is worded by the catalog', () => {
+    const messages = { 'form.contact.send.submit': 'Отправить', 'form.contact.send.done': 'Сообщение отправлено.', 'form.contact.submit': 'x' };
+    assert.equal(model.ownWords(messages, 'contact.send', 'submit'), 'Отправить');
+    assert.equal(model.ownWords(messages, 'contact.send', 'done'), 'Сообщение отправлено.');
+    assert.equal(model.ownWords(messages, 'contact.other', 'submit'), undefined);
+    assert.equal(model.ownWords({}, 'contact.send', 'done'), undefined);
+});
+
+test('what is wrong with a field is said in the viewer\'s language', () => {
+    const messages = { 'problem.invalid_length': 'Слишком коротко или слишком длинно.' };
+    const error = { code: 'invalid_length', message: 'Use 5 to 250 characters.' };
+    assert.equal(model.refusalWord(messages, error, 'ru'), messages['problem.invalid_length']);
+    // English says more in the server's own words, and a code without any is the caller's to say.
+    for (const language of ['en', 'en-GB', '']) assert.equal(model.refusalWord(messages, error, language), undefined);
+    assert.equal(model.refusalWord({}, error, 'ru'), undefined);
+});
+
+test('a field is worded by its form, then its module, then every form, and its help by whichever words the field', () => {
+    const messages = {
+        'form.contact.email': 'Email address to receive messages',
+        'form.contact.email.help': 'Leave it empty for the administrator.',
+        'form.contact.send.email': 'Your email',
+        'form.groups.display_name': 'Name',
+        'form.groups.display_name.help': 'What the group is called.',
+        'form.audience': 'Visible to',
+        'form.audience.help': 'Who sees it.',
+    };
+    assert.equal(model.formWord(messages, 'contact.send', 'email'), 'Your email');
+    // The settings' line isn't said to whoever writes.
+    assert.equal(model.helpWord(messages, 'contact.send', 'email'), undefined);
+    assert.equal(model.helpWord({ ...messages, 'form.contact.send.email.help': 'To answer you.' }, 'contact.send', 'email'), 'To answer you.');
+    assert.equal(model.formWord(messages, 'groups.edit', 'display_name'), 'Name');
+    assert.equal(model.helpWord(messages, 'groups.edit', 'display_name'), 'What the group is called.');
+    assert.equal(model.helpWord(messages, 'groups.edit', 'audience'), 'Who sees it.');
+});

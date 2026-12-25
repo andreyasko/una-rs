@@ -1073,6 +1073,59 @@ async fn discussions_in_groups(pool: PgPool) {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
 }
 
+/// More subscribers than one job tells: each page is a job, and each
+/// subscriber hears once, but for one who left while the jobs waited.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn many_subscribers_are_told_by_several_jobs(pool: PgPool) {
+    const TELL: &str = "discussions.tell_subscribers";
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust 2027")).await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "INSERT INTO accounts (id, email) SELECT i, i || '@example.com' FROM generate_series(1, 501) i",
+        "INSERT INTO profiles (id, account_id, kind, display_name)
+         SELECT i, i, 'person', 'Reader' FROM generate_series(1, 501) i",
+        "INSERT INTO discussion_subscriptions (discussion_id, profile_id)
+         SELECT (SELECT max(id) FROM discussions), i FROM generate_series(1, 501) i",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+        .bind(TELL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    replied(&app, &bob, &id, "first").await;
+    app.kernel.run_pending().await.unwrap();
+    let pages: Vec<i32> = sqlx::query_scalar(
+        "SELECT jsonb_array_length(payload->'subscribers') FROM jobs WHERE kind = $1 ORDER BY id",
+    )
+    .bind(TELL)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pages, [500, 1]);
+
+    sqlx::query("DELETE FROM discussion_subscriptions WHERE profile_id = 7")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM paused_job_kinds")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let (told, most, left): (i64, i32, bool) = sqlx::query_as(
+        "SELECT count(DISTINCT recipient_id), max(actors), bool_or(recipient_id = 7)
+         FROM notifications WHERE kind = 'discussions.reply'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((told, most, left), (500, 1, false));
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn subscribers_who_lose_access_hear_nothing(pool: PgPool) {
     let app = app(&pool).await;

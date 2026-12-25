@@ -402,7 +402,7 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     // The open socket holds no place among the requests in flight: its
     // handshake was one, and is over.
     assert_eq!(scrape.value("una_http_in_flight", &[]), 0.0);
-    for reason in ["process", "client"] {
+    for reason in ["process", "client", "connection"] {
         assert_eq!(
             scrape.value("una_http_shed_total", &[("reason", reason)]),
             0.0

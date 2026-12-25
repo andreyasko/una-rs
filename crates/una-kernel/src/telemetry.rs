@@ -119,7 +119,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_http_shed_total",
         MetricKind::Counter,
         &["reason"],
-        "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`).",
+        "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`), and connections closed unanswered, `connection`, when the process held `http.max_connections` others.",
     ),
     metric(
         "una_web_answers_total",

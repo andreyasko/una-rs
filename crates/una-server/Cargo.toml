@@ -78,11 +78,22 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+# The listeners: axum::serve has no limits. HTTP/2 without TLS is for proxies
+# that speak it.
+hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1.21", features = ["http1", "http2", "server-auto", "service", "tokio"] }
+metrics = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
+tower = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+futures = { workspace = true }
+reqwest = { workspace = true, features = ["http2"] }
+tokio-tungstenite = "0.30.0"
 
 [lints]
 workspace = true

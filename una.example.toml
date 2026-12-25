@@ -48,6 +48,18 @@ max_in_flight = 512
 # this. Many addresses together can still fill max_in_flight: limit
 # connections per address at the proxy as well. 0 turns it off.
 max_in_flight_per_client = 64
+# The most connections one process holds, idle ones too; one more is closed
+# unanswered. An open WebSocket isn't one of them (realtime.max_connections).
+# Each takes a file descriptor (ulimit -n). 0 turns it off.
+max_connections = 8192
+# How long a new connection has to send the headers of its first request, or
+# it is closed. 0 turns it off.
+header_timeout_ms = 30000
+# How long a connection is kept after an answer, until the headers of the next
+# request are in. A proxy in front has to give its idle connections up sooner,
+# or it now and then sends a request into one that is just being closed: raise
+# this for a proxy that keeps them longer than two minutes. 0 turns it off.
+idle_timeout_ms = 130000
 body_limit_bytes = 2097152     # JSON bodies; uploads have media.max_upload_mb
 # Days a write's Idempotency-Key and its answer are kept, per account: the
 # same write sent again within them, from any session of the account (one

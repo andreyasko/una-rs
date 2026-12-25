@@ -177,7 +177,9 @@ impl InFlight {
     pub(crate) fn new(http: &HttpConfig) -> Self {
         // Exported from the start, so the first refusal is an increase
         // from zero and not a series that appears already at one.
-        for reason in ["process", "client"] {
+        // `connection` is counted where connections are taken, before any of
+        // this.
+        for reason in ["process", "client", "connection"] {
             metrics::counter!("una_http_shed_total", "reason" => reason).increment(0);
         }
         metrics::gauge!("una_http_in_flight").increment(0.0);

@@ -16,6 +16,7 @@
 mod dev_cmd;
 mod docs_cmd;
 mod jobs;
+mod listen;
 mod modules;
 mod routes_cmd;
 mod scaffold;
@@ -40,6 +41,7 @@ use una_db::sqlx::migrate::Migrator;
 use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, IdSource, Kernel, KernelOptions, Module, Registry, Roles, telemetry};
 
+use listen::Limits;
 pub use modules::{ModuleSet, platform_modules, standard_modules};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
@@ -558,7 +560,12 @@ pub(crate) async fn run_loaded(
 
     if let Some(addr) = config.http.admin_bind {
         let admin = una_api::admin_app(kernel.state().clone());
-        tasks.spawn(serve_admin(addr, admin, shutdown.clone()));
+        tasks.spawn(serve_admin(
+            addr,
+            admin,
+            Limits::admin(&config.http),
+            shutdown.clone(),
+        ));
     }
 
     // Nothing between the kernel and the release below returns early: a
@@ -609,12 +616,7 @@ async fn serve_api(
         .await
         .with_context(|| format!("binding {}", config.http.bind))?;
     info!(addr = %config.http.bind, worker = roles.worker, "serving the API");
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown.cancelled_owned())
-    .await?;
+    listen::serve(listener, app, Limits::api(&config.http), shutdown).await;
     Ok(())
 }
 
@@ -760,7 +762,12 @@ fn options(metrics: Option<telemetry::PrometheusHandle>) -> KernelOptions {
     }
 }
 
-async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: CancellationToken) {
+async fn serve_admin(
+    addr: SocketAddr,
+    app: axum::Router,
+    limits: Limits,
+    shutdown: CancellationToken,
+) {
     let listener = match TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(e) => {
@@ -769,12 +776,7 @@ async fn serve_admin(addr: SocketAddr, app: axum::Router, shutdown: Cancellation
         }
     };
     info!(%addr, "serving metrics");
-    if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown.cancelled_owned())
-        .await
-    {
-        warn!(error = %e, "admin listener failed");
-    }
+    listen::serve(listener, app, limits, shutdown).await;
 }
 
 async fn stop(mut tasks: JoinSet<()>) {

@@ -324,6 +324,16 @@ pub struct HttpConfig {
     /// client fills the process: one more from it is refused with `429
     /// rate_limited`. 0 means no limit.
     pub max_in_flight_per_client: usize,
+    /// The most connections held at once, whatever they are doing; one more
+    /// is closed unanswered. An open WebSocket isn't one of them. 0 means no
+    /// limit.
+    pub max_connections: usize,
+    /// How long a new connection has to send its first request's headers.
+    /// 0 means no limit.
+    pub header_timeout_ms: u64,
+    /// How long a connection is kept after an answer for the next request's
+    /// headers. 0 means no limit.
+    pub idle_timeout_ms: u64,
     pub body_limit_bytes: usize,
     /// Days an `Idempotency-Key`'s record and answer are kept, per account:
     /// a write sent again with its key within them is answered as the first
@@ -380,6 +390,9 @@ impl Default for HttpConfig {
             request_timeout_ms: 30_000,
             max_in_flight: 512,
             max_in_flight_per_client: 64,
+            max_connections: 8192,
+            header_timeout_ms: 30_000,
+            idle_timeout_ms: 130_000,
             body_limit_bytes: 2 * 1024 * 1024,
             idempotency_key_days: 7,
             docs: None,

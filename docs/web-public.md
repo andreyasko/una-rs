@@ -95,7 +95,7 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
 | `comments` | `social.comments` | Each comment: author, day, text |
-| `profile_info` | `fields.profile_info` | The fields shown as text: words, numbers, dates, choices |
+| `profile_info` | `fields.profile_info` | The profile's fields by type: words, a text's own lines, numbers, both ends of a range, yes or no, dates, choices, sanitized HTML |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
 
 Every page has one `<h1>`. The subject's blocks and the splash draw their own
@@ -112,7 +112,10 @@ una-rs sanitized when it was saved, is the only markup passed through
 (`|safe`); a test reads every template for `|safe` on anything else. Words
 come from the catalog in the site's default language (a block's `title_key`,
 the splash's buttons, a field's label and choices). Dates are the day, as
-written (`2026-11-21`), in a `<time datetime>`.
+written (`2026-11-21`), in a `<time datetime>`; a time beside one is in UTC,
+which it says. The components write them the same way, so the takeover changes
+nothing; only `profile_info` drawn on a member's page (`BlockProps.member`)
+writes them in the reader's language and time zone.
 
 ## The takeover
 

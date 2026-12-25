@@ -19,7 +19,7 @@ export function Comments(props: BlockProps): JSX.Element {
                     {(c) => (
                         <li id={`comment-${c.id}`}>
                             <Byline p={c.author} at={c.created_at} />
-                            <p class="text">{c.body}</p>
+                            <p class={c.deleted ? 'text muted' : 'text'}>{c.deleted ? t('web.thread.deleted') : c.body}</p>
                             <Show when={c.replies > 0}>
                                 <p class="muted small" data-ui="comment-replies">
                                     {t('web.discussions.replies_label')}: {c.replies}

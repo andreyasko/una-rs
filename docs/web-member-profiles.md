@@ -412,9 +412,7 @@ decide.
   has none; `GET /profiles/by-handle/{handle}` is there for when it does.
 - Creating another profile and deleting one (UNA's "More"), and the
   account's settings: stage 4's "settings".
-- The edit form's `media` widgets aren't drawn. Its `rich_text` fields keep
-  what the editor writes: a heading or a rule una-rs would keep, from another
-  client, is dropped when that field is changed.
+- The edit form's `media` widgets aren't drawn.
 - An avatar is not cropped or moved within its circle; a cover is placed in
   its frame since 24 December ([web-controls.md](web-controls.md), "Placing a
   cover"). Nothing turns a picture, as UNA's cropper can: a photo that says

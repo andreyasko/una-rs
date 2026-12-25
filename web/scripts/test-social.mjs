@@ -193,6 +193,10 @@ const tabs = s.tabsOf(5, { love: 1, like: 3, clap: 1, wow: 0 }, ['like', 'love',
 expect('tabs: all, then each kind with reactions in the site’s order, then others', JSON.stringify(tabs) === JSON.stringify([{ kind: null, count: 5 }, { kind: 'like', count: 3 }, { kind: 'love', count: 1 }, { kind: 'clap', count: 1 }]), tabs);
 expect('counts not yet known: the one tab for all', JSON.stringify(s.tabsOf(2, null, ['like'])) === JSON.stringify([{ kind: null, count: 2 }]));
 
+// ---------- A comment deleted while replies hang under it ----------
+const kept = s.placeholder({ id: '1', author: { id: '9' }, body: 'Words', replies: 2, edited_at: 'x', viewer: { can_edit: true, can_delete: true, can_comment: true } });
+expect('it keeps its place and its replies, with no words, no author and nothing left to edit or delete', kept.deleted && kept.author === null && kept.body === '' && kept.edited_at === null && kept.replies === 2 && !kept.viewer.can_edit && !kept.viewer.can_delete && kept.viewer.can_comment, kept);
+
 // ---------- Words ----------
 // One question for a photo, an album, an event and a post (ask.tsx): it names none of them.
 for (const [language, kind] of [['en', /post/i], ['ru', /запис|публикац/i]]) {

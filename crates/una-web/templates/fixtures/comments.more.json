@@ -1,7 +1,8 @@
 {
   "words": {
     "web.discussions.replies_label": "Replies",
-    "web.thread.sign_in": "Sign in to see every comment"
+    "web.thread.sign_in": "Sign in to see every comment",
+    "web.thread.deleted": "Deleted comment"
   },
   "block": {
     "kind": "social.comments",
@@ -46,6 +47,20 @@
           "created_at": "2026-11-21T11:00:00Z",
           "edited_at": null,
           "viewer": null
+        },
+        {
+          "id": "899",
+          "target_id": "201",
+          "parent_id": null,
+          "depth": 0,
+          "author": null,
+          "body": "",
+          "replies": 1,
+          "pinned": false,
+          "created_at": "2026-11-21T10:20:30.535904Z",
+          "edited_at": null,
+          "viewer": null,
+          "deleted": true
         }
       ],
       "next_cursor": "c2"

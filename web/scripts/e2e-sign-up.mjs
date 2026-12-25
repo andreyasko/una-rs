@@ -8,7 +8,8 @@
 // leaves this one without a reload, as a transition (scripts/e2e-transitions.mjs, `standingLeaves`), then asks for a
 // reset (`/forgot-password`), sets a new password from the mailed link (`/reset-password`) and signs in with it.
 // Links that aren't good say so, and so does the first link once Resend sent another. The sign-in page leads to
-// sign-up and to the reset. Then, as a guest, a mail's unsubscribe link (`/unsubscribe`), whose button alone switches
+// sign-up and to the reset. An optional choice starts at one that says none, and what can't be read is said before
+// anything is sent. Then, as a guest, a mail's unsubscribe link (`/unsubscribe`), whose button alone switches
 // the account's emails off, and a request for an invitation (`/request-invite`), refused and then sent.
 //
 // Mail is the server's log (scripts/e2e-server.sh, E2E_SERVER_LOG). una-rs takes ten sign-ups an hour from one
@@ -51,6 +52,38 @@ export async function signUpChecks(t) {
     const address = () => `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${1 + (randomBytes(1)[0] % 250)}`;
 
     await clearSession();
+
+    // What can't be read never reaches una-rs, so the page says it. A site may ask an optional choice and a range,
+    // which this one doesn't: they are added to the form as the page reads it, for this visit alone.
+    await go('/sign-in');
+    await until(`document.querySelector('a[href="/sign-up"]')`, 8000);
+    await js(`(() => {
+        window.__registers = [];
+        const send = window.fetch;
+        const asked = (field, widget, choices) => ({ field: 'fields.' + field, widget, choices, options: null, accept: null, link: null, label_key: null, audience: null, when: null, entry: { list: 'fields', name: field, value_type: widget === 'range' ? 'range' : 'text' } });
+        window.fetch = async (url, init) => {
+            if (String(url).includes('/auth/register')) window.__registers.push(JSON.parse(init?.body ?? 'null'));
+            const answer = await send(url, init);
+            if (!String(url).includes('/forms/identity.register')) return answer;
+            const form = await answer.json();
+            form.fields.push(asked('size', 'radio', [{ value: 's', label_key: 'web.form.none' }]), asked('span', 'range', null));
+            return new Response(JSON.stringify(form), { status: 200, headers: { 'content-type': 'application/json' } });
+        };
+    })()`);
+    await clickOn('a[href="/sign-up"]');
+    await until(`${at('/sign-up')} && ${q('[name="fields.span.min"]')}`, 8000);
+    const none = await js(`[...document.querySelectorAll('[name="fields.size"]')].map((r) => [r.value, r.checked, r.closest('label').textContent.trim()])`);
+    await typeInto('[data-ui="sign-up-form"] [name=display_name]', 'Half Range');
+    await typeInto('[data-ui="sign-up-form"] [name=email]', `web-e2e-half-${tag}@example.test`);
+    await typeInto('[data-ui="sign-up-form"] [name=password]', `a long password ${tag}`);
+    await typeInto('[name="fields.span.min"]', '3');
+    await key('Enter');
+    await until(`${q('[name="fields.span.min"]')}?.getAttribute('aria-invalid') === 'true'`, 8000);
+    const half = await js(`(() => {
+        const i = ${q('[name="fields.span.min"]')};
+        return { says: i.closest('fieldset').querySelector('[data-ui="field-error"]')?.textContent.trim(), focused: document.activeElement === i, sent: window.__registers.length, at: location.pathname };
+    })()`);
+    check(s, "an optional choice starts at one that says none, and a range with one end is said under it and focused, nothing sent", none[0]?.join('|') === `|true|${words['web.form.none']}` && half.says === words['web.problem.half_range'] && half.focused && half.sent === 0 && half.at === '/sign-up', { none, half });
 
     // The sign-in page leads here, and to the reset.
     await go('/sign-in');

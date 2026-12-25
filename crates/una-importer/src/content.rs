@@ -187,7 +187,8 @@ pub(crate) fn placement(
 /// state, and what a full run removes because UNA no longer has it is
 /// forgotten as it is removed, so such a row was deleted here, by its
 /// member or a moderator. It stays deleted: an import that wrote UNA's
-/// state over it would bring back what someone took down.
+/// state over it would bring back what someone took down. So does a comment
+/// kept as a placeholder for its replies.
 pub(crate) async fn deleted_here(
     import: &Import<'_>,
     entity: Entity,
@@ -201,7 +202,8 @@ pub(crate) async fn deleted_here(
         return Ok(HashSet::new());
     }
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
+        r#"SELECT c.id AS "id!: Id" FROM content c LEFT JOIN comments cm ON cm.id = c.id
+           WHERE c.id = ANY($1) AND (c.state = 'deleted' OR cm.erased_at IS NOT NULL)"#,
         &ids,
     )
     .fetch_all(import.state.db().rw())

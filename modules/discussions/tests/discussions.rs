@@ -574,6 +574,136 @@ async fn subscribers_hear_about_replies(pool: PgPool) {
     assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
 }
 
+/// A deleted reply kept only for the replies to it is nobody's words any
+/// more: not taking part, not unread, and no answer.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_placeholder_is_nobodys_reply(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let first = replied(&app, &bob, &id, "Like this").await;
+    let under = app
+        .post(
+            &format!("/api/v1/content/{id}/comments"),
+            &cyd.auth,
+            json!({ "body": "Thanks", "parent_id": first }),
+        )
+        .await;
+    assert_eq!(under.status, StatusCode::CREATED, "{}", under.body);
+    let who = async || -> Vec<String> {
+        app.get(
+            &format!("/api/v1/discussions/{id}/participants"),
+            &Auth::None,
+        )
+        .await
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["profile"]["handle"].as_str().unwrap().to_owned())
+        .collect()
+    };
+    let mut before = who().await;
+    before.sort();
+    assert_eq!(before, ["bob", "cyd"]);
+    assert_eq!(list(&app, &bob.auth, "filter=partaken").await, ["How?"]);
+    let unread = async || get(&app, &ana.auth, &id).await.body["viewer"]["unread_replies"].clone();
+    assert_eq!(unread().await, 2);
+
+    app.delete(&format!("/api/v1/comments/{first}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(who().await, ["cyd"]);
+    assert!(list(&app, &bob.auth, "filter=partaken").await.is_empty());
+    assert_eq!(unread().await, 1);
+    let answer = app
+        .post(
+            &format!("/api/v1/discussions/{id}/resolution"),
+            &ana.auth,
+            json!({ "answer_id": first }),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(answer.body["errors"][0]["code"], "unknown_answer");
+}
+
+/// Waits until `n` statements in this test's database wait for a row that
+/// `conn` or another transaction holds.
+async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
+    for _ in 0..3_000 {
+        // A transaction otherwise keeps seeing the activity it saw first.
+        sqlx::query("SELECT pg_stat_clear_snapshot()")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event IN ('transactionid', 'tuple')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        if waiting >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{n} statements should be waiting for a row by now");
+}
+
+/// Deleting the newest reply points the discussion at the one before it,
+/// which may be going too: neither delete waits for the other in a circle.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust")).await;
+    let older = replied(&app, &bob, &id, "One").await;
+    let newer = replied(&app, &bob, &id, "Two").await;
+    let delete = async |comment: &str| {
+        app.delete(&format!("/api/v1/comments/{comment}"), &bob.auth)
+            .await
+            .status
+    };
+
+    // Both hold their own comment and wait for the discussion's counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1::bigint FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let rest = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(delete(&older), release).0
+    };
+    let both = futures::join!(delete(&newer), rest);
+    assert_eq!(both, (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
+    let left: (Option<i64>, i32) = sqlx::query_as(
+        "SELECT d.last_reply_id, s.comments FROM discussions d
+         JOIN content_stats s ON s.content_id = d.id WHERE d.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (None, 0));
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn unread_replies_are_tracked(pool: PgPool) {
     let app = app(&pool).await;

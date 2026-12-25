@@ -2734,7 +2734,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Deletes a comment: its author, the author of the item it's on, or a moderator. */
+        /**
+         * Deletes a comment: its author, the author of the item it's on, or a
+         *     moderator. One with replies stays as a placeholder (`Comment.deleted`),
+         *     so that they can still be read.
+         */
         delete: operations["deleteComment"];
         options?: never;
         head?: never;
@@ -8068,10 +8072,11 @@ export interface components {
             /** Format: date-time */
             edited_at: string | null;
             /**
-             * @description A placeholder: its author deleted their profile or account with
-             *     what they wrote (`delete_content`), and it was kept, with no words
-             *     and no author, because replies hang under it; it goes once none is
-             *     left. It can't be edited.
+             * @description A placeholder: the comment was deleted, or its author's profile or
+             *     account was with what they wrote (`delete_content`), and it was
+             *     kept, with no words and no author, because replies hang under it; it
+             *     goes once none is left. It is counted as the comments shown are, and
+             *     can't be edited or deleted (`404`).
              *     Left out for every other comment.
              */
             deleted?: boolean;
@@ -9095,8 +9100,10 @@ export interface components {
              */
             label_key: string | null;
             /**
-             * @description A value must be given while the field is shown. Fields without a
-             *     condition are also in the schema's `required`.
+             * @description A value must be given while the field is shown. In a new item's form,
+             *     fields without a condition are also in the schema's `required`; an
+             *     edit's body requires nothing, so there it says the field can be
+             *     changed and not emptied.
              */
             required?: boolean;
             /**
@@ -11974,7 +11981,12 @@ export interface components {
             media_ids?: components["schemas"]["Id"][] | null;
             comments_enabled?: boolean | null;
             status?: components["schemas"]["PostStatus"] | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the post is published, in the future: with the `status`
+             *     `scheduled`, or alone to move a post that is scheduled already.
+             *     Otherwise it changes nothing.
+             */
             publish_at?: string | null;
         };
         /** @enum {string} */
@@ -12029,7 +12041,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_member" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -30711,6 +30723,16 @@ export interface operations {
             404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_member`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

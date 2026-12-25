@@ -624,7 +624,7 @@ async fn resolve(
         let ok = sqlx::query_scalar!(
             r#"SELECT EXISTS (
                    SELECT 1 FROM comments cm JOIN content c ON c.id = cm.id
-                   WHERE cm.id = $1 AND cm.target_id = $2 AND c.state = 'published'
+                   WHERE cm.id = $1 AND cm.target_id = $2 AND c.state = 'published' AND cm.erased_at IS NULL
                ) AS "e!""#,
             answer.get(),
             id.get(),
@@ -804,7 +804,7 @@ async fn participants(
     let counts = sqlx::query!(
         r#"SELECT c.author_id AS "author_id: Id", count(*) AS "replies!"
            FROM comments cm JOIN content c ON c.id = cm.id
-           WHERE cm.target_id = $1 AND c.state = 'published'
+           WHERE cm.target_id = $1 AND c.state = 'published' AND cm.erased_at IS NULL
            GROUP BY c.author_id ORDER BY count(*) DESC, c.author_id LIMIT 20"#,
         id.get()
     )

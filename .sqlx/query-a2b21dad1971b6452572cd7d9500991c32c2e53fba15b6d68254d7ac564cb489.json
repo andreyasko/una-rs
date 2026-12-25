@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM comments cm JOIN content c ON c.id = cm.id\n                   WHERE cm.id = $1 AND cm.target_id = $2 AND c.state = 'published' AND cm.erased_at IS NULL\n               ) AS \"e!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "e!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a2b21dad1971b6452572cd7d9500991c32c2e53fba15b6d68254d7ac564cb489"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT parent_id AS \"parent_id: Id\", erased_at IS NOT NULL AS \"erased!\"\n           FROM comments WHERE id = $1 FOR UPDATE",
+  "query": "SELECT parent_id AS \"parent_id: Id\", erased_at IS NOT NULL AS \"erased!\"\n               FROM comments WHERE id = $1 FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -31,5 +31,5 @@
       null
     ]
   },
-  "hash": "6c78d52313a887bbe00a7e534cdc49fd34478ab8b28480d3ddbc6257517447c1"
+  "hash": "330a1f9d3a62d032ce672b82832df8db81a26263e6f8f9654ab008877040f462"
 }

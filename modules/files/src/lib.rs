@@ -346,7 +346,7 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("comments_enabled", Widget::Toggle),

@@ -382,6 +382,50 @@ async fn a_reported_comment_that_is_deleted_leaves_the_counts(pool: PgPool) {
     assert_eq!(listed.assert_page_len(1)[0]["deleted"], json!(true));
 }
 
+/// A comment reported and then deleted by its author, its replies left: the
+/// queue shows it gone, with nothing of who wrote it, and it can't be
+/// reported any more.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reported_comment_kept_for_its_replies_is_gone(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana, Audience::Public).await;
+    let comments = format!("/api/v1/content/{post}/comments");
+    let made = app
+        .post(&comments, &bob.auth, json!({ "body": "Rude words" }))
+        .await;
+    let top = made.body["id"].as_str().unwrap().to_owned();
+    app.post(
+        &comments,
+        &ana.auth,
+        json!({ "body": "Please don't", "parent_id": top }),
+    )
+    .await
+    .assert_status(StatusCode::CREATED);
+    let (status, body) = report(&app, &ana, "content", &top, "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    app.delete(&format!("/api/v1/comments/{top}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let queue = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let text = queue.body["items"].to_string();
+    assert!(
+        !text.contains("Rude words") && !text.contains(&format!("\"{}\"", bob.profile_id)),
+        "{text}"
+    );
+    for shown in queue.body["items"].as_array().unwrap() {
+        assert_eq!(shown["subject"]["gone"], true, "{shown}");
+    }
+    let (status, body) = report(&app, &mod_, "content", &top, "spam").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
 /// A comment whose author's words were erased is there for its replies
 /// only: when a report takes the last one, it goes too, out of the counts
 /// once.

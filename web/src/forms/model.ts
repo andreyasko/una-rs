@@ -320,9 +320,12 @@ const LARGEST: Record<string, number> = { int32: 2 ** 31 - 1, int64: Number.MAX_
  * What is wrong with the values that una-rs couldn't say by field: it takes a body whose date is empty or whose
  * number isn't whole for no body at all (`invalid_body`), which names nothing. Each comes as its own field's error
  * would. `unread` names the fields holding something the browser can't read (forms/unfinished.ts). Text una-rs
- * checks itself, so an empty title is among them only beside another.
+ * checks itself, so an empty title is among them only beside another. `start` is what an edit began with: a zone the
+ * browser doesn't know stays with the item while neither it nor a time told in it changes.
  */
-export function problemsOf(fields: Field[], values: Record<string, unknown>, unread: readonly string[]): FieldError[] {
+export function problemsOf(fields: Field[], values: Record<string, unknown>, unread: readonly string[], start?: Record<string, unknown>): FieldError[] {
+    const zoned = fields.filter((f) => f.name === 'timezone' || (f.widget === 'date_time' && !f.hint?.entry));
+    const zoneKept = !!start && zoned.every((f) => String(values[f.name] ?? '') === String(start[f.name] ?? ''));
     const found: { field: string; code: string; ours: boolean }[] = [];
     for (const f of fields) {
         if (!applies(f, values)) continue;
@@ -341,7 +344,7 @@ export function problemsOf(fields: Field[], values: Record<string, unknown>, unr
             if (Number.isNaN(n)) add('unfinished');
             else if (f.prop.type === 'integer' && !Number.isInteger(n)) add('not_integer');
             else if (n > most || n < (f.prop.minimum ?? -most)) add('out_of_range');
-        } else if (f.name === 'timezone' && !knownZone(text)) add('invalid_timezone');
+        } else if (f.name === 'timezone' && !zoneKept && !knownZone(text)) add('invalid_timezone');
     }
     return found.some((e) => e.ours) ? found.map(({ field, code }) => ({ field, code, message: '' })) : [];
 }

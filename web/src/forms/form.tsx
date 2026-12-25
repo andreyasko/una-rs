@@ -318,7 +318,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
             else if (['text', 'textarea', 'email', 'number', 'date', 'date_time'].includes(f.widget) && data.has(f.name)) now[f.name] = String(data.get(f.name) ?? '');
         }
         setEdited(new Set<string>());
-        const found = problemsOf(fields, now, unfinished(root));
+        const found = problemsOf(fields, now, unfinished(root), editing ? start : undefined);
         if (found.length) {
             setError(new Problem(422, 'invalid_input', found));
             return showWrong();

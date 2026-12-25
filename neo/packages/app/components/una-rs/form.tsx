@@ -32,7 +32,7 @@ import BlockNotice from 'app/ui/molecules/page/block-notice';
 import DropdownMenu, { type DropdownMenuItemData } from 'app/ui/atoms/dropdown-menu';
 import { problemTarget, rangeBounds } from 'app/lib/una-rs/fields';
 import {
-    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, mayBeEmpty, settledAudience, startValues,
+    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, mayBeEmpty, settledAudience, startValues, statusesFor,
     type FieldDesc, type FormDoc, type ItemGroup, type Wrong,
 } from 'app/lib/una-rs/form-model';
 import { AUDIENCE_ICONS, AUDIENCE_WORDS } from './profile-info';
@@ -485,6 +485,10 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         if (field === audience) {
                             const offered = audiences(groupOf(watched.context_id));
                             fieldChoices = Object.fromEntries(Object.entries(fieldChoices).filter(([value]) => !value || offered.includes(value)));
+                        }
+                        if (field.name === 'status') {
+                            const offered = statusesFor(Object.keys(fieldChoices), initial.status, editing);
+                            fieldChoices = Object.fromEntries(Object.entries(fieldChoices).filter(([value]) => offered.includes(value)));
                         }
                         // No group to post in: nothing to choose.
                         if (field.widget === 'context' && Object.keys(fieldChoices).every((k) => !k)) return null;

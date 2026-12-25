@@ -5991,6 +5991,37 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     source
         .run("INSERT INTO bx_timeline_comments (cmt_id, cmt_object_id, cmt_author_id, cmt_text, cmt_time) VALUES (10, 4, 2, 'Clear today.', 1750600000)")
         .await;
+    // The comment on post 1's event is deleted here once Brook has answered
+    // it: its place stays, and none of UNA's words come back to it.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT c.id FROM comments c JOIN content i ON i.id = c.id
+         WHERE c.target_id = $1 AND c.body = 'Seen on the timeline.'",
+    )
+    .bind(post(1))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let answered = app
+        .post(
+            &format!("/api/v1/content/{}/comments", post(1)),
+            &brook,
+            serde_json::json!({ "body": "So did I.", "parent_id": kept.to_string() }),
+        )
+        .await;
+    assert_eq!(answered.status, StatusCode::CREATED, "{}", answered.body);
+    let gone = app.delete(&format!("/api/v1/comments/{kept}"), &ada).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let words = async || -> (String, i64) {
+        sqlx::query_as(
+            "SELECT body, (SELECT count(*) FROM content_search WHERE content_id = $1 AND document <> '')
+             FROM comments WHERE id = $1",
+        )
+        .bind(kept)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(words().await, (String::new(), 0));
     let theirs = async |app: &TestApp| {
         assert_eq!(
             comments_of(app, fog, &Auth::None).await[0],
@@ -6018,7 +6049,8 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     balanced(&full);
     let brought = counts(&full, "feed_comment");
     assert_eq!(brought.removed, 1, "{brought:?}");
-    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&1));
+    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&2));
+    assert_eq!(words().await, (String::new(), 0), "words UNA still has");
     theirs(&app).await;
     assert!(bodies(&app.get(&closed, &ada).await).is_empty());
     // Three shown comments of the four there are: Ada's is deleted.

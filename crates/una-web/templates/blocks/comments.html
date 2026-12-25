@@ -1,4 +1,4 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
-{% call m.frame(block, "comments") %}<ol class="comments">{% for c in d.items %}<li id="comment-{{ c.id }}">{{ m.byline(c.author, c.created_at, none) }}<p class="text">{{ c.body }}</p>{% if c.replies > 0 %}<p class="muted small" data-ui="comment-replies">{{ t("web.discussions.replies_label") }}: {{ c.replies }}</p>{% endif %}
+{% call m.frame(block, "comments") %}<ol class="comments">{% for c in d.items %}<li id="comment-{{ c.id }}">{{ m.byline(c.author, c.created_at, none) }}{% if c.deleted %}<p class="text muted">{{ t("web.thread.deleted") }}</p>{% else %}<p class="text">{{ c.body }}</p>{% endif %}{% if c.replies > 0 %}<p class="muted small" data-ui="comment-replies">{{ t("web.discussions.replies_label") }}: {{ c.replies }}</p>{% endif %}
 </li>{% endfor %}</ol>{% if d.next_cursor or d["items"]|selectattr("replies")|list %}<p><a class="button small" data-ui="comments-sign-in" href="{{ sign_in_path(block.path ~ "#comments") }}">{{ t("web.thread.sign_in") }}</a></p>{% endif %}{% endcall %}

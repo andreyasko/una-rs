@@ -19,6 +19,14 @@
           "2026-11-21"
       <p class="text">
         "Anonymous"
+    <li id="comment-899">
+      <p class="byline">
+        <time datetime="2026-11-21T10:20:30.535904Z">
+          "2026-11-21"
+      <p class="muted text">
+        "Deleted comment"
+      <p class="muted small" data-ui="comment-replies">
+        "Replies: 1"
   <p>
     <a class="button small" data-ui="comments-sign-in" href="/sign-in?next=%2Fdiscussions%2F202%23comments">
       "Sign in to see every comment"

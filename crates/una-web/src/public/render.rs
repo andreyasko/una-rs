@@ -579,7 +579,7 @@ pub(crate) fn field_value(f: &JValue, words: &dyn Fn(&str) -> Option<String>) ->
     let value = attr(f, "value");
     match text(&attr(&value, "type")).as_str() {
         "text" | "textarea" | "date" => text(&attr(&value, "value")),
-        "datetime" => moment(&text(&attr(&value, "value"))),
+        "datetime" => moment(&text(&attr(&value, "value")), "UTC"),
         "number" => number(&attr(&value, "value")).unwrap_or_default(),
         "boolean" => {
             let key = match attr(&value, "value").is_true() {

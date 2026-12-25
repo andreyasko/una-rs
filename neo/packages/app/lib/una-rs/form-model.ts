@@ -50,6 +50,19 @@ export type FieldDesc = {
 /** Whose holders see an item with the audience `selected`; no hint names it, so it is drawn under the audience. */
 export const ROLES = 'selected_roles';
 
+/** When an item goes out: asked for, and needed, only while its status says it's scheduled. */
+const PUBLISH_AT = 'publish_at';
+
+/**
+ * The statuses to offer: a new item can't start hidden, and one that is out (or was, and is hidden)
+ * can't go back to a draft or a schedule.
+ */
+export function statusesFor(statuses: string[], current: unknown, editing: boolean): string[] {
+    if (!editing) return statuses.filter((s) => s !== 'hidden');
+    const out = current === 'published' || current === 'hidden';
+    return out ? statuses.filter((s) => s !== 'draft' && s !== 'scheduled') : statuses;
+}
+
 /** A property's schema with `$ref`s followed and `null` alternatives folded into `nullable`. */
 export function resolveProp(schema: any, start: Prop): { prop: Prop; nullable: boolean } {
     let prop = start ?? {};
@@ -102,6 +115,7 @@ export function describe(form: FormDoc): FieldDesc[] {
         .filter((name) => properties[name])
         .map((name) => {
             const roles = name === ROLES;
+            const scheduled = name === PUBLISH_AT && names.includes('status');
             const hint = form.fields.find((h) => h.field === name);
             const { prop, nullable } = resolveProp(schema, properties[name]!);
             return {
@@ -111,11 +125,11 @@ export function describe(form: FormDoc): FieldDesc[] {
                 widget: hint?.widget ?? (roles ? 'checkboxes' : inferWidget(prop)),
                 prop,
                 nullable,
-                required: required.has(name) || !!hint?.required,
+                required: required.has(name) || !!hint?.required || scheduled,
                 options: hint?.options ?? (roles ? '/content/audience-roles' : undefined),
                 accept: hint?.accept as Accept | undefined,
                 link: hint?.link ?? null,
-                when: hint?.when ?? (roles ? { field: 'audience', equals: 'selected' } : null),
+                when: hint?.when ?? (roles ? { field: 'audience', equals: 'selected' } : scheduled ? { field: 'status', equals: 'scheduled' } : null),
             };
         });
 }
@@ -350,7 +364,10 @@ export function checkForm({ fields, hidden = {}, data, initial, editing }: Submi
         const entry = !!field.hint?.entry;
         if (isBlank(field, value)) {
             // A site-defined field's entry is left out while empty, and una-rs names it.
-            if (field.required && !entry && READ.has(field.widget) && changed(field)) wrong.push({ key: field.key, code: 'required' });
+            // One that only just came to be asked for is needed too, as a time is once an item is scheduled.
+            const asker = field.when && fields.find((f) => f.name === field.when!.field);
+            const asked = changed(field) || (!!asker && changed(asker));
+            if (field.required && !entry && READ.has(field.widget) && asked) wrong.push({ key: field.key, code: 'required' });
             continue;
         }
         if (field.widget === 'date_time' && !entry) inZone.push(field);

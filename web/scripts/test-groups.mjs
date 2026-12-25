@@ -184,6 +184,9 @@ test("a row is the item's title (else its summary), who posted it, when, and a l
     assert.equal(contentRow('files', { id: '4', kind: 'video', title: 'Clip' }).href, '/videos/4', 'a file item is shown by its own kind');
     assert.equal(contentRow('events', { id: '5', title: 'Meetup', starts_at: '2027-01-01T18:00:00Z', created_at: 'y' }).at, '2027-01-01T18:00:00Z');
     assert.equal(contentRow('discussions', { id: '6', title: '' }).title, '');
+    // An all-day event in Tokyo begins the day before in UTC: its day is told by its own clocks.
+    assert.equal(contentRow('events', { id: '7', title: 'Day', starts_at: '2027-01-01T15:00:00Z', timezone: 'Asia/Tokyo', all_day: true }).zone, 'Asia/Tokyo');
+    assert.equal(contentRow('posts', { id: '8', title: 'P', created_at: 'x' }).zone, undefined);
 });
 
 test("deleting waits for the group's name, letter case and spaces at the ends aside", () => {

@@ -594,7 +594,7 @@ export async function groupChecks(t) {
     const both = { remove: await js(`!!${ui('profile-cover-remove')}`), cover: await coverPaths(), changed: (await js(`${q(`${header} .page-head-lead img`)}?.getAttribute('src') ?? null`)) !== face };
     check(s, 'a cover taken off while a new picture loads stays off once the picture is shown', loading && off && faced && !both.remove && both.cover === null && both.changed, { loading, off, faced, both });
     await api('PUT', `/profiles/${open.id}/cover`, { media_id: await pictured(640, 240) }, owner.token);
-    check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":null}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
+    check(s, 'clearing the handle takes it away', unnamed.handle === null && patches(mark).length === 1 && patches(mark)[0].body === '{"handle":""}', { handle: unnamed.handle, sent: patches(mark).map((r) => r.body) });
     // Opened by links, as the stream holds a page drawn once its link is up, and changed by another admin meanwhile: the stream says so, and the form stays with what is written in it.
     await go('/groups?q=circle');
     const card = `[data-ui="group-list"] .name[href="/groups/${unnamed.id}"]`;

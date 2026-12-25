@@ -241,7 +241,7 @@ async fn a_time_zone_is_a_real_one(pool: PgPool) {
     let ana = app.member("ana").await;
     let id = create(&app, &ana, simple(&app, "Fair", 5)).await;
     let uri = format!("/api/v1/events/{id}");
-    for zone in ["Mars/Phobos", "posixrules", "Europe"] {
+    for zone in ["Mars/Phobos", "posixrules", "Factory", "Europe"] {
         let mut new = simple(&app, "Fair", 5);
         new["timezone"] = json!(zone);
         let refused = [
@@ -262,6 +262,8 @@ async fn a_time_zone_is_a_real_one(pool: PgPool) {
     }
     for (sent, kept) in [
         ("Asia/Calcutta", "Asia/Calcutta"),
+        ("Asia/Saigon", "Asia/Saigon"),
+        ("America/Buenos_Aires", "America/Buenos_Aires"),
         ("Europe/Kiev", "Europe/Kiev"),
         ("Europe/Kyiv", "Europe/Kyiv"),
         ("Etc/GMT+3", "Etc/GMT+3"),

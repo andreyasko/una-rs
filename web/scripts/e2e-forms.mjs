@@ -307,12 +307,12 @@ export async function formChecks(t) {
     await clickOn('[data-ui="invite-another"]');
     await until(ready('invites.invite'), 8000);
     const friend = `web-e2e-friend-${tag}@example.test`;
-    const again = await js(`document.activeElement?.getAttribute('name')`);
+    const focusedField = await js(`document.activeElement?.getAttribute('name')`);
     await typeInto('[data-ui="layout-form"] input[name="email"]', friend);
     await clickOn('[data-ui="form-submit"]');
     await until(`${ui('invite-made')}?.textContent.includes(${JSON.stringify(friend)})`, 8000);
     const mine = (await api('GET', '/invites', undefined, writer.token)).items;
-    check(s, 'Invite someone else brings the form back; with an address it says whom it was mailed to', again === 'email' && mine.length === 2 && mine[0].email === friend, { again, mine });
+    check(s, 'Invite someone else brings the form back; with an address it says whom it was mailed to', focusedField === 'email' && mine.length === 2 && mine[0].email === friend, { focusedField, mine });
 
     // The pages open to everyone are a member's too.
     await go('/request-invite');

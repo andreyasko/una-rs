@@ -418,19 +418,13 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 
 /// Erases one comment: deleted when nothing answers it, a placeholder
 /// otherwise. Under the comment's lock, which a reply being written takes
-/// too, so a reply can't land under a comment being deleted.
+/// too, so a reply can't land under a comment being deleted, and those of the
+/// placeholders above it, in the order a delete by hand takes them.
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
-    let row = sqlx::query!(
-        r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
-           FROM comments WHERE id = $1 FOR UPDATE"#,
-        id.get(),
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(row) = row.filter(|r| !r.erased) else {
+    if !crate::comments::lock_up(&mut tx, id).await? {
         return Ok(());
-    };
+    }
     // Read after the lock: a reply that took it first is seen.
     if crate::comments::answered(&mut tx, id).await? {
         sqlx::query!(
@@ -445,9 +439,15 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
             .execute(&mut *tx)
             .await?;
     } else {
+        let parent = sqlx::query_scalar!(
+            r#"SELECT parent_id AS "parent_id: Id" FROM comments WHERE id = $1"#,
+            id.get(),
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         crate::comments::delete_for_good(&mut tx, state, id).await?;
         // A placeholder above it that answers nothing now goes too.
-        crate::comments::prune_placeholders(&mut tx, state, row.parent_id).await?;
+        crate::comments::prune_placeholders(&mut tx, state, parent).await?;
     }
     tx.commit().await?;
     Ok(())

@@ -142,21 +142,24 @@ export function CommentItem({ item: comment }: { item: Schema<'Comment'> }) {
     const [showReplies, setShowReplies] = useState(false);
     const [replies, setReplies] = useState(comment.replies);
     const [gone, setGone] = useState(false);
+    const [emptied, setEmptied] = useState(!!comment.deleted);
     if (gone) return null;
     const remove = async () => {
         const { error } = await rs().DELETE('/api/v1/comments/{id}', { params: { path: { id: comment.id } } });
         if (error) return;
+        // una-rs keeps the place of one with replies, with no words and no author.
+        if (replies > 0) return setEmptied(true);
         setGone(true);
         removeCached(qc, comment.id);
     };
     return (
         <View style={{ paddingLeft: Math.min(comment.depth, 4) * 24 }}>
             <Row className="gap-3 py-2">
-                <Profile {...author} displayType="unit_wo_info" displaySize="sm" />
+                <Profile {...(emptied ? profileProps(null) : author)} displayType="unit_wo_info" displaySize="sm" />
                 <View className="flex-1 min-w-0 gap-1">
                     <View className="rounded-2xl bg-bubble px-3 py-2 gap-1">
                         <Row className="items-center gap-2">
-                            {comment.author ? (
+                            {comment.author && !emptied ? (
                                 <Link href={author.url}>
                                     <Text className="text-sm font-semibold text-foreground">{author.display_name}</Text>
                                 </Link>
@@ -165,7 +168,7 @@ export function CommentItem({ item: comment }: { item: Schema<'Comment'> }) {
                             )}
                             <ElementTime ts={unix(comment.created_at)} addClassName="text-xs text-muted-foreground" />
                         </Row>
-                        <Text className="text-sm text-foreground">{comment.body}</Text>
+                        <Text className={'text-sm ' + (emptied ? 'text-muted-foreground' : 'text-foreground')}>{emptied ? t('Deleted comment') : comment.body}</Text>
                     </View>
                     <Row className="items-center gap-1 flex-wrap">
                         {viewer && <ReactButton id={comment.id} viewer={viewer} />}
@@ -180,7 +183,7 @@ export function CommentItem({ item: comment }: { item: Schema<'Comment'> }) {
                                 onPress={() => setShowReplies(!showReplies)}
                             />
                         )}
-                        {viewer?.can_delete && (
+                        {viewer?.can_delete && !emptied && (
                             <NeoButton style="borderless" controlSize="small" role="destructive" label={t('Delete')} onPress={() => void remove()} />
                         )}
                     </Row>

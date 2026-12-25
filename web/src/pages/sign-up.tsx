@@ -24,7 +24,7 @@ import { notify } from '../app/notify';
 import { useNavigate, useSearchParams } from '../app/router';
 import { me } from '../app/session';
 import { useTitle } from '../frame/title';
-import { FormField, FormNotice, Linked, propertyOf, requiredOf, UNSHOWN, type Form } from './form-fields';
+import { FormField, FormNotice, Linked, propertyOf, requiredOf, unread, UNSHOWN, type Form } from './form-fields';
 import { Alert, Providers } from './sign-in-parts';
 
 const FORM = 'identity.register';
@@ -53,10 +53,19 @@ export function SignUp(): JSX.Element {
         return f ? requiredOf(f) : new Set<string>();
     };
 
+    /** Focus goes to the first field refused, so its words are read; drawn now, so it is there to focus. */
+    const refuse = (err: unknown) => {
+        setError(err);
+        flush();
+        root?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    };
     const submit = async (e: SubmitEvent) => {
         e.preventDefault();
         if (busy()) return;
-        const values = new FormData(e.currentTarget as HTMLFormElement);
+        const of = e.currentTarget as HTMLFormElement;
+        const values = new FormData(of);
+        const held = unread(of, values, hints());
+        if (held) return refuse(held);
         setBusy(true);
         setError(null);
         try {
@@ -67,10 +76,7 @@ export function SignUp(): JSX.Element {
             notify({ title: t('web.sign_up.done'), description: t('web.sign_up.done.text', { email: String(body.email) }), kind: 'success' });
             navigate(next, { replace: true });
         } catch (err) {
-            setError(err);
-            // Focus goes to the first field una-rs refused, so its words are read; drawn now, so it is there to focus.
-            flush();
-            root?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+            refuse(err);
         } finally {
             setBusy(false);
         }

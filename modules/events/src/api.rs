@@ -159,8 +159,8 @@ pub struct Validated {
     online_url: Option<String>,
 }
 
-/// Whether `zone` could be a time zone's name. That it is one is asked
-/// where the database can be, for a zone someone gives ([`known_timezone`]).
+/// Whether `zone` could be a time zone's name. That it is one is asked for
+/// a zone someone gives ([`known_timezone`]).
 fn valid_timezone(zone: &str) -> bool {
     (1..=64).contains(&zone.len())
         && zone
@@ -168,25 +168,25 @@ fn valid_timezone(zone: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-' | b'/'))
 }
 
-/// The time zone of that name, as the tz database spells it. Its files hold
-/// a few that aren't places' zones, which no browser takes.
-async fn known_timezone(state: &AppState, zone: &str) -> Result<String> {
-    sqlx::query_scalar!(
-        r#"SELECT name AS "name!" FROM pg_timezone_names
-           WHERE lower(name) = lower($1) AND name NOT IN ('Factory', 'localtime', 'posixrules')
-             AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'
-           LIMIT 1"#,
-        zone,
-    )
-    .fetch_optional(state.db().ro())
-    .await?
-    .ok_or_else(|| {
-        Error::invalid(
-            "timezone",
-            "invalid_timezone",
-            "Use a time zone name such as Europe/Berlin.",
-        )
-    })
+/// The time zone of that name, as the tz database spells it, older names
+/// included (browsers still report `Asia/Calcutta`). The database is the
+/// binary's own: the one Postgres uses may leave the older names out, by
+/// how its host packages them.
+fn known_timezone(zone: &str) -> Result<String> {
+    // Names the database holds that aren't places' zones: no browser takes them.
+    const NOT_ZONES: [&str; 4] = ["Factory", "Etc/Unknown", "localtime", "posixrules"];
+    jiff::tz::TimeZoneDatabase::bundled()
+        .get(zone)
+        .ok()
+        .and_then(|found| found.iana_name().map(str::to_owned))
+        .filter(|name| !NOT_ZONES.contains(&name.as_str()))
+        .ok_or_else(|| {
+            Error::invalid(
+                "timezone",
+                "invalid_timezone",
+                "Use a time zone name such as Europe/Berlin.",
+            )
+        })
 }
 
 fn valid_url(url: &str) -> bool {
@@ -375,7 +375,7 @@ async fn create_event(
     Valid(CheckedEvent { input, mut text }): Valid<NewEvent>,
 ) -> ApiResult<(StatusCode, Json<Event>)> {
     let author = viewer.require_profile()?;
-    text.timezone = known_timezone(&state, &text.timezone).await?;
+    text.timezone = known_timezone(&text.timezone)?;
     let settings = state.settings().get::<EventsSettings>();
     let shared = kind::resolve_audience(
         &state,
@@ -584,7 +584,7 @@ impl EventEdit {
         .map_err(Error::Invalid)?;
         // One it has from before stays, so that the event can be edited.
         if text.timezone != current.timezone {
-            text.timezone = known_timezone(state, &text.timezone).await?;
+            text.timezone = known_timezone(&text.timezone)?;
         }
         let shared = kind::resolve_change(
             state,

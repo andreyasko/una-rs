@@ -632,6 +632,16 @@ async fn delete_comment(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Whether `id` is a comment deleted or erased, kept for its replies.
+pub(crate) async fn is_placeholder(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM comments WHERE id = $1 AND erased_at IS NOT NULL) AS "placeholder!""#,
+        id.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Whether anything that isn't deleted answers comment `id`.
 pub(crate) async fn answered(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
     Ok(sqlx::query_scalar!(
@@ -672,13 +682,16 @@ pub(crate) async fn mark_deleted(
 /// placeholders above it that may go with it: before the item's counters,
 /// as a reply does, or the two would wait for each other. Answers whether
 /// the comment is there and isn't a placeholder.
-async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+///
+/// `NO KEY`, as another comment's delete may point its item at this one (a
+/// discussion's last reply), and that key's check would wait for more.
+pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
     let mut next = Some(id);
     let mut whole = false;
     while let Some(at) = next {
         let row = sqlx::query!(
             r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
-               FROM comments WHERE id = $1 FOR UPDATE"#,
+               FROM comments WHERE id = $1 FOR NO KEY UPDATE"#,
             at.get(),
         )
         .fetch_optional(&mut *conn)

@@ -198,6 +198,16 @@ export const replaced = <C extends { id: string }>(thread: Thread<C>, comment: C
     entries: thread.entries.map((e) => (e.comment.id === comment.id ? { ...e, comment } : e)),
 });
 
+/** A comment deleted here while replies hang under it, as una-rs answers it from then on: still replied to, not edited or deleted. */
+export const placeholder = <C extends { id: string; viewer: { can_edit: boolean; can_delete: boolean } | null }>(c: C): C => ({
+    ...c,
+    author: null,
+    body: '',
+    edited_at: null,
+    deleted: true,
+    viewer: c.viewer && { ...c.viewer, can_edit: false, can_delete: false },
+});
+
 export const removed = <C extends { id: string }>(thread: Thread<C>, id: string): Thread<C> => ({ ...thread, entries: thread.entries.filter((e) => e.comment.id !== id) });
 
 /**

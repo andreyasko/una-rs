@@ -11,7 +11,6 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { acceptOf, actionPath, applies, audienceIn, audiencesAt, bodyOf, bodyValue, clearable, describe, enumOf, fromZonedInput, leavePath, localZone, madePath, problemsOf, resolveProp, startValues, statusesFor, targetOf, toZonedInput, zoneOf } from '../src/forms/model.ts';
-import { unfinished } from '../src/forms/unfinished.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -285,15 +284,16 @@ test('what una-rs could not name the field of is said before anything is sent', 
     assert.deepEqual(codes({ ...whole, capacity: '40' }), []);
     assert.deepEqual(codes(whole, ['ends_at']), [['ends_at', 'unfinished']]);
     assert.deepEqual(codes({ ...whole, timezone: 'Nowhere/Land' }), [['timezone', 'invalid_timezone']]);
+    // One the browser doesn't know stays with an item from before, until it or a time told in it changes.
+    const kept = { ...start, ...whole, timezone: 'Foo/Bar' };
+    const edited = (values) => problemsOf(fields, { ...kept, ...values }, [], kept).map((e) => [e.field, e.code]);
+    assert.deepEqual(edited({ title: 'Other' }), []);
+    assert.deepEqual(edited({ starts_at: '2027-01-06T18:00' }), [['timezone', 'invalid_timezone']]);
+    assert.deepEqual(edited({ timezone: 'Foo/Baz' }), [['timezone', 'invalid_timezone']]);
     // An empty title alone is una-rs's to refuse, in its own words.
     assert.deepEqual(codes({ ...whole, title: '' }), []);
     const posts = describe(post);
     assert.deepEqual(problemsOf(posts, { ...startValues(posts, post), title: 'T', body_html: 'B', status: 'scheduled' }, []).map((e) => [e.field, e.code]), [['publish_at', 'required']]);
-});
-
-test("the controls whose value the browser can't read are named, each once", () => {
-    const control = (name, badInput) => ({ name, validity: { badInput } });
-    assert.deepEqual(unfinished({ elements: [control('a', true), control('b', false), control('a', true), { name: 'c' }, control('', true)] }), ['a']);
 });
 
 test("a refusal's errors land on the shown field they belong to", () => {

@@ -201,3 +201,46 @@ test('the audience `selected` takes roles, sent only when they changed', () => {
     assert.equal(problemTarget('selected_profiles', targets), 'selected_roles');
     assert.equal(problemTarget('selected_roles', targets), 'selected_roles');
 });
+
+/** `posts.new` and `posts.edit`, as far as their schedule goes. */
+const STATUSES = ['published', 'draft', 'scheduled', 'hidden'];
+const post = (values: Record<string, unknown> | null) => ({
+    name: values ? 'posts.edit' : 'posts.new',
+    method: values ? 'PATCH' : 'POST',
+    values,
+    fields: [hint('title', 'text'), hint('status', 'select'), hint('publish_at', 'date_time')],
+    schema: {
+        $defs: { PostStatus: { type: 'string', enum: STATUSES } },
+        required: values ? [] : ['title'],
+        properties: {
+            title: values ? maybeText : text,
+            status: values ? maybe('PostStatus') : { $ref: '#/$defs/PostStatus', default: 'published' },
+            publish_at: maybeTime,
+        },
+    },
+});
+
+test('a time to publish at is asked for, sent and needed only while the post is scheduled', () => {
+    const at = '2027-03-05 18:00:00Z';
+    const fresh = post(null);
+    const shown = (status: string) => {
+        const { fields, data } = opened(fresh, { status });
+        return model.applies(field(fresh, 'publish_at'), fields, data);
+    };
+    assert.deepEqual([shown('published'), shown('draft'), shown('scheduled')], [false, false, true]);
+    assert.equal('publish_at' in sent(fresh, { title: 'P', publish_at: at }), false);
+    assert.equal(sent(fresh, { title: 'P', status: 'scheduled', publish_at: at }).publish_at, '2027-03-05T07:00:00.000Z');
+    assert.deepEqual(wrong(fresh, { title: 'P', status: 'scheduled' }), { publish_at: 'required' });
+    assert.deepEqual(wrong(fresh, { title: 'P' }), {});
+    // A draft that becomes scheduled needs one too, though the empty time itself was left alone.
+    const draft = post({ title: 'P', status: 'draft', publish_at: null });
+    assert.deepEqual(wrong(draft, { status: 'scheduled' }), { publish_at: 'required' });
+    assert.deepEqual(wrong(draft, { title: 'Q' }), {});
+});
+
+test('only the statuses una-rs would keep are offered', () => {
+    assert.deepEqual(model.statusesFor(STATUSES, 'published', false), ['published', 'draft', 'scheduled']);
+    assert.deepEqual(model.statusesFor(STATUSES, 'draft', true), STATUSES);
+    assert.deepEqual(model.statusesFor(STATUSES, 'published', true), ['published', 'hidden']);
+    assert.deepEqual(model.statusesFor(STATUSES, 'hidden', true), ['published', 'hidden']);
+});

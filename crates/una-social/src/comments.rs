@@ -13,7 +13,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
-use una_kernel::{AppState, publish};
+use una_kernel::{AppState, Job, publish};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -839,4 +839,55 @@ pub(crate) async fn prune_placeholders(
         parent = row.parent_id;
     }
     Ok(())
+}
+
+/// Rows of `content` looked at per statement.
+const SWEEP_BATCH: i64 = 1_000;
+
+/// Deletes the shared rows that comments deleted before a trigger did it
+/// left behind (`migrations/*_social_comment_rows.sql`), with what hangs on
+/// them: up to the newest row there was then, oldest first, a batch at a
+/// time. What a run has no time for waits for the next, and once all are
+/// looked at the note of it goes and a run reads that one table.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct SweepCommentRows;
+
+impl Job for SweepCommentRows {
+    const KIND: &'static str = "social.sweep_comment_rows";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        // A batch locks the note, so two runs at once take turns, and moves
+        // it on with what it deleted. A comment and its shared row are
+        // written together: one without the other is one left behind.
+        una_kernel::jobs::in_batches(SWEEP_BATCH as u64, crate::PRUNE_BUDGET, || async {
+            let read = sqlx::query_scalar!(
+                r#"WITH note AS (
+                       SELECT after, until FROM comment_rows_sweep FOR UPDATE
+                   ), batch AS (
+                       SELECT c.id, c.kind FROM note JOIN content c ON c.id > note.after AND c.id <= note.until
+                       ORDER BY c.id LIMIT $1
+                   ), swept AS (
+                       DELETE FROM content WHERE id IN (
+                           SELECT b.id FROM batch b
+                           WHERE b.kind = 'comment' AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.id = b.id))
+                   ), moved AS (
+                       UPDATE comment_rows_sweep SET after = (SELECT max(id) FROM batch)
+                       WHERE EXISTS (SELECT 1 FROM batch)
+                   )
+                   SELECT count(*) AS "n!" FROM batch"#,
+                SWEEP_BATCH,
+            )
+            .fetch_one(state.db().rw())
+            .await?;
+            Ok(read as u64)
+        })
+        .await?;
+        sqlx::query!(
+            "DELETE FROM comment_rows_sweep s
+             WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.id > s.after AND c.id <= s.until)"
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(())
+    }
 }

@@ -8,7 +8,7 @@
 //! what hangs on them (the comments on them, their reactions, their
 //! activities), as a group's content goes when the group is deleted, once
 //! no module holds them ([`ErasureHold`]: an event's talk goes first, a
-//! batch at a time). Then its comments on others' items: one no one answered is
+//! batch at a time, and so do the comments on them). Then its comments on others' items: one no one answered is
 //! deleted; one with replies under it stays as a placeholder with no words
 //! and no author (`erased_at`), so the thread keeps its shape, until its
 //! last reply goes too ([`crate::comments::prune_placeholders`]). An
@@ -32,6 +32,8 @@ use crate::interactions::lock_counters;
 
 /// Items deleted per statement.
 const ITEM_BATCH: i64 = 200;
+/// Comments on those items deleted per statement, before the items.
+const ITEM_COMMENT_BATCH: i64 = 1_000;
 /// Comments read per query, each then erased in its own transaction.
 const COMMENT_BATCH: i64 = 100;
 /// How long a run goes on before it queues the rest.
@@ -183,6 +185,10 @@ async fn delete_items(
             .filter(|id| !kept.contains(id))
             .map(|id| id.get())
             .collect();
+        delete_comments_on(state, &doomed, BUDGET.saturating_sub(started.elapsed())).await?;
+        if started.elapsed() >= BUDGET {
+            return Ok(None);
+        }
         sqlx::query!("DELETE FROM content WHERE id = ANY($1)", &doomed)
             .execute(state.db().rw())
             .await?;
@@ -195,6 +201,36 @@ async fn delete_items(
         }
     }
     Ok(Some(held))
+}
+
+/// Deletes the comments on `items`, whoever wrote them: they go with the
+/// items by themselves, but each with all that hangs on it, and an item may
+/// have more of them than one statement has time for. Newest first, so a
+/// reply goes before what it answers.
+async fn delete_comments_on(
+    state: &AppState,
+    items: &[i64],
+    budget: Duration,
+) -> anyhow::Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    una_kernel::jobs::in_batches(ITEM_COMMENT_BATCH as u64, budget, || async {
+        let done = sqlx::query!(
+            "DELETE FROM comments WHERE id IN (
+                 SELECT cm.id FROM UNNEST($1::bigint[]) AS item (id)
+                 CROSS JOIN LATERAL (SELECT id FROM comments WHERE target_id = item.id
+                                     ORDER BY id DESC LIMIT $2) cm
+                 LIMIT $2)",
+            items,
+            ITEM_COMMENT_BATCH,
+        )
+        .execute(state.db().rw())
+        .await?;
+        Ok(done.rows_affected())
+    })
+    .await?;
+    Ok(())
 }
 
 /// Erases the profile's comments from before `after`. Answers the last one
@@ -423,9 +459,11 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
     // One deleted before is out of the counts, and what it answered doesn't
     // stay for it, so it goes alone: a placeholder above it, going with its
-    // last reply, takes this one after itself.
+    // last reply, takes this one after itself. By its own row, which its
+    // shared row follows, as when that placeholder takes it.
     let gone = sqlx::query!(
-        "DELETE FROM content WHERE id = $1 AND state = 'deleted'
+        "DELETE FROM comments WHERE id = $1
+           AND EXISTS (SELECT 1 FROM content WHERE id = $1 AND state = 'deleted')
            AND NOT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id
                            WHERE r.parent_id = $1 AND c.state <> 'deleted')",
         id.get(),

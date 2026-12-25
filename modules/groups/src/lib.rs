@@ -158,8 +158,11 @@ impl Job for DeleteGroup {
             return Ok(());
         }
         una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
+            // Newest first: a comment goes before the item it is on, which
+            // would take all of its comments in one statement.
             let done = sqlx::query!(
-                "DELETE FROM content WHERE id IN (SELECT id FROM content WHERE context_id = $1 LIMIT $2)",
+                "DELETE FROM content WHERE id IN (
+                     SELECT id FROM content WHERE context_id = $1 ORDER BY id DESC LIMIT $2)",
                 group,
                 DELETE_BATCH,
             )

@@ -607,3 +607,8 @@ Traefik and AWS's load balancers as they come. Before upgrading:
 - **Anyone may write to the site from then on**, and until an address is set (Studio's `contact` settings, `email`) it is the first administrator who is mailed. Set the address, or, for a site that wants no form, switch the module `contact` off and take the page and the two links out in Studio: they stay when the module is off, as other modules' do, and the page then shows no form.
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
 - **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).
+
+## From 0.6: what comments left behind
+
+- `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.
+- **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.

@@ -34,6 +34,8 @@ before, and by reading the commits between them.
 - Fixed: `resolveReport` at the moment another moderator resolves another
   report of the same subject, or its author is erased, is `404`, as after
   it; it could be `500`.
+- Fixed: `listOpenReports` no longer has reports of comments that went with their
+  item, or with the comment they answered, when that was deleted for good.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down
   waits for it, and is `404` for one deleted; either could be `500`.
 - Fixed: the document no longer gives `withdrawEventRsvp` a `404`, which it

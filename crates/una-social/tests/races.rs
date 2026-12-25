@@ -739,19 +739,27 @@ async fn a_report_resolved_while_the_comments_author_is_erased_goes_with_it(pool
     assert_eq!(stats(&app, &ana, post).await["comments"], 0);
 }
 
-/// An erased comment that was deleted before hangs under a placeholder whose
-/// last live reply goes at the same moment, and takes it along.
-#[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(pool: PgPool) {
-    let app = app(&pool).await;
+/// A placeholder of ana's (`top`) on her item, with bob's deleted reply
+/// (`gone`) and cyd's live one (`last`) under it.
+struct Under {
+    ana: Member,
+    bob: Member,
+    cyd: Member,
+    post: Id,
+    top: String,
+    gone: String,
+    last: String,
+}
+
+async fn under_a_placeholder(app: &TestApp) -> Under {
     let (ana, bob, cyd) = (
         app.member("ana").await,
         app.member("bob").await,
         app.member("cyd").await,
     );
-    let (post, top, top_path) = commented(&app, &ana, &ana).await;
-    let gone = comment(&app, &bob, post, Some(&top)).await;
-    let last = comment(&app, &cyd, post, Some(&top)).await;
+    let (post, top, top_path) = commented(app, &ana, &ana).await;
+    let gone = comment(app, &bob, post, Some(&top)).await;
+    let last = comment(app, &cyd, post, Some(&top)).await;
     for (path, who) in [
         (&format!("/api/v1/comments/{gone}"), &bob),
         (&top_path, &ana),
@@ -760,6 +768,31 @@ async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(poo
             .await
             .assert_status(StatusCode::NO_CONTENT);
     }
+    Under {
+        ana,
+        bob,
+        cyd,
+        post,
+        top,
+        gone,
+        last,
+    }
+}
+
+/// An erased comment that was deleted before hangs under a placeholder whose
+/// last live reply goes at the same moment, and takes it along.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(pool: PgPool) {
+    let app = app(&pool).await;
+    let Under {
+        ana,
+        bob,
+        cyd,
+        post,
+        top,
+        last,
+        ..
+    } = under_a_placeholder(&app).await;
     app.kernel.run_pending().await.unwrap();
     erase(&pool, &bob, true).await;
 
@@ -791,6 +824,43 @@ async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(poo
     assert_eq!(stats(&app, &ana, post).await["comments"], 0);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE author_id = $1")
         .bind(bob.profile_id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// The same, with the reply that was deleted before the row both want: a
+/// comment's own row comes before its shared row, for the erasure of the
+/// one as for the placeholder's end.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_erased_as_its_placeholder_takes_it_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let Under {
+        ana,
+        bob,
+        cyd,
+        post,
+        gone,
+        last,
+        ..
+    } = under_a_placeholder(&app).await;
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, true).await;
+    let last = format!("/api/v1/comments/{last}");
+    let (deleted, ran) = overlap(
+        &pool,
+        REPLIES,
+        gone.parse().unwrap(),
+        app.delete(&last, &cyd.auth),
+        app.kernel.run_pending(),
+    )
+    .await;
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE kind = 'comment'")
         .fetch_one(&pool)
         .await
         .unwrap();

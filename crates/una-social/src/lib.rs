@@ -235,6 +235,12 @@ fn jobs(r: &mut Registrar<'_>) {
     );
     r.job::<PruneViewMarks>();
     r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+    r.job::<comments::SweepCommentRows>();
+    r.cron(
+        "social.sweep_comment_rows",
+        "0 25 * * * *",
+        comments::SweepCommentRows,
+    );
     r.job::<links::FetchLinkPreview>();
     r.job::<links::PruneLinkPreviews>();
     r.cron(

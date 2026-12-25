@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock};
 
 use minijinja::Environment;
 use minijinja::value::Value as JValue;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde_json::Value;
 use una_kernel::ProfileTypes;
@@ -319,6 +320,8 @@ pub(crate) struct BlockView<'a> {
     pub(crate) target: Option<&'a str>,
     /// The page's own path (`/discussions`): a facet whose links go there marks "All" as chosen, as the app does.
     pub(crate) page: &'a str,
+    /// Where the page is: what a link to sign in comes back to.
+    pub(crate) path: &'a str,
     /// The path its data came from, with the query that chose it.
     pub(crate) endpoint: Option<&'a str>,
     /// The params the page's address sets on it (the resolved block's
@@ -396,6 +399,7 @@ impl Renderer {
         env.add_filter("moment", |at: JValue, zone: JValue| {
             moment(&text(&at), &text(&zone))
         });
+        env.add_function("sign_in_path", |next: &str| sign_in_path(next));
         env.add_filter("duration", |ms: JValue| duration(&ms));
         env.add_filter("initial", |name: JValue| initial(&text(&name)));
         Ok(Self { env, translate })
@@ -632,6 +636,23 @@ pub(crate) fn day_in(at: &str, zone: &str) -> String {
 /// alone would read as the reader's own.
 pub(crate) fn moment(at: &str, zone: &str) -> String {
     local(at, zone).map_or_else(|| day(at), |(written, zone)| format!("{written} {zone}"))
+}
+
+/// The sign-in page's address that comes back to `next`, a path of this
+/// site, as web/src/blocks/comments.tsx writes it.
+fn sign_in_path(next: &str) -> String {
+    /// What JavaScript's `encodeURIComponent` escapes.
+    const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'!')
+        .remove(b'~')
+        .remove(b'*')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')');
+    format!("/sign-in?next={}", utf8_percent_encode(next, COMPONENT))
 }
 
 /// Formats milliseconds as `m:ss` or `h:mm:ss` for video duration pills.

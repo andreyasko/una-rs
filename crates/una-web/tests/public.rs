@@ -915,6 +915,61 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     }
 }
 
+/// A discussion's page says what a guest can't act on but reads: its poll,
+/// that it is resolved, how many replies a comment has, and the way to the
+/// comments the page doesn't have.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_discussion_says_its_poll_its_state_and_that_there_is_more(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let discussion = made(
+        &app,
+        &ana,
+        "/api/v1/discussions",
+        json!({
+            "title": "What next?", "body_html": "<p>Hm</p>", "audience": "public", "resolvable": true,
+            "poll": { "question": "Tea or <coffee>?", "options": ["Tea", "Coffee"] },
+        }),
+    )
+    .await;
+    let path = format!("/discussions/{discussion}");
+    let more = format!("href=\"/sign-in?next=%2Fdiscussions%2F{discussion}%23comments\"");
+    let plain = guest(&app, &path).await;
+    assert!(!plain.is_shell());
+    assert!(!plain.body.contains(&more), "{}", plain.body);
+    assert!(!plain.body.contains("Resolved"), "{}", plain.body);
+
+    let comments = format!("/api/v1/content/{discussion}/comments");
+    let first = made(&app, &ana, &comments, json!({ "body": "Tea" })).await;
+    made(
+        &app,
+        &ana,
+        &comments,
+        json!({ "body": "Under it", "parent_id": first }),
+    )
+    .await;
+    let reply = app
+        .post(
+            &format!("/api/v1/discussions/{discussion}/resolution"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let page = guest(&app, &path).await;
+    for part in [
+        "<span class=\"chip accent\">Resolved</span>",
+        "Tea or &lt;coffee&gt;?",
+        "<dt>Coffee</dt>",
+        "Replies: 1",
+        more.as_str(),
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_feed_page_costs_the_same_queries_for_one_post_or_three(pool: PgPool) {
     let app = app(&pool).await;

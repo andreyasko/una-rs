@@ -395,7 +395,8 @@ around it, and get to what you may do with it.
 - **One view for every kind.** The page's item block (`posts.view`,
   `discussions.view`, `photos.view`, `videos.view`, `files.view`,
   `albums.view`, `events.view`, `timeline.feed_post`) becomes one shape
-  (`Shown` in `model.ts`) and one component: the kind and a discussion's
+  (`Shown` in `model.ts`) and one component: the kind, that it is a
+  draft, scheduled or hidden (to those who may see one), and a discussion's
   marks (pinned, locked, resolved) as chips, the title as the page's `h1`
   (a feed post, which has none, is named by its first 80 characters, to
   the tab and to a screen reader), the author and when, who may see it, an

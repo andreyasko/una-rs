@@ -317,7 +317,7 @@ function Shown(props: { block: ResolvedBlock; top?: string; compact?: boolean; h
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
     const { kind, data, design, endpoint, target, address, preset, section_views: views, searchable } = props.block;
-    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, headed: props.headed, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, headed: props.headed, compact: props.compact, path: location.pathname }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

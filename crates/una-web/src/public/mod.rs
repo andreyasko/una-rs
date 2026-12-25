@@ -820,7 +820,11 @@ type Placed<'a> = (&'a str, &'static str, BlockView<'a>);
 /// What the page's header shows ([`subject`]) isn't a block of it again: a
 /// person or a group is the header, an event is without its name, and only
 /// the part of either that `path` names is there.
-fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Option<Vec<Placed<'a>>> {
+fn public_blocks<'a>(
+    resolved: &'a Value,
+    path: &'a str,
+    words: &Renderer,
+) -> Option<Vec<Placed<'a>>> {
     let mut shown = Vec::new();
     if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
         static EMPTY_DESIGN: Value = Value::Null;
@@ -835,6 +839,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
                 design: &EMPTY_DESIGN,
                 target: None,
                 page: "",
+                path: "",
                 endpoint: None,
                 address: &Value::Null,
                 compact: false,
@@ -886,7 +891,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
                     BlockView {
                         hosted,
                         headed: headed.is_some(),
-                        ..block_view(words, resolved, kind, block)
+                        ..block_view(words, resolved, path, kind, block)
                     },
                 ));
             }
@@ -898,7 +903,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
     if let Some(renderer) = renderer(kind).filter(|_| tab.is_some() && !list["data"].is_null()) {
         let list = BlockView {
             title: String::new(),
-            ..block_view(words, resolved, kind, list)
+            ..block_view(words, resolved, path, kind, list)
         };
         shown.insert(0, ("main", renderer, list));
     }
@@ -934,6 +939,7 @@ fn give_heading(shown: &mut [Placed<'_>], resolved: &Value, words: &Renderer) {
 fn block_view<'a>(
     words: &Renderer,
     resolved: &'a Value,
+    path: &'a str,
     kind: &'a str,
     block: &'a Value,
 ) -> BlockView<'a> {
@@ -948,6 +954,7 @@ fn block_view<'a>(
         design: &block["design"],
         target: block["target"].as_str(),
         page: resolved["uri"].as_str().unwrap_or_default(),
+        path,
         endpoint: block["endpoint"].as_str(),
         address: &block["address"],
         compact: false,
@@ -1152,13 +1159,6 @@ mod tests {
         );
     }
 
-    /// Who replied in a discussion is nobody until someone does: its page
-    /// has no side column then, and isn't laid out as if it had one.
-    #[test]
-    fn a_side_column_with_nothing_in_it_is_not_laid_out() {
-        let resolved = json!({ "layout": "sidebar_right", "design": {} });
-        let layout = |people: Value| {
-            let block = |kind, data| BlockView {
     /// An event's day and hour are the ones where it is, summer time and all,
     /// and in UTC, which they say, for a zone that isn't one.
     #[test]
@@ -1212,6 +1212,13 @@ mod tests {
         }
     }
 
+    /// Who replied in a discussion is nobody until someone does: its page
+    /// has no side column then, and isn't laid out as if it had one.
+    #[test]
+    fn a_side_column_with_nothing_in_it_is_not_laid_out() {
+        let resolved = json!({ "layout": "sidebar_right", "design": {} });
+        let layout = |people: Value| {
+            let block = |kind, data| BlockView {
                 kind,
                 title: String::new(),
                 data,
@@ -1219,6 +1226,7 @@ mod tests {
                 design: &Value::Null,
                 target: None,
                 page: "",
+                path: "",
                 endpoint: None,
                 address: &Value::Null,
                 compact: false,

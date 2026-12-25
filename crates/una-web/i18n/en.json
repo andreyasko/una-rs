@@ -1665,6 +1665,7 @@
     "web.thread.edited": "edited",
     "web.thread.deleted": "Deleted comment",
     "web.thread.more": "Show more comments",
+    "web.thread.sign_in": "Sign in to see every comment",
     "web.thread.new": "{count, plural, one {Show # new comment} other {Show # new comments}}",
     "web.thread.replies.show": "{count, plural, one {Show # reply} other {Show # replies}}",
     "web.thread.replies.hide": "Hide replies",

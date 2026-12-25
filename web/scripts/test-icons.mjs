@@ -23,9 +23,10 @@ const MENUS = 'main|application|visitor|tabbar';
 const known = (name) => name in server.icons || name in server.aliases;
 
 test('the seeded menus of the navigation draw from its own set', () => {
-    // A row of one of the menus, `(1, 'main', 0, 'Home', …)`, or `SELECT v.id, 'visitor', …` with its rows below it.
+    // A row of one of the menus, `(1, 'main', 0, 'Home', …)`; or `SELECT v.id, 'visitor', …` with its rows below it, or
+    // `SELECT v.id, v.menu, …` with one of the menus among them.
     const row = new RegExp(`\\(\\s*\\d+\\s*,\\s*'(?:${MENUS})'(?:[^()']|'[^']*')*\\)`, 'g');
-    const whole = new RegExp(`SELECT\\s+v\\.id\\s*,\\s*'(?:${MENUS})'`);
+    const whole = new RegExp(`SELECT\\s+v\\.id\\s*,\\s*(?:'(?:${MENUS})'|v\\.menu\\b[^]*'(?:${MENUS})')`);
     const names = new Set();
     for (const file of readdirSync(new URL('../../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql'))) {
         const sql = read(`../../migrations/${file}`).replace(/^\s*--.*$/gm, '');
@@ -36,7 +37,7 @@ test('the seeded menus of the navigation draw from its own set', () => {
         }
     }
     // What the pattern must find, or it reads nothing any more.
-    for (const name of ['home', 'house', 'compass', 'camera', 'images', 'message-circle', 'bell', 'info']) assert.ok(names.has(name), `the migrations' rows aren't read: no ${name}`);
+    for (const name of ['home', 'house', 'compass', 'camera', 'images', 'message-circle', 'bell', 'info', 'rss']) assert.ok(names.has(name), `the migrations' rows aren't read: no ${name}`);
     assert.deepEqual([...names].filter((n) => !((ALIASES[n] ?? n) in ICONS)), [], "add them to NAVIGATION in scripts/icons.mjs, and run it");
 });
 

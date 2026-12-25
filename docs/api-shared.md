@@ -688,8 +688,10 @@ settings and never in `Notification.kind`. The group is UNA's settings type (`pe
 
 The kinds are declared with `Registrar::notification` and delivered with
 `una_notify::deliver`, or `una_notify::deliver_all` for many recipients
-of one event, which reads their channels in one query per kind
-(`crates/una-notify/src/lib.rs`,
+of one event, which reads their channels in one query per kind, then
+checks what they may see and writes to them fifty at a time, in a fixed
+number of statements each time but for the emails it holds
+(`crates/una-notify/src/{lib,recipients,write}.rs`,
 `modules/{discussions,groups,invites,messages,timeline}/src/lib.rs`); add
 new ones here.
 

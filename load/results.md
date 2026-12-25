@@ -1,5 +1,31 @@
 # Load results
 
+## 2026-12-26: notifications to many
+
+The same machine and database server as below (load average 9 to 10), a
+release build of a test on a database of its own. 5,000 recipients, one in
+ten with a role of its own, are told of one members' item, 500 a call, one
+call after another as one job would make them; three runs, each about
+another item. The statements are what `pg_stat_statements` counted.
+
+| Channels | Statements for each recipient, before → after | Time for all, before → after |
+|---|---:|---:|
+| In the app | 13.0 → 0.24 | 12.2 to 12.9 → 0.9 to 1.5 s |
+| And by email | 15.0 → 2.24 | 13.6 to 15.2 → 1.9 to 3.5 s |
+| And pushed | 17.0 → 2.28 | 14.7 to 15.1 → 2.1 to 2.3 s |
+
+- Fifty are read for and written together: twelve statements, and one more
+  for their pushes' jobs with its notice to the workers. `una-notify`'s
+  `redelivery.rs` holds that three cost what one does.
+- An email is still held for each by itself, two statements.
+- With only the reads together, a recipient took 8 statements in the app, 10
+  with an email and 12 with a push.
+- A discussion's subscribers are told by a job for each 500, which run side
+  by side; the times here are of one after another.
+- `bin/una/tests/fan_out.rs` tells 50 recipients of 13 kinds of items: whom,
+  on which channels, and the rows, jobs and realtime messages left were the
+  same before and after.
+
 ## 2026-12-26: claiming jobs from a long queue
 
 The same machine and database server as below. 100,000 light jobs of twenty

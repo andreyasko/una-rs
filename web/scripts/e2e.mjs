@@ -860,7 +860,7 @@ const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, g
 /** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
 const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
-const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other });
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other, admin, confirmed });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });

@@ -14,7 +14,10 @@
 // own profile they edit in place: a refused handle says why at its field
 // and keeps what was typed, a saved description shows at once, a picture
 // is made the profile's and taken off again, and a cover is placed in its
-// 16:9 frame first. On People they page the list
+// 16:9 frame first. The owner adds a site field of each type at stake, which
+// Info shows in words; a value that can't be read, or half a range, is said
+// at its field and nothing is sent; formatted text keeps its marks, and a
+// choice can be taken back. The fields are removed again. On People they page the list
 // and search it, and follow and unfollow someone from their row (the row
 // menu's Follow, docs/web-frame.md, "Row actions"), whose rows on a
 // profile's Following say the same. What the reader changes of their own
@@ -47,7 +50,7 @@ function png(w, h, rgb, below = rgb) {
 }
 
 export async function profileChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, admin, confirmed } = t;
     const s = 'profiles';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -333,6 +336,16 @@ export async function profileChecks(t) {
     await until(`${q('[data-ui="profile-avatar"] img')} && !${ui('profile-avatar-progress')}`, 10000);
     const withPicture = (await api('GET', `/profiles/${readerId}`, undefined, reader.token)).avatar;
     check(s, 'a picture chosen is uploaded and made the profile’s at once, and shown', !!withPicture && (await textOf('[data-ui="profile-edit-cancel"]')) === words['web.profile.edit.done'], { avatar: withPicture, button: await textOf('[data-ui="profile-edit-cancel"]') });
+    // What is written and not saved yet would go with a press on it: it is Cancel again, and Done once that is undone.
+    const button = () => textOf('[data-ui="profile-edit-cancel"]');
+    await js(`${q('[data-ui="profile-editor"] [name="about"]')}.focus(); ${q('[data-ui="profile-editor"] [name="about"]')}.select()`);
+    await typeText('Not saved');
+    await until(`${ui('profile-edit-cancel')}.textContent.trim() === ${JSON.stringify(words['web.cancel'])}`, 1500);
+    const whileTyped = await button();
+    await js(`${q('[data-ui="profile-editor"] [name="about"]')}.select()`);
+    await typeText('Reads the check.');
+    await until(`${ui('profile-edit-cancel')}.textContent.trim() === ${JSON.stringify(words['web.profile.edit.done'])}`, 1500);
+    check(s, 'after a picture, the button says Cancel while something typed is not saved, and Done when nothing is', whileTyped === words['web.cancel'] && (await button()) === words['web.profile.edit.done'], { whileTyped, then: await button() });
     await clickOn('[data-ui="profile-avatar-remove"]');
     await until(`!${q('[data-ui="profile-avatar"] img')}`, 8000);
     await sleep(200);
@@ -340,6 +353,72 @@ export async function profileChecks(t) {
     await clickOn('[data-ui="profile-edit-cancel"]');
     // Done asks for the page again, and focus is back on the button once that has come: an editor opened before would go with the page it was on.
     await until(`!${ui('profile-editor')} && document.activeElement?.dataset.ui === 'profile-edit'`, 8000);
+
+    // The site's own fields, one of each type at stake, made by the owner and removed again.
+    await confirmed(admin);
+    const made = [];
+    const field = async (name, type, more = {}) => made.push(await api('POST', '/admin/fields', { form: 'person', name: `e2e_${name}`, type, displays: ['edit', 'info'], labels: { en: `E2E ${name}` }, ...more }, admin.token));
+    for (const [name, type] of [['number', 'number'], ['range', 'range'], ['day', 'date'], ['moment', 'datetime'], ['story', 'rich_text'], ['yes', 'boolean'], ['lines', 'textarea']]) await field(name, type);
+    await field('pick', 'radio', { list: 'Sex' });
+    // The server's copy of the definitions follows a moment after.
+    for (let i = 0; i < 50 && (await api('GET', `/forms/identity.profile?id=${readerId}`, undefined, reader.token)).fields.filter((f) => f.field.startsWith('fields.e2e_')).length < made.length; i++) await sleep(100);
+    const story = '<p>One <strong>two</strong> <a href="https://example.com/">three</a></p><ul><li>four</li></ul>';
+    const given = { number: { type: 'number', value: 7 }, range: { type: 'range', min: 18, max: 32 }, day: { type: 'date', value: '1990-05-04' }, moment: { type: 'datetime', value: '2026-12-15T18:00:00Z' }, story: { type: 'rich_text', value_html: story }, yes: { type: 'boolean', value: false }, lines: { type: 'textarea', value: 'One line,\nand another' }, pick: { type: 'radio', value: '1' } };
+    await api('PATCH', `/profiles/${readerId}`, { fields: Object.entries(given).map(([name, value]) => ({ field: `e2e_${name}`, value })) }, reader.token);
+    const stored = async () => Object.fromEntries((await api('GET', `/profiles/${readerId}/info`, undefined, reader.token)).fields.filter((f) => f.name.startsWith('e2e_')).map((f) => [f.name.slice(4), f.value]));
+    const before = await stored();
+    await go(`/people/${readerId}/about`);
+    await until(`document.querySelector('.block-profile_info dt') && [...document.querySelectorAll('.block-profile_info dt')].some((d) => d.textContent === 'E2E pick')`, 8000);
+    const info = await js(`(() => { const out = {}; for (const dt of document.querySelectorAll('.block-profile_info dt')) if (dt.textContent.startsWith('E2E ')) { const dd = dt.nextElementSibling; out[dt.textContent.slice(4)] = { text: dd.textContent, html: dd.innerHTML, lines: getComputedStyle(dd).whiteSpaceCollapse, at: dd.querySelector('time')?.getAttribute('datetime') ?? null }; } return out; })()`);
+    const inHere = await js(`new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'short' }).format(new Date('2026-12-15T18:00:00Z'))`);
+    check(s, 'Info shows every type: a yes or no in words, both ends of a range, formatted text with its marks, a date and a time as this reader writes them, a text’s own lines', info.yes?.text === words['web.profile.info.no'] && info.range?.text === '18 – 32' && !!info.story?.html.includes('<strong>two</strong>') && info.story.html.includes('<li>four</li>') && info.day?.text === 'May 4, 1990' && info.day.at === '1990-05-04' && info.moment?.text === inHere && !!info.lines?.lines.startsWith('preserve'), info);
+    const openEditor = async () => {
+        if (!(await js(`!!${ui('profile-editor')}`))) await clickOn('[data-ui="profile-edit"]');
+        await until(`${q('[data-field="fields.e2e_number"] input')}`, 8000);
+        await sleep(200);
+    };
+    const of = (name) => `[data-ui="profile-field"][data-field="fields.e2e_${name}"]`;
+    /** Into the control: what is there selected, then typed over; `text` null empties it a key at a time, as a date's part is. */
+    const put = async (selector, text) => {
+        await js(`(() => { const i = ${q(selector)}; i?.focus(); if (i && i.type !== 'datetime-local') i.select(); })()`);
+        if (text === null) await key('Backspace');
+        else await typeText(text);
+    };
+    const errors = () => js(`Object.fromEntries([...document.querySelectorAll('[data-ui="profile-editor"] [data-ui="profile-field"]')].flatMap((f) => { const e = [...f.querySelectorAll('[data-ui="field-error"]')].find((x) => x.offsetParent); return e ? [[f.dataset.field.replace('fields.e2e_', ''), e.textContent.trim()]] : []; }))`);
+    await openEditor();
+    await put(`${of('number')} input`, '1e');
+    await put(`${of('range')} [name="fields.e2e_range.max"]`, null);
+    await put(`${of('day')} .ui-date-field`, '13/45/2020');
+    await put(`${of('moment')} input`, null);
+    mark = sent.length;
+    await clickOn('[data-ui="profile-edit-save"]');
+    await sleep(500);
+    const held = { errors: await errors(), open: await js(`!!${ui('profile-editor')}`), sent: sent.slice(mark).filter((r) => r.method === 'PATCH').length, focus: await js(`document.activeElement?.getAttribute('name')`), typed: await js(`${q(`${of('day')} .ui-date-field`)}?.value ?? null`), stored: await stored() };
+    check(s, 'a number, a date or a date and time that can’t be read, and half a range, are said at their fields: nothing sent, nothing erased, the form still open, focus on the first', held.open && held.sent === 0 && held.focus === 'fields.e2e_number' && held.typed === '13/45/2020' && held.errors.number === words['problem.invalid'] && held.errors.day === words['problem.invalid'] && held.errors.moment === words['problem.invalid'] && held.errors.range === words['web.problem.half_range'] && Object.keys(held.errors).length === 4 && JSON.stringify(held.stored) === JSON.stringify(before), held);
+    // Put right, they go; formatted text is written on in the app's editor; the choice is taken back.
+    await openEditor();
+    await put(`${of('number')} input`, '8');
+    await put(`${of('range')} [name="fields.e2e_range.max"]`, '40');
+    await put(`${of('day')} .ui-date-field`, '6/7/1991');
+    await key('Tab');
+    await js(`(() => { const i = ${q(`${of('moment')} input`)}; if (i) { i.value = '2026-12-16T09:30'; i.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+    await js(`(() => { const box = ${q(`${of('story')} :is([contenteditable], textarea)`)}; if (!box) return; box.focus(); if (box.value !== undefined) return box.setSelectionRange(3, 3); const r = document.createRange(); r.setStart(box.querySelector('p').firstChild, 3); r.collapse(true); const g = getSelection(); g.removeAllRanges(); g.addRange(r); })()`);
+    await typeText(' and');
+    const empty = await js(`(() => { const r = ${q(`${of('pick')} input[value=""]`)}; r?.click(); return r?.closest('label').textContent.trim() ?? null; })()`);
+    mark = sent.length;
+    await clickOn('[data-ui="profile-edit-save"]');
+    await until(`!${ui('profile-editor')} && document.activeElement?.dataset.ui === 'profile-edit'`, 8000);
+    const now = await stored();
+    check(s, 'put right, they are saved; formatted text written on keeps its link, bold and list; an optional choice is taken back with Not chosen', now.number?.value === 8 && now.range?.max === 40 && now.day?.value === '1991-06-07' && now.moment?.value !== before.moment.value && !!now.story?.value_html.includes('One and') && now.story.value_html.includes('<strong>two</strong>') && now.story.value_html.includes('href="https://example.com/"') && now.story.value_html.includes('<li>four</li>') && empty === words['web.profile.edit.none'] && !now.pick, { empty, now, errors: await errors() });
+    // Opened and saved as it is, nothing is sent: the editor's own writing of the text isn't a change.
+    await openEditor();
+    mark = sent.length;
+    await clickOn('[data-ui="profile-edit-save"]');
+    await until(`!${ui('profile-editor')}`, 8000);
+    check(s, 'a form saved as it came sends nothing, formatted text among it', sent.slice(mark).filter((r) => r.method === 'PATCH').length === 0, sent.slice(mark).filter((r) => r.method === 'PATCH').map((r) => r.url));
+    for (const f of made) await api('DELETE', `/admin/fields/${f.id}`, undefined, admin.token);
+    await go(`/people/${readerId}`);
+    await until(ui('profile-edit'), 8000);
 
     // A cover, over the header's line: it scrolls away before the header stays at the top and turns compact.
     await clickOn('[data-ui="profile-edit"]');

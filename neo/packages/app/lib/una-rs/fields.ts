@@ -129,7 +129,9 @@ export function problemTarget(path: string, fields: ProblemField[]): string | un
     const entries = fields.filter((f) => f.entry && (path === `${f.entry.list}.${f.entry.name}` || path.startsWith(`${f.entry.list}.${f.entry.name}.`)));
     if (entries.length) return entries.find((f) => f.applies)?.key;
     const first = path.split(/[.[]/)[0] ?? '';
-    return fields.find((f) => !f.entry && f.applies && f.name === first)?.key;
+    // Forms have no picker for friends: what is wrong with everyone picked is said at the roles.
+    const own = first === 'selected_profiles' ? 'selected_roles' : first;
+    return fields.find((f) => !f.entry && f.applies && f.name === own)?.key;
 }
 
 /** A `YYYY-MM-DD` day in the viewer's language, without moving it across time zones. */

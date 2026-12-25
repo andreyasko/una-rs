@@ -22,7 +22,7 @@ import { unaRsRequest } from 'app/lib/una-rs/http';
 import { send as sendWrite } from 'app/lib/una-rs/pending';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
-import { choicesKey } from 'app/lib/una-rs/my-groups';
+import { choicesKey, useMyGroups } from 'app/lib/una-rs/my-groups';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
 import { lineParts } from 'app/lib/una-rs/page';
@@ -31,7 +31,10 @@ import AuthBlockPart from 'app/ui/molecules/auth/auth-block-part';
 import BlockNotice from 'app/ui/molecules/page/block-notice';
 import DropdownMenu, { type DropdownMenuItemData } from 'app/ui/atoms/dropdown-menu';
 import { problemTarget, rangeBounds } from 'app/lib/una-rs/fields';
-import { SHOWN, audienceKey, bodyOf, describe, mayBeEmpty, startValues, type FieldDesc, type FormDoc } from 'app/lib/una-rs/form-model';
+import {
+    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, mayBeEmpty, settledAudience, startValues,
+    type FieldDesc, type FormDoc, type ItemGroup, type Wrong,
+} from 'app/lib/una-rs/form-model';
 import { AUDIENCE_ICONS, AUDIENCE_WORDS } from './profile-info';
 import { RsPollField } from './attachments';
 import { ProfileImages, RsMediaField } from './media';
@@ -139,21 +142,30 @@ function formWord(messages: Record<string, string>, formName: string, rest: stri
 
 /**
  * Choices of a select: the enum in the schema, or the items its `options`
- * endpoint lists. A group picker lists the groups the viewer may post in,
- * and the one already chosen.
+ * endpoint lists, read once the field is shown. A group picker lists the
+ * groups the viewer may post in, and the one already chosen.
  */
-function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messages: Record<string, string>, formName: string) {
+function useChoices({ fields, values, state, messages, formName, editing }: {
+    fields: FieldDesc[];
+    values: Record<string, unknown>;
+    /** What the form holds now. */
+    state: Record<string, unknown>;
+    messages: Record<string, string>;
+    formName: string;
+    editing: boolean;
+}) {
     const { t } = useTranslation();
-    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options && !f.hint?.choices?.length);
+    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context' || f.name === ROLES) && f.options && !f.hint?.choices?.length);
     const results = useQueries({
         queries: listed.map((field) => ({
             queryKey: choicesKey(field.options!),
             queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<any>('/api/v1' + field.options, signal),
             staleTime: 5 * 60_000,
+            enabled: applies(field, fields, state),
         })),
     });
     return (field: FieldDesc): Record<string, string> => {
-        const none: Record<string, string> = mayBeEmpty(field) ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
+        const none: Record<string, string> = mayBeEmpty(field, editing) ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
         // A site-defined field's choices come with it, worded by its list.
         const listedChoices = field.hint?.choices ?? [];
         if (listedChoices.length) {
@@ -168,8 +180,36 @@ function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messag
             items = items.filter((item) => item.viewer?.can_post || String(item.id) === String(values[field.key] ?? ''));
         }
         const choices: Record<string, string> = {};
-        for (const item of items) choices[String(item.id)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
+        for (const item of items) choices[String(item.id ?? item.key)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
         return { ...none, ...choices };
+    };
+}
+
+/**
+ * Where a form's item is, by the group chosen: for a new item one of the viewer's groups. An edit
+ * form names no group, so the item itself is asked for its own. `undefined` until it's known.
+ */
+function useItemGroup(form: FormDoc, fields: FieldDesc[], editing: boolean): (chosen: unknown) => ItemGroup {
+    const asks = fields.some((f) => f.name === 'audience');
+    const mine = useMyGroups(asks && !editing && fields.some((f) => f.widget === 'context'));
+    const item = useQuery({
+        queryKey: ['una-rs', 'form-item', form.action],
+        queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<{ context_id?: string | null }>(form.action, signal),
+        enabled: asks && editing,
+        staleTime: 5 * 60_000,
+    });
+    const id = item.data?.context_id;
+    const group = useQuery({
+        queryKey: ['una-rs', 'form-group', id],
+        queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Schema<'Group'>>(`/api/v1/groups/${id}`, signal),
+        enabled: !!id,
+        staleTime: 5 * 60_000,
+    });
+    return (chosen) => {
+        if (!editing) return chosen ? { visibility: mine.find((g) => String(g.id) === String(chosen))?.visibility } : null;
+        if (item.isError) return null;
+        if (!item.data) return undefined;
+        return id ? { visibility: group.data?.visibility } : null;
     };
 }
 
@@ -249,6 +289,15 @@ const MESSAGES: Record<string, string> = {
     last_admin: 'You\'re the site\'s only administrator. Make someone else an administrator before deleting your account.',
 };
 
+/** English for what the form itself finds wrong, until the catalog (`problem.<code>`) has arrived or for what it doesn't word. */
+const WRONG: Record<Wrong['code'], string> = {
+    required: 'Fill this in.',
+    number: 'Enter a number.',
+    whole_number: 'Enter a whole number.',
+    out_of_range: 'This number is outside what’s allowed.',
+    invalid_timezone: 'Use a time zone name such as Europe/Berlin.',
+};
+
 const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
 
 /** Fields whose label carries the form's mark; toggles, media and polls draw their own label. */
@@ -263,7 +312,8 @@ const MARKED: ReadonlySet<FieldDesc['widget']> = new Set([
  * an asterisk on the required ones otherwise.
  */
 function requiredMark(fields: FieldDesc[]): FormRequiredMark {
-    const marked = fields.filter((f) => MARKED.has(f.widget));
+    // The roles come and go with the audience, so they don't change the others' marks.
+    const marked = fields.filter((f) => MARKED.has(f.widget) && f.name !== ROLES);
     const required = marked.filter((f) => f.required).length;
     const optional = marked.length - required;
     if (!required || !optional) return 'none';
@@ -295,7 +345,6 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const messages = useCatalog();
     /** Text for a problem code: una-rs's catalog, then these forms' own English. */
     const say = (code: string, fallback: string) => messages[`problem.${code}`] ?? t(MESSAGES[code] ?? fallback);
-    const choices = useChoices(shown, initial, messages, form.name);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
     const [queued, setQueued] = useState(false);
@@ -305,17 +354,29 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const mark = requiredMark(shown);
     // Fields shown only while another has a value (a new profile's, by its kind).
     const watched = useWatch({ control: methods.control }) as Record<string, unknown>;
-    const applies = (field: FieldDesc) => {
-        const when = field.hint?.when;
-        if (!when) return true;
-        const other = fields.find((f) => f.name === when.field);
-        return String(watched[other?.key ?? when.field] ?? '') === when.equals;
+    const isShown = (field: FieldDesc) => applies(field, fields, watched);
+    const editing = form.method === 'PATCH';
+    const choices = useChoices({ fields: shown, values: initial, state: watched, messages, formName: form.name, editing });
+    const audience = shown.find((f) => f.name === 'audience');
+    const groupOf = useItemGroup(form, shown, editing);
+    /** The audiences an item may be given in a group. */
+    const audiences = (group: ItemGroup) => audiencesIn(audience?.prop.enum ?? [], group, editing ? initial.audience : undefined);
+    /** With another group chosen, the audience follows to one it keeps, where the viewer sees it. */
+    const moveTo = (groupId: unknown) => {
+        const chosen = String(methods.getValues('audience') ?? '');
+        const next = settledAudience(chosen, audiences(groupOf(groupId)));
+        if (audience && next !== chosen) methods.setValue('audience', next, { shouldDirty: true });
     };
 
     const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
         setFormError('');
-        const editing = form.method === 'PATCH';
-        const body = bodyOf({ fields, applies, hidden, data, initial, editing });
+        const wrong = checkForm({ fields, hidden, data, initial, editing });
+        if (wrong.length) {
+            playCue('error');
+            for (const { key, code } of wrong) methods.setError(key, { type: code, message: messages[`problem.${code}`] ?? t(WRONG[code]) });
+            return;
+        }
+        const body = bodyOf({ fields, hidden, data, initial, editing });
         setBusy(true);
         setQueued(false);
         let result: Submitted;
@@ -351,7 +412,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
         let placed = false;
         // Problems no shown field has (an entry of a kind not chosen), shown as the form's.
         const unplaced: string[] = [];
-        const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: applies(f) }));
+        const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: isShown(f) }));
         for (const error of problem?.errors ?? []) {
             const message = MESSAGES[error.code] ? say(error.code, error.message) : t(error.message);
             const key = problemTarget(error.field, targets);
@@ -389,22 +450,22 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
             <SubmitOnEnter onSubmit={() => void submit()}>
                 <View className="gap-4">
                     {shown.map((field) => {
-                        if (!applies(field)) return null;
+                        if (!isShown(field)) return null;
                         // A site-defined field is worded by its own keys (`form.fields.<name>`).
                         const labelKey = field.hint?.label_key;
-                        const audience = field.hint?.audience;
+                        const seenBy = field.hint?.audience;
                         const base = {
                             name: field.key,
                             format: 'default',
                             label_style: labelStyle,
-                            required_mark: mark,
+                            required_mark: field.name === ROLES ? 'none' : mark,
                             caption: labelKey
                                 ? (messages[labelKey] ?? t(humanize(field.hint?.entry?.name ?? field.name)))
                                 : (formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name)))),
                             // On the label's line, or under the field when the label floats (`_field.js`).
                             field_link: field.link ? { href: field.link.path, label: messages[field.link.label_key] ?? t('Forgot password?') } : undefined,
                             // Who sees the value, chosen on the label's line.
-                            captionAccessory: audience ? <AudienceChooser name={audienceKey(field)} choices={audience.choices} /> : undefined,
+                            captionAccessory: seenBy ? <AudienceChooser name={audienceKey(field)} choices={seenBy.choices} /> : undefined,
                             info: labelKey ? messages[`${labelKey}.help`] : formWord(messages, form.name, `${field.name}.help`),
                             required: field.required,
                             value: initial[field.key],
@@ -420,10 +481,14 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         if (field.widget === 'range') {
                             return <RsRangeField key={field.key} field={field} base={base} Field={fieldElement(field, base, {}, form.name).Field} />;
                         }
-                        const fieldChoices = choices(field);
+                        let fieldChoices = choices(field);
+                        if (field === audience) {
+                            const offered = audiences(groupOf(watched.context_id));
+                            fieldChoices = Object.fromEntries(Object.entries(fieldChoices).filter(([value]) => !value || offered.includes(value)));
+                        }
                         // No group to post in: nothing to choose.
                         if (field.widget === 'context' && Object.keys(fieldChoices).every((k) => !k)) return null;
-                        const { Field, props } = fieldElement(field, base, fieldChoices, form.name);
+                        const { Field, props } = fieldElement(field, field.widget === 'context' ? { ...base, onChange: moveTo } : base, fieldChoices, form.name);
                         return Field ? <Field key={field.key} {...props} /> : null;
                     })}
                     {formError ? (

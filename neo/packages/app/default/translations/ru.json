@@ -577,5 +577,10 @@
     "Recently updated": "Недавно изменённые",
     "All posts": "Все публикации",
     "Order": "Порядок",
-    "Clear category": "Убрать категорию"
+    "Clear category": "Убрать категорию",
+    "Fill this in.": "Заполните это поле.",
+    "Enter a number.": "Введите число.",
+    "Enter a whole number.": "Введите целое число.",
+    "This number is outside what’s allowed.": "Это число вне допустимых пределов.",
+    "Use a time zone name such as Europe/Berlin.": "Укажите часовой пояс, например Europe/Berlin."
 }

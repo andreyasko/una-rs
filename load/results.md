@@ -1,5 +1,33 @@
 # Load results
 
+## 2026-12-26: claiming jobs from a long queue
+
+The same machine and database server as below. 100,000 light jobs of twenty
+kinds are due; each claim is the worker's statement, prepared, run and rolled
+back, 15 times or more for each row; the pages are what all but a session's
+first read.
+
+| Claim | Queue | Pages before → after | Time before → after |
+|---|---|---:|---:|
+| Heavy lane, 2 jobs | Light jobs only | 1,831 → 15 | 7 to 16 → 0.1 to 0.2 ms |
+| | One of the kinds paused | 1,832 → 12 | 7 to 25 → 0.1 to 0.2 ms |
+| | 5,000 heavy jobs due first | 1,918 → 38 | 9 to 20 → 0.1 to 0.3 ms |
+| Light lane, 14 jobs | Light jobs only | 2,000 → 171 | 35 to 75 → 0.2 to 0.5 ms |
+| | One of the kinds paused | 2,003 → 173 | 35 to 43 → 0.1 to 0.3 ms |
+| | 5,000 heavy jobs due first | 2,065 → 258 | 36 to 51 → 0.7 to 1.0 ms |
+
+- The light lane was the slower one: the table of paused kinds, empty and so
+  never analyzed, had the planner expect no job to be left, and it read and
+  sorted the whole queue for each claim. Taking those 100,000 is some
+  7,000 such claims.
+- The heavy lane has an index of its own (`jobs_ready_kind`). It costs what is
+  queued: 100,000 jobs inserted in one statement take 335 to 444 ms where they
+  took 154 to 265, about 2 µs a job, and with 400,000 queued the table's
+  indexes hold 54 MB where they held 21.
+- Until a queue that was empty when Postgres last analyzed it is analyzed
+  again (a minute, by its defaults), a heavy claim may still read all that is
+  due: 28 to 32 ms here.
+
 ## 2026-12-26: old view marks, found by the day
 
 M1 Max, Postgres 18 in Docker through Kiri, on databases of their own, while

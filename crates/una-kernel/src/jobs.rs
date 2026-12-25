@@ -343,14 +343,6 @@ struct Claimed {
     trace: Option<String>,
 }
 
-/// Which jobs a claim takes.
-#[derive(Clone, Copy)]
-enum Lane {
-    Any,
-    Heavy,
-    Light,
-}
-
 /// Runs jobs until `shutdown`, at most `worker.concurrency` at a time.
 pub(crate) struct Worker {
     pub(crate) state: AppState,
@@ -483,20 +475,20 @@ impl Worker {
     /// Claims up to `free` jobs, at most `heavy_free` of them heavy ones.
     async fn claim_lanes(&self, free: usize, heavy_free: usize) -> sqlx::Result<Vec<Claimed>> {
         let mut claimed = if heavy_free > 0 && !self.heavy.is_empty() {
-            self.claim(heavy_free, Lane::Heavy).await?
+            self.claim_heavy(heavy_free).await?
         } else {
             Vec::new()
         };
         let rest = free - claimed.len();
         if rest > 0 {
-            claimed.extend(self.claim(rest, Lane::Light).await?);
+            claimed.extend(self.claim(rest, &self.heavy).await?);
         }
         Ok(claimed)
     }
 
     /// Claims and runs ready jobs one after another. Returns how many ran.
     pub(crate) async fn run_ready(&self, limit: usize) -> anyhow::Result<usize> {
-        let mut claimed = self.claim(limit, Lane::Any).await?;
+        let mut claimed = self.claim(limit, &[]).await?;
         // In queue order, so tests and tools see a deterministic sequence.
         claimed.sort_by_key(|job| job.id);
         let count = claimed.len();
@@ -524,14 +516,15 @@ impl Worker {
         Ok(count)
     }
 
-    async fn claim(&self, limit: usize, lane: Lane) -> sqlx::Result<Vec<Claimed>> {
-        let lease = self.state.config().worker.lease_secs as f64;
-        // NULL takes any kind; true only the heavy kinds, false only the others.
-        let heavy = match lane {
-            Lane::Any => None,
-            Lane::Heavy => Some(true),
-            Lane::Light => Some(false),
-        };
+    /// Claims the first `limit` jobs due, passing over those of the kinds
+    /// `except` and of paused ones.
+    ///
+    /// The kinds passed over are one array, read once, and `COALESCE` keeps
+    /// its share of the queue from being estimated: with a kind that is all
+    /// of the backlog, or a table of paused kinds never analyzed, the
+    /// planner expects next to no job to be left, and reads and sorts every
+    /// one that is due to claim a few.
+    async fn claim(&self, limit: usize, except: &[String]) -> sqlx::Result<Vec<Claimed>> {
         sqlx::query_as!(
             Claimed,
             r#"UPDATE jobs
@@ -540,10 +533,9 @@ impl Worker {
                WHERE id IN (
                    SELECT id FROM jobs
                    WHERE status = 'queued' AND run_at <= now()
-                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)
-                     AND NOT EXISTS (
-                         SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind
-                     )
+                     AND NOT COALESCE(kind = ANY (ARRAY(
+                         SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest($4::text[])
+                     )), false)
                    ORDER BY run_at, id
                    LIMIT $3
                    FOR UPDATE SKIP LOCKED
@@ -552,13 +544,62 @@ impl Worker {
                          GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS "waited!",
                          trace"#,
             self.worker_id,
-            lease,
+            self.lease(),
             limit as i64,
-            heavy,
+            except,
+        )
+        .fetch_all(self.state.db().rw())
+        .await
+    }
+
+    /// Claims the first `limit` heavy jobs due, of the kinds not paused.
+    ///
+    /// Each kind's first are found by `jobs_ready_kind`: usually there are
+    /// none, and the queue's own order would have every other job due read
+    /// to learn that. Kind and time are compared as one row, in that index's
+    /// order, because no other index answers it so: with `kind = ...` the
+    /// planner reads the whole queue by time when one kind is most of it.
+    ///
+    /// The statement locks up to `limit` jobs of each kind and takes the
+    /// oldest of them; a claim made in that moment passes over the rest and
+    /// finds them at its next turn.
+    async fn claim_heavy(&self, limit: usize) -> sqlx::Result<Vec<Claimed>> {
+        sqlx::query_as!(
+            Claimed,
+            r#"UPDATE jobs
+               SET status = 'running', attempts = attempts + 1, locked_by = $1,
+                   locked_until = now() + make_interval(secs => $2), updated_at = now()
+               WHERE id IN (
+                   SELECT due.id FROM unnest($4::text[]) AS heavy (kind)
+                   CROSS JOIN LATERAL (
+                       SELECT j.id, j.run_at FROM jobs j
+                       WHERE j.status = 'queued'
+                         AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz)
+                         AND (j.kind, j.run_at) <= (heavy.kind, now())
+                       ORDER BY j.kind, j.run_at, j.id
+                       LIMIT $3
+                       FOR UPDATE SKIP LOCKED
+                   ) due
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind
+                   )
+                   ORDER BY due.run_at, due.id
+                   LIMIT $3
+               )
+               RETURNING id AS "id: Id", kind, payload, attempts,
+                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS "waited!",
+                         trace"#,
+            self.worker_id,
+            self.lease(),
+            limit as i64,
             &self.heavy,
         )
         .fetch_all(self.state.db().rw())
         .await
+    }
+
+    fn lease(&self) -> f64 {
+        self.state.config().worker.lease_secs as f64
     }
 }
 
@@ -797,5 +838,139 @@ mod tests {
             let late = backoff(30).as_secs_f64();
             assert!((2_700.0..=4_500.0).contains(&late));
         }
+    }
+
+    const HEAVY_KINDS: [&str; 2] = ["test.video", "test.zip"];
+
+    /// A worker whose heavy kinds are [`HEAVY_KINDS`], over `pool`.
+    async fn worker(pool: &sqlx::PgPool) -> Worker {
+        let kernel = crate::Kernel::new(
+            crate::Config::for_tests(),
+            crate::Registry::build(&[]).unwrap(),
+            Db::from_pool(pool.clone()),
+            crate::KernelOptions::default(),
+        )
+        .await
+        .unwrap();
+        let entry = JobEntry {
+            handler: Arc::new(|_, _| Box::pin(async { Ok(()) })),
+            max_attempts: 1,
+            heavy: true,
+        };
+        let jobs = HEAVY_KINDS.map(|kind| (kind.to_owned(), entry.clone()));
+        Worker::new(
+            kernel.state().clone(),
+            Arc::new(HashMap::from(jobs)),
+            Arc::new(Notify::new()),
+        )
+    }
+
+    /// Queues jobs of `kind` with the ids `ids`, due the longer ago the
+    /// lower the id.
+    async fn due(pool: &sqlx::PgPool, kind: &str, ids: std::ops::RangeInclusive<i64>) {
+        sqlx::query(
+            "INSERT INTO jobs (id, kind, run_at)
+             SELECT g, $1, now() - interval '1 day' + g * interval '1 second'
+             FROM generate_series($2, $3) g",
+        )
+        .bind(kind)
+        .bind(ids.start())
+        .bind(ids.end())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn ids(claimed: Vec<Claimed>) -> Vec<i64> {
+        let mut ids: Vec<i64> = claimed.iter().map(|job| job.id.get()).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The most pages one claim read since `pg_stat_statements_reset`.
+    async fn pages(pool: &sqlx::PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT max((shared_blks_hit + shared_blks_read) / calls) FROM pg_stat_statements
+             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+               AND query LIKE 'UPDATE jobs%'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    /// Neither a claim that finds no heavy job nor one that takes light
+    /// ones reads the backlog, whatever is paused.
+    #[sqlx::test(migrator = "una_db::MIGRATOR")]
+    async fn a_claim_costs_the_same_however_much_is_due(pool: sqlx::PgPool) {
+        sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let worker = worker(&pool).await;
+        due(&pool, "test.light", 1..=20_000).await;
+        for paused in [None, Some("test.other")] {
+            if let Some(kind) = paused {
+                sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+                    .bind(kind)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            sqlx::query("ANALYZE jobs").execute(&pool).await.unwrap();
+            // This database's alone: other tests count theirs meanwhile.
+            sqlx::query(
+                "SELECT pg_stat_statements_reset(0, (SELECT oid FROM pg_database WHERE datname = current_database()), 0)",
+            )
+                .execute(&pool)
+                .await
+                .unwrap();
+            let claimed = worker.claim_lanes(4, 2).await.unwrap();
+            assert_eq!(claimed.len(), 4);
+            let pages = pages(&pool).await;
+            assert!(pages < 100, "a claim read {pages} pages, {paused:?} paused");
+        }
+    }
+
+    #[sqlx::test(migrator = "una_db::MIGRATOR")]
+    async fn heavy_jobs_are_claimed_oldest_first_across_kinds(pool: sqlx::PgPool) {
+        let worker = worker(&pool).await;
+        due(&pool, "test.light", 1..=5).await;
+        due(&pool, "test.video", 10..=11).await;
+        due(&pool, "test.zip", 12..=12).await;
+        due(&pool, "test.video", 13..=14).await;
+        sqlx::query("UPDATE jobs SET run_at = now() + interval '1 hour' WHERE id = 10")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Two workers at once take different jobs.
+        let (one, other) = tokio::join!(worker.claim_lanes(1, 1), worker.claim_lanes(1, 1));
+        let mut taken = ids(one.unwrap());
+        taken.extend(ids(other.unwrap()));
+        taken.sort_unstable();
+        taken.dedup();
+        assert_eq!(taken.len(), 2);
+
+        sqlx::query("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ids(worker.claim_lanes(2, 2).await.unwrap()), [11, 12]);
+        // A paused kind is passed over, in either lane.
+        sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ('test.video'), ('test.light')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ids(worker.claim_lanes(5, 2).await.unwrap()), [0_i64; 0]);
+        sqlx::query("DELETE FROM paused_job_kinds")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The heavy ones left, and no more than two of them; the rest light.
+        assert_eq!(
+            ids(worker.claim_lanes(5, 1).await.unwrap()),
+            [1, 2, 3, 4, 13]
+        );
+        assert_eq!(ids(worker.claim_lanes(5, 2).await.unwrap()), [5, 14]);
     }
 }

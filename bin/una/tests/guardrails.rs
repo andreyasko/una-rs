@@ -2699,7 +2699,12 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         },
         guardrails::ExplainCheck {
             name: "jobs_claim_ready",
-            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT COALESCE(kind = ANY (ARRAY(SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest('{media.video}'::text[]))), false) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_heavy",
+            sql: "SELECT due.id FROM unnest('{media.video}'::text[]) AS heavy (kind) CROSS JOIN LATERAL (SELECT j.id, j.run_at FROM jobs j WHERE j.status = 'queued' AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz) AND (j.kind, j.run_at) <= (heavy.kind, now()) ORDER BY j.kind, j.run_at, j.id LIMIT 2) due WHERE NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind) ORDER BY due.run_at, due.id LIMIT 2".into(),
             allowed_seq_scans: &["paused_job_kinds"],
         },
         guardrails::ExplainCheck {

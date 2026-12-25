@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                     AND ($4::boolean IS NULL OR (kind = ANY($5)) = $4)\n                     AND NOT EXISTS (\n                         SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind\n                     )\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts,\n                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS \"waited!\",\n                         trace",
+  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT id FROM jobs\n                   WHERE status = 'queued' AND run_at <= now()\n                     AND NOT COALESCE(kind = ANY (ARRAY(\n                         SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest($4::text[])\n                     )), false)\n                   ORDER BY run_at, id\n                   LIMIT $3\n                   FOR UPDATE SKIP LOCKED\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts,\n                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS \"waited!\",\n                         trace",
   "describe": {
     "columns": [
       {
@@ -70,7 +70,6 @@
         "Text",
         "Float8",
         "Int8",
-        "Bool",
         "TextArray"
       ]
     },
@@ -83,5 +82,5 @@
       true
     ]
   },
-  "hash": "99bad60f391e63ad6e2240497933edb0066e34b8f1de9c6690407c953396ea39"
+  "hash": "d43639c812d279e3b4d2dab8cfa2d617f06f20f0d0aab5cf0f7421758fade6bf"
 }

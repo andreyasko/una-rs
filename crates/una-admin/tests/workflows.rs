@@ -19,7 +19,7 @@ use una_core::Id;
 use una_kernel::jobs::RetryOne;
 use una_kernel::workflow::{
     self, ApprovalDecision, ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext,
-    WorkflowDetail, WorkflowResult, WorkflowStatus, WorkflowStepStatus,
+    WorkflowDetail, WorkflowError, WorkflowResult, WorkflowStatus, WorkflowStepStatus,
 };
 use una_kernel::{Manifest, Module, Registrar, Roles};
 use una_testkit::{Member, Reply, TestApp};
@@ -493,6 +493,8 @@ enum Case {
     Raced { fails: bool },
     /// Comes to wait for what another run has seen arrive.
     Late,
+    /// Fails for good.
+    Refused,
 }
 
 impl Workflow for Case {
@@ -558,6 +560,7 @@ impl Workflow for Case {
                     .await?;
                 Ok(json!("arrived"))
             }
+            Self::Refused => Err(WorkflowError::fail(anyhow::anyhow!("refused for good"))),
         }
     }
 }
@@ -1119,10 +1122,12 @@ async fn retrying_a_job_reopens_no_finished_or_cancelled_workflow(pool: PgPool) 
     let mut conn = pool.acquire().await.unwrap();
     workflow::cancel_in(&mut conn, cancelled).await.unwrap();
     drop(conn);
+    let refused = start_keyed(&app, &Case::Refused, None).await.unwrap();
     app.kernel.run_pending().await.unwrap();
     for (id, is) in [
         (completed, WorkflowStatus::Completed),
         (cancelled, WorkflowStatus::Cancelled),
+        (refused, WorkflowStatus::Failed),
     ] {
         let job = leftover(&app, id, "start", "dead", "0").await;
         let retried = retry(&app, &boss, job).await;
@@ -1139,6 +1144,30 @@ async fn retrying_a_job_reopens_no_finished_or_cancelled_workflow(pool: PgPool) 
     let retried = retry(&app, &boss, job).await;
     assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
     assert_eq!(status(&app, id).await, WorkflowStatus::Failed);
+}
+
+/// A turn can fail its workflow for good beside a job of an older one that
+/// died. Retrying the dead jobs leaves it so, and it doesn't keep its key
+/// from one that can go on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_bulk_retry_reopens_only_what_a_dead_job_failed(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let (stopped, _) = failed(&app, &pool, Some("launch-1")).await;
+    let refused = start_keyed(&app, &Case::Refused, Some("launch-1"))
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    leftover(&app, refused, "wake:waited", "dead", "0").await;
+
+    let bulk = app
+        .post("/api/v1/admin/jobs/retry-dead", &boss.auth, json!({}))
+        .await;
+    assert_eq!(bulk.body, json!({ "retried": 2, "skipped_conflict": 0 }));
+    let over = shown(&app, refused).await;
+    assert_eq!(over.status, WorkflowStatus::Failed);
+    assert_eq!(over.error.as_deref(), Some("refused for good"));
+    assert_eq!(status(&app, stopped).await, WorkflowStatus::Running);
 }
 
 /// Forgetting the job a workflow would go on with cancels it, and the

@@ -462,7 +462,7 @@ impl Turns {
                           ) AS turn
                    FROM unnest($1::bigint[]) AS t (workflow)
                    JOIN workflows w ON w.id = t.workflow
-                   WHERE w.status = 'failed' AND w.unique_key IS NOT NULL
+                   WHERE w.status = 'failed' AND w.job_died AND w.unique_key IS NOT NULL
                )
                SELECT workflow AS "workflow!" FROM failed
                WHERE turn > 1 OR EXISTS (
@@ -538,7 +538,8 @@ impl Turns {
 
     /// Brings the failed workflows of these dead jobs back, now that the
     /// jobs are queued again: to its step, or to its wait if it died before
-    /// waking. One that is over for another reason stays over.
+    /// waking. One that is over for another reason stays over, also if it
+    /// failed: a turn can end its workflow for good beside a job that died.
     ///
     /// Fails with a unique violation if another active workflow has the key
     /// of one of them.
@@ -556,8 +557,8 @@ impl Turns {
             "UPDATE workflows
              SET status = CASE WHEN wait_kind IS NULL THEN 'running'::workflow_status
                                ELSE 'waiting'::workflow_status END,
-                 error = NULL, finished_at = NULL, updated_at = now()
-             WHERE id = ANY($1) AND status = 'failed'",
+                 job_died = false, error = NULL, finished_at = NULL, updated_at = now()
+             WHERE id = ANY($1) AND status = 'failed' AND job_died",
             &self.workflows,
         )
         .execute(conn)
@@ -624,7 +625,8 @@ pub(crate) async fn jobs_died(conn: &mut PgConnection, ids: &[Id]) -> sqlx::Resu
     }
     sqlx::query!(
         "UPDATE workflows w
-         SET status = 'failed', error = j.last_error, updated_at = now(), finished_at = now()
+         SET status = 'failed', job_died = true, error = j.last_error,
+             updated_at = now(), finished_at = now()
          FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
          JOIN jobs j ON j.id = t.job
          WHERE w.id = t.workflow",

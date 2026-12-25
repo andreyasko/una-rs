@@ -811,6 +811,22 @@ async fn bans_keep_their_rank_and_invitations_their_policy(pool: PgPool) {
         StatusCode::FORBIDDEN,
         "a member's invitation would skip the approval"
     );
+    // Someone in the group already isn't invited; someone invited is again.
+    let invite = async |who: &Member| {
+        app.post(
+            &format!("/api/v1/groups/{id}/invitations"),
+            &ana.auth,
+            json!({ "profile_id": who.profile_id }),
+        )
+        .await
+    };
+    invite(&bob)
+        .await
+        .assert_problem(StatusCode::CONFLICT, "already_member");
+    let eve = app.member("eve").await;
+    for _ in 0..2 {
+        invite(&eve).await.assert_status(StatusCode::NO_CONTENT);
+    }
 
     let ban = format!("/api/v1/groups/{id}/members/{}/ban", dee.profile_id);
     assert_eq!(

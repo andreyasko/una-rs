@@ -966,7 +966,7 @@ pub struct InviteRequest {
 ///
 /// Not across a block: `403 blocked` when the viewer blocks the profile,
 /// `404` when it blocks the viewer, as for a profile that isn't there.
-#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, description = "`blocked`, `banned` or `permission_denied`.", body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, description = "`blocked`, `banned` or `permission_denied`.", body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json"), (status = 409, description = "`already_member`.", body = Problem, content_type = "application/problem+json")))]
 async fn invite(
     State(state): State<AppState>,
     viewer: Viewer,
@@ -993,19 +993,21 @@ async fn invite(
         return Err(refused.into());
     }
     let current = locked_membership(&mut tx, id, invitee.id, Lock::Update).await?;
-    if !current.is_some_and(|m| matches!(m.status, Status::Active | Status::Banned)) {
-        acting
-            .audit_in(
-                &mut tx,
-                &state,
-                &viewer,
-                ip.0,
-                StaffAction::about("invite", invitee.id),
-            )
-            .await?;
+    match current.map(|m| m.status) {
+        Some(Status::Banned) => return Err(Error::forbidden("banned").into()),
+        Some(Status::Active) => return Err(Error::conflict("already_member").into()),
+        _ => {}
     }
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            StaffAction::about("invite", invitee.id),
+        )
+        .await?;
     match current {
-        Some(m) if m.status == Status::Banned => return Err(Error::forbidden("banned").into()),
         Some(m) if m.status == Status::Pending && role.at_least(Role::Moderator) => {
             activate(&mut tx, &state, id, invitee.id, Some(actor)).await?;
         }

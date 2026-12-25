@@ -35,6 +35,7 @@
   "groups.notification.join_requested.push.title": "Запрос на присоединение",
   "page.edit_group": "Редактировать группу",
   "problem.admins_only": "Публиковать здесь могут только администраторы группы.",
+  "problem.already_member": "Этот профиль уже в группе.",
   "problem.banned": "Вы не можете присоединиться к этой группе.",
   "problem.invitation_required": "К этой группе можно присоединиться только по приглашению.",
   "problem.not_a_member": "Присоединитесь к группе, чтобы публиковать здесь.",

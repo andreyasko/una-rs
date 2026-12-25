@@ -170,6 +170,9 @@ which the form takes as the group (18 December 2026).
 | **A. A dialog from the header: people found by name, Invite on each; an invite link under it for moderators** (built) | Done from where the group is; several people in one go | — |
 | B. UNA's invite page | Room for a long list | A navigation away for a moment's job |
 
+Someone who is in the group already can't be invited: una-rs answers
+`already_member`, said at their row.
+
 An invite link is shown once (`x-una-secret`: una-rs keeps only its hash),
 in a field that selects itself, with Copy; it can be revoked while the dialog
 is open. Its address, `/groups/{id}/join?token=`, is a page of the app's

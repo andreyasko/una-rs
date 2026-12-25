@@ -386,8 +386,8 @@ frame is 16:9, the shape every card gives a cover, and always filled.
    an avatar sets `width`, `height`, `inline-size` or `block-size` (or their
    `min-`/`max-`) to a number rather than a token, or a rule sets
    `--tab-icon` to a number;
-5. a source other than `frame/icon.tsx` imports `icons.gen` to draw icons
-   itself.
+5. a source other than `frame/icon.tsx` and `frame/nav-icon.tsx` imports
+   `icons.gen` or `icons-more.gen` to draw icons itself.
 
 Exceptions are explicit: a JSX control in `ALLOW` in the script, with why (a
 picture that opens a viewer, Studio's permission grid, the navigation's rows,
@@ -404,7 +404,8 @@ Every icon, avatar, row and popup width is a token from `tokens.css`, never
 a number typed where it is used, so one change moves every place and compact
 density follows by itself:
 
-- **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
+- **Icons** are `Icon` (`frame/icon.tsx`; the navigation alone takes it from
+  `frame/nav-icon.tsx`, with its own icons), which has no size of its own: the
   slot that holds it sizes it. A button sizes its icon by the button's size
   (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab beside
   their words take a regular control's (24 px) at 44 px (40 compact) and

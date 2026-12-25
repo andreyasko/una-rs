@@ -21,7 +21,7 @@
 // Eda's with their codes.
 
 import { readFileSync } from 'node:fs';
-import { ICONS } from '../src/frame/icons.gen.ts';
+import { MORE_ICONS } from '../src/frame/icons-more.gen.ts';
 import { standInStripe } from './e2e-stripe.mjs';
 
 export async function paymentChecks(t) {
@@ -483,7 +483,7 @@ export async function paymentChecks(t) {
     const NOTICE = '[data-ui="notification"][data-kind="payments.charge_failed"]';
     await has(NOTICE);
     const notice = await text(`${NOTICE} [data-ui="notification-words"]`);
-    const sign = await js(`(() => { const a = ${q(`${NOTICE} .avatar`)}, i = a?.querySelector('svg'), at = (e) => Math.round(e.getBoundingClientRect().width), of = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); of.innerHTML = ${JSON.stringify(ICONS['credit-card'])}; return { words: a?.textContent.trim(), icon: i?.innerHTML === of.innerHTML, size: i && at(i), slot: a && at(a) }; })()`);
+    const sign = await js(`(() => { const a = ${q(`${NOTICE} .avatar`)}, i = a?.querySelector('svg'), at = (e) => Math.round(e.getBoundingClientRect().width), of = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); of.innerHTML = ${JSON.stringify(MORE_ICONS['credit-card'])}; return { words: a?.textContent.trim(), icon: i?.innerHTML === of.innerHTML, size: i && at(i), slot: a && at(a) }; })()`);
     check(s, "the site's own notice has a payment's icon where a person's picture would be, sized by its slot", sign.words === '' && sign.icon && sign.size === 16 && sign.slot === 28, sign);
     await shot('notice-charge-failed-1280-light');
     await clickOn(`${NOTICE} a`);

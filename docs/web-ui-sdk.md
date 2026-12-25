@@ -338,7 +338,7 @@ uniform `data-*` states) and agent usability via WebMCP (`createAgent()`
 automatic `"[redacted]"` on OTP/secret inputs).
 
 To satisfy **both** the budgets for the first load and the takeover (50 KB and
-100 KB, held by `npm run budget`; 43.8 and 49.9 KB on 28 November 2026) **and**
+100 KB, held by `npm run budget`; 49.3 and 98.5 KB on 26 December 2026) **and**
 full WebMCP availability without mid-typing DOM swaps, adoption follows three
 tiers. Only Studio registers an agent so far (`createAgent` and
 `registerTools` in `web/src/studio/studio.tsx`): what tier 2 says of agents on

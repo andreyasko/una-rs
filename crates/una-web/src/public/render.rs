@@ -228,7 +228,7 @@ pub(crate) struct FooterLinkView {
 }
 
 /// The icons a menu item, a page or a category carries by name, as the app
-/// draws them (web/src/frame/icon.tsx): both files are written by
+/// draws them (web/src/frame/icon.tsx): its files and this are written by
 /// `web/scripts/icons.mjs`.
 #[derive(Default, serde::Deserialize)]
 struct Icons {

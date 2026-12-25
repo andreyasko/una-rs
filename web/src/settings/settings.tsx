@@ -31,7 +31,7 @@ import { send } from '../app/send';
 import { activeProfile, me } from '../app/session';
 import { askOffered, offered, offeredBefore } from '../payments/api';
 import { hrefOf, labelOf } from '../frame/links';
-import { Icon } from '../frame/nav';
+import { Icon } from '../frame/icon';
 import type { NavLink } from '../app/navigation';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';

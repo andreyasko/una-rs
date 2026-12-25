@@ -43,7 +43,7 @@ import { setTheme, type Theme } from '../app/theme';
 import { CommandPalette, type CommandEntry, type CommandSection } from '../ui/command';
 import { asked, closePalette, setAsked, typed } from './frame';
 import { hrefOf, labelOf, sameAs, shownHere } from './links';
-import { Icon } from './nav';
+import { Icon } from './icon';
 
 type Found = { people: CommandEntry[]; groups: CommandEntry[] };
 type Group = { id: string; display_name: string; handle: string | null; member_count: number };

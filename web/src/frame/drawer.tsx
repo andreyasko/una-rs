@@ -11,6 +11,8 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { navigation } from '../app/navigation';
 import { Drawer as Root } from '../ui/dialog';
+// The whole set of icons: what the member can make has some the navigation's own lacks.
+import './icon';
 import { usable } from './links';
 import { Item, RAIL_TABS, withStudio } from './nav';
 

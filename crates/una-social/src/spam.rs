@@ -29,6 +29,7 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
+use una_kernel::http::percent_encode;
 use una_kernel::jobs::in_batches;
 use una_kernel::{AppState, Enqueue, Job, SettingsGroup, outbound};
 use utoipa::ToSchema;
@@ -529,7 +530,7 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
     ];
     let body = form
         .iter()
-        .map(|(k, v)| format!("{k}={}", urlencode(v)))
+        .map(|(k, v)| format!("{k}={}", percent_encode(v)))
         .collect::<Vec<_>>()
         .join("&");
     let answer = async {
@@ -553,18 +554,6 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
             false
         }
     }
-}
-
-fn urlencode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 /// Replaces the throwaway domain list with the public one UNA uses.
@@ -916,11 +905,6 @@ mod tests {
         assert!(!is_listing(&ip("127.255.255.254")));
         assert!(!is_listing(&ip("93.184.216.34")));
         assert!(!is_listing(&[]));
-    }
-
-    #[test]
-    fn akismet_forms_are_encoded() {
-        assert_eq!(urlencode("a b&c=é"), "a%20b%26c%3D%C3%A9");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! rejections use the same format.
 
 use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -474,6 +475,21 @@ impl ClientIp {
     }
 }
 
+/// `text` as one part of a URL, whatever it holds: a query value, a file's
+/// name. Everything but RFC 3986's unreserved characters is escaped, a space
+/// as `%20`.
+pub fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
 /// What counts as one client: an IPv4 address, or an IPv6 /64, which is
 /// what one subscriber is given and can take any address in.
 pub fn one_client(ip: IpAddr) -> IpAddr {
@@ -490,6 +506,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn only_unreserved_characters_are_left_in_a_url() {
+        assert_eq!(percent_encode("aZ09-._~"), "aZ09-._~");
+        assert_eq!(
+            percent_encode("Отчёт 1+1/2%.pdf"),
+            "%D0%9E%D1%82%D1%87%D1%91%D1%82%201%2B1%2F2%25.pdf"
+        );
+        assert_eq!(percent_encode("a b&c=é\n"), "a%20b%26c%3D%C3%A9%0A");
+    }
 
     #[test]
     fn a_client_is_an_ipv4_address_or_an_ipv6_64() {

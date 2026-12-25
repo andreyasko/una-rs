@@ -38,6 +38,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use subtle::ConstantTimeEq;
 use una_core::{Error, FieldError, Id, Result};
+use una_kernel::http::percent_encode;
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
@@ -379,19 +380,6 @@ fn download_name(name: &str) -> String {
     } else {
         clean
     }
-}
-
-/// Percent-encodes everything but unreserved characters (RFC 3986).
-pub(crate) fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// Attaches the account's unattached uploads to `content_id`, in order.

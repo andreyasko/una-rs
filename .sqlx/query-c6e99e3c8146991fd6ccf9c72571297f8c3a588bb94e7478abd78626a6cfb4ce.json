@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", kind, status AS \"status: WorkflowStatus\",\n                  unique_key, wait_kind, wait_step, wait_key, wait_digest,\n                  wake_at, error, created_at, updated_at, finished_at\n           FROM workflows\n           WHERE ($1::workflow_status IS NULL OR status = $1)\n             AND ($2::text IS NULL OR kind = $2)\n             AND ($3::text IS NULL OR wait_kind = $3)\n             AND ($4::bigint IS NULL OR id < $4)\n           ORDER BY id DESC\n           LIMIT $5",
+  "query": "SELECT id AS \"id: Id\", kind, status AS \"status: WorkflowStatus\",\n                  unique_key, wait_kind, wait_step, wait_key, wait_digest,\n                  wake_at, error, created_at, updated_at, finished_at\n           FROM workflows\n           WHERE ($1::workflow_status IS NULL OR status = $1)\n             AND ($2::text IS NULL OR kind = $2)\n             AND ($3::text IS NULL OR (status = 'waiting' AND wait_kind = $3))\n             AND ($4::bigint IS NULL OR id < $4)\n           ORDER BY id DESC\n           LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -198,5 +198,5 @@
       true
     ]
   },
-  "hash": "2e125635078c73d01db43037b049ab63a3ea9588adb80d3ef5d32d67961130b5"
+  "hash": "c6e99e3c8146991fd6ccf9c72571297f8c3a588bb94e7478abd78626a6cfb4ce"
 }

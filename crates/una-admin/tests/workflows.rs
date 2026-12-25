@@ -1363,6 +1363,32 @@ async fn a_job_that_waits_again_wakes_the_workflow_again(pool: PgPool) {
     assert_eq!(done.output, Some(json!({ "timed_out": true })));
 }
 
+/// Asked for the workflows that wait for an approval, the list has none
+/// that failed while it did.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_wait_that_failed_is_not_listed_as_waiting(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    let case = Case::Deadline { approval: true };
+    let over = start_keyed(&app, &case, None).await.unwrap();
+    let waits = start_keyed(&app, &case, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let wake = jobs_of(&pool, over).await[0].0;
+    worker_dies_with(&app, &pool, wake).await;
+    assert_eq!(status(&app, over).await, WorkflowStatus::Failed);
+
+    let listed = app
+        .get("/api/v1/admin/workflows?wait_kind=approval", &boss.auth)
+        .await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    let ids: Vec<&Value> = listed.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["id"])
+        .collect();
+    assert_eq!(ids, [&json!(waits)]);
+}
+
 /// A deadline that has passed stays passed, whatever becomes of the turn
 /// that noticed.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

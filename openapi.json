@@ -13492,7 +13492,7 @@
           {
             "name": "wait_kind",
             "in": "query",
-            "description": "Filter waiting workflows by wait kind (`sleep`, `event`, `approval`).",
+            "description": "Only the workflows waiting now, by wait kind (`sleep`, `event`, `approval`).",
             "required": false,
             "schema": {
               "type": "string"
@@ -37980,7 +37980,7 @@
               "string",
               "null"
             ],
-            "description": "Why the workflow is currently waiting (`sleep`, `event`, or `approval`)."
+            "description": "What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also\nset on one that failed as its wait ran out, with what it waited for."
           },
           "wait_step": {
             "type": [
@@ -38089,7 +38089,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also\nset on one that failed as its wait ran out, with what it waited for."
           },
           "wait_step": {
             "type": [

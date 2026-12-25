@@ -22,7 +22,8 @@ before, and by reading the commits between them.
   workflow is active under its key, `retryJob` is `409 job_unique_key_taken`
   and `retryDeadJobs` counts the job in `skipped_conflict`.
   One that failed as its wait ran out keeps `wait_kind`, `wait_step` and
-  `wake_at`, which say where it goes on.
+  `wake_at`, which say where it goes on; `listWorkflows` with `wait_kind`
+  has only those that still wait.
 - Changed: `forgetJob` on the queued job a workflow would go on with cancels
   the workflow, where it left it `running` or `waiting` with nothing to go
   on with.

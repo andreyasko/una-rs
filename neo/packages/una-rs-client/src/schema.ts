@@ -7332,7 +7332,10 @@ export interface components {
             kind: string;
             status: components["schemas"]["WorkflowStatus"];
             unique_key: string | null;
-            /** @description Why the workflow is currently waiting (`sleep`, `event`, or `approval`). */
+            /**
+             * @description What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+             *     set on one that failed as its wait ran out, with what it waited for.
+             */
             wait_kind: string | null;
             wait_step: string | null;
             wait_key: string | null;
@@ -7358,6 +7361,10 @@ export interface components {
             output_json: string | null;
             error: string | null;
             unique_key: string | null;
+            /**
+             * @description What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+             *     set on one that failed as its wait ran out, with what it waited for.
+             */
             wait_kind: string | null;
             wait_step: string | null;
             wait_key: string | null;
@@ -25337,7 +25344,7 @@ export interface operations {
                 status?: components["schemas"]["WorkflowStatus"];
                 /** @description Filter by exact workflow kind (for example `agents.plan_run`). */
                 kind?: string;
-                /** @description Filter waiting workflows by wait kind (`sleep`, `event`, `approval`). */
+                /** @description Only the workflows waiting now, by wait kind (`sleep`, `event`, `approval`). */
                 wait_kind?: string;
             };
             header?: {

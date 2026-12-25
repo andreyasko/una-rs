@@ -39,7 +39,8 @@ pub struct AdminWorkflow {
     pub kind: String,
     pub status: WorkflowStatus,
     pub unique_key: Option<String>,
-    /// Why the workflow is currently waiting (`sleep`, `event`, or `approval`).
+    /// What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+    /// set on one that failed as its wait ran out, with what it waited for.
     pub wait_kind: Option<String>,
     pub wait_step: Option<String>,
     pub wait_key: Option<String>,
@@ -109,6 +110,8 @@ pub struct AdminWorkflowDetail {
     pub output_json: Option<String>,
     pub error: Option<String>,
     pub unique_key: Option<String>,
+    /// What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+    /// set on one that failed as its wait ran out, with what it waited for.
     pub wait_kind: Option<String>,
     pub wait_step: Option<String>,
     pub wait_key: Option<String>,
@@ -169,7 +172,7 @@ pub struct WorkflowsQuery {
     pub status: Option<WorkflowStatus>,
     /// Filter by exact workflow kind (for example `agents.plan_run`).
     pub kind: Option<String>,
-    /// Filter waiting workflows by wait kind (`sleep`, `event`, `approval`).
+    /// Only the workflows waiting now, by wait kind (`sleep`, `event`, `approval`).
     pub wait_kind: Option<String>,
 }
 

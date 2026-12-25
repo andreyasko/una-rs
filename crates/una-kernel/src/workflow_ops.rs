@@ -28,6 +28,8 @@ use crate::workflow::{
 pub struct WorkflowListFilter {
     pub status: Option<WorkflowStatus>,
     pub kind: Option<String>,
+    /// Only those that wait for this now. One that failed while it waited
+    /// still has its `wait_kind`, and isn't among them.
     pub wait_kind: Option<String>,
     pub before: Option<Id>,
     pub limit: i64,
@@ -134,7 +136,7 @@ pub async fn list(db: &Db, filter: &WorkflowListFilter) -> sqlx::Result<Vec<Work
            FROM workflows
            WHERE ($1::workflow_status IS NULL OR status = $1)
              AND ($2::text IS NULL OR kind = $2)
-             AND ($3::text IS NULL OR wait_kind = $3)
+             AND ($3::text IS NULL OR (status = 'waiting' AND wait_kind = $3))
              AND ($4::bigint IS NULL OR id < $4)
            ORDER BY id DESC
            LIMIT $5"#,

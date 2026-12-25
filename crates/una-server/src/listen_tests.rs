@@ -301,7 +301,7 @@ async fn a_proxy_may_speak_http2_without_tls() {
         .unwrap();
     let get = async || {
         let url = format!("http://{}/slow", server.addr);
-        let answer = client.get(url).send().await.unwrap();
+        let answer = una_kernel::outbound::send(client.get(url)).await.unwrap();
         assert_eq!(answer.version(), reqwest::Version::HTTP_2);
         answer.text().await.unwrap()
     };

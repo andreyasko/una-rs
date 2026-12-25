@@ -26,6 +26,7 @@ pub mod prefs;
 pub mod push;
 mod recipients;
 mod stream;
+mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -362,13 +363,16 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
     deliver_all(state, event, vec![note]).await
 }
 
-/// Notes of a fan-out handled together.
-const BATCH: usize = 100;
+/// Notes of a fan-out handled together. Those written together hold an
+/// advisory lock for each recipient, so this times the jobs running at once
+/// has to stay well within what Postgres has room for
+/// (`max_locks_per_transaction` times `max_connections`, 6,400 by default).
+const BATCH: usize = 50;
 
 /// [`deliver`] for many notes at once, as a fan-out to followers or staff
 /// sends them: the channels every recipient gets a kind on are read in one
-/// query per kind, and what they may see in a few per batch, not some for
-/// each recipient.
+/// query per kind, and what they may see is read, and the notifications are
+/// written, in a few per batch, not some for each recipient.
 pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyhow::Result<()> {
     for note in &notes {
         // A kind is declared with what it carries (`Registrar::notification`),
@@ -414,13 +418,19 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
             (bits != 0).then_some((note, bits))
         })
         .collect();
+    let describers = state.ext::<outgoing::Describers>();
     while !going.is_empty() {
         // What a batch may see is read as the batch is written, not before
         // the whole fan-out.
         let rest = going.split_off(going.len().min(BATCH));
         let batch = std::mem::replace(&mut going, rest);
-        for (note, bits) in recipients::retain_visible(state, batch, |(note, _)| note).await? {
-            write(state, event, note, bits).await?;
+        let batch = recipients::retain_visible(state, batch, |(note, _)| note).await?;
+        let (standing, once): (Vec<_>, Vec<_>) = batch
+            .into_iter()
+            .partition(|(note, _)| describers.has(note.kind));
+        write::once(state, event, once).await?;
+        for (note, bits) in standing {
+            write::standing(state, event, note, bits).await?;
         }
     }
     Ok(())
@@ -429,7 +439,7 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
 /// The notes `event` still has to write: not an actor's to itself, and not
 /// ones to a recipient it reached before. A job that failed far into a
 /// fan-out would otherwise read again what each of those may see, and may
-/// never get to the rest; the insert in [`write`] is what keeps a delivery
+/// never get to the rest; the insert in [`write::once`] is what keeps a delivery
 /// from happening twice. Standing kinds keep no record to go by.
 async fn undelivered(
     state: &AppState,
@@ -458,88 +468,6 @@ async fn undelivered(
     .collect();
     notes.retain(|n| describers.has(n.kind) || !reached.contains(&n.recipient));
     Ok(notes)
-}
-
-/// Writes one note on `channels`, if the recipient hasn't been deleted since
-/// they were read, which in a long fan-out is a while: what erases a
-/// profile's notifications may be over, and nothing would take this one.
-async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow::Result<()> {
-    // A standing row has no delivery record: its `last_event` makes an
-    // event that comes again a no-op, and its module chose the recipient.
-    let standing = state.ext::<outgoing::Describers>().has(note.kind);
-    let mut tx = state.db().rw().begin().await?;
-    if !standing {
-        let first = sqlx::query!(
-            "INSERT INTO notification_deliveries (event_id, recipient_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            event.get(),
-            note.recipient.get(),
-        )
-        .execute(&mut *tx)
-        .await?;
-        let blocked = match note.actor {
-            Some(actor) if first.rows_affected() == 1 => {
-                una_graph::block_between(&mut tx, actor, note.recipient)
-                    .await?
-                    .either()
-            }
-            _ => false,
-        };
-        if first.rows_affected() == 0 || blocked {
-            tx.commit().await?;
-            return Ok(());
-        }
-    }
-    let written = sqlx::query!(
-        r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
-           SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9
-           FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = $2 AND p.status <> 'deleted' AND a.status <> 'deleted'
-           ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
-               actors = notifications.actors
-                   + CASE WHEN $10 AND EXCLUDED.last_event <= notifications.last_event THEN 0 ELSE 1 END,
-               channels = notifications.channels | EXCLUDED.channels,
-               actor_id = CASE WHEN EXCLUDED.last_event > notifications.last_event
-                               THEN EXCLUDED.actor_id ELSE notifications.actor_id END,
-               data = CASE WHEN EXCLUDED.last_event > notifications.last_event
-                           THEN EXCLUDED.data ELSE notifications.data END,
-               last_event = GREATEST(notifications.last_event, EXCLUDED.last_event),
-               updated_at = now()
-           RETURNING id AS "id: Id", last_event AS "last_event: Id""#,
-        state.new_id()?.get(),
-        note.recipient.get(),
-        note.kind,
-        note.actor.map(Id::get),
-        note.object_id.map(Id::get),
-        note.data,
-        note.group_key,
-        event.get(),
-        channels,
-        standing,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(written) = written else {
-        return Ok(());
-    };
-    let id = written.id;
-    if channels & Channel::InApp.bit() != 0 {
-        let unread = unread(&mut tx, note.recipient).await?;
-        una_realtime::publish(
-            &mut tx,
-            note.recipient,
-            "notification",
-            json!({ "id": id, "unread": unread }),
-        )
-        .await?;
-    }
-    if channels & Channel::Email.bit() != 0 {
-        email::hold(&mut tx, state, note.recipient).await?;
-    }
-    if channels & Channel::Push.bit() != 0 {
-        push::send::queue(&mut tx, state, id, written.last_event, &note).await?;
-    }
-    tx.commit().await?;
-    Ok(())
 }
 
 /// Deletes the notifications in the app that `blocker` has had of

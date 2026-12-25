@@ -37,7 +37,6 @@ tracing = { workspace = true }
 una-kernel = { workspace = true, features = ["otel"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 una-api = { workspace = true }
-una-content = { workspace = true }
 una-db = { workspace = true }
 una-mail = { workspace = true }
 una-notify = { workspace = true }

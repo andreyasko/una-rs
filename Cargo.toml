@@ -156,7 +156,6 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "chrono", "preserve_ord
 utoipa-axum = "0.3.0"
 utoipa-scalar = { version = "0.4.0", features = ["axum"] }
 
-insta = { version = "1.49.0", features = ["json"] }
 proptest = "1.12.0"
 
 # Local builds and tests carry no debug info and dependencies are lightly

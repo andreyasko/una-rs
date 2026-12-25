@@ -31,7 +31,6 @@ una-testkit = { workspace = true }
 
 axum = { workspace = true }
 http-body-util = { workspace = true }
-tokio = { workspace = true }
 tower = { workspace = true }
 
 [lints]

@@ -12,7 +12,6 @@ una-acl = { workspace = true }
 una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
-una-db = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-media = { workspace = true }
@@ -31,6 +30,7 @@ utoipa-axum = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+una-db = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
 una-realtime = { workspace = true }

@@ -4,9 +4,9 @@
 //! All mutating operations take a `&mut PgConnection` (`*_in`) so callers
 //! record their audit row in the exact same transaction as the state transition.
 //!
-//! The end of the file is what the queue calls when a workflow's job dies, is
-//! retried or is forgotten (the rule is in `workflow`'s module doc). Those
-//! lock a job's row before its workflow's, and workflows by id.
+//! The end of the file is what the queue calls when a workflow's job ends,
+//! dies, is retried or is forgotten (the rule is in `workflow`'s module doc).
+//! Those lock a job's row before its workflow's, and workflows by id.
 
 use std::collections::HashSet;
 
@@ -485,10 +485,10 @@ impl Turns {
     /// Those that would have gone on with their workflow and that nothing
     /// replaces, one for each workflow, which is locked.
     ///
-    /// A waiting workflow goes on with the job that wakes it, if any. A
-    /// running one goes on with any job that has begun a turn or may begin
-    /// one now, which one left over from a wait that ended early, and not
-    /// due yet, may not.
+    /// A workflow that waits until a time goes on with the job that wakes it,
+    /// and one that waits for as long as it takes needs none. A running one
+    /// goes on with any job that has begun a turn or may begin one now, which
+    /// one left over from a wait that ended early, and not due yet, may not.
     async fn driving(self, conn: &mut PgConnection) -> sqlx::Result<Self> {
         if self.jobs.is_empty() {
             return Ok(self);
@@ -509,7 +509,7 @@ impl Turns {
                FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
                JOIN jobs j ON j.id = t.job
                JOIN workflows w ON w.id = t.workflow
-               WHERE (w.status = 'waiting'
+               WHERE (w.status = 'waiting' AND w.wake_at IS NOT NULL
                       AND j.unique_key = 'wf:' || w.id || ':wake:' || w.wait_step)
                   OR (w.status = 'running'
                       AND NOT EXISTS (
@@ -585,6 +585,33 @@ impl Turns {
         .await?;
         Ok(())
     }
+}
+
+/// Queues the job `id`, whose turn has ended, again if its workflow would go
+/// on with it and with no other job: at once, or when the wait is over that
+/// the workflow has come to. Returns whether it did; if not, the job is
+/// done. The caller has the job's row.
+///
+/// That can't be known before the turn has ended: until then another job of
+/// the workflow can die or be forgotten without ending it, because this one
+/// is there.
+pub(crate) async fn job_goes_on(conn: &mut PgConnection, id: Id) -> sqlx::Result<bool> {
+    let turns = Turns::of(conn, &[id]).await?.driving(conn).await?;
+    let Some(&workflow) = turns.workflows.first() else {
+        return Ok(false);
+    };
+    sqlx::query!(
+        "UPDATE jobs
+         SET status = 'queued', attempts = 0, last_error = NULL,
+             run_at = COALESCE((SELECT wake_at FROM workflows WHERE id = $2), now()),
+             locked_by = NULL, locked_until = NULL, updated_at = now()
+         WHERE id = $1",
+        id.get(),
+        workflow,
+    )
+    .execute(conn)
+    .await?;
+    Ok(true)
 }
 
 /// Fails the workflows that the jobs `ids`, dead as of this transaction,

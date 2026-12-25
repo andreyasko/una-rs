@@ -41,7 +41,7 @@ use una_db::Db;
 use crate::state::AppState;
 use crate::trace::Span;
 use crate::workflow::WorkflowRunJob;
-use crate::workflow_ops::jobs_died;
+use crate::workflow_ops::{job_goes_on, jobs_died};
 
 pub use crate::jobs_ops::{
     BulkRetry, ForgetOne, JobDetail, JobSummary, ListFilter, PausedKind, RetryOne, forget_dead_in,
@@ -757,7 +757,7 @@ async fn execute_in(
     drop(keeper);
 
     let recorded = match &ran {
-        Ok(Ok(())) => complete(state.db(), id, &holder)
+        Ok(Ok(())) => complete(state.db(), id, &kind, &holder)
             .await
             .map(|had| if had { "ok" } else { "lost" }),
         Ok(Err(e)) => fail(state.db(), id, &kind, attempts, &holder, &format!("{e:#}"))
@@ -819,8 +819,12 @@ async fn handle(
         .unwrap_or_else(|panic| Err(anyhow!("job panicked: {}", panic_message(panic.as_ref()))))
 }
 
-/// Ends the job for good. Returns whether `holder` still had it.
-async fn complete(db: &Db, id: Id, holder: &str) -> sqlx::Result<bool> {
+/// Ends the job for good, unless a change made while it ran asks for another
+/// run. Returns whether `holder` still had it.
+async fn complete(db: &Db, id: Id, kind: &str, holder: &str) -> sqlx::Result<bool> {
+    if kind == WorkflowRunJob::KIND {
+        return complete_turn(db, id, holder).await;
+    }
     // Fast path for non-debounced jobs (and debounced jobs that stayed quiet
     // while running): delete directly if no follow-up was requested.
     let deleted = sqlx::query!(
@@ -861,6 +865,33 @@ async fn complete(db: &Db, id: Id, holder: &str) -> sqlx::Result<bool> {
             .await?;
     }
     Ok(requeued > 0)
+}
+
+/// [`complete`] for a turn of a workflow, whose job is queued again if the
+/// workflow has no other to go on with.
+async fn complete_turn(db: &Db, id: Id, holder: &str) -> sqlx::Result<bool> {
+    let mut tx = db.rw().begin().await?;
+    let had = sqlx::query_scalar!(
+        "SELECT id FROM jobs WHERE id = $1 AND locked_by = $2 FOR UPDATE",
+        id.get(),
+        holder
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if had.is_none() {
+        return Ok(false);
+    }
+    if job_goes_on(&mut tx, id).await? {
+        sqlx::query("SELECT pg_notify('una_jobs', '')")
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query!("DELETE FROM jobs WHERE id = $1", id.get())
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Queues the job again after a wait, or marks it dead after its last
@@ -1188,7 +1219,11 @@ mod tests {
     async fn a_claim_no_longer_holds_a_job_its_worker_took_again(pool: sqlx::PgPool) {
         let worker = worker(&pool).await;
         let db = worker.state.db();
-        for (kind, id) in [("test.zip", 1), ("test.light", 2)] {
+        for (kind, id) in [
+            ("test.zip", 1),
+            ("test.light", 2),
+            (WorkflowRunJob::KIND, 3),
+        ] {
             due(&pool, kind, id..=id).await;
             let first = worker.claim_lanes(1, 1).await.unwrap().remove(0);
             sqlx::query(TAKE_BACK).execute(&pool).await.unwrap();
@@ -1198,17 +1233,15 @@ mod tests {
             let job = first.job.id;
             let old = &first.lease;
             assert!(old.renew(db, job).await.unwrap().is_none());
-            assert!(!complete(db, job, &old.holder).await.unwrap());
+            assert!(!complete(db, job, kind, &old.holder).await.unwrap());
             assert_eq!(
-                fail(db, job, "test.video", 1, &old.holder, "late")
-                    .await
-                    .unwrap(),
+                fail(db, job, kind, 1, &old.holder, "late").await.unwrap(),
                 None
             );
             assert_eq!(left(&pool).await, [(id, JobStatus::Running, 2)]);
 
             assert!(again.lease.renew(db, job).await.unwrap().is_some());
-            assert!(complete(db, job, &again.lease.holder).await.unwrap());
+            assert!(complete(db, job, kind, &again.lease.holder).await.unwrap());
             assert!(left(&pool).await.is_empty());
         }
     }

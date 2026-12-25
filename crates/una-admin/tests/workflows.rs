@@ -826,9 +826,20 @@ async fn a_dead_job_that_isnt_its_own_leaves_a_workflow_alone(pool: PgPool) {
     .await
     .unwrap();
     app.kernel.run_pending().await.unwrap();
-    let start = leftover(&app, id, "start", "running", "0").await;
-    worker_dies_with(&app, &pool, start).await;
+    // Not even one that woke it from the same wait, when that had a deadline.
+    for made_for in ["start", "wake:review"] {
+        let old = leftover(&app, id, made_for, "running", "0").await;
+        worker_dies_with(&app, &pool, old).await;
+        assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+    }
+    sqlx::query("DELETE FROM jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
+    leftover(&app, id, "wake:review", "queued", "0").await;
+    app.kernel.run_pending().await.unwrap();
     assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+    assert!(jobs_of(&pool, id).await.is_empty());
 
     // The approval queues the next turn, and an older job dies before it.
     let mut tx = pool.begin().await.unwrap();
@@ -1209,17 +1220,87 @@ async fn a_step_another_run_completed_is_kept(pool: PgPool) {
 }
 
 /// A turn that comes to wait for what has arrived meanwhile doesn't take the
-/// workflow back to waiting, so that the next turn goes on. Here that is
-/// the job's second delivery.
+/// workflow back to waiting. Its job goes on from there if no other will: the
+/// one the arrival queued can have been forgotten while this one ran.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_late_suspension_changes_nothing(pool: PgPool) {
+async fn a_turn_whose_wait_is_over_goes_on(pool: PgPool) {
     let (app, _) = site(&pool).await;
     let id = start_keyed(&app, &Case::Late, None).await.unwrap();
-    app.kernel.run_pending().await.unwrap();
+    worked_until(&app, async || {
+        status(&app, id).await == WorkflowStatus::Completed
+    })
+    .await;
     let done = shown(&app, id).await;
     assert_eq!(done.status, WorkflowStatus::Completed);
     assert_eq!(done.output, Some(json!("arrived")));
     assert!(jobs_of(&pool, id).await.is_empty());
+}
+
+/// The same turn while the job the arrival queued is there, waiting to be
+/// tried again: it leaves the workflow to that one, which from then on is
+/// all the workflow has.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_turn_whose_wait_is_over_leaves_it_to_the_next(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let id = start_keyed(&app, &Case::Late, None).await.unwrap();
+    let next = leftover(&app, id, "resume:arrival", "queued", "1 hour").await;
+    sqlx::query("UPDATE jobs SET attempts = 1 WHERE id = $1")
+        .bind(next)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left = worked_until(&app, async || jobs_of(&pool, id).await.len() == 1).await;
+    assert!(left, "{:?}", jobs_of(&pool, id).await);
+    assert_eq!(jobs_of(&pool, id).await[0].0, next);
+    assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+
+    let gone = app
+        .delete(&format!("/api/v1/admin/jobs/{next}"), &boss.auth)
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    assert_eq!(status(&app, id).await, WorkflowStatus::Cancelled);
+}
+
+/// An older server didn't record that a deadline had passed. The job of a
+/// turn it left interrupted finds the wait not over and waits again, for
+/// which it needs the key it has itself.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_job_that_waits_again_wakes_the_workflow_again(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    let case = Case::Deadline { approval: true };
+    let id = start_keyed(&app, &case, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let wake = jobs_of(&pool, id).await[0].0;
+    sqlx::query(
+        "UPDATE workflows
+         SET status = 'running', wait_kind = NULL, wait_step = NULL, wait_digest = NULL,
+             wait_payload = NULL, wake_at = NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    due_now(&pool).await;
+
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+    assert_eq!(
+        jobs_of(&pool, id).await,
+        [(wake, "queued".to_owned(), "wake:answer".to_owned())]
+    );
+    let in_time: bool = sqlx::query_scalar(
+        "SELECT j.run_at = w.wake_at AND w.wake_at > now() FROM jobs j, workflows w",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(in_time);
+
+    time_passes(&pool).await;
+    app.kernel.run_pending().await.unwrap();
+    let done = shown(&app, id).await;
+    assert_eq!(done.status, WorkflowStatus::Completed);
+    assert_eq!(done.output, Some(json!({ "timed_out": true })));
 }
 
 /// A deadline that has passed stays passed, whatever becomes of the turn

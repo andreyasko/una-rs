@@ -16,8 +16,10 @@
 //! with its completed steps, to where it stopped.
 //!
 //! Turns can overlap, as any job's runs can. The first result recorded for a
-//! step stands, and a turn that comes to wait for what has already arrived
-//! leaves the workflow to the turn that arrival queued.
+//! step stands. A turn that comes to wait for what has already arrived ends
+//! there, and leaves the workflow to the turn that arrival queued. When a
+//! turn ends and there is no other to go on, as that one may be gone by then,
+//! its own job is queued again.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -654,8 +656,8 @@ async fn finish_suspended(state: &AppState, id: Id, suspension: Suspension) -> a
     .await?
     .rows_affected();
     if waits == 0 {
-        // What this turn came to wait for has arrived since it began, and
-        // the run that saw it arrive goes on from there.
+        // What this turn came to wait for has arrived since it began. The
+        // job that queued goes on from there, or, if it is gone, this one.
         return Ok(());
     }
     sqlx::query!(
@@ -680,6 +682,9 @@ async fn finish_suspended(state: &AppState, id: Id, suspension: Suspension) -> a
     .execute(&mut *tx)
     .await?;
     if let Some(at) = wake_at {
+        // Queues nothing when the job of this very turn has the key: one of
+        // an older server that woke the workflow, was interrupted and has
+        // found it at the same wait. That job is queued again as it ends.
         enqueue_run(
             &mut tx,
             state,

@@ -1159,6 +1159,59 @@ mod tests {
         let resolved = json!({ "layout": "sidebar_right", "design": {} });
         let layout = |people: Value| {
             let block = |kind, data| BlockView {
+    /// An event's day and hour are the ones where it is, summer time and all,
+    /// and in UTC, which they say, for a zone that isn't one.
+    #[test]
+    fn an_event_is_written_in_its_own_zone() {
+        for (at, zone, moment, day) in [
+            (
+                "2026-07-15T18:00:00Z",
+                "Europe/Berlin",
+                "2026-07-15 20:00 Europe/Berlin",
+                "2026-07-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "Europe/Berlin",
+                "2026-12-15 19:00 Europe/Berlin",
+                "2026-12-15",
+            ),
+            (
+                "2027-01-09T13:00:00Z",
+                "Australia/Sydney",
+                "2027-01-10 00:00 Australia/Sydney",
+                "2027-01-10",
+            ),
+            (
+                "2027-01-20T02:30:00.5Z",
+                "America/New_York",
+                "2027-01-19 21:30 America/New_York",
+                "2027-01-19",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "UTC",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "Nowhere/At_all",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+        ] {
+            assert_eq!(render::moment(at, zone), moment);
+            assert_eq!(render::day_in(at, zone), day);
+        }
+    }
+
                 kind,
                 title: String::new(),
                 data,

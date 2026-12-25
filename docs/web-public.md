@@ -92,7 +92,7 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
 | `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
 | `album` | `albums.view` | Title, author, day, how many items, the description; its photos are the `albums.items` block under it |
-| `event` | `events.view` | Title, author, day, when (in UTC, which it says) and where, how many are going, cover, body |
+| `event` | `events.view` | Title, author, day, when (in the event's time zone, which it says) and where, how many are going, cover, body |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
@@ -114,7 +114,12 @@ una-rs sanitized when it was saved, is the only markup passed through
 (`|safe`); a test reads every template for `|safe` on anything else. Words
 come from the catalog in the site's default language (a block's `title_key`,
 the splash's buttons, a field's label and choices). Dates are the day, as
-written (`2026-11-21`), in a `<time datetime>`.
+written (`2026-11-21`), in a `<time datetime>`. An event's are the day, and the
+hour, where it is (`2026-12-15 19:00 Europe/Berlin`, on its page, on the tile in
+its header and in lists), so an all-day event is on the day its organizer chose;
+one whose zone isn't in the time zone database is in UTC, and says so (`day_in`
+and `moment` in `render.rs`, `web/src/blocks/when.ts`). A poll is there to be
+read: its answers and their votes, or that its results are hidden.
 
 ## The takeover
 

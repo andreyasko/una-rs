@@ -104,6 +104,9 @@ http-body-util = "0.1.5"
 icu_locale_core = "2.4.0"
 icu_plurals = "2.4.0"
 icu_provider = { version = "2.4.0", features = ["sync"] }
+# Time zones (IANA, bundled, so a server without /usr/share/zoneinfo has them),
+# for an event's day and hour where it is. chrono stays the date type.
+jiff = { version = "0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
 metrics = "0.24.6"
 minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde", "multi_template"] }
 object_store = { version = "0.14.2", default-features = false, features = ["aws", "fs"] }

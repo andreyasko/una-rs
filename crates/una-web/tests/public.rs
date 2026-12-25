@@ -844,7 +844,12 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         made(&app, &ana, "/api/v1/events", body).await
     };
     let public = event("Rust <meetup>", json!({})).await;
-    let all_day = event("Fair", json!({ "all_day": true, "ends_at": null })).await;
+    // Midnight of the day, where it is.
+    let all_day = event(
+        "Fair",
+        json!({ "all_day": true, "starts_at": "2032-05-03T14:00:00Z", "ends_at": null, "timezone": "Australia/Sydney" }),
+    )
+    .await;
     let hidden = [
         event("Friends only", json!({ "audience": "friends" })).await,
         event("Members only", json!({ "audience": "members" })).await,
@@ -869,8 +874,8 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         "<title>Rust &lt;meetup&gt; · UNA</title>",
         "<dt>Starts</dt>",
         "<dt>Where</dt>",
-        "2032-05-04 18:00 UTC</time>",
-        "2032-05-04 21:30 UTC</time>",
+        "2032-05-04 20:00 Europe/Berlin</time>",
+        "2032-05-04 23:30 Europe/Berlin</time>",
         "<dd>Main &lt;hall&gt;</dd>",
         "<dd>1</dd>",
         "<div class=\"body prose\"><p>Talks and <b>pizza</b></p></div>",
@@ -884,10 +889,24 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
     assert_eq!(theirs.body, page.body);
 
-    // A day's event says the day alone.
+    // A day's event says the day alone, the one it is where it is held: on
+    // its page, on the tile in its header and in the list.
     let day = guest(&app, &format!("/events/{all_day}")).await;
     assert!(day.body.contains("\">2032-05-04</time>"), "{}", day.body);
-    assert!(!day.body.contains(" UTC</time>"), "{}", day.body);
+    assert!(!day.body.contains(">2032-05-03"), "{}", day.body);
+    assert!(
+        day.body.contains("<span class=\"page-head-day\">4</span>"),
+        "{}",
+        day.body
+    );
+    let list = guest(&app, "/events").await;
+    assert!(!list.is_shell());
+    assert!(
+        list.body
+            .contains("<time datetime=\"2032-05-03T14:00:00Z\">2032-05-04</time>"),
+        "{}",
+        list.body
+    );
 
     for id in hidden {
         let page = guest(&app, &format!("/events/{id}")).await;

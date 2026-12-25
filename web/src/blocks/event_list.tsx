@@ -3,7 +3,8 @@ import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { CardGlyph } from '../cards/glyphs';
 import { CardList, type CardOf } from '../lists/card-list';
-import { day, type BlockProps } from './parts';
+import type { BlockProps } from './parts';
+import { dayIn } from './when';
 
 const EVENT: CardOf<Schemas['Page_Event']['items'][number]> = {
     renderer: 'event_list',
@@ -16,7 +17,7 @@ const EVENT: CardOf<Schemas['Page_Event']['items'][number]> = {
         <div class="content-card-meta">
             <span class="content-card-stat">
                 <CardGlyph name="cal" size={16} />
-                <time datetime={e().starts_at}>{day(e().starts_at)}</time>
+                <time datetime={e().starts_at}>{dayIn(e().starts_at, e().timezone)}</time>
             </span>
             <Show when={e().location}>
                 {(place) => (

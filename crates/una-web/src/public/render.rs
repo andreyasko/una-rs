@@ -390,7 +390,12 @@ impl Renderer {
         let words = translate.clone();
         env.add_function("field_value", move |f: JValue| field_value(&f, &*words));
         env.add_filter("day", |at: JValue| day(&text(&at)));
-        env.add_filter("moment", |at: JValue| moment(&text(&at)));
+        env.add_filter("day_in", |at: JValue, zone: JValue| {
+            day_in(&text(&at), &text(&zone))
+        });
+        env.add_filter("moment", |at: JValue, zone: JValue| {
+            moment(&text(&at), &text(&zone))
+        });
         env.add_filter("duration", |ms: JValue| duration(&ms));
         env.add_filter("initial", |name: JValue| initial(&text(&name)));
         Ok(Self { env, translate })
@@ -601,14 +606,32 @@ pub(crate) fn day(at: &str) -> String {
     at.get(..10).unwrap_or(at).to_owned()
 }
 
-/// The day and time of a timestamp, naming the zone it is written in
-/// (`2026-12-15T18:00:00Z` → `2026-12-15 18:00 UTC`): the hour alone
-/// would read as the event's own.
-pub(crate) fn moment(at: &str) -> String {
-    match at.get(11..16) {
-        Some(time) => format!("{} {time} UTC", day(at)),
-        None => day(at),
-    }
+/// The day and time of a timestamp in `zone`, and the zone they are in: UTC
+/// for one that isn't in the time zone database (the API checks how a name
+/// is written, not that there is such a zone), as the twin does with one the
+/// browser doesn't know.
+fn local<'a>(at: &str, zone: &'a str) -> Option<(String, &'a str)> {
+    let at: jiff::Timestamp = at.parse().ok()?;
+    let (zone, name) = match jiff::tz::TimeZone::get(zone) {
+        Ok(found) => (found, zone),
+        Err(_) => (jiff::tz::TimeZone::UTC, "UTC"),
+    };
+    let written = at.to_zoned(zone).strftime("%Y-%m-%d %H:%M").to_string();
+    Some((written, name))
+}
+
+/// The day of a timestamp where its event is, so an all-day event is on the
+/// day its organizer chose (`2027-01-09T13:00:00Z` in `Australia/Sydney` →
+/// `2027-01-10`). The twin of `dayIn` in web/src/blocks/when.ts.
+pub(crate) fn day_in(at: &str, zone: &str) -> String {
+    local(at, zone).map_or_else(|| day(at), |(written, _)| day(&written))
+}
+
+/// The day and time of a timestamp where its event is, naming the zone
+/// (`2026-12-15T18:00:00Z` → `2026-12-15 19:00 Europe/Berlin`): the hour
+/// alone would read as the reader's own.
+pub(crate) fn moment(at: &str, zone: &str) -> String {
+    local(at, zone).map_or_else(|| day(at), |(written, zone)| format!("{written} {zone}"))
 }
 
 /// Formats milliseconds as `m:ss` or `h:mm:ss` for video duration pills.

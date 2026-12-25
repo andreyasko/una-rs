@@ -461,7 +461,8 @@ jobs:
       - name: Install wasm-bindgen-cli and binaryen
         run: |
           if [ "${{ steps.wasm-bindgen.outputs.cache-hit }}" != true ]; then
-            cargo install wasm-bindgen-cli --version 0.2.130 --locked
+            # Over the copy that rust-cache may have restored when only this cache was evicted.
+            cargo install wasm-bindgen-cli --version 0.2.130 --locked --force
           fi
           sudo apt-get update && sudo apt-get install -y clang
           # binaryen 133, the wasm-opt the sizes in docs/stage5-spike.md were

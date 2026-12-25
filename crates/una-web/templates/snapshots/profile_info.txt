@@ -18,3 +18,43 @@
       "Likes"
     <dd>
       "Apples, Books"
+    <dt>
+      "Bio"
+    <dd class="prose">
+      <p>
+        "Reads"
+        <strong>
+          "slowly"
+        ","
+        <a href="https://example.com/" rel="nofollow noopener">
+          "here"
+        "."
+      <ul>
+        <li>
+          "Novels"
+    <dt>
+      "Single"
+    <dd>
+      "Yes"
+    <dt>
+      "Smoker"
+    <dd>
+      "No"
+    <dt>
+      "Age"
+    <dd>
+      "18 – 32.5"
+    <dt>
+      "Birthday"
+    <dd>
+      <time datetime="1990-05-04">
+        "1990-05-04"
+    <dt>
+      "Here since"
+    <dd>
+      <time datetime="2026-12-15T18:00:00Z">
+        "2026-12-15 18:00 UTC"
+    <dt>
+      "Quote"
+    <dd class="text">
+      "One line, and another"

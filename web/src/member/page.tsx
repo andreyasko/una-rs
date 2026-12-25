@@ -1162,7 +1162,7 @@ function BlockView(props: {
     });
     const Own = (own: { by: (p: BlockProps) => JSX.Element }): JSX.Element => {
         const By = own.by;
-        return <By block={shownNow()} search={location.search} basePath={location.pathname} />;
+        return <By block={shownNow()} search={location.search} basePath={location.pathname} member />;
     };
     // The list of groups that is a page's one block is where a member finds groups and their own.
     if (b.kind === 'groups.list' && props.main && props.browsing) {

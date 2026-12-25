@@ -285,6 +285,7 @@ test("the new profile's body: its kind, name, handle when given, audiences, and 
         { field: 'fields.organization.city', widget: 'text', entry: { list: 'fields', name: 'city', value_type: 'text' }, when: { field: 'kind', equals: 'organization' } },
         { field: 'fields.organization.size', widget: 'number', entry: { list: 'fields', name: 'size', value_type: 'number' }, when: { field: 'kind', equals: 'organization' } },
         { field: 'fields.organization.tags', widget: 'checkboxes', entry: { list: 'fields', name: 'tags', value_type: 'checkboxes' }, when: { field: 'kind', equals: 'organization' } },
+        { field: 'fields.organization.story', widget: 'rich_text', entry: { list: 'fields', name: 'story', value_type: 'rich_text' }, when: { field: 'kind', equals: 'organization' } },
     ];
     const values = form([
         ['kind', 'organization'],
@@ -297,6 +298,7 @@ test("the new profile's body: its kind, name, handle when given, audiences, and 
         ['fields.organization.size', '12'],
         ['fields.organization.tags', 'a'],
         ['fields.organization.tags', 'b'],
+        ['fields.organization.story', 'We <print>.\r\nBooks.\r\n\r\nSince 1999.'],
     ]);
     assert.deepEqual(newProfileBody(hints, values), {
         kind: 'organization',
@@ -307,6 +309,7 @@ test("the new profile's body: its kind, name, handle when given, audiences, and 
             { field: 'city', value: { type: 'text', value: 'Riga' } },
             { field: 'size', value: { type: 'number', value: 12 } },
             { field: 'tags', value: { type: 'checkboxes', values: ['a', 'b'] } },
+            { field: 'story', value: { type: 'rich_text', value_html: '<p>We &lt;print&gt;.<br>Books.</p><p>Since 1999.</p>' } },
         ],
     });
     assert.deepEqual(

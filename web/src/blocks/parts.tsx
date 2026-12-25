@@ -40,7 +40,8 @@ export type Block = {
     /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
     endless?: boolean;
 };
-export type BlockProps = { block: Block; search?: string; basePath?: string };
+/** `member` when a member's page draws it: dates are then in their language and time zone, not as the server wrote them. */
+export type BlockProps = { block: Block; search?: string; basePath?: string; member?: boolean };
 
 type Profile = Schemas['Profile'];
 type Media = Schemas['Media'];

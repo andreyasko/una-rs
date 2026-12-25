@@ -563,13 +563,25 @@ pub(crate) fn media_src(m: &JValue, size: &str) -> String {
     found.unwrap_or_default()
 }
 
-/// A profile field's value in words, or nothing for one a page doesn't
-/// show as text (a yes or no, rich text, a range).
+/// A profile field's value in words, or nothing for one without any; rich
+/// text is markup, which the template passes through.
 pub(crate) fn field_value(f: &JValue, words: &dyn Fn(&str) -> Option<String>) -> String {
     let value = attr(f, "value");
     match text(&attr(&value, "type")).as_str() {
-        "text" | "textarea" | "date" | "datetime" => text(&attr(&value, "value")),
+        "text" | "textarea" | "date" => text(&attr(&value, "value")),
+        "datetime" => moment(&text(&attr(&value, "value"))),
         "number" => number(&attr(&value, "value")).unwrap_or_default(),
+        "boolean" => {
+            let key = match attr(&value, "value").is_true() {
+                true => "web.profile.info.yes",
+                false => "web.profile.info.no",
+            };
+            words(key).unwrap_or_else(|| key.to_owned())
+        }
+        "range" => match (number(&attr(&value, "min")), number(&attr(&value, "max"))) {
+            (Some(min), Some(max)) => format!("{min} – {max}"),
+            _ => String::new(),
+        },
         "select" | "radio" | "multi_select" | "checkboxes" => {
             let keys = attr(f, "choice_keys");
             let Ok(keys) = keys.try_iter() else {

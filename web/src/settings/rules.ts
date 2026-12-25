@@ -59,6 +59,15 @@ export const shownFor = (hint: FormHint, values: FormValues): boolean => !hint.w
 /** The fields of the profile's own the new profile's form sends as themselves; the site's are entries. */
 const OWN = new Set(['kind', 'display_name', 'handle', 'visible_to', 'contactable_by']);
 
+/** Plain text as rich text: each paragraph a `<p>`, its lines kept, escaped, so this never sends markup of its own. */
+const textToRich = (s: string): string =>
+    s
+        .split(/\r?\n(?:\r?\n)+/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>')}</p>`)
+        .join('');
+
 /** One entry's value, tagged with its type; undefined when nothing was given. */
 function entryValue(type: string, name: string, values: FormValues): Record<string, unknown> | undefined {
     if (type === 'multi_select' || type === 'checkboxes') {
@@ -78,8 +87,7 @@ function entryValue(type: string, name: string, values: FormValues): Record<stri
         const at = new Date(v);
         return Number.isNaN(at.getTime()) ? undefined : { type, value: at.toISOString() };
     }
-    // Typed as plain text: the server sanitizes rich text, and this never sends markup of its own.
-    if (type === 'rich_text') return { type, value_html: v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') };
+    if (type === 'rich_text') return { type, value_html: textToRich(v) };
     return { type, value: v };
 }
 

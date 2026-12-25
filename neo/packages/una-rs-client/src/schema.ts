@@ -1091,7 +1091,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts. */
+        /**
+         * Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts.
+         * @description The workflows that failed when these jobs died go on, as with `retryJob`.
+         *     Of several that failed under one key, only the newest does.
+         */
         post: operations["retryDeadJobs"];
         delete?: never;
         options?: never;
@@ -1110,7 +1114,11 @@ export interface paths {
         get: operations["getJob"];
         put?: never;
         post?: never;
-        /** Deletes a single dead or queued job; refuses a running job. */
+        /**
+         * Deletes a single dead or queued job; refuses a running job.
+         * @description The workflow a queued job would have gone on with is cancelled. One whose
+         *     job is dead has failed already, and can't be resumed without that job.
+         */
         delete: operations["forgetJob"];
         options?: never;
         head?: never;
@@ -1126,7 +1134,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Requeues a single dead or waiting job immediately, resetting attempts and error. */
+        /**
+         * Requeues a single dead or waiting job immediately, resetting attempts and error.
+         * @description A workflow that failed when this job died goes on from the step it had come
+         *     to; that is `409` `job_unique_key_taken` while another workflow is active
+         *     under its key. A job that wakes a waiting workflow keeps its time.
+         */
         post: operations["retryJob"];
         delete?: never;
         options?: never;

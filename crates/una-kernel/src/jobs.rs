@@ -29,7 +29,7 @@ use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep_until, timeout_at};
@@ -40,6 +40,8 @@ use una_db::Db;
 
 use crate::state::AppState;
 use crate::trace::Span;
+use crate::workflow::WorkflowRunJob;
+use crate::workflow_ops::jobs_died;
 
 pub use crate::jobs_ops::{
     BulkRetry, ForgetOne, JobDetail, JobSummary, ListFilter, PausedKind, RetryOne, forget_dead_in,
@@ -758,7 +760,7 @@ async fn execute_in(
         Ok(Ok(())) => complete(state.db(), id, &holder)
             .await
             .map(|had| if had { "ok" } else { "lost" }),
-        Ok(Err(e)) => fail(state.db(), id, attempts, &holder, &format!("{e:#}"))
+        Ok(Err(e)) => fail(state.db(), id, &kind, attempts, &holder, &format!("{e:#}"))
             .await
             .map(|status| match status {
                 Some(JobStatus::Dead) => "dead",
@@ -862,9 +864,31 @@ async fn complete(db: &Db, id: Id, holder: &str) -> sqlx::Result<bool> {
 }
 
 /// Queues the job again after a wait, or marks it dead after its last
-/// attempt. `None` if `holder` no longer had it.
+/// attempt, and with it the workflow whose turns it ran. `None` if `holder`
+/// no longer had it.
 async fn fail(
     db: &Db,
+    id: Id,
+    kind: &str,
+    attempts: i32,
+    holder: &str,
+    error: &str,
+) -> sqlx::Result<Option<JobStatus>> {
+    let mut conn = db.rw().acquire().await?;
+    if kind != WorkflowRunJob::KIND {
+        return fail_in(&mut conn, id, attempts, holder, error).await;
+    }
+    let mut tx = conn.begin().await?;
+    let status = fail_in(&mut tx, id, attempts, holder, error).await?;
+    if status == Some(JobStatus::Dead) {
+        jobs_died(&mut tx, &[id]).await?;
+    }
+    tx.commit().await?;
+    Ok(status)
+}
+
+async fn fail_in(
+    conn: &mut PgConnection,
     id: Id,
     attempts: i32,
     holder: &str,
@@ -889,13 +913,15 @@ async fn fail(
         error,
         MAX_ERROR_LEN,
     )
-    .fetch_optional(db.rw())
+    .fetch_optional(conn)
     .await
 }
 
-/// Requeues jobs whose worker stopped renewing their lease.
+/// Requeues jobs whose worker stopped renewing their lease. Those that had
+/// their last attempt die, and with them the workflows whose turns they ran.
 async fn reap(db: &Db) -> sqlx::Result<()> {
-    let result = sqlx::query!(
+    let mut tx = db.rw().begin().await?;
+    let taken = sqlx::query!(
         r#"UPDATE jobs
            SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::job_status
                              ELSE 'queued'::job_status END,
@@ -903,15 +929,23 @@ async fn reap(db: &Db) -> sqlx::Result<()> {
                debounce_run_at = NULL,
                last_error = COALESCE(last_error, 'lease expired'),
                locked_by = NULL, locked_until = NULL, updated_at = now()
-           WHERE status = 'running' AND locked_until < now()"#,
+           WHERE status = 'running' AND locked_until < now()
+           RETURNING id AS "id: Id", status = 'dead' AND kind = $1 AS "ends_workflow!""#,
+        WorkflowRunJob::KIND,
     )
-    .execute(db.rw())
+    .fetch_all(&mut *tx)
     .await?;
-    if result.rows_affected() > 0 {
-        warn!(
-            count = result.rows_affected(),
-            "requeued jobs with expired leases"
-        );
+    let ended: Vec<Id> = taken
+        .iter()
+        .filter(|job| job.ends_workflow)
+        .map(|job| job.id)
+        .collect();
+    if !ended.is_empty() {
+        jobs_died(&mut tx, &ended).await?;
+    }
+    tx.commit().await?;
+    if !taken.is_empty() {
+        warn!(count = taken.len(), "requeued jobs with expired leases");
     }
     Ok(())
 }
@@ -1165,7 +1199,12 @@ mod tests {
             let old = &first.lease;
             assert!(old.renew(db, job).await.unwrap().is_none());
             assert!(!complete(db, job, &old.holder).await.unwrap());
-            assert_eq!(fail(db, job, 1, &old.holder, "late").await.unwrap(), None);
+            assert_eq!(
+                fail(db, job, "test.video", 1, &old.holder, "late")
+                    .await
+                    .unwrap(),
+                None
+            );
             assert_eq!(left(&pool).await, [(id, JobStatus::Running, 2)]);
 
             assert!(again.lease.renew(db, job).await.unwrap().is_some());

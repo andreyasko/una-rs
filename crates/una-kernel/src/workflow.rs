@@ -9,6 +9,12 @@
 //! immediately; delayed wakeups or external signals enqueue the next
 //! `kernel.workflow_run` job cleanly.
 //!
+//! A workflow that is running, or that waits until a time, has a live job to
+//! go on with. Whatever ends that job for good ends the workflow in the same
+//! transaction: it is failed when the job dies, and cancelled when an admin
+//! forgets the job. Retrying the dead job brings the failed workflow back,
+//! with its completed steps, to where it stopped.
+//!
 //! Turns can overlap, as any job's runs can. The first result recorded for a
 //! step stands, and a turn that comes to wait for what has already arrived
 //! leaves the workflow to the turn that arrival queued.

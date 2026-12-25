@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (w.id) j.id AS job, w.id AS workflow\n               FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)\n               JOIN jobs j ON j.id = t.job\n               JOIN workflows w ON w.id = t.workflow\n               WHERE (w.status = 'waiting'\n                      AND j.unique_key = 'wf:' || w.id || ':wake:' || w.wait_step)\n                  OR (w.status = 'running'\n                      AND NOT EXISTS (\n                          SELECT 1 FROM jobs other\n                          WHERE other.status <> 'dead'\n                            AND other.id <> ALL ($1)\n                            AND (other.attempts > 0 OR other.run_at <= now())\n                            AND other.unique_key = ANY (ARRAY(\n                                SELECT 'wf:' || w.id || ':start'\n                                UNION ALL\n                                SELECT 'wf:' || w.id || made_for || s.step_key\n                                FROM workflow_steps s\n                                CROSS JOIN unnest(ARRAY[':wake:', ':resume:']) AS made_for\n                                WHERE s.workflow_id = w.id\n                            ))\n                      ))\n               ORDER BY w.id, j.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "job",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "workflow",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workflows",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c1acd6bf8f496e7e5680c9aa7da2c0381141dc46822bef01275da3316c3e7857"
+}

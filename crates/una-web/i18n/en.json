@@ -912,7 +912,7 @@
     "web.studio.jobs.retry": "Retry",
     "web.studio.jobs.retry_dead": "Retry dead jobs",
     "web.studio.jobs.retry_dead_done": "{count, plural, =0 {No dead jobs to retry.} one {Requeued # dead job.} other {Requeued # dead jobs.}}",
-    "web.studio.jobs.retry_dead_skipped": "{count, plural, one {# skipped because another active job holds its unique key.} other {# skipped because another active job holds their unique keys.}}",
+    "web.studio.jobs.retry_dead_skipped": "{count, plural, one {# skipped because another active job or workflow holds its unique key.} other {# skipped because another active job or workflow holds their unique keys.}}",
     "web.studio.jobs.retry_done": "Job requeued.",
     "web.studio.jobs.run_at": "Run at",
     "web.studio.jobs.status": "Status",

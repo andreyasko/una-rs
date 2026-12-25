@@ -204,7 +204,9 @@ async fn retry(kernel: &Kernel, target: JobTarget) -> anyhow::Result<()> {
             RetryOne::NotFound => bail!("no job {id}"),
             RetryOne::Running => bail!("job {id} is currently running"),
             RetryOne::UniqueKeyTaken => {
-                bail!("job {id} cannot be retried: another live job holds its unique key")
+                bail!(
+                    "job {id} cannot be retried: another live job or workflow holds its unique key"
+                )
             }
         }
     }
@@ -232,7 +234,7 @@ async fn retry(kernel: &Kernel, target: JobTarget) -> anyhow::Result<()> {
     tx.commit().await?;
     if outcome.skipped_conflict > 0 {
         println!(
-            "retried {} dead job(s) ({} skipped because a live or newer job holds the same unique key)",
+            "retried {} dead job(s) ({} skipped because a live or newer job or workflow holds the same unique key)",
             outcome.retried, outcome.skipped_conflict
         );
     } else {
@@ -247,17 +249,24 @@ async fn forget(kernel: &Kernel, target: JobTarget) -> anyhow::Result<()> {
     if let Some(raw_id) = target.id {
         let id = parse_id(&raw_id)?;
         match jobs::forget_one_in(&mut tx, id).await? {
-            ForgetOne::Deleted => {
+            ForgetOne::Deleted { cancelled_workflow } => {
+                let mut details = json!({ "scope": "one" });
+                if let Some(workflow) = cancelled_workflow {
+                    details["workflow_cancelled"] = json!(workflow);
+                }
                 una_admin::audit_cli_in(
                     &mut tx,
                     state.ids(),
                     "jobs.forget",
                     &id.to_string(),
-                    json!({ "scope": "one" }),
+                    details,
                 )
                 .await?;
                 tx.commit().await?;
                 println!("forgot job {id}");
+                if let Some(workflow) = cancelled_workflow {
+                    println!("cancelled workflow {workflow}, which it would have gone on with");
+                }
                 return Ok(());
             }
             ForgetOne::NotFound => bail!("no job {id}"),

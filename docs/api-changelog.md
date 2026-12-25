@@ -15,6 +15,18 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: a workflow whose job is out of attempts is `failed`, with the job's
+  error in `error` and a `finished_at`, and another may start under its key.
+  It stayed `running` for good. `retryJob` and `retryDeadJobs` on that job
+  set the workflow going again from the step it had come to. While another
+  workflow is active under its key, `retryJob` is `409 job_unique_key_taken`
+  and `retryDeadJobs` counts the job in `skipped_conflict`.
+- Changed: `forgetJob` on the queued job a workflow would go on with cancels
+  the workflow, where it left it `running` or `waiting` with nothing to go
+  on with.
+- Fixed: `retryJob` on the queued job that wakes a waiting workflow keeps
+  the job's time. The job ran at once, found nothing to do and was gone, and
+  the workflow never woke.
 - Changed: the server closes a connection that asks nothing: 30 seconds after
   it opens without the headers of a request, and 130 seconds after an answer
   without those of the next. A process that has 8,192 open closes one more

@@ -3,6 +3,12 @@
 //!
 //! All mutating operations take a `&mut PgConnection` (`*_in`) so callers
 //! record their audit row in the exact same transaction as the state transition.
+//!
+//! The end of the file is what the queue calls when a workflow's job dies, is
+//! retried or is forgotten (the rule is in `workflow`'s module doc). Those
+//! lock a job's row before its workflow's, and workflows by id.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -11,8 +17,11 @@ use sqlx::PgConnection;
 use una_core::Id;
 use una_db::Db;
 
+use crate::jobs::Job;
 use crate::state::AppState;
-use crate::workflow::{ApprovalOutcome, WorkflowStatus, WorkflowStepStatus, enqueue_run};
+use crate::workflow::{
+    ApprovalOutcome, WorkflowRunJob, WorkflowStatus, WorkflowStepStatus, enqueue_run,
+};
 
 /// Filter for [`list`].
 #[derive(Debug, Clone, Default)]
@@ -377,4 +386,247 @@ pub async fn cancel_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<CancelOu
     .execute(&mut *conn)
     .await?;
     Ok(CancelOutcome::Cancelled)
+}
+
+/// Jobs that run a workflow's turns, each with its workflow: `jobs[i]` is
+/// for `workflows[i]`, as `unnest` takes them.
+#[derive(Debug, Default)]
+pub(crate) struct Turns {
+    jobs: Vec<i64>,
+    workflows: Vec<i64>,
+}
+
+impl Turns {
+    /// Reads jobs with the `workflow_id` in their payload as it stands. A
+    /// job without a readable one is no workflow's, and must not stop what
+    /// is done about the others.
+    fn read(jobs: impl Iterator<Item = (i64, Option<String>)>) -> Self {
+        let (jobs, workflows) = jobs
+            .filter_map(|(job, workflow)| Some((job, workflow?.parse::<Id>().ok()?.get())))
+            .unzip();
+        Self { jobs, workflows }
+    }
+
+    /// Those of the jobs `ids` that are workflows'.
+    async fn of(conn: &mut PgConnection, ids: &[Id]) -> sqlx::Result<Self> {
+        let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+        let rows = sqlx::query!(
+            "SELECT id, payload->>'workflow_id' AS workflow
+             FROM jobs WHERE id = ANY($1) AND kind = $2",
+            &ids,
+            WorkflowRunJob::KIND,
+        )
+        .fetch_all(conn)
+        .await?;
+        Ok(Self::read(rows.into_iter().map(|r| (r.id, r.workflow))))
+    }
+
+    /// The dead ones that can be retried together, locked. The caller queues
+    /// these and no others: one that dies meanwhile has a workflow that
+    /// wouldn't be reopened, and one forgotten a workflow left without a job.
+    pub(crate) async fn retryable(conn: &mut PgConnection) -> sqlx::Result<Self> {
+        let rows = sqlx::query!(
+            "SELECT id, payload->>'workflow_id' AS workflow
+             FROM jobs
+             WHERE status = 'dead' AND kind = $1
+               AND (unique_key IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM jobs live
+                   WHERE live.unique_key = jobs.unique_key AND live.status <> 'dead'
+               ))
+             ORDER BY id
+             FOR UPDATE",
+            WorkflowRunJob::KIND,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        Self::read(rows.into_iter().map(|r| (r.id, r.workflow)))
+            .with_free_keys(conn)
+            .await
+    }
+
+    pub(crate) fn jobs(&self) -> &[i64] {
+        &self.jobs
+    }
+
+    /// Leaves out those whose failed workflow can't come back beside the
+    /// others: an active workflow has its key, or a newer one of these will.
+    async fn with_free_keys(mut self, conn: &mut PgConnection) -> sqlx::Result<Self> {
+        if self.jobs.is_empty() {
+            return Ok(self);
+        }
+        let held = sqlx::query_scalar!(
+            r#"WITH failed AS (
+                   SELECT t.workflow, w.kind, w.unique_key,
+                          dense_rank() OVER (
+                              PARTITION BY w.kind, w.unique_key ORDER BY w.id DESC
+                          ) AS turn
+                   FROM unnest($1::bigint[]) AS t (workflow)
+                   JOIN workflows w ON w.id = t.workflow
+                   WHERE w.status = 'failed' AND w.unique_key IS NOT NULL
+               )
+               SELECT workflow AS "workflow!" FROM failed
+               WHERE turn > 1 OR EXISTS (
+                   SELECT 1 FROM workflows active
+                   WHERE active.kind = failed.kind
+                     AND active.unique_key = failed.unique_key
+                     AND active.status IN ('running', 'waiting')
+               )"#,
+            &self.workflows,
+        )
+        .fetch_all(conn)
+        .await?;
+        let held: HashSet<i64> = held.into_iter().collect();
+        (self.jobs, self.workflows) = std::iter::zip(self.jobs, self.workflows)
+            .filter(|(_, workflow)| !held.contains(workflow))
+            .unzip();
+        Ok(self)
+    }
+
+    /// Those that would have gone on with their workflow and that nothing
+    /// replaces, one for each workflow, which is locked.
+    ///
+    /// A waiting workflow goes on with the job that wakes it, if any. A
+    /// running one goes on with any job that has begun a turn or may begin
+    /// one now, which one left over from a wait that ended early, and not
+    /// due yet, may not.
+    async fn driving(self, conn: &mut PgConnection) -> sqlx::Result<Self> {
+        if self.jobs.is_empty() {
+            return Ok(self);
+        }
+        sqlx::query!(
+            "SELECT id FROM workflows WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+            &self.workflows,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        // Asked once the workflows are held, not in the statement that
+        // waits for them: that one wouldn't see the job a change it waited
+        // for has queued. The other jobs are found by the keys they can
+        // have, which are indexed.
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT ON (w.id) j.id AS job, w.id AS workflow
+               FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
+               JOIN jobs j ON j.id = t.job
+               JOIN workflows w ON w.id = t.workflow
+               WHERE (w.status = 'waiting'
+                      AND j.unique_key = 'wf:' || w.id || ':wake:' || w.wait_step)
+                  OR (w.status = 'running'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM jobs other
+                          WHERE other.status <> 'dead'
+                            AND other.id <> ALL ($1)
+                            AND (other.attempts > 0 OR other.run_at <= now())
+                            AND other.unique_key = ANY (ARRAY(
+                                SELECT 'wf:' || w.id || ':start'
+                                UNION ALL
+                                SELECT 'wf:' || w.id || made_for || s.step_key
+                                FROM workflow_steps s
+                                CROSS JOIN unnest(ARRAY[':wake:', ':resume:']) AS made_for
+                                WHERE s.workflow_id = w.id
+                            ))
+                      ))
+               ORDER BY w.id, j.id DESC"#,
+            &self.jobs,
+            &self.workflows,
+        )
+        .fetch_all(conn)
+        .await?;
+        let (jobs, workflows) = rows.into_iter().map(|r| (r.job, r.workflow)).unzip();
+        Ok(Self { jobs, workflows })
+    }
+
+    /// Brings the failed workflows of these dead jobs back, now that the
+    /// jobs are queued again: to its step, or to its wait if it died before
+    /// waking. One that is over for another reason stays over.
+    ///
+    /// Fails with a unique violation if another active workflow has the key
+    /// of one of them.
+    pub(crate) async fn reopen(&self, conn: &mut PgConnection) -> sqlx::Result<()> {
+        if self.jobs.is_empty() {
+            return Ok(());
+        }
+        sqlx::query!(
+            "SELECT id FROM workflows WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+            &self.workflows,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        sqlx::query!(
+            "UPDATE workflows
+             SET status = CASE WHEN wait_kind IS NULL THEN 'running'::workflow_status
+                               ELSE 'waiting'::workflow_status END,
+                 error = NULL, finished_at = NULL, updated_at = now()
+             WHERE id = ANY($1) AND status = 'failed'",
+            &self.workflows,
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    /// Gives those of these queued jobs that wake a workflow the time it
+    /// waits until. Run earlier, the job would find nothing to do and be
+    /// gone when the time comes.
+    async fn keep_wake_times(&self, conn: &mut PgConnection) -> sqlx::Result<()> {
+        if self.jobs.is_empty() {
+            return Ok(());
+        }
+        sqlx::query!(
+            "UPDATE jobs j SET run_at = w.wake_at
+             FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
+             JOIN workflows w ON w.id = t.workflow
+             WHERE j.id = t.job AND w.status = 'waiting' AND w.wake_at > now()
+               AND j.unique_key = 'wf:' || w.id || ':wake:' || w.wait_step",
+            &self.jobs,
+            &self.workflows,
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+}
+
+/// Fails the workflows that the jobs `ids`, dead as of this transaction,
+/// would have gone on with. What a workflow waited for stays on it, for
+/// [`Turns::reopen`].
+pub(crate) async fn jobs_died(conn: &mut PgConnection, ids: &[Id]) -> sqlx::Result<()> {
+    let ended = Turns::of(conn, ids).await?.driving(conn).await?;
+    if ended.jobs.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE workflows w
+         SET status = 'failed', error = j.last_error, updated_at = now(), finished_at = now()
+         FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
+         JOIN jobs j ON j.id = t.job
+         WHERE w.id = t.workflow",
+        &ended.jobs,
+        &ended.workflows,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Has the workflow of the job `id` go on with it, now that somebody has
+/// queued the job again. `dead` is whether it was dead until then. Fails as
+/// [`Turns::reopen`] does.
+pub(crate) async fn job_retried(conn: &mut PgConnection, id: Id, dead: bool) -> sqlx::Result<()> {
+    let turns = Turns::of(conn, &[id]).await?;
+    if dead {
+        turns.reopen(conn).await
+    } else {
+        turns.keep_wake_times(conn).await
+    }
+}
+
+/// Cancels the workflow that the queued job `id`, about to be deleted, would
+/// have gone on with, and returns it.
+pub(crate) async fn job_forgotten(conn: &mut PgConnection, id: Id) -> sqlx::Result<Option<Id>> {
+    let turns = Turns::of(conn, &[id]).await?.driving(conn).await?;
+    let Some(workflow) = turns.workflows.first().copied().map(Id::from_raw) else {
+        return Ok(None);
+    };
+    cancel_in(conn, workflow).await?;
+    Ok(Some(workflow))
 }

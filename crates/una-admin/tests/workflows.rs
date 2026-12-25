@@ -13,14 +13,16 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio_util::sync::CancellationToken;
 use una_admin::StudioSettings;
 use una_core::Id;
+use una_kernel::jobs::RetryOne;
 use una_kernel::workflow::{
-    self, ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext, WorkflowDetail,
-    WorkflowResult, WorkflowStatus, WorkflowStepStatus,
+    self, ApprovalDecision, ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext,
+    WorkflowDetail, WorkflowResult, WorkflowStatus, WorkflowStepStatus,
 };
-use una_kernel::{Manifest, Module, Registrar};
-use una_testkit::{Member, TestApp};
+use una_kernel::{Manifest, Module, Registrar, Roles};
+use una_testkit::{Member, Reply, TestApp};
 
 #[derive(Default)]
 struct Counters {
@@ -598,6 +600,38 @@ async fn status(app: &TestApp, id: Id) -> WorkflowStatus {
     shown(app, id).await.status
 }
 
+/// The jobs of a workflow: their id, status and what their key says they
+/// are for, oldest first.
+async fn jobs_of(pool: &PgPool, id: Id) -> Vec<(i64, String, String)> {
+    sqlx::query_as(
+        "SELECT id, status::text, substr(unique_key, length('wf::' || $1) + 1) FROM jobs
+         WHERE unique_key LIKE 'wf:' || $1 || ':%' ORDER BY id",
+    )
+    .bind(id.to_string())
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Puts one job of a workflow's own on the queue, as a turn left it.
+async fn leftover(app: &TestApp, id: Id, made_for: &str, status: &str, due: &str) -> i64 {
+    let job = app.state().new_id().unwrap().get();
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload, status, max_attempts, unique_key, run_at)
+         VALUES ($1, 'kernel.workflow_run', jsonb_build_object('workflow_id', $2::text),
+                 $3::job_status, 10, 'wf:' || $2 || ':' || $4, now() + $5::interval)",
+    )
+    .bind(job)
+    .bind(id.to_string())
+    .bind(status)
+    .bind(made_for)
+    .bind(due)
+    .execute(app.state().db().rw())
+    .await
+    .unwrap();
+    job
+}
+
 /// Makes every queued job due.
 async fn due_now(pool: &PgPool) {
     sqlx::query("UPDATE jobs SET run_at = now() WHERE status = 'queued'")
@@ -615,11 +649,490 @@ async fn time_passes(pool: &PgPool) {
     due_now(pool).await;
 }
 
+/// Runs what is due with one attempt left to each job.
+async fn last_attempt(app: &TestApp, pool: &PgPool) {
+    sqlx::query("UPDATE jobs SET attempts = max_attempts - 1 WHERE status = 'queued'")
+        .execute(pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// A worker died while it ran `job` for the last time, and another finds
+/// it out.
+async fn worker_dies_with(app: &TestApp, pool: &PgPool, job: i64) {
+    sqlx::query(
+        "UPDATE jobs SET status = 'running', attempts = max_attempts, locked_by = 'gone',
+                locked_until = now() - interval '1 second'
+         WHERE id = $1",
+    )
+    .bind(job)
+    .execute(pool)
+    .await
+    .unwrap();
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let mut dead = false;
+    for _ in 0..3_000 {
+        dead = sqlx::query_scalar("SELECT status = 'dead' FROM jobs WHERE id = $1")
+            .bind(job)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if dead {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    assert!(dead, "the job should be dead by now");
+}
+
+/// Starts a [`Case::Fragile`] and has its job die. Returns the workflow and
+/// the dead job.
+async fn failed(app: &TestApp, pool: &PgPool, key: Option<&str>) -> (Id, i64) {
+    app.state()
+        .ext::<Script>()
+        .broken
+        .store(true, Ordering::SeqCst);
+    let id = start_keyed(app, &Case::Fragile, key).await.unwrap();
+    last_attempt(app, pool).await;
+    let job = jobs_of(pool, id).await[0].0;
+    (id, job)
+}
+
 fn mend(app: &TestApp) {
     app.state()
         .ext::<Script>()
         .broken
         .store(false, Ordering::SeqCst);
+}
+
+async fn retry(app: &TestApp, by: &Member, job: i64) -> Reply {
+    app.post(
+        &format!("/api/v1/admin/jobs/{job}/retry"),
+        &by.auth,
+        json!({}),
+    )
+    .await
+}
+
+/// A workflow whose job is out of retries is over: it says why, and another
+/// may start under its key.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn out_of_retries_is_failed_and_frees_its_key(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    for (panics, error) in [
+        (false, "upstream is gone"),
+        (true, "job panicked: upstream blew up"),
+    ] {
+        app.state()
+            .ext::<Script>()
+            .panics
+            .store(panics, Ordering::SeqCst);
+        let (id, _) = failed(&app, &pool, Some("launch-1")).await;
+
+        assert_eq!(jobs_of(&pool, id).await[0].1, "dead");
+        let over = shown(&app, id).await;
+        assert_eq!(over.status, WorkflowStatus::Failed);
+        assert_eq!(over.error.as_deref(), Some(error));
+        assert!(over.finished_at.is_some());
+        let next = start_keyed(&app, &Case::Nap, Some("launch-1")).await;
+        let mut conn = pool.acquire().await.unwrap();
+        workflow::cancel_in(&mut conn, next.expect("the key is free"))
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM jobs")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}
+
+/// A job that has attempts left leaves its workflow running.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_failed_attempt_leaves_a_workflow_running(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    app.state()
+        .ext::<Script>()
+        .broken
+        .store(true, Ordering::SeqCst);
+    let id = start_keyed(&app, &Case::Fragile, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(jobs_of(&pool, id).await[0].1, "queued");
+    assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+}
+
+/// The handler hears nothing of a worker that dies: the job is marked dead
+/// by whoever finds its lease expired, and the workflow with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_worker_that_dies_on_the_last_attempt_fails_the_workflow(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    // A workflow job nobody can read must not keep the others from being
+    // taken back.
+    sqlx::query(
+        "INSERT INTO jobs (id, kind, payload, status, attempts, max_attempts, locked_until)
+         VALUES (1, 'kernel.workflow_run', '{\"workflow_id\":\"?\"}', 'running', 10, 10, now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let id = start_keyed(&app, &Case::Fragile, None).await.unwrap();
+    let job = jobs_of(&pool, id).await[0].0;
+    // One left over from a wait that ended early isn't there to go on.
+    complete_elsewhere(&pool, id, "waited", json!(null)).await;
+    leftover(&app, id, "wake:waited", "queued", "1 hour").await;
+    worker_dies_with(&app, &pool, job).await;
+    let over = shown(&app, id).await;
+    assert_eq!(over.status, WorkflowStatus::Failed);
+    assert_eq!(over.error.as_deref(), Some("lease expired"));
+}
+
+/// Only the job that would go on with a workflow ends it. One that waits
+/// for an approval has none, and one that another job goes on with has
+/// that one.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_dead_job_that_isnt_its_own_leaves_a_workflow_alone(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    let state = app.state();
+    let digest = "sha256:approve";
+    let id = workflow::start(
+        state,
+        &DemoWorkflow {
+            topic: "config".into(),
+            fail_b_once: false,
+            sleep_ms: 0,
+            event_key: None,
+            event_timeout_ms: None,
+            approval_digest: Some(digest.into()),
+        },
+    )
+    .await
+    .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let start = leftover(&app, id, "start", "running", "0").await;
+    worker_dies_with(&app, &pool, start).await;
+    assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+
+    // The approval queues the next turn, and an older job dies before it.
+    let mut tx = pool.begin().await.unwrap();
+    let decision = ApprovalDecision {
+        workflow_id: id,
+        step_key: "review".into(),
+        digest: digest.into(),
+        approved: true,
+        by: boss.profile_id,
+        note: None,
+    };
+    workflow::decide_approval_in(&mut tx, state, decision)
+        .await
+        .unwrap()
+        .unwrap();
+    // Paused, so that the worker below leaves the turn on the queue.
+    una_kernel::jobs::pause_kind_in(&mut tx, "kernel.workflow_run")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let old = leftover(&app, id, "wake:review", "running", "0").await;
+    worker_dies_with(&app, &pool, old).await;
+    assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+
+    sqlx::query("DELETE FROM paused_job_kinds")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Completed);
+}
+
+/// The event a workflow waits for arrives as the job of its deadline dies.
+/// Whichever is first, the workflow isn't failed under the turn the event
+/// has queued.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_job_that_dies_as_the_event_arrives_fails_nothing(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    let case = Case::Deadline { approval: false };
+    let id = start_keyed(&app, &case, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let wake = jobs_of(&pool, id).await[0].0;
+
+    let mut tx = pool.begin().await.unwrap();
+    let resumed = workflow::signal_in(&mut tx, app.state(), "answered", json!("yes"))
+        .await
+        .unwrap();
+    assert_eq!(resumed, 1);
+    tokio::join!(worker_dies_with(&app, &pool, wake), async {
+        una_testkit::blocked(&mut tx, 1).await;
+        tx.commit().await.unwrap();
+    });
+    app.kernel.run_pending().await.unwrap();
+    let done = shown(&app, id).await;
+    assert_eq!(done.status, WorkflowStatus::Completed);
+    assert_eq!(done.output, Some(json!({ "timed_out": false })));
+}
+
+/// Retrying a failed workflow's dead job goes on where it stopped, by hand
+/// and in bulk, for those who may.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn retrying_the_dead_job_resumes_the_workflow(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    let member = app.member("member").await;
+    let kept = || app.state().ext::<Script>().kept.swap(0, Ordering::SeqCst);
+    let (id, job) = failed(&app, &pool, None).await;
+    assert_eq!(kept(), 1);
+
+    let refused = retry(&app, &member, job).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let unconfirmed = retry(&app, &boss, job).await;
+    assert_eq!(
+        (unconfirmed.status, unconfirmed.code()),
+        (StatusCode::FORBIDDEN, Some("confirmation_required"))
+    );
+    assert_eq!(status(&app, id).await, WorkflowStatus::Failed);
+
+    app.confirm(&boss).await;
+    mend(&app);
+    let retried = retry(&app, &boss, job).await;
+    assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
+    let again = shown(&app, id).await;
+    assert_eq!(again.status, WorkflowStatus::Running);
+    assert_eq!((again.error, again.finished_at), (None, None));
+    app.kernel.run_pending().await.unwrap();
+    let done = shown(&app, id).await;
+    assert_eq!(done.status, WorkflowStatus::Completed);
+    // The first step's result was kept, not made again.
+    assert_eq!((done.output, kept()), (Some(json!(1)), 0));
+
+    let (id, _) = failed(&app, &pool, None).await;
+    mend(&app);
+    let bulk = app
+        .post("/api/v1/admin/jobs/retry-dead", &boss.auth, json!({}))
+        .await;
+    assert_eq!(bulk.body, json!({ "retried": 1, "skipped_conflict": 0 }));
+    assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Completed);
+}
+
+/// One workflow per key is active at a time, retried ones among them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_retry_never_makes_two_workflows_of_one_key_active(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let (older, older_job) = failed(&app, &pool, Some("launch-1")).await;
+    let (newer, newer_job) = failed(&app, &pool, Some("launch-1")).await;
+    let (other, _) = failed(&app, &pool, Some("launch-2")).await;
+    // Another dead job of the newer one doesn't stand in its way.
+    leftover(&app, newer, "resume:x", "dead", "0").await;
+    let retry_dead = || {
+        app.post(
+            "/api/v1/admin/jobs/retry-dead",
+            &boss.auth,
+            json!({ "kind": "kernel.workflow_run" }),
+        )
+    };
+
+    // In bulk, the newer of two has its turn.
+    let bulk = retry_dead().await;
+    assert_eq!(bulk.status, StatusCode::OK, "{}", bulk.body);
+    assert_eq!(bulk.body, json!({ "retried": 3, "skipped_conflict": 1 }));
+    assert_eq!(status(&app, older).await, WorkflowStatus::Failed);
+    assert_eq!(status(&app, newer).await, WorkflowStatus::Running);
+    assert_eq!(status(&app, other).await, WorkflowStatus::Running);
+    assert_eq!(jobs_of(&pool, older).await[0].1, "dead");
+
+    // While that one is active the older one stays as it is.
+    let bulk = retry_dead().await;
+    assert_eq!(bulk.body, json!({ "retried": 0, "skipped_conflict": 1 }));
+    let taken = retry(&app, &boss, older_job).await;
+    assert_eq!(
+        (taken.status, taken.code()),
+        (StatusCode::CONFLICT, Some("job_unique_key_taken"))
+    );
+    // The caller's transaction goes on, without the retry.
+    let mut tx = pool.begin().await.unwrap();
+    let refused = una_kernel::jobs::retry_one_in(&mut tx, Id::from_raw(older_job))
+        .await
+        .unwrap();
+    assert_eq!(refused, RetryOne::UniqueKeyTaken);
+    sqlx::query("DELETE FROM jobs WHERE id = $1")
+        .bind(newer_job)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(status(&app, older).await, WorkflowStatus::Failed);
+    assert_eq!(jobs_of(&pool, older).await[0].1, "dead");
+}
+
+/// A workflow that fails while the dead jobs are being retried is left for
+/// the next time, with its job: queued without its workflow, the job would
+/// find nothing to do and be gone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_bulk_retry_leaves_what_dies_meanwhile(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    let (first, first_job) = failed(&app, &pool, None).await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE")
+        .bind(first_job)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let (bulk, second) = tokio::join!(
+        async {
+            let mut tx = pool.begin().await.unwrap();
+            let bulk = una_kernel::jobs::retry_dead_in(&mut tx, None)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            bulk
+        },
+        async {
+            una_testkit::blocked(&mut held, 1).await;
+            let (second, _) = failed(&app, &pool, None).await;
+            held.commit().await.unwrap();
+            second
+        }
+    );
+    assert_eq!(bulk.retried, 1);
+    assert_eq!(status(&app, first).await, WorkflowStatus::Running);
+    assert_eq!(status(&app, second).await, WorkflowStatus::Failed);
+    assert_eq!(jobs_of(&pool, second).await[0].1, "dead");
+}
+
+/// A sleep whose wake job died is over by the time somebody retries it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_dead_wake_job_retried_wakes_the_workflow(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let id = start_keyed(&app, &Case::Nap, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    time_passes(&pool).await;
+    let wake = jobs_of(&pool, id).await[0].0;
+    worker_dies_with(&app, &pool, wake).await;
+    let over = shown(&app, id).await;
+    assert_eq!(over.status, WorkflowStatus::Failed);
+    assert_eq!(over.wait_step.as_deref(), Some("nap"));
+
+    let retried = retry(&app, &boss, wake).await;
+    assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
+    assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Completed);
+}
+
+/// A sleep lasts as long as it was meant to, also when its queued job is
+/// retried by hand.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn retrying_a_queued_wake_job_keeps_its_time(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let id = start_keyed(&app, &Case::Nap, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let wake = jobs_of(&pool, id).await[0].0;
+
+    let retried = retry(&app, &boss, wake).await;
+    assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+    assert_eq!(
+        jobs_of(&pool, id).await,
+        [(wake, "queued".to_owned(), "wake:nap".to_owned())]
+    );
+
+    time_passes(&pool).await;
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(status(&app, id).await, WorkflowStatus::Completed);
+}
+
+/// What is over for another reason than a dead job stays over.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn retrying_a_job_reopens_no_finished_or_cancelled_workflow(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let completed = start_keyed(&app, &Case::Fragile, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let cancelled = start_keyed(&app, &Case::Nap, None).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    workflow::cancel_in(&mut conn, cancelled).await.unwrap();
+    drop(conn);
+    app.kernel.run_pending().await.unwrap();
+    for (id, is) in [
+        (completed, WorkflowStatus::Completed),
+        (cancelled, WorkflowStatus::Cancelled),
+    ] {
+        let job = leftover(&app, id, "start", "dead", "0").await;
+        let retried = retry(&app, &boss, job).await;
+        assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
+        assert_eq!(status(&app, id).await, is);
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(status(&app, id).await, is);
+        assert!(jobs_of(&pool, id).await.is_empty());
+    }
+
+    // Nor does a job that wasn't dead bring a failed one back.
+    let (id, _) = failed(&app, &pool, None).await;
+    let job = leftover(&app, id, "wake:waited", "queued", "1 hour").await;
+    let retried = retry(&app, &boss, job).await;
+    assert_eq!(retried.status, StatusCode::NO_CONTENT, "{}", retried.body);
+    assert_eq!(status(&app, id).await, WorkflowStatus::Failed);
+}
+
+/// Forgetting the job a workflow would go on with cancels it, and the
+/// record of who did it names the workflow.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn forgetting_a_workflows_job_cancels_it(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let forget = async |job: i64| {
+        let gone = app
+            .delete(&format!("/api/v1/admin/jobs/{job}"), &boss.auth)
+            .await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+        sqlx::query_scalar::<_, Value>(
+            "SELECT details FROM admin_audit WHERE action = 'jobs.forget' ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    // Waiting out the backoff of a failed step.
+    app.state()
+        .ext::<Script>()
+        .broken
+        .store(true, Ordering::SeqCst);
+    let backing_off = start_keyed(&app, &Case::Fragile, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    // Asleep.
+    let asleep = start_keyed(&app, &Case::Nap, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    for id in [backing_off, asleep] {
+        let job = jobs_of(&pool, id).await[0].0;
+        let recorded = forget(job).await;
+        assert_eq!(recorded["workflow_cancelled"], json!(id));
+        let over = shown(&app, id).await;
+        assert_eq!(over.status, WorkflowStatus::Cancelled);
+        assert!(over.finished_at.is_some());
+        assert_eq!((over.wait_step, over.wake_at), (None, None));
+    }
+
+    // One left over from a wait that is over, due or not, isn't what a
+    // workflow goes on with.
+    let id = start_keyed(&app, &Case::Fragile, None).await.unwrap();
+    complete_elsewhere(&pool, id, "waited", json!(null)).await;
+    for due in ["1 hour", "-1 second"] {
+        let job = leftover(&app, id, "wake:waited", "queued", due).await;
+        let recorded = forget(job).await;
+        assert_eq!(recorded, json!({ "scope": "one" }));
+        assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+    }
+
+    // A dead one has already failed its workflow.
+    let (id, job) = failed(&app, &pool, None).await;
+    forget(job).await;
+    assert_eq!(status(&app, id).await, WorkflowStatus::Failed);
 }
 
 /// Two runs of one step can both finish. The first result stands, also for
@@ -655,6 +1168,7 @@ async fn a_late_suspension_changes_nothing(pool: PgPool) {
     let done = shown(&app, id).await;
     assert_eq!(done.status, WorkflowStatus::Completed);
     assert_eq!(done.output, Some(json!("arrived")));
+    assert!(jobs_of(&pool, id).await.is_empty());
 }
 
 /// A deadline that has passed stays passed, whatever becomes of the turn

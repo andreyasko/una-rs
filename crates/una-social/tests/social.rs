@@ -241,7 +241,10 @@ async fn a_deleted_comment_keeps_the_replies_to_it(pool: PgPool) {
                 (&kept["deleted"], &kept["body"], &kept["replies"]),
                 (&json!(true), &json!(""), &json!(1))
             );
-            assert!(kept["author"].is_null(), "{kept}");
+            assert!(
+                kept["author"].is_null() && kept["edited_at"].is_null(),
+                "{kept}"
+            );
         }
         let seen = app.get(&list, &ana.auth).await.body["items"][0]["viewer"].clone();
         assert_eq!(
@@ -255,13 +258,25 @@ async fn a_deleted_comment_keeps_the_replies_to_it(pool: PgPool) {
     assert_eq!(count().await, 3, "the reply and the two places above it");
     let named: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM content_mentions WHERE content_id = $1)
-              + (SELECT count(*) FROM content_tags WHERE content_id = $1)",
+              + (SELECT count(*) FROM content_tags WHERE content_id = $1)
+              + (SELECT count(*) FROM content_search WHERE content_id = $1 AND document <> '')",
     )
     .bind(top.parse::<i64>().unwrap())
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(named, 0, "whom and what its words named goes with them");
+    assert_eq!(named, 0, "what was kept of its words goes with them");
+    // Words that come back to its row, as an import could bring them, are
+    // shown to nobody.
+    sqlx::query(
+        "UPDATE comments SET body = 'Secret words' WHERE id = $1 AND edited_at IS NOT NULL",
+    )
+    .bind(top.parse::<i64>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let shown = app.get(&comments, &ana.auth).await;
+    assert_eq!(shown.assert_page_len(1)[0]["body"], "");
 
     // Deleting or editing it again finds nothing, and changes nothing.
     for who in [&bob, &ana] {

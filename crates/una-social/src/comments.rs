@@ -150,11 +150,12 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             } else {
                 authors.get(&Id::from_raw(r.author_id)).cloned()
             },
-            body: r.body,
+            // None is kept; an import from UNA could have brought it again.
+            body: if r.erased { String::new() } else { r.body },
             replies: r.replies,
             pinned: r.pinned_at.is_some(),
             created_at: r.created_at,
-            edited_at: r.edited_at,
+            edited_at: r.edited_at.filter(|_| !r.erased),
             deleted: r.erased,
             viewer: {
                 let own = !r.erased && ctx.owns(Id::from_raw(r.author_id));
@@ -703,8 +704,9 @@ async fn empty(conn: &mut sqlx::PgConnection, state: &AppState, id: Id) -> Resul
     let Some((change, target_kind)) = lock_change(&mut *conn, id).await? else {
         return Ok(false);
     };
+    // Edited here, so an import from UNA leaves it as it is.
     sqlx::query!(
-        "UPDATE comments SET body = '', erased_at = now() WHERE id = $1",
+        "UPDATE comments SET body = '', erased_at = now(), edited_at = now() WHERE id = $1",
         id.get()
     )
     .execute(&mut *conn)

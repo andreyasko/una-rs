@@ -73,6 +73,7 @@ import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
+import { forgetSelectedChecks } from './e2e-studio-lists.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -2774,6 +2775,7 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
     const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
     check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+    await forgetSelectedChecks({ js, until, clickOn, check, ui, send, alone });
     await clickOn('[role="tab"][data-value="workflows"]');
     const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
     check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);

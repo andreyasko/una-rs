@@ -829,7 +829,7 @@ async fn two_reports_of_an_item_resolved_at_once_are_resolved_once(pool: PgPool)
 }
 
 /// Two moderators approve one held item: the second is told that it isn't
-/// waiting any more, and it is approved, and announced, once.
+/// waiting any more, and one approval is recorded.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_item_approved_twice_at_once_is_approved_once(pool: PgPool) {
     let app = app(&pool).await;
@@ -856,6 +856,13 @@ async fn an_item_approved_twice_at_once_is_approved_once(pool: PgPool) {
     .await;
     first.assert_status(StatusCode::NO_CONTENT);
     second.assert_problem(StatusCode::CONFLICT, "not_pending");
+    let recorded: Vec<i64> = sqlx::query_scalar(
+        "SELECT account_id FROM admin_audit WHERE action = 'moderation.approve'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, [moe.account_id.get()]);
 }
 
 /// Erasing a comment for good takes its reports with it: a moderator who

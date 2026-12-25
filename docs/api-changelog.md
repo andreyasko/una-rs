@@ -43,8 +43,8 @@ before, and by reading the commits between them.
   album, at the moment the whole album is deleted, approved or taken down,
   wait for it and answer as after it; either could be `500`.
 - Fixed: `decidePendingContent` for an item another moderator decides about at
-  the same moment is `409` `not_pending`, as after it. Two approvals at once
-  both counted, and announced the item twice.
+  the same moment is `409` `not_pending`, as after it. Two decisions at once
+  both went through.
 - Fixed: the document no longer gives `withdrawEventRsvp` a `404`, which it
   never answered, and `setBrandingImage` says that an image something else
   still shows doesn't expire.

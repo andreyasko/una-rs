@@ -1,0 +1,18 @@
+<section class="block block-form" data-kind="layout.form">
+  <h2 class="block-title">
+    "Request an invitation"
+  <form action="/request-invite" class="stack" data-ui="request-invite-form" method="post">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Your name"
+      <input autocomplete="name" class="ui-input" name="name" required="">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Your email"
+      <input autocomplete="email" class="ui-input" name="email" required="" type="email">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Why do you want to join?"
+      <textarea class="ui-input" name="note" rows="3">
+    <button class="button primary wide" data-ui="request-invite-send" type="submit">
+      "Send request"

@@ -8,7 +8,8 @@
 // leaves this one without a reload, as a transition (scripts/e2e-transitions.mjs, `standingLeaves`), then asks for a
 // reset (`/forgot-password`), sets a new password from the mailed link (`/reset-password`) and signs in with it.
 // Links that aren't good say so, and so does the first link once Resend sent another. The sign-in page leads to
-// sign-up and to the reset.
+// sign-up and to the reset. Then, as a guest, a mail's unsubscribe link (`/unsubscribe`), whose button alone switches
+// the account's emails off, and a request for an invitation (`/request-invite`), refused and then sent.
 //
 // Mail is the server's log (scripts/e2e-server.sh, E2E_SERVER_LOG). una-rs takes ten sign-ups an hour from one
 // address, and the run spends all ten through the API: each sign-up here comes from an address of its own
@@ -22,7 +23,7 @@ import { browserClient } from './e2e-sync.mjs';
 import { standingLeaves } from './e2e-transitions.mjs';
 
 export async function signUpChecks(t) {
-    const { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName } = t;
+    const { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName } = t;
     const s = 'sign-up';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const typeInto = async (selector, text) => {
@@ -408,6 +409,68 @@ export async function signUpChecks(t) {
         await key('Enter');
         const signedIn = await until(`${ui('member-home')}`, 10000);
         check(s, 'the new password signs in', signedIn && (await me())?.account.email === email, await js('location.pathname'));
+    }
+
+    // ---------- An email's unsubscribe link, and asking for an invitation, as a guest ----------
+    // Someone follows the new account, whose mail about it isn't held for more (the site's wait is two minutes).
+    const sam = await me();
+    await confirmed(admin);
+    const group = async (key) => (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === key).value;
+    const held = await group('notify');
+    await api('PUT', '/admin/settings/notify', { ...held, email_hold_seconds: 0 }, admin.token);
+    await api('POST', `/profiles/${sam.active_profile_id}/follow`, {}, member.token);
+    const link = await mailed(email, 'unsubscribe');
+    await api('PUT', '/admin/settings/notify', held, admin.token);
+    // Read with a session of its own, as the page is a guest's.
+    const samToken = (await api('POST', '/auth/login', { email, password: `another long password ${tag}`, client: 'native' })).session.token;
+    const emails = async () => (await api('GET', '/me', undefined, samToken)).account.email_notifications;
+    await clearSession();
+    const unsubscribes = () => js(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/api/v1/email/unsubscribe')).length`);
+    if (link?.token) {
+        await go(`/unsubscribe?token=${link.token}`);
+        await until(ui('unsubscribe-confirm'), 8000);
+        const opened = await js(`({ step: ${ui('unsubscribe')}?.dataset.step, heading: document.querySelector('main h1')?.textContent.trim(), buttons: document.querySelectorAll('[data-ui="unsubscribe"] button').length })`);
+        const asIs = (await unsubscribes()) === 0 && (await emails());
+        check(s, "an email's unsubscribe link opens a page with one button, and changes nothing by itself", opened.step === 'ask' && opened.heading === words['page.unsubscribe'] && opened.buttons === 1 && asIs, { ...opened, asIs });
+        await clickOn('[data-ui="unsubscribe-confirm"]');
+        const said = await until(`${ui('unsubscribe')}?.dataset.step === 'done'`, 8000);
+        await sleep(300);
+        const off = !(await emails());
+        const settings = await js(`${ui('unsubscribe-settings')}?.getAttribute('href')`);
+        check(s, 'the button switches those emails off, says so with focus there, and leads to the notification settings', said && off && settings === '/settings/notifications' && (await focused()).includes(words['web.unsubscribe.done'].slice(0, 20)), { said, off, settings, focus: await focused() });
+    } else check(s, "an email's unsubscribe link opens a page with one button, and changes nothing by itself", false, 'no mail in the log');
+    await go('/unsubscribe?token=not-a-token');
+    await until(ui('unsubscribe'), 8000);
+    const unsure = await js(`({ step: ${ui('unsubscribe')}?.dataset.step, says: ${ui('unsubscribe')}?.textContent.trim(), button: !!${ui('unsubscribe-confirm')} })`);
+    check(s, "an unsubscribe link that isn't one the site mails says so, with no button", unsure.step === 'no-token' && unsure.says === words['problem.invalid_token'] && !unsure.button, unsure);
+
+    await go('/request-invite');
+    await until(ui('request-invite-form'), 8000);
+    const ask = async (values) => {
+        for (const [field, value] of Object.entries(values)) await typeInto(`[data-ui="request-invite-form"] [name="${field}"]`, value);
+        await clickOn('[data-ui="request-invite-send"]');
+    };
+    await from(address());
+    await ask({ name: 'Una Friend', email: `web-e2e-asks-${tag}@example.test`, note: 'My choir meets here' });
+    await until(ui('form-error'), 8000);
+    check(s, 'while joining is open to everyone, asking for an invitation is refused in words, what was typed kept', (await js(`${ui('form-error')}?.textContent.trim()`)) === words['problem.requests_closed'] && (await js(`${q('[data-ui="request-invite-form"] [name=name]')}.value`)) === 'Una Friend', await js(`${ui('form-error')}?.textContent`));
+    const joining = await group('invites');
+    await api('PUT', '/admin/settings/invites', { ...joining, invite_only: true, requests_enabled: true }, admin.token);
+    try {
+        await typeInto('[data-ui="request-invite-form"] [name=email]', 'una@friend');
+        await clickOn('[data-ui="request-invite-send"]');
+        await until(ui('field-error'), 8000);
+        const wrong = await js(`({ says: ${ui('field-error')}?.textContent.trim(), focus: document.activeElement?.name, invalid: document.activeElement?.getAttribute('aria-invalid') })`);
+        check(s, 'an address that is no address is said under its field, which takes focus', wrong.says === words['problem.invalid_email'] && wrong.focus === 'email' && wrong.invalid === 'true', wrong);
+        await typeInto('[data-ui="request-invite-form"] [name=email]', `web-e2e-asks-${tag}@example.test`);
+        await clickOn('[data-ui="request-invite-send"]');
+        const asked = await until(ui('request-invite-done'), 8000);
+        await sleep(300);
+        const requests = (await api('GET', '/invites/requests', undefined, admin.token)).items;
+        check(s, 'a guest asks for an invitation, and the page says it was sent, focused', asked && (await focused()).includes(words['form.invites.request.done'].slice(0, 20)) && requests.some((r) => r.email === `web-e2e-asks-${tag}@example.test` && r.note === 'My choir meets here'), { focus: await focused(), requests });
+    } finally {
+        await api('PUT', '/admin/settings/invites', joining, admin.token);
+        await from(undefined);
     }
 
     // Links without a token.

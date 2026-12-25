@@ -7,4 +7,12 @@
 <a class="small forgot" href="/forgot-password">{{ t("form.identity.login.password.link") }}</a>
 <button class="button primary wide" type="submit">{{ t("menu.sign_in") }}</button>
 {% if d.switch %}<p class="muted small center" data-ui="sign-in-switch">{{ notice(d.switch) }}</p>{% endif %}
-{% if d.notice %}<p class="muted small center" data-ui="sign-in-notice">{{ notice(d.notice) }}</p>{% endif %}</form>{% endcall %}{% endif %}
+{% if d.notice %}<p class="muted small center" data-ui="sign-in-notice">{{ notice(d.notice) }}</p>{% endif %}</form>{% endcall %}
+{% elif d.name == "invites.request" %}{% call m.frame(block, "form") %}<form class="stack" method="post" action="/request-invite" data-ui="request-invite-form">
+{% if not block.title %}<h2>{{ t("block.invites.request") }}</h2>{% endif %}
+<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.name") }}</span><input class="ui-input" name="name" autocomplete="name" required></label>
+<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.email") }}</span><input class="ui-input" name="email" type="email" autocomplete="email" required></label>
+<label class="ui-field"><span class="ui-label">{{ t("form.invites.request.note") }}</span><textarea class="ui-input" name="note" rows="3"></textarea></label>
+<button class="button primary wide" type="submit" data-ui="request-invite-send">{{ t("form.invites.request.submit") }}</button></form>{% endcall %}
+{#- An address with no token, the only one rendered here: with one the app asks before anything is switched off. -#}
+{% elif d.name == "identity.unsubscribe" %}{% call m.frame(block, "form") %}<div class="stack" data-ui="unsubscribe" data-step="no-token"><p class="form-error" role="alert" data-ui="form-error">{{ t("problem.invalid_token") }}</p></div>{% endcall %}{% endif %}

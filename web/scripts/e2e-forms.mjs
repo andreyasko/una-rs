@@ -12,7 +12,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function formChecks(t) {
-    const { API, api, go, js, until, key, sleep, typeText, clickOn, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer } = t;
+    const { API, api, go, js, until, key, sleep, typeText, clickOn, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words } = t;
     const s = 'forms';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const ready = (name) => q(`[data-ui="layout-form"][data-form="${name}"] [data-ui="form-submit"]`);
@@ -186,6 +186,44 @@ export async function formChecks(t) {
     const shape = e?.cover ? await js(`(async () => { const i = new Image(); i.src = ${JSON.stringify(e.cover.url)}; await i.decode(); return [i.naturalWidth, i.naturalHeight]; })()`) : null;
     check(s, "and the event has it, the part that was in the frame", shape?.[0] === 600 && shape?.[1] === 338, { shape, cover: e?.cover });
     check(s, 'the event is made at the time written, in that zone, and opened', e?.title === name && Date.parse(e?.starts_at) === Date.parse(expected) && e?.timezone === zone && e?.location === 'The library' && posted('/events', mark).length === 1, { event, starts_at: e?.starts_at, expected, timezone: e?.timezone });
+
+    // ---------- Inviting friends, from the account menu's page ----------
+    await go('/invite');
+    await until(ready('invites.invite'), 10000);
+    const invites = await js(`({ heading: document.querySelector('main h1')?.textContent.trim(), elsewhere: !!${ui('not-here-yet')}, label: document.querySelector('[data-ui="layout-form"] input[name="email"]')?.labels?.[0]?.textContent.trim() })`);
+    check(s, 'Invite friends is a page of the app, its form under its name', invites.heading === words['page.invite'] && !invites.elsewhere && invites.label === words['form.invites.invite.email'], invites);
+    await js('window.__vts && (window.__vts.length = 0)');
+    await clickOn('[data-ui="form-submit"]');
+    await until(ui('invite-link'), 8000);
+    await sleep(300);
+    const link = await js(`({ value: ${ui('invite-link')}?.value, readOnly: ${ui('invite-link')}?.readOnly, focus: document.activeElement?.dataset.ui, copy: !!${ui('invite-link-copy')} })`);
+    check(s, 'sent with no address, it shows the link that was made, focused, with a Copy button', /\/register\?invite=[\w.~-]+$/.test(link.value ?? '') && link.readOnly && link.focus === 'invite-link' && link.copy, link);
+    await js(`navigator.clipboard.writeText = async (x) => { window.__copied = x; }`);
+    await clickOn('[data-ui="invite-link-copy"]');
+    await until(`${ui('invite-link-said')}?.textContent.trim()`, 4000);
+    check(s, 'Copy copies it and says so', (await js('window.__copied')) === link.value && (await js(`${ui('invite-link-said')}.textContent.trim()`)) === words['web.groups.copied'], await js('window.__copied'));
+    await clickOn('[data-ui="invite-another"]');
+    await until(ready('invites.invite'), 8000);
+    const friend = `web-e2e-friend-${tag}@example.test`;
+    const again = await js(`document.activeElement?.getAttribute('name')`);
+    await typeInto('[data-ui="layout-form"] input[name="email"]', friend);
+    await clickOn('[data-ui="form-submit"]');
+    await until(`${ui('invite-made')}?.textContent.includes(${JSON.stringify(friend)})`, 8000);
+    const mine = (await api('GET', '/invites', undefined, writer.token)).items;
+    check(s, 'Invite someone else brings the form back; with an address it says whom it was mailed to', again === 'email' && mine.length === 2 && mine[0].email === friend, { again, mine });
+
+    // The pages open to everyone are a member's too.
+    await go('/request-invite');
+    const asks = await until(ui('request-invite-form'), 8000);
+    await go('/unsubscribe');
+    const bare = await until(`${ui('unsubscribe')}?.dataset.step === 'no-token'`, 8000);
+    check(s, "asking for an invitation and an email's unsubscribe link are pages of the app for a member too", asks && bare && !(await js(`!!${ui('not-here-yet')}`)), { asks, bare });
+
+    // The link that was made, opened by the friend.
+    await clearSession();
+    await go(new URL(link.value).pathname + new URL(link.value).search);
+    const invitation = await until(`location.pathname === '/sign-up' && location.search === ${JSON.stringify(new URL(link.value ?? 'http://x/').search)} && ${ui('sign-up-form')}`, 8000);
+    check(s, 'an invitation\'s link opens the sign-up form with the invitation kept', invitation, await js('location.href'));
 
     // ---------- Back to the session the scenario found ----------
     await viewport(1280, 800);

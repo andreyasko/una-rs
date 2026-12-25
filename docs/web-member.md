@@ -81,7 +81,10 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   ([web-member-messenger.md](web-member-messenger.md)), and 4j's `/search`
   ([web-member-search.md](web-member-search.md)), and 4k's `/settings`,
   `/settings/account`, `/settings/security` and `/confirm`
-  ([web-member-settings.md](web-member-settings.md)). `neo_url`: empty. So
+  ([web-member-settings.md](web-member-settings.md)), and `/invite`,
+  `/request-invite` and `/unsubscribe`
+  ([web-member-forms.md](web-member-forms.md), "Forms with an outcome").
+  `neo_url`: empty. So
   out of the box a member on a page the app hasn't built sees "Not here yet";
   a site that runs NEO web sets `neo_url`. A slice adds its routes to
   `MEMBER_ROUTES` in `crates/una-web/src/lib.rs` and to `una.example.toml`.

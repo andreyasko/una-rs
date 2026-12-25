@@ -97,6 +97,7 @@ One template per renderer, shared by kinds whose data has the same shape:
 | `comments` | `social.comments` | Each comment: author, day, text |
 | `profile_info` | `fields.profile_info` | The fields shown as text: words, numbers, dates, choices |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
+| `form` | `layout.form` of `identity.login`, `invites.request` and `identity.unsubscribe` | The form, or for an unsubscribe link with no token that it isn't good; other forms are members' and draw nothing ([web-member-forms.md](web-member-forms.md)) |
 
 Every page has one `<h1>`. The subject's blocks and the splash draw their own
 (`OWN_HEADING` in `render.rs`); on any other page the first block's title is

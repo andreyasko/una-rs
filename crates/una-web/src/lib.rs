@@ -118,7 +118,9 @@ pub struct WebConfig {
 /// `/confirm`, the mailed confirmation's link (4k); the sections 4l builds
 /// join it then (docs/web-member-settings.md, "Addresses and the gate"),
 /// with payments': the roles on sale and an order, where the provider sends
-/// the buyer back (docs/payments.md, "The pages"). A
+/// the buyer back (docs/payments.md, "The pages"), and inviting people,
+/// asking for an invitation and an email's unsubscribe link
+/// (docs/web-member-forms.md, "Forms with an outcome"). A
 /// module's own type of profile adds its paths to `[web] member_routes`
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
@@ -196,6 +198,9 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/settings/payments",
     "/payments/roles",
     "/payments/orders/{id}",
+    "/invite",
+    "/request-invite",
+    "/unsubscribe",
     "/confirm",
     "/messages",
     "/messages/new",

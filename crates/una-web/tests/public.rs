@@ -2335,3 +2335,35 @@ async fn an_invitations_link_leads_to_the_apps_sign_up(pool: PgPool) {
         assert!(guest(&app, path).await.header("location").is_none());
     }
 }
+
+/// The forms open to guests are on their pages before the app starts: the
+/// one that asks for an invitation, and, on an address with no token in
+/// it, that the unsubscribe link isn't good. With a token the app draws
+/// the page.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guest_asks_for_an_invitation_and_unsubscribes(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/request-invite").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Request an invitation</h1>"#,
+        r#"data-ui="request-invite-form""#,
+        r#"name="name""#,
+        r#"name="email""#,
+        r#"<textarea"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    let page = guest(&app, "/unsubscribe").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Unsubscribe</h1>"#,
+        "This link is invalid or has expired.",
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    let token = "A".repeat(34);
+    let page = guest(&app, &format!("/unsubscribe?token={token}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.is_shell(), "{}", page.body);
+}

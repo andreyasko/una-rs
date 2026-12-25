@@ -60,6 +60,37 @@ decide what is drawn.
   navigates swaps at once"). Following a header's action to the form is a
   link, and it animates like any other.
 
+## Forms with an outcome
+
+Three forms make no item to open, so what they came to is said in their
+place (25 December 2026; before, Invite friends said "Not here yet" and the
+other two were empty pages for a guest):
+
+- **Invite friends** (`/invite`, `invites.invite`): `web/src/invites/invite.tsx`
+  shows `LayoutForm` and, from its `onSaved`, the link that was made
+  (`POST /invites` answers it once) in a field with Copy
+  (`web/src/ui/copyable.tsx`, a group's invite link's too), whom it was
+  mailed to when an address was given, and a button that brings the form
+  back.
+- **Asking for an invitation** (`/request-invite`, `invites.request`) and
+  **an email's unsubscribe link** (`/unsubscribe?token=`,
+  `identity.unsubscribe`) are for guests first, so the guests' form block
+  draws them (`web/src/blocks/form.tsx` and its template,
+  [web-public.md](web-public.md)) and a member's page shows the same block
+  (`forEveryone`). The first says it was sent, or why it wasn't (requests are
+  closed while joining is open to everyone).
+- **Unsubscribing takes a press.** Opening the link changes nothing, as mail
+  scanners open links too: the page has one button, which posts, and then says
+  the emails are off and leads to the notification settings. The link works
+  again if it is opened again. `POST /email/unsubscribe` answers every token
+  alike, so as not to say which the site made; the page can only tell a link
+  that lacks its token or has lost part of it, by its shape, and says that one
+  is invalid.
+
+All three pages are in the default `member_routes`. The swap from the form to
+what it came to is a view transition (`same`), and focus goes to the link or
+the words that took the form's place.
+
 ## Checks
 
 - `npm test` runs `scripts/test-forms.mjs` on real `GET /forms` answers
@@ -78,7 +109,14 @@ decide what is drawn.
   - the post's ⋯ menu has Edit, whose page holds its title, and saving it
     changes the title;
   - a group's Content tab opens the post form with the group chosen;
-  - `/feed#compose` opens the feed's post box with focus in it.
+  - `/feed#compose` opens the feed's post box with focus in it;
+  - Invite friends shows the link made, focused, copies it, and says whom an
+    invitation was mailed to; the link opens the sign-up form with the
+    invitation kept.
+- `E2E_ONLY=sign-up` (`scripts/e2e-sign-up.mjs`) has the guest's two: a
+  mailed unsubscribe link changes nothing until its button is pressed, a
+  broken one says so, and a request for an invitation is refused in words,
+  under its field, and then sent.
 - By hand, at 1280 and 375 px, each of the seven pages made its item,
   including photo and PDF uploads, a select's popup and the role list.
 

@@ -1228,3 +1228,28 @@ where
         published_at: r.published_at,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their revisions and compared with new ones:
+    /// what one is made from can't change, its keys' order included.
+    #[test]
+    fn a_revisions_digest_is_what_it_was() {
+        let ops = [
+            ConfigOperation::SetSetting {
+                group: "site".into(),
+                value_json: r#"{"name":"Ünа","about":{"z":1,"a":[2]}}"#.into(),
+            },
+            ConfigOperation::SetModule {
+                name: "events".into(),
+                enabled: false,
+            },
+        ];
+        assert_eq!(
+            compute_digest(7, &ops),
+            "271e5a23e54f0d7f702edc36f7c497ba09cd951806c926e9697578132f674009"
+        );
+    }
+}

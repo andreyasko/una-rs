@@ -695,3 +695,46 @@ async fn set_pack_disabled(
         .ok_or(Error::not_found("app pack"))?;
     Ok(Json(updated))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their packs and compared with new ones: what
+    /// one is made from can't change. Its keys are in the order they are
+    /// declared, not sorted.
+    #[test]
+    fn a_packs_digest_is_what_it_was() {
+        let spec: AppPackSpec = serde_json::from_value(json!({
+            "types": [{
+                "type_key": "job_listing",
+                "label_en": "Job",
+                "label_ru": "Вакансия",
+                "plural_en": "Jobs",
+                "plural_ru": "Вакансии",
+                "fields": [{
+                    "name": "location",
+                    "label_en": "Location",
+                    "label_ru": "Локация",
+                    "kind": "text",
+                    "slot": "text_slot_1"
+                }]
+            }],
+            "signals": [{
+                "signal_key": "job_audit",
+                "label_en": "Audit",
+                "label_ru": "Аудит",
+                "event_type": "types.item_created",
+                "filter_type_key": "job_listing",
+                "action_kind": "audit_event",
+                "action_config_json": "{\"z\":1,\"a\":{\"y\":2,\"b\":3}}",
+                "daily_budget": 100
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            pack_digest("job_board", &spec),
+            "2d475dfd589a364b04a3185b290ac3fdba981af5b2e09383bdc35722736f6a7f"
+        );
+    }
+}

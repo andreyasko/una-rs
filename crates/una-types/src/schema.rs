@@ -492,3 +492,39 @@ impl TypeRegistry {
         items
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their manifests and compared with new ones:
+    /// what one is made from can't change, its keys' order included.
+    #[test]
+    fn a_manifests_digest_is_what_it_was() {
+        let fields = [
+            TypeFieldSpec {
+                name: "location".into(),
+                label_en: "Location".into(),
+                label_ru: "Локация".into(),
+                kind: TypeFieldKind::Text,
+                required: true,
+                slot: Some(TypeSlot::TextSlot1),
+                choices: Vec::new(),
+            },
+            TypeFieldSpec {
+                name: "shift".into(),
+                label_en: "Shift".into(),
+                label_ru: "Смена".into(),
+                kind: TypeFieldKind::Select,
+                required: false,
+                slot: None,
+                choices: vec!["night".into(), "day".into()],
+            },
+        ];
+        let labels = ("Job", "Вакансия", "Jobs", "Вакансии");
+        assert_eq!(
+            manifest_digest("job_listing", labels, &fields),
+            "b3f9a6988d5cbd8ba3c42703ce74a7bb6bc35b923e9a1fefc056dd1df6c88821"
+        );
+    }
+}

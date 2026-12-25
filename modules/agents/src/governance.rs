@@ -432,6 +432,32 @@ pub(crate) async fn queue_approval(
 mod tests {
     use super::*;
 
+    /// Digests are stored with their approvals and compared with new ones:
+    /// what one is made from can't change. The input's keys are sorted at
+    /// every depth, so the same call has the same digest however the model
+    /// wrote it; the payload's own keys stay as they are listed.
+    #[test]
+    fn an_approvals_digest_is_what_it_was() {
+        let digest = |input: Value| {
+            approval_digest(
+                Id::from_raw(41),
+                Id::from_raw(7),
+                "post_to_feed",
+                ToolSeverity::High,
+                &input,
+            )
+        };
+        let pinned = "6098b55c62aa7519d85aec2cb58517d4840fc0ec9af812780326dc269c224a85";
+        assert_eq!(
+            digest(json!({ "text": "Привет", "meta": { "z": [{ "d": 1, "c": null }], "a": 2.5 } })),
+            pinned
+        );
+        assert_eq!(
+            digest(json!({ "meta": { "a": 2.5, "z": [{ "c": null, "d": 1 }] }, "text": "Привет" })),
+            pinned
+        );
+    }
+
     #[test]
     fn enforced_rules_must_compile() {
         assert!(

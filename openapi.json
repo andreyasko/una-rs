@@ -3010,7 +3010,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Puts an upload in a branding slot. The image that was there is let go\nand expires like any unattached upload.",
+        "summary": "Puts an upload in a branding slot. The image that was there expires like\nany unattached upload, unless something else still shows it: another slot,\na profile, a page's cover or a message.",
         "operationId": "setBrandingImage",
         "parameters": [
           {
@@ -20908,7 +20908,7 @@
         "tags": [
           "events"
         ],
-        "summary": "Withdraws the acting profile's answer, if it gave one.",
+        "summary": "Withdraws the acting profile's answer, if it gave one: `204` either way,\nalso for an event it can't see or that isn't there.",
         "operationId": "withdrawEventRsvp",
         "parameters": [
           {
@@ -20949,21 +20949,6 @@
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
-            "description": "Not Found."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -39622,7 +39607,7 @@
         "properties": {
           "media_id": {
             "$ref": "#/components/schemas/Id",
-            "description": "An image the admin uploaded and hasn't attached to anything else."
+            "description": "An image the admin uploaded and hasn't attached to an item. One may be\nin several slots."
           }
         }
       },

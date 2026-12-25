@@ -140,14 +140,14 @@ async fn answer(
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
-/// Withdraws the acting profile's answer, if it gave one.
+/// Withdraws the acting profile's answer, if it gave one: `204` either way,
+/// also for an event it can't see or that isn't there.
 #[utoipa::path(
     delete, path = "/events/{id}/rsvp", tag = "events", operation_id = "withdrawEventRsvp",
     params(("id" = Id, Path)),
     responses(
         (status = 204),
         (status = 403, description = "`profile_required`.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn withdraw(

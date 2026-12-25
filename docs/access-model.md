@@ -202,7 +202,11 @@ How A4 built it (21 November):
   making profiles. The quota's size is the most generous of the acting
   profile's roles and the account's, so a premium profile uses its larger
   quota against the same count. Storage is counted per account too
-  (`account_storage`), against the acting roles' limits.
+  (`account_storage`), against the acting roles' limits. Making a group, a
+  profile, a runtime type's item, photos, videos, files or a report counts
+  its use in the transaction that makes it (`Acl::consume_in`), so one that
+  is refused or fails gives the use back. Elsewhere `Acl::consume` counts
+  the attempt.
 - **The admin API and the CLI.** `grantRole` takes `profile` in its body
   and `revokeRole` as a query parameter: one of the account's person or
   organization profiles. Without it `grantRole` gives the role to the

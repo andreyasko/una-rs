@@ -121,6 +121,14 @@ async fn people_are_reported_by_whoever_is_shown_them(pool: PgPool) {
         (status, body["code"].as_str()),
         (StatusCode::CONFLICT, Some("already_reported"))
     );
+    // Only the one filed counts against the quota.
+    let used: i64 = sqlx::query_scalar(
+        "SELECT sum(used) FROM permission_usage WHERE permission = 'social.report'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 1);
     let (status, body) = report(&app, &ana, "profile", &ana_id, "spam").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(

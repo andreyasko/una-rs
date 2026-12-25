@@ -207,6 +207,14 @@ async fn runtime_type_lifecycle_slots_compat_and_disable(pool: PgPool) {
         )
         .await;
     assert_eq!(role2.status, StatusCode::CREATED, "{}", role2.body);
+    // The two refused above cost no use of the quota.
+    let used: i64 = sqlx::query_scalar(
+        "SELECT sum(used) FROM permission_usage WHERE permission = 'types.create'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 2);
 
     // 3. Indexed slot query filtering
     let filtered = app

@@ -289,13 +289,7 @@ async fn create_item(
     Path(key): Path<String>,
     Valid(req): Valid<NewTypeItem>,
 ) -> ApiResult<(StatusCode, Json<TypeItemView>)> {
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::CREATE,
-    )
-    .await?;
+    acl.check(&viewer.roles, permissions::CREATE)?;
     let manifest = active_manifest(&state, &key)?;
     let raw_data: Value = serde_json::from_str(&req.data_json)
         .map_err(|e| Error::invalid("data_json", "malformed", e.to_string()))?;
@@ -315,6 +309,13 @@ async fn create_item(
     .await?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(
+        &mut tx,
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     let check_text = format!("{} {}", req.title, req.summary);
     let moderation = kind::check_new(
         &mut tx,

@@ -594,7 +594,7 @@ async fn take_uploads(
     let acl = state.ext::<Acl>();
     let permission = family.permissions().create;
     for _ in 0..draft.media.len().max(1) {
-        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
+        acl.consume_in(tx, viewer.account_id, &viewer.roles, permission)
             .await?;
     }
     Ok(uploads)
@@ -638,20 +638,30 @@ pub async fn add_to_album(
     let empty = sanitize("");
     // The album's picks are copied below, with its audience.
     let no_picks = una_content::Picks::default();
-    for (i, upload) in uploads.iter().enumerate() {
-        let family = Family::for_album(upload.kind).ok_or_else(|| {
-            Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
-        })?;
-        // An album's photos and videos count against their own quotas.
-        state
-            .ext::<Acl>()
-            .consume(
-                state.db(),
+    let families = uploads
+        .iter()
+        .map(|upload| {
+            Family::for_album(upload.kind).ok_or_else(|| {
+                Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
+            })
+        })
+        .collect::<Result<Vec<Family>>>()?;
+    // An album's photos and videos count against their own quotas, each
+    // count locked until the transaction ends: in one order, whatever order
+    // the uploads are in, or two additions could wait for each other.
+    let acl = state.ext::<Acl>();
+    for family in Family::ALL {
+        for _ in families.iter().filter(|f| **f == family) {
+            acl.consume_in(
+                &mut *conn,
                 viewer.account_id,
                 &viewer.roles,
                 family.permissions().create,
             )
             .await?;
+        }
+    }
+    for (i, (upload, family)) in uploads.iter().zip(families).enumerate() {
         let id = state.new_id()?;
         insert_item(
             &mut *conn,

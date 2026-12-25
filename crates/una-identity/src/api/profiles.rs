@@ -66,13 +66,7 @@ pub(crate) async fn create_profile(
     viewer: Viewer,
     Json(request): Json<CreateProfileRequest>,
 ) -> ApiResult<(StatusCode, Json<Profile>)> {
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::PROFILES_CREATE,
-    )
-    .await?;
+    acl.check(&viewer.roles, permissions::PROFILES_CREATE)?;
     let settings = state.settings().get::<IdentitySettings>();
     let mut v = Validator::default();
     let display_name = v.check(service::validate_display_name(&request.display_name));
@@ -126,6 +120,13 @@ pub(crate) async fn create_profile(
     if owned >= i64::from(settings.max_profiles_per_account) {
         return Err(Error::conflict("profile_limit").into());
     }
+    acl.consume_in(
+        &mut tx,
+        viewer.account_id,
+        &viewer.roles,
+        permissions::PROFILES_CREATE,
+    )
+    .await?;
     let id = state.new_id()?;
     let profile = insert_profile(
         &mut tx,

@@ -39,6 +39,14 @@ fn jpeg() -> Vec<u8> {
     bytes
 }
 
+/// Enough of an MP4 for the type sniffer.
+fn mp4() -> Vec<u8> {
+    let mut bytes = vec![0, 0, 0, 0x18];
+    bytes.extend_from_slice(b"ftypisom\0\0\x02\0isomiso2");
+    bytes.extend_from_slice(&[0; 64]);
+    bytes
+}
+
 /// An album's id, and the paths of its two photos.
 async fn album(app: &TestApp, author: &Member) -> (String, Vec<String>) {
     let mut media = Vec::new();
@@ -228,6 +236,54 @@ async fn photos_added_during_a_takedown_dont_outlive_it(pool: PgPool) {
                 .assert_status(StatusCode::NOT_FOUND);
         }
     }
+}
+
+/// One account adds a photo and a video to one album, and a video and a
+/// photo to another: the two count against both quotas in the same order,
+/// so neither waits for the other in a circle.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn photos_and_videos_added_to_two_albums_at_once_all_go_in(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut adds = Vec::new();
+    for (at, names) in [["1.jpg", "1.mp4"], ["2.mp4", "2.jpg"], ["3.jpg", "3.mp4"]]
+        .iter()
+        .enumerate()
+    {
+        let (id, _) = album(&app, &ana).await;
+        let mut media = Vec::new();
+        for name in names {
+            let bytes = if name.ends_with("jpg") { jpeg() } else { mp4() };
+            let uploaded = app.upload(&ana.auth, &format!("{at}{name}"), &bytes).await;
+            uploaded.assert_status(StatusCode::CREATED);
+            media.push(uploaded.body["id"].clone());
+        }
+        adds.push((
+            format!("/api/v1/albums/{id}/items"),
+            json!({ "media_ids": media }),
+        ));
+    }
+    let add = async |(path, body): (String, serde_json::Value)| {
+        app.post(&path, &ana.auth, body).await.status
+    };
+    // Both quotas have been counted against before.
+    assert_eq!(add(adds.pop().unwrap()).await, StatusCode::CREATED);
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM permission_usage WHERE permission = 'photos.create' FOR UPDATE")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let second = adds.pop().unwrap();
+    let both = futures::join!(add(adds.pop().unwrap()), async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(add(second), release).0
+    });
+    assert_eq!(both, (StatusCode::CREATED, StatusCode::CREATED));
 }
 
 /// Waits until `n` statements in this test's database wait for a row

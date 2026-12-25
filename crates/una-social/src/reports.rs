@@ -368,19 +368,18 @@ async fn file(
         ));
     }
     let note = request.note;
+    let report_id = state.new_id()?;
+    let subject_type = kind.subject_type();
+    let mut tx = state.db().rw().begin().await?;
     state
         .ext::<Acl>()
-        .consume(
-            state.db(),
+        .consume_in(
+            &mut tx,
             viewer.account_id,
             &viewer.roles,
             permissions::REPORT,
         )
         .await?;
-
-    let report_id = state.new_id()?;
-    let subject_type = kind.subject_type();
-    let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(
         "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",

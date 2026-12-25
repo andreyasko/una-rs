@@ -18,6 +18,12 @@ before, and by reading the commits between them.
 - Changed: `createGroup` and `updateGroup` refuse a handle the site reserves
   (`admin`, `support`, ...) as `createProfile` does: `422 invalid_input` on
   `handle` with `reserved`. A group that has one keeps it.
+- Fixed: a quota counts what was made. `createGroup`, `createProfile`,
+  `createTypeItem`, `createPhotos`, `createVideo`, `createFiles`,
+  `addToAlbum`, `report` and `reportSubject` refused for any reason
+  (`handle_taken`, `invalid_input`, `already_reported`) cost no use of it,
+  and a batch of uploads with more items than are left costs none, where it
+  used up the rest. An answer that the quota is spent now comes after those.
 - Changed: `deleteComment`, and a report resolved with `delete`, keep a
   comment that has replies as a placeholder (`Comment.deleted`, with no
   `body` and no `author`), as erasing its author does; before, its replies

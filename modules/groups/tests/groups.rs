@@ -189,6 +189,51 @@ async fn visibility_of_groups(pool: PgPool) {
     );
 }
 
+/// A quota counts the groups made, not the tries: one refused gives its use
+/// back, which matters most where the quota is for life.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_refused_costs_no_use_of_the_quota(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    group(
+        &app,
+        &bob,
+        json!({ "display_name": "Rustaceans", "handle": "rust" }),
+    )
+    .await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            "groups.create",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: Some(una_kernel::Quota {
+                    count: 1,
+                    period_secs: 0,
+                }),
+            }),
+        )
+        .await
+        .unwrap();
+    let create = async |handle: &str| {
+        app.post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Crabs", "handle": handle }),
+        )
+        .await
+    };
+    create("rust")
+        .await
+        .assert_problem(StatusCode::CONFLICT, "handle_taken");
+    create("crabs").await.assert_status(StatusCode::CREATED);
+    create("crabs2")
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+}
+
 /// The site's own names (`admin`, `support`) aren't a group's to take, as
 /// they aren't a person's. One that has such a handle from before keeps it
 /// while its other fields change.

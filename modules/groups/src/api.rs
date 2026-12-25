@@ -255,14 +255,7 @@ async fn create_group(
     }): Valid<NewGroup>,
 ) -> ApiResult<(StatusCode, Json<Group>)> {
     let owner = viewer.require_profile()?;
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::CREATE,
-    )
-    .await?;
-
+    acl.check(&viewer.roles, permissions::CREATE)?;
     let limit = state
         .settings()
         .get::<GroupsSettings>()
@@ -300,6 +293,15 @@ async fn create_group(
     .execute(&mut *tx)
     .await
     .map_err(handle_conflict)?;
+    // After the row that refers to the account, whose lock erasing the
+    // account takes before its counts.
+    acl.consume_in(
+        &mut tx,
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     sqlx::query!(
         "INSERT INTO groups (id, visibility, join_policy, post_policy, member_count) VALUES ($1, $2, $3, $4, 1)",
         id.get(),

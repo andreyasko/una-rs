@@ -428,9 +428,38 @@ impl Acl {
     /// account's whichever of its profiles acts (callers pass the viewer's
     /// account), so making profiles doesn't multiply a quota; the quota's
     /// size is what `roles`, the acting profile's and the account's, grant.
+    ///
+    /// The use stays counted whatever becomes of the action. Where the
+    /// action is a transaction, [`Acl::consume_in`] counts only what was
+    /// done.
     pub async fn consume(
         &self,
         db: &Db,
+        account_id: Id,
+        roles: &RoleSet,
+        permission: &str,
+    ) -> Result<()> {
+        self.count_use(db.rw(), account_id, roles, permission).await
+    }
+
+    /// [`Acl::consume`] in the action's own transaction, so an action
+    /// refused or failed after it gives the use back. The account's count
+    /// stays locked until the transaction ends: check what can be checked
+    /// before it, [`Acl::check`] first of all, and count against several
+    /// permissions in one fixed order.
+    pub async fn consume_in(
+        &self,
+        conn: &mut PgConnection,
+        account_id: Id,
+        roles: &RoleSet,
+        permission: &str,
+    ) -> Result<()> {
+        self.count_use(conn, account_id, roles, permission).await
+    }
+
+    async fn count_use(
+        &self,
+        executor: impl sqlx::PgExecutor<'_>,
         account_id: Id,
         roles: &RoleSet,
         permission: &str,
@@ -457,7 +486,7 @@ impl Acl {
             period,
             quota.count as i32,
         )
-        .fetch_optional(db.rw())
+        .fetch_optional(executor)
         .await?;
         match used {
             Some(_) => Ok(()),

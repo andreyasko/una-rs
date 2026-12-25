@@ -250,6 +250,45 @@ async fn uploads_per_request_are_limited(pool: PgPool) {
     assert_eq!(empty.body["errors"][0]["code"], "empty");
 }
 
+/// The quota counts items: a batch with more than are left adds none of
+/// them and costs nothing, so a smaller one still goes through.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_batch_past_the_quota_costs_no_use_of_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            "photos.create",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: Some(una_kernel::Quota {
+                    count: 3,
+                    period_secs: 0,
+                }),
+            }),
+        )
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        ids.push(upload(&app, &ana, &format!("{i}.jpg"), &jpeg()).await);
+    }
+    let create = async |ids: &[String]| {
+        app.post("/api/v1/photos", &ana.auth, json!({ "media_ids": ids }))
+            .await
+    };
+    create(&ids)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+    create(&ids[..3]).await.assert_status(StatusCode::CREATED);
+    create(&ids[3..4])
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn videos_wait_for_processing(pool: PgPool) {
     let app = app(&pool).await;

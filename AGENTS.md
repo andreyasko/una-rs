@@ -129,7 +129,7 @@ The web app, from `web/`:
 npm run typecheck && npm run build && npm run check-build && npm test && npm run budget
 ```
 
-`npm run e2e` drives the built app in a browser, on a server and database of its own; `E2E_ONLY=smoke` runs the short set. The offline store is built after the app, by `scripts/build-sync-core.sh`.
+`npm run e2e` drives the built app in a browser, on a server and database of its own. `E2E_ONLY=<group>[,<group>]` runs the scenarios you are working on and `E2E_ONLY=smoke` a short set; `E2E_SHARD=<shard>` runs one of the shards CI's `web-e2e (<shard>)` jobs run before a merge (set one of the two, not both). A new scenario needs its group and a shard in `web/scripts/e2e-shards.mjs`, whose `--check` says what is missing. The offline store is built after the app, by `scripts/build-sync-core.sh`.
 
 The other clients:
 

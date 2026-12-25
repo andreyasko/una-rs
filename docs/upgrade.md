@@ -608,6 +608,13 @@ A worker holds each job it runs by a lease (`worker.lease_secs`, 300 seconds by 
 - **A site that sets `worker.lease_secs` to 1 or 2** raises it to at least 3: a server refuses to start with less.
 - **A module outside this repository** may have a job stopped at any `await`, as when a process ends there. A handler that is idempotent, as every one must be, needs no change.
 
+## From 0.6: a workflow ends with its job
+
+No module in this repository has a workflow, so this is for sites with modules of their own.
+
+- **A workflow whose job is dead is `failed`**, where it stayed `running` and kept its unique key. Another can start under that key, and retrying the dead job sets the failed one going again. One that was left `running` by a job that died before the upgrade stays so: retry that job, or cancel the workflow in Studio.
+- **Forgetting the queued job of a workflow cancels it.** Code that matches on `una_kernel::jobs::ForgetOne::Deleted` has a field to name, `cancelled_workflow`, and doesn't build until it does.
+
 ## From 0.6: the contact form
 
 - `20261226000143` creates `contact_messages`, empty, and adds the page `/contact` with its form, a link to it in the footer after Privacy, and one in the visitors' menu after About. A site that has a page at `/contact` keeps it and gets none of these; a menu that was arranged in Studio, or that links to `/contact` already, is left as it is.

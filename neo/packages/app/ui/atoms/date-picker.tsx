@@ -7,7 +7,7 @@ import { Text } from 'app/design/typography';
 import { useThemeValue } from 'app/design/theme';
 import { Platform } from 'react-native'
 import { formatDate, appSetting, cn, useDateLocaleTag, getDateFormatSpec, getMonthTitle, getWeekdayShort } from 'app/lib/util'
-import { pickerDate } from 'app/lib/form/picker-date'
+import { pickerDate, pickerTime, wallTime } from 'app/lib/form/picker-date'
 import { useTranslation } from 'react-i18next';
 
 type Option = { value: string | number; label?: string };
@@ -227,8 +227,8 @@ type DatePickerProps = {
     value?: string;
     /** `datetime` adds hour/minute fields (spinners or selects, per `forms.time` setting). */
     type?: 'date' | 'datetime';
-    /** Unix timestamp, seconds. */
-    onChange?: (timestamp: number) => void;
+    /** Unix timestamp, seconds, by the device's clock; and the day and time as shown, "YYYY-MM-DD HH:MM", for a time in another zone. */
+    onChange?: (timestamp: number, wall: string) => void;
     /** Custom trigger content; renders a NeoButton instead of the date input. */
     children?: ReactNode;
     /** Extra NeoButton props for the custom trigger. */
@@ -250,11 +250,11 @@ export default function DatePicker({ name, value = '', type, onChange, children,
     const initValue = pickerDate(value);
     const [dValue, setdValue] = useState<Date | null>(value ? initValue : null);
     const [cValue, setcValue] = useState(value ? initValue : new Date());
-    const [tValue, settValue] = useState<[string, string]>(value ? [String(initValue.getHours()).padStart(2, '0'), String(initValue.getMinutes()).padStart(2, '0')] : ['00', '00']);
+    const [tValue, settValue] = useState<[string, string]>(() => pickerTime(value));
 
-    const emitChange = (date: Date | null) => {
+    const emitChange = (date: Date | null, time: readonly [string, string]) => {
         if (!date || Number.isNaN(date.getTime()) || typeof onChange !== 'function') return;
-        onChange(date.getTime() / 1000);
+        onChange(date.getTime() / 1000, wallTime(date, time));
     };
 
 
@@ -306,7 +306,7 @@ export default function DatePicker({ name, value = '', type, onChange, children,
             d.setHours(parseInt(nextHours, 10) || 0);
             d.setMinutes(parseInt(nextMinutes, 10) || 0);
             setdValue(d);
-            emitChange(d);
+            emitChange(d, [nextHours, nextMinutes]);
         }
     };
 
@@ -326,8 +326,10 @@ export default function DatePicker({ name, value = '', type, onChange, children,
 
     const onSelectDate = (next: Date) => {
         setShowModal(false)
+        // The time shown goes with the day, one typed before the day was picked too.
+        next.setHours(parseInt(tValue[0], 10) || 0, parseInt(tValue[1], 10) || 0);
         setdValue(next);
-        emitChange(next);
+        emitChange(next, tValue);
     }
 
    

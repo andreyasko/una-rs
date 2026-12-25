@@ -10,3 +10,18 @@ export const pickerDate = (dateString: string): Date => {
     // Create Date object (JavaScript months are 0-based)
     return new Date(year, month - 1, day, hours, minutes, seconds);
 }
+
+/**
+ * The hour and minute a value says, as the time fields show them. Read from its text: the device's clock
+ * skips an hour a year, and a time in another zone may fall in it.
+ */
+export const pickerTime = (dateString: string): [string, string] => {
+    const [, hours = '00', minutes = '00'] = /^\S+ (\d{1,2}):(\d{1,2})/.exec(dateString) ?? [];
+    return [hours.padStart(2, '0'), minutes.padStart(2, '0')];
+};
+
+/** The day of `date` and the time the fields show, "YYYY-MM-DD HH:MM", whatever the device's clock did that day. */
+export const wallTime = (date: Date, [hours, minutes]: readonly [string, string]): string => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(parseInt(hours, 10) || 0)}:${pad(parseInt(minutes, 10) || 0)}`;
+};

@@ -50873,7 +50873,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When a scheduled post is published, in the future; not used for one\nin any other state."
+            "description": "When the post is published, in the future: with the `status`\n`scheduled`, or alone to move a post that is scheduled already.\nOtherwise it changes nothing."
           }
         }
       },

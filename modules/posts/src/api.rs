@@ -422,8 +422,9 @@ pub struct PostChanges {
     pub media_ids: Option<Vec<Id>>,
     pub comments_enabled: Option<bool>,
     pub status: Option<Status>,
-    /// When a scheduled post is published, in the future; not used for one
-    /// in any other state.
+    /// When the post is published, in the future: with the `status`
+    /// `scheduled`, or alone to move a post that is scheduled already.
+    /// Otherwise it changes nothing.
     pub publish_at: Option<DateTime<Utc>>,
 }
 

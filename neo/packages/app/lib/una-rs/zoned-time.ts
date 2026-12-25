@@ -32,9 +32,12 @@ export function isZone(zone: unknown): zone is string {
 
 /** What a zone's clock shows at an instant, as if it were UTC, to the second. */
 function shown(at: number, format: Intl.DateTimeFormat): number {
-    const [month, day, year, hour, minute, second] = (format.format(new Date(at)).match(/\d+/g) ?? []).map(Number) as [number, number, number, number, number, number];
-    // Midnight is 24 where `hour12: false` counts from 1.
-    return Date.UTC(year, month - 1, day, hour % 24, minute, second);
+    const text = format.format(new Date(at));
+    const [month, day, year, hour, minute, second] = (text.match(/\d+/g) ?? []).map(Number) as [number, number, number, number, number, number];
+    // Midnight is 24 where `hour12: false` counts from 1; an engine that counts to twelve all the same says which half.
+    const half = /([AP])\.?M/i.exec(text)?.[1]?.toUpperCase();
+    const hours = half ? (hour % 12) + (half === 'P' ? 12 : 0) : hour % 24;
+    return Date.UTC(year, month - 1, day, hours, minute, second);
 }
 
 /** An instant as the zone's clock shows it; '' for what isn't one. */

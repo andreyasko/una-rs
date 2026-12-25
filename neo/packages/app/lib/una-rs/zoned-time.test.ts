@@ -52,3 +52,17 @@ test("a zone the device doesn't know is no zone, and what isn't a time is nothin
     assert.equal(isoToWall('soon', 'Europe/Berlin'), '');
     assert.equal(isoToWall(null), '');
 });
+
+test('a clock that counts to twelve all the same is read with its AM and PM', () => {
+    const Real = Intl.DateTimeFormat;
+    // An engine that doesn't take `hour12: false`.
+    Intl.DateTimeFormat = function (locale: string, options: object) { return new Real(locale, { ...options, hour12: true }); } as unknown as typeof Real;
+    try {
+        assert.equal(isoToWall('2027-03-05T23:00:00Z', 'America/New_York'), '2027-03-05 18:00');
+        assert.equal(isoToWall('2027-03-06T05:00:00Z', 'America/New_York'), '2027-03-06 00:00');
+        assert.equal(isoToWall('2027-03-05T17:00:00Z', 'America/New_York'), '2027-03-05 12:00');
+        assert.equal(wallToIso('2027-03-05 18:00', 'America/New_York'), '2027-03-05T23:00:00.000Z');
+    } finally {
+        Intl.DateTimeFormat = Real;
+    }
+});

@@ -81,6 +81,11 @@ test('a group the query names is sent with a new item, though nobody touched it'
     assert.ok(!('context_id' in sent(NEW, ENOUGH)));
 });
 
+test('a new item starts with no audience and sends none, so the form shows no default it keeps to itself', () => {
+    assert.equal(opened(NEW).initial.audience, '');
+    assert.ok(!('audience' in sent(NEW, ENOUGH, { context_id: '5' })));
+});
+
 test('an edit sends nothing that was left as it was', () => {
     assert.deepEqual(sent(EDIT), {});
     assert.deepEqual(sent(EDIT, { title: 'Party' }), { title: 'Party' });

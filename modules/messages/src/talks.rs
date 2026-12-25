@@ -386,14 +386,25 @@ impl Job for DeleteTalk {
             return Ok(());
         }
         una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
+            let mut tx = state.db().rw().begin().await?;
+            // The conversation first, as whoever deletes one message takes
+            // them (a moderator may still): it names its last message, and
+            // forgets it as that goes.
+            sqlx::query_scalar!(
+                "SELECT id FROM conversations WHERE id = $1 FOR UPDATE",
+                talk
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
             let done = sqlx::query!(
                 "DELETE FROM messages WHERE id IN (
                      SELECT id FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2)",
                 talk,
                 DELETE_BATCH,
             )
-            .execute(state.db().rw())
+            .execute(&mut *tx)
             .await?;
+            tx.commit().await?;
             Ok(done.rows_affected())
         })
         .await?;

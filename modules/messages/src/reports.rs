@@ -173,7 +173,8 @@ impl Reportable for MessageReports {
         })
     }
 
-    /// The conversation's lock, as a member's delete takes.
+    /// The conversation's lock, as a member's delete takes, then the
+    /// message's: its reports go after it wherever it is removed for good.
     fn hold<'a>(
         &'a self,
         _state: &'a AppState,
@@ -184,6 +185,12 @@ impl Reportable for MessageReports {
             sqlx::query_scalar!(
                 "SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id
                  WHERE m.id = $1 FOR UPDATE OF c",
+                id.get()
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
+            sqlx::query_scalar!(
+                "SELECT id FROM messages WHERE id = $1 FOR NO KEY UPDATE",
                 id.get()
             )
             .fetch_optional(conn)

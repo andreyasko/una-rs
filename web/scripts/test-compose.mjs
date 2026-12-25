@@ -102,7 +102,9 @@ for (const [name, markup, want] of MARKS) {
 expect('an empty editor writes nothing', out('') === '' && out('<div><br></div>') === '' && out('<br>') === '' && out('<p>  </p>') === '');
 expect('empty lines and the browser’s closing break are dropped', out('<div>One</div><div><br></div><div>Two<br></div>') === '<p>One</p><p>Two</p>');
 expect('spans, fonts and styles leave their words', out('<div><span style="color:red"><font face="x">red</font></span></div>') === '<p>red</p>');
-expect('headings a paste brought are paragraphs', out('<h1>Big</h1><h2>Less</h2>') === '<p>Big</p><p>Less</p>');
+expect('a heading the sanitizer has no tag for is a paragraph', out('<h1>Big</h1><h5>Least</h5>') === '<p>Big</p><p>Least</p>');
+expect('headings and rules written elsewhere are kept through an edit', out('<h2>Part <b>one</b></h2><p>a</p><hr><h3>b</h3><h4>c</h4>') === '<h2>Part <strong>one</strong></h2><p>a</p><hr><h3>b</h3><h4>c</h4>', out('<h2>Part <b>one</b></h2><p>a</p><hr><h3>b</h3><h4>c</h4>'));
+expect('a heading with nothing in it is left out', out('<h2> <br></h2><p>a</p>') === '<p>a</p>');
 expect('a no-break space is a space', out('<div>a&nbsp; b</div>') === '<p>a  b</p>');
 expect('an empty mark is dropped', out('<div>a<b></b>b</div>') === '<p>ab</p>');
 expect('an empty list is dropped', out('<ul><li><br></li></ul>') === '');
@@ -125,7 +127,7 @@ for (const href of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'data:text/ht
 }
 expect('a quote in an address can’t close the attribute', out('<div><a href="https://example.com/&quot;onmouseover=&quot;x">l</a></div>') === '<p><a href="https://example.com/&quot;onmouseover=&quot;x">l</a></p>');
 expect('everything written above is what the sanitizer keeps', kept(out('<div onclick="x()"><b>b</b><a href="https://example.com">l</a></div><ul><li>x</li></ul><blockquote>q</blockquote>')));
-expect('the check itself refuses what the sanitizer would change', !kept('<p><img src="x"></p>') && !kept('<a href="javascript:x">l</a>') && !kept('<a href="https://x" target="_blank">l</a>') && !kept('<h2>x</h2>'));
+expect('the check itself refuses what the sanitizer would change', !kept('<p><img src="x"></p>') && !kept('<a href="javascript:x">l</a>') && !kept('<a href="https://x" target="_blank">l</a>') && !kept('<h1>x</h1>'));
 
 // ---------- Addresses, mentions, words ----------
 expect('a bare domain gets https', rich.safeHref('example.com/page') === 'https://example.com/page' && rich.safeHref('  https://example.com ') === 'https://example.com');

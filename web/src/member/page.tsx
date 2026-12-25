@@ -1188,7 +1188,7 @@ function BlockView(props: {
         const into = (b.data as Schemas['Composer']).context_id ?? null;
         return (
             <Show when={!into || !groupOf(into) || groupOf(into)?.viewer?.can_post === true}>
-                <PostBlock into={into} />
+                <PostBlock into={into} open={groupOf(into ?? '')?.visibility === 'public'} />
             </Show>
         );
     }

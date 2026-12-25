@@ -2,9 +2,10 @@
 // drawn by web/src/forms/form.tsx; run by scripts/e2e.mjs with its tools (`t`), and alone with `E2E_ONLY=forms`.
 // A guest is refused the page and the write, and has no Create button; a member starts a discussion from its section
 // header's action, is shown what an empty form lacks, writes a post at 1280 px, edits it from its ⋯ menu, finds every
-// kind behind the sidebar's Create button, writes in a group from its Content tab, opens the feed's post box from
-// the add menu's Update, and creates an event at 375 px from its header, its cover placed in a 16:9 frame first, each
-// opening the item made.
+// kind behind the sidebar's Create button, writes in a group from its Content tab, where the post is made in that
+// group for whom it said, edits it and its files come along, keeps a draft with a poll, opens the feed's post box from
+// the add menu's Update, and creates an event at 375 px from its header, in another time zone than the browser's, its
+// cover placed in a 16:9 frame first, each opening the item made.
 //
 // No accounts of its own: the run's writer (Wanda) signs in once, and the session the scenario found is put back
 // at the end.
@@ -30,6 +31,26 @@ export async function formChecks(t) {
     const cookies = async () =>
         (await send('Network.getAllCookies')).result.cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, ...(c.sameSite ? { sameSite: c.sameSite } : {}), ...(c.session ? {} : { expires: c.expires }) }));
     const found = await cookies();
+    /** A picture chosen for a field of the form, as its file picker would hand it over. */
+    const pick = (field, name, width = 40, height = 30) =>
+        js(`(() => { const b = atob('${png(width, height, [40, 120, 90]).toString('base64')}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            const dt = new DataTransfer(); dt.items.add(new File([a], ${JSON.stringify(name)}, { type: 'image/png' }));
+            const input = ${q(`[data-ui="form-media-input"][data-field="${field}"]`)}; input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const listedIn = (field) => js(`[...document.querySelectorAll('[data-ui="form-field-${field}"] [data-ui="form-file"]')].map((e) => [e.querySelector('.composer-file-title').textContent, e.dataset.state])`);
+    /** A choice of one of the form's selects; answers what it offered. */
+    const choose = async (field, value) => {
+        await clickOn(`[data-ui="form-field-${field}"] [data-ui="select-trigger"]`);
+        await until(`!!document.querySelector('[data-ui="select-popup"]:popover-open')`, 4000);
+        const offered = await js(`[...document.querySelectorAll('[data-ui="select-popup"]:popover-open [data-value]')].map((e) => e.dataset.value)`);
+        await clickOn(`[data-ui="select-popup"]:popover-open [data-value="${value}"]`);
+        await until(`${q(`[data-ui="layout-form"] [name="${field}"]`)}?.value === ${JSON.stringify(value)}`, 4000);
+        return offered;
+    };
+    const bodyOf = (method, path, from) => {
+        const r = sent.slice(from).find((x) => x.method === method && new URL(x.url).pathname === `/api/v1${path}`);
+        return r ? JSON.parse(r.body ?? 'null') : null;
+    };
+    const wrongs = () => js(`Object.fromEntries([...document.querySelectorAll('[data-ui="layout-form"] .ui-field')].map((e) => [e.dataset.ui, [...e.querySelectorAll('[data-ui="field-error"]')].map((x) => x.textContent.trim()).filter(Boolean).join(' ')]).filter((e) => e[1]))`);
 
     // ---------- A guest ----------
     await clearSession();
@@ -126,6 +147,67 @@ export async function formChecks(t) {
     await until(`${q('[data-ui="layout-form"] [name="context_id"]')}?.value === ${JSON.stringify(group?.id ?? '')}`, 8000);
     const preset = await js(`${q('[data-ui="layout-form"] [name="context_id"]')}?.value ?? null`);
     check(s, "a group's Content tab opens the post form with the group chosen", inGroup && !!group?.id && preset === group.id, { group: group?.id, preset });
+    // What the form shows is what is sent: the post is the group's, for the audience shown, its files attached.
+    const audienceShown = await js(`${q('[data-ui="layout-form"] [name="audience"]')}?.value ?? null`);
+    await typeInto('[data-ui="layout-form"] input[name="title"]', `Group notes ${tag}`);
+    await typeInto('[data-ui="layout-form"] [data-ui="editor-text"]', 'For the group.');
+    await pick('media_ids', 'one.png');
+    await until(`${q('[data-ui="form-field-media_ids"] [data-ui="form-file"]')}?.dataset.state === 'ready'`, 10000);
+    const audiencesOffered = await choose('audience', 'context');
+    await clickOn('[data-ui="form-submit"]');
+    const inside = await madeAt('posts');
+    const g = inside ? await api('GET', `/posts/${inside}`, undefined, writer.token) : null;
+    check(s, 'the post is made in that group, for whom the form said, and only the audiences a public group keeps were offered', g?.context_id === group?.id && g?.audience === 'context' && audienceShown === 'public' && audiencesOffered.join() === 'public,members,context,selected', { context: g?.context_id, audience: g?.audience, audienceShown, audiencesOffered });
+
+    // Its edit page has its file; a new title sends the title alone, and another file joins the one there.
+    await go(`/posts/${inside}/edit`);
+    await until(ready('posts.edit'), 10000);
+    await until(`${q('[data-ui="form-field-media_ids"] .composer-file-title')}?.textContent === 'one.png'`, 8000);
+    const held = await listedIn('media_ids');
+    const audienceHeld = await js(`${q('[data-ui="form-field-audience"] .ui-select-value')}?.textContent ?? null`);
+    mark = sent.length;
+    await setValue('[data-ui="layout-form"] input[name="title"]', `Group notes, again ${tag}`);
+    await clickOn('[data-ui="form-submit"]');
+    await until(`location.pathname === '/posts/${inside}'`, 10000);
+    const only = bodyOf('PATCH', `/posts/${inside}`, mark);
+    check(s, "an edit shows the item's files and audience, and sends only the title that changed", held.join() === 'one.png,ready' && audienceHeld === 'Group members' && Object.keys(only ?? {}).join() === 'title', { held, audienceHeld, only });
+    await go(`/posts/${inside}/edit`);
+    await until(`${ready('posts.edit')} && ${q('[data-ui="form-field-media_ids"] [data-ui="form-file"]')}`, 10000);
+    await pick('media_ids', 'two.png');
+    await until(`document.querySelectorAll('[data-ui="form-field-media_ids"] [data-state="ready"]').length === 2`, 10000);
+    await js(`(() => { const e = ${q('[data-ui="layout-form"] textarea[name="summary"]')}; e.value = 'In short.'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await clickOn('[data-ui="form-submit"]');
+    await until(`location.pathname === '/posts/${inside}'`, 10000);
+    const both = await api('GET', `/posts/${inside}`, undefined, writer.token);
+    check(s, 'a file added in an edit joins the one there was', (both?.media ?? []).map((m) => m.original_name).join() === 'one.png,two.png' && both?.summary === 'In short.' && both?.context_id === group?.id, { media: both?.media?.map((m) => m.original_name), summary: both?.summary });
+
+    // ---------- A draft with a poll, on a page opened by itself ----------
+    await go('/posts/new');
+    await until(ready('posts.new'), 10000);
+    const statuses = await choose('status', 'draft');
+    await typeInto('[data-ui="layout-form"] input[name="title"]', `A draft ${tag}`);
+    await typeInto('[data-ui="layout-form"] [data-ui="editor-text"]', 'Not yet.');
+    await clickOn('[data-ui="form-poll-add"]');
+    await until(ui('poll-question'), 4000);
+    // Focus is taken once: every letter after the first lands only if the field stays the same one.
+    await js(`document.querySelectorAll('[data-ui="poll-option"]')[0].focus()`);
+    await typeText('Yes');
+    const typed = await js(`[...document.querySelectorAll('[data-ui="poll-option"]')].map((e) => e.value)`);
+    await clickOn('[data-ui="form-submit"]');
+    await until(`${q('[data-ui="poll-question"]')}?.getAttribute('aria-invalid') === 'true'`, 8000);
+    const pollWrong = { ...(await js(`({ focus: document.activeElement?.dataset.ui, question: ${q('[data-ui="field-error"][data-field="poll.question"]')}?.textContent.trim() ?? '', gap: getComputedStyle(${q('.form-poll')}).marginBlockEnd })`)) };
+    check(s, "a poll's answer keeps focus as it is typed; one with no question is refused at the question, which takes focus", typed.join() === 'Yes,' && pollWrong.focus === 'poll-question' && !!pollWrong.question && !/\(/.test(pollWrong.question) && parseFloat(pollWrong.gap) >= 12, { typed, pollWrong });
+    await clickOn('[data-ui="form-poll-remove"]');
+    await clickOn('[data-ui="form-submit"]');
+    const draft = await madeAt('posts');
+    const said = await js(`[...document.querySelectorAll('[data-ui="toast"], .ui-toast')].map((e) => e.textContent.trim())`);
+    const d = draft ? await api('GET', `/posts/${draft}`, undefined, writer.token) : null;
+    check(s, "a draft is saved as one, and said to be; Hidden isn't offered to a new post", d?.state === 'draft' && said.some((x) => x.includes('Saved as a draft')) && statuses.join() === 'draft,scheduled,published', { state: d?.state, said, statuses });
+    await go('/posts/new');
+    await until(ready('posts.new'), 10000);
+    await js(`history.replaceState({}, '')`);
+    await clickOn('[data-ui="form-cancel"]');
+    check(s, 'Cancel on a page opened by itself leads to the list, not out of the app', await until(`location.pathname === '/posts'`, 5000), await js('location.href'));
 
     // ---------- The add menu's Update: the feed's post box ----------
     await go('/feed#compose');
@@ -143,15 +225,24 @@ export async function formChecks(t) {
     const zone = await js('Intl.DateTimeFormat().resolvedOptions().timeZone');
     const startZone = await js(`${q('[data-ui="layout-form"] input[name="timezone"]')}?.value ?? null`);
     check(s, "at 375 px the Events header's action opens /events/new, which fits the screen, its time zone the browser's", !wide && startZone === zone, { wide, startZone, zone });
+    // With no start una-rs couldn't say which field is wrong: the form does, and sends nothing.
+    mark = sent.length;
+    await setValue('[data-ui="layout-form"] input[name="capacity"]', '1.5');
+    await clickOn('[data-ui="form-submit"]');
+    await until(`${q('[data-ui="layout-form"] input[name="starts_at"]')}?.getAttribute('aria-invalid') === 'true'`, 5000);
+    const lacking = await wrongs();
+    check(s, 'an event with no start and half a seat says so at each, and nothing is sent', Object.keys(lacking).sort().join() === 'form-field-capacity,form-field-starts_at,form-field-title' && posted('/events', mark).length === 0, lacking);
+    await setValue('[data-ui="layout-form"] input[name="capacity"]', '');
     const name = `Friday meeting ${tag}`;
     await typeInto('[data-ui="layout-form"] input[name="title"]', name);
     await setValue('[data-ui="layout-form"] input[name="starts_at"]', '2027-03-05T18:30');
+    // Written by the clocks of the place it is in, wherever the browser is.
+    const there = zone === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo';
+    await setValue('[data-ui="layout-form"] input[name="timezone"]', there);
     await typeInto('[data-ui="layout-form"] input[name="location"]', 'The library');
     // Its cover, a tall picture, is placed in a 16:9 frame before it goes up; giving up another keeps the one there is.
     const chooseCover = async (name) => {
-        await js(`(() => { const b = atob('${png(600, 900, [40, 120, 90]).toString('base64')}'); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
-            const dt = new DataTransfer(); dt.items.add(new File([a], ${JSON.stringify(name)}, { type: 'image/png' }));
-            const input = ${q('[data-ui="form-media-input"][data-field="cover_media_id"]')}; input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await pick('cover_media_id', name, 600, 900);
         await until(ui('cover-crop-stage'), 8000);
         await sleep(400);
     };
@@ -182,10 +273,21 @@ export async function formChecks(t) {
     await clickOn('[data-ui="form-submit"]');
     const event = await madeAt('events');
     const e = event ? await api('GET', `/events/${event}`, undefined, writer.token) : null;
-    const expected = await js(`new Date('2027-03-05T18:30').toISOString()`);
+    const expected = there === 'Asia/Tokyo' ? '2027-03-05T09:30:00Z' : '2027-03-05T23:30:00Z';
     const shape = e?.cover ? await js(`(async () => { const i = new Image(); i.src = ${JSON.stringify(e.cover.url)}; await i.decode(); return [i.naturalWidth, i.naturalHeight]; })()`) : null;
     check(s, "and the event has it, the part that was in the frame", shape?.[0] === 600 && shape?.[1] === 338, { shape, cover: e?.cover });
-    check(s, 'the event is made at the time written, in that zone, and opened', e?.title === name && Date.parse(e?.starts_at) === Date.parse(expected) && e?.timezone === zone && e?.location === 'The library' && posted('/events', mark).length === 1, { event, starts_at: e?.starts_at, expected, timezone: e?.timezone });
+    check(s, 'the event is made at the time written, in the zone written, and opened', e?.title === name && Date.parse(e?.starts_at) === Date.parse(expected) && e?.timezone === there && e?.location === 'The library' && posted('/events', mark).length === 1, { event, starts_at: e?.starts_at, expected, timezone: e?.timezone });
+    await go(`/events/${event}/edit`);
+    await until(ready('events.edit'), 10000);
+    const again = await js(`${q('[data-ui="layout-form"] input[name="starts_at"]')}?.value ?? null`);
+    await until(`${q('[data-ui="form-field-cover_media_id"] .composer-file-title')}?.textContent === 'first.webp'`, 8000);
+    const cover = await listedIn('cover_media_id');
+    mark = sent.length;
+    await setValue('[data-ui="layout-form"] input[name="location"]', '');
+    await clickOn('[data-ui="form-submit"]');
+    await until(`location.pathname === '/events/${event}'`, 10000);
+    const moved = await api('GET', `/events/${event}`, undefined, writer.token);
+    check(s, "its edit shows the time by that zone's clocks and its cover; a place taken out is taken out, the rest stays", again === '2027-03-05T18:30' && cover.join() === 'first.webp,ready' && !moved?.location && moved?.cover?.id === e?.cover?.id && moved?.starts_at === e?.starts_at && Object.keys(bodyOf('PATCH', `/events/${event}`, mark) ?? {}).join() === 'location', { again, cover, location: moved?.location, sent: bodyOf('PATCH', `/events/${event}`, mark) });
 
     // ---------- Back to the session the scenario found ----------
     await viewport(1280, 800);

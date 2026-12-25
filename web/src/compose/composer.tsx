@@ -33,7 +33,7 @@
  * The write carries an Idempotency-Key (app/send.ts), so a post whose answer
  * was lost is not posted twice.
  */
-import { createSignal, createUniqueId, flush, For, Show, onCleanup } from 'solid-js';
+import { createSignal, createUniqueId, flush, For, Show, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
@@ -57,6 +57,7 @@ import { OnIntent } from '../frame/intent';
 import { draftKey, forgetDrafts, readDraft, writeDraft, type DraftPoll } from './draft';
 import { Editor, type EditorHandle } from './editor';
 import { otherKinds } from './kinds';
+import { audienceIn, audiencesAt, type Place } from '../forms/model';
 import { firstUrl, plain } from './rich';
 import { upload, type Media, type Upload } from './upload';
 import '../social/social.css';
@@ -66,10 +67,10 @@ type Activity = Schemas['Activity'];
 
 /** The most uploads a post takes (una-rs's `MAX_MEDIA`); more is refused at `media_ids`. */
 const MAX_MEDIA = 10;
-/** Audiences this composer can't fill in: `context` is a group's own, set by posting into one. */
-const audiencesOf = (form: Form, inGroup: boolean): string[] => {
+/** The audiences a post may have where it goes: in a group, those the group keeps (forms/model.ts). */
+const audiencesOf = (form: Form, place: Place): string[] => {
     const defs = (form.schema as { $defs?: { Audience?: { enum?: string[] } } }).$defs;
-    return (defs?.Audience?.enum ?? ['public']).filter((a) => (a === 'context' ? inGroup : true));
+    return audiencesAt(defs?.Audience?.enum ?? ['public'], place);
 };
 
 type Attachment = { key: number; file: File; preview: string | null; progress: number; media: Media | null; error: unknown; task: Upload | null };
@@ -87,6 +88,8 @@ const Plus = (): JSX.Element => (
 export function Composer(props: {
     /** A group to post into. */
     contextId?: string | null;
+    /** That group is a public one, whose posts may be for everyone. */
+    openGroup?: boolean;
     /** Change this post's text instead of writing a new one. */
     edit?: { item: string; html: string };
     /** Posted (the server's activity), or kept in the outbox to post later (null). */
@@ -120,7 +123,10 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [attachments, setAttachments] = createSignal<Attachment[]>([]);
-    const [audience, setAudience] = createSignal(kept?.audience ?? 'public');
+    const place = (): Place => (!props.contextId ? 'none' : props.openGroup ? 'public' : 'members');
+    /** Who sees a post nobody chose an audience for: in a group, whom the group shows it. */
+    const usual = (at = place()) => (at === 'none' ? 'public' : audienceIn(at));
+    const [audience, setAudience] = createSignal(kept?.audience ?? untrack(usual));
     const [roles, setRoles] = createSignal<string[]>(kept?.roles ?? []);
     const [roleChoices, setRoleChoices] = createSignal<Schemas['AudienceRole'][]>([]);
     const [poll, setPoll] = createSignal<DraftPoll | null>(kept?.poll ?? null);
@@ -155,7 +161,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             (d) => {
                 if (gone || chosen) return;
                 const f = form();
-                if (!f || audiencesOf(f, false).includes(d.audience)) setAudience(d.audience);
+                if (!f || audiencesOf(f, 'none').includes(d.audience)) setAudience(d.audience);
             },
             () => {},
         );
@@ -165,13 +171,13 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
             (f) => {
                 if (gone) return;
                 setForm(f);
-                if (!audiencesOf(f, !!props.contextId).includes(audience())) setAudience('public');
+                if (!audiencesOf(f, place()).includes(audience())) setAudience(usual());
             },
             () => {},
         );
     }
     const allowed = () => !!editing || form()?.allowed !== false;
-    const audiences = () => (form() ? audiencesOf(form()!, !!props.contextId) : ['public']);
+    const audiences = () => (form() ? audiencesOf(form()!, place()) : [usual()]);
     const audienceName = (a: string) => (has(`form.audience.${a}`) ? t(`form.audience.${a}`) : a);
     const loadRoles = () => {
         if (roleChoices().length) return;

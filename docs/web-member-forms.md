@@ -19,7 +19,7 @@ decide what is drawn.
 | Path | What |
 |---|---|
 | `web/src/forms/model.ts` | The decisions that don't need a page, which Node runs as they are. It covers which fields are shown and in what order (`describe`: the hints first, then the schema's other properties with an inferred widget), when a field applies (`applies`: `hint.when`, or `publish_at` only while `status` is `scheduled`), each field's starting value, and what a submit sends (`bodyOf`). It also maps an error's field to a shown field (`targetOf`) and the answer to the item's page (`madePath`). |
-| `web/src/forms/form.tsx` | `LayoutForm`. Fields use the `ui/` wrappers over UI SDK (`TextControl`, `DateControl`, `ChoiceSelect`, `SwitchField`), the composer's editor for rich text, and the composer's uploads for media, each upload with progress, Remove and Try again. The section has a poll and a group picker (`/me/groups`, those the member may post in). Its audience follows the member's defaults (`/me/content-defaults`), and choosing `selected` lists the roles (`/content/audience-roles`). |
+| `web/src/forms/form.tsx` | `LayoutForm`. Fields use the `ui/` wrappers over UI SDK (`TextControl`, `DateControl`, `ChoiceSelect`, `SwitchField`), the composer's editor for rich text, and the composer's uploads for media, each upload with progress, Remove and Try again. The section has a poll and a group picker (`/me/groups`, those the member may post in; an address naming another says so under the field). Its audience follows the member's defaults (`/me/content-defaults`), or the group's in a group, and choosing `selected` lists the roles (`/content/audience-roles`). |
 | `web/src/forms/forms.css` | Layout only. The controls are `controls.css`'s. |
 | `web/src/member/page.tsx` | Draws a `layout.form` block in the page's main column as a lazy chunk, preloaded with the page. The form's heading is the page's `h1`. |
 
@@ -38,10 +38,34 @@ decide what is drawn.
   set" when its field is nullable, or optional with no default (una-rs then
   picks). One with a default starts on it and has no empty choice
   (`clearable`).
-- **What is sent.** A new item sends its required fields and whatever the
-  member set, so una-rs's defaults apply to the rest. An edit sends only
-  what changed. A date and time is sent as an instant, from the browser's
-  time zone, which also fills an event's `timezone`.
+- **What is shown is what is sent.** A new item sends its required fields and
+  whatever differs from the schema's defaults, also a value the form started
+  with (the group in the address, the member's own audience), so una-rs's
+  defaults apply only to what the form shows as such. An edit sends only what
+  changed. Text taken out is sent as empty text, since `null` in an edit means
+  "as it is" for most fields.
+- **An edit shows the item's files.** The form comes with their ids
+  (`media_ids`, `cover_media_id`), and their names and pictures are read from
+  `GET /media/{id}`. The list is sent whole once a file is added or taken
+  away. Rich text nobody touched isn't sent: the editor would write it anew.
+- **A time is its form's zone's.** Where the form has a `timezone` field (an
+  event), its times are read and written by the clocks of that zone, wherever
+  the browser is. Another form's are in the browser's zone, which also fills a
+  new event's `timezone`.
+- **Only choices una-rs keeps are offered.** In a public group: Public,
+  Members, Group members and roles; in a closed or secret one, Group members
+  and roles (`audiencesAt`, the server's `effective_audience`). The feed's post
+  box goes by the same rule. A new item isn't offered Hidden, and one that is
+  out isn't offered Draft or Scheduled (`statusesFor`). The status and
+  audience of an item have no empty choice. An album's photo isn't asked who
+  sees it: una-rs leaves the field out of its form (`FormSpec::without`).
+- **What una-rs can't name, the form does.** An empty date or a number that
+  isn't whole makes the whole body invalid and names no field, so the form
+  finds these itself (`problemsOf`) and says them where una-rs's own errors
+  go. What the browser can't read (half a date) is held back the same way
+  (`forms/unfinished.ts`).
+- **Every refusal has words.** `scripts/test-forms.mjs` reads the codes from
+  the modules' sources and fails for one no catalog words.
 - **A cover is placed before it goes up.** The field `cover_media_id` opens
   its picture in a 16:9 frame ([web-controls.md](web-controls.md), "Placing a
   cover"), and the one there was is replaced only on Apply. A new group's
@@ -77,7 +101,16 @@ decide what is drawn.
     Discussion opens that form;
   - the post's ⋯ menu has Edit, whose page holds its title, and saving it
     changes the title;
-  - a group's Content tab opens the post form with the group chosen;
+  - a group's Content tab opens the post form with the group chosen, and the
+    post is made there for the audience shown, with its file;
+  - an edit shows the item's files and sends only what changed; a file added
+    joins the ones there;
+  - a poll's answers keep focus as they are typed, and its refusals are said
+    at the question or the answers; a draft is said to be one; Cancel on a
+    page opened by itself leads to the list;
+  - an event with no start sends nothing and says so; one written in another
+    zone than the browser's is made at that zone's time, and its edit shows
+    the same;
   - `/feed#compose` opens the feed's post box with focus in it.
 - By hand, at 1280 and 375 px, each of the seven pages made its item,
   including photo and PDF uploads, a select's popup and the role list.

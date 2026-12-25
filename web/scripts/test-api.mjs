@@ -52,6 +52,13 @@ globalThis.fetch = async (url, init = {}) => {
 const problem = (status, code) => new Response(JSON.stringify({ code }), { status, headers: { 'content-type': 'application/problem+json' } });
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
+// ---------- A taken handle names its field, which the answer doesn't ----------
+{
+    const taken = new api.Problem(409, 'handle_taken');
+    expect('a taken handle is an error of the handle field', taken.errors.length === 1 && taken.errors[0].field === 'handle' && taken.errors[0].code === 'handle_taken', taken.errors);
+    expect('another conflict names no field', new api.Problem(409, 'group_limit').errors.length === 0);
+}
+
 // ---------- Two writes refused at once: one confirmation, both sent again ----------
 {
     seen = [];

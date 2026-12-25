@@ -16,15 +16,20 @@
  * - A submit waits for uploads, sends what was set (`app/send.ts`, with its
  *   Idempotency-Key), and a `422 invalid_input` puts each error under its
  *   field, focus on the first; one no shown field has is said above the
- *   button. Made, the member goes to the item's page.
+ *   button. A value una-rs couldn't name the field of (a date left empty, a
+ *   number that isn't whole) is said the same way before anything is sent.
+ *   Made, the member goes to the item's page.
+ * - An edit shows the item's files as they are: only a field whose files
+ *   were added to or taken away is sent, whole.
  *
  * A lazy chunk, loaded by a page with the block (member/page.tsx).
  */
-import { createSignal, createUniqueId, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createSignal, createUniqueId, flush, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
+import { backToApp } from '../app/back';
 import { fieldText, problemText } from '../app/problems';
 import { navigate, useSearchParams } from '../app/router';
 import { send } from '../app/send';
@@ -35,7 +40,8 @@ import { DATE_WORDS } from '../app/control-words';
 import { can } from '../app/session';
 import { ChoiceSelect, DateControl, TextControl } from '../ui/form-controls';
 import { SwitchField } from '../ui/switch';
-import { acceptOf, actionPath, applies, audiencesFor, bodyOf, clearable, describe, enumOf, madePath, startValues, targetOf, type Field, type Form, type Poll } from './model';
+import { acceptOf, actionPath, applies, audienceIn, audiencesAt, bodyOf, clearable, describe, enumOf, leavePath, madePath, problemsOf, startValues, statusesFor, targetOf, type Field, type Form, type Place, type Poll } from './model';
+import { unfinished } from './unfinished';
 import '../social/social.css';
 import './forms.css';
 
@@ -44,10 +50,16 @@ const COVER = 'cover_media_id';
 /** The most uploads a field of several takes (una-rs's `MAX_MEDIA`). */
 const MAX_MEDIA = 10;
 
-type Attachment = { key: number; file: File; preview: string | null; progress: number; media: Media | null; error: unknown; task: Upload | null };
+/** A field's file: one being sent (`file`, with a `preview` of its own to let go of), or one the item has (`file` null). `id` is the upload's, once there is one. */
+type Attachment = { key: number; name: string; file: File | null; preview: string | null; progress: number; id: string | null; error: unknown; task: Upload | null };
 type Choice = { value: string; label: string };
 
 let made = 0;
+
+/** Lets go of a chosen picture's preview; one of the item's own is an address on the server. */
+const release = (a: Attachment) => {
+    if (a.file && a.preview) URL.revokeObjectURL(a.preview);
+};
 
 /** The catalog keys a field's words may be under, the form's own first. */
 function keysOf(form: string, field: Field): string[] {
@@ -69,7 +81,8 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     const preset: Record<string, string> = {};
     if (params.context_id && fields.some((f) => f.name === 'context_id')) preset.context_id = params.context_id;
     const start = startValues(fields, form, preset);
-    const [values, setValues] = createSignal<Record<string, unknown>>({ ...start });
+    // In a group the address names, its members alone until the group says it is public.
+    const [values, setValues] = createSignal<Record<string, unknown>>({ ...start, ...(preset.context_id && !editing ? { audience: audienceIn('members') } : {}) });
     const [error, setError] = createSignal<unknown>(null);
     /** Fields edited since una-rs answered: its word on them no longer holds. */
     const [edited, setEdited] = createSignal<ReadonlySet<string>>(new Set());
@@ -78,12 +91,15 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     const [files, setFiles] = createSignal<Record<string, Attachment[]>>({});
     const [choices, setChoices] = createSignal<Record<string, Choice[]>>({});
     const [roles, setRoles] = createSignal<Schemas['AudienceRole'][]>([]);
+    const [groups, setGroups] = createSignal<Schemas['Group'][] | null>(null);
     const editors = new Map<string, EditorHandle>();
+    /** What each editor made of the text it started with: read back the same, nobody touched it, and it isn't sent. */
+    const untouched = new Map<string, string>();
     let root: HTMLFormElement | undefined;
     let gone = false;
     onCleanup(() => {
         gone = true;
-        for (const list of Object.values(files())) for (const a of list) if (a.preview) URL.revokeObjectURL(a.preview);
+        for (const list of Object.values(files())) for (const a of list) release(a);
     });
 
     const set = (name: string, value: unknown) => {
@@ -108,11 +124,23 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         return key ? t(key) : value;
     };
     const shownNames = () => fields.filter((f) => applies(f, values())).map((f) => f.name);
+    /** The group the address names is one the member can't post in: said at once, since una-rs would refuse. */
+    const denied = () => {
+        const list = groups();
+        const id = preset.context_id;
+        return !!list && !!id && values().context_id === id && !list.some((g) => g.id === id && g.viewer?.can_post !== false);
+    };
     const wrong = (field: Field) => {
+        if (field.widget === 'context' && denied()) return t('web.form.group.denied');
         const e = error();
         if (!(e instanceof Problem) || edited().has(field.name)) return null;
         const hit = e.errors.find((x) => targetOf(x.field, shownNames()) === field.name);
         return hit ? fieldText(e, hit.field) : null;
+    };
+    /** Words for one part of a field that has parts (a poll's question), or null. */
+    const wrongPart = (field: Field, part: string) => {
+        const e = error();
+        return e instanceof Problem && !edited().has(field.name) ? fieldText(e, `${field.name}.${part}`) : null;
     };
     /** Words for what una-rs refused that no shown field says. */
     const other = () => {
@@ -126,13 +154,38 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     };
 
     // ---------- Choices that come from the API ----------
+    const picker = fields.find((f) => f.widget === 'context');
+    const audienceField = fields.find((f) => f.name === 'audience');
+    /** The group the item is in: chosen here, or, for an edit, the one it was made in (`values.context_id`). */
+    const groupId = () => String((picker ? values().context_id : form.values?.context_id) ?? '');
+    const place = (): Place => {
+        if (!groupId()) return 'none';
+        return groups()?.find((g) => g.id === groupId())?.visibility === 'public' ? 'public' : 'members';
+    };
+    /** What a new item's audience is until the member picks one: the group's in a group, else their own default. */
+    let mine = '';
+    let picked = false;
+    const settleAudience = () => {
+        if (editing || !audienceField) return;
+        const at = place();
+        const now = String(values().audience ?? '');
+        if (picked && (now ? audiencesAt(enumOf(audienceField), at).includes(now) : at === 'none')) return;
+        picked = false;
+        setValues((v) => ({ ...v, audience: at === 'none' ? mine : audienceIn(at) }));
+    };
+    if (picker || groupId()) {
+        void get<Schemas['Group'][]>(picker?.hint?.options ?? '/me/groups').then(
+            (list) => {
+                if (gone) return;
+                setGroups(list);
+                flush();
+                settleAudience();
+            },
+            () => {},
+        );
+    }
     for (const f of fields) {
-        if (f.widget === 'context') {
-            void get<Schemas['Group'][]>(f.hint?.options ?? '/me/groups').then(
-                (groups) => gone || setChoices((c) => ({ ...c, [f.name]: groups.filter((g) => g.viewer?.can_post !== false).map((g) => ({ value: g.id, label: g.display_name })) })),
-                () => {},
-            );
-        } else if (f.widget === 'select' && f.hint?.options && !enumOf(f).length) {
+        if (f.widget === 'select' && f.hint?.options && !enumOf(f).length) {
             void get<{ id: string; name: string }[]>(f.hint.options).then(
                 (list) => gone || setChoices((c) => ({ ...c, [f.name]: list.map((x) => ({ value: String(x.id), label: x.name })) })),
                 () => {},
@@ -140,12 +193,12 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         }
     }
     // A new item outside a group starts at the acting profile's default audience (Settings > Privacy), as the composer's does.
-    if (!editing && fields.some((f) => f.name === 'audience') && !preset.context_id) {
+    if (!editing && audienceField) {
         void get<Schemas['ContentDefaults']>('/me/content-defaults').then(
             (d) => {
-                if (gone || !d.audience || values().audience) return;
-                start.audience = d.audience;
-                setValues((v) => ({ ...v, audience: d.audience }));
+                if (gone || !d.audience) return;
+                mine = d.audience;
+                settleAudience();
             },
             () => {},
         );
@@ -153,18 +206,20 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     const loadRoles = () => {
         if (!roles().length) void get<Schemas['AudienceRole'][]>('/content/audience-roles').then((r) => gone || setRoles(r), () => {});
     };
+    if (start.audience === 'selected') loadRoles();
 
     // ---------- Uploads ----------
     const patch = (name: string, key: number, change: Partial<Attachment>) =>
         setFiles((all) => ({ ...all, [name]: (all[name] ?? []).map((a) => (a.key === key ? { ...a, ...change } : a)) }));
     const media = (field: Field) => files()[field.name] ?? [];
     const begin = (field: Field, a: Attachment) => {
+        if (!a.file) return;
         const task = upload(a.file, (fraction) => gone || patch(field.name, a.key, { progress: fraction }));
         patch(field.name, a.key, { task, error: null, progress: 0 });
         task.done.then(
             (m) => {
                 if (gone) return;
-                patch(field.name, a.key, { media: m, task: null, progress: 1 });
+                patch(field.name, a.key, { id: m.id, task: null, progress: 1 });
             },
             (e) => gone || patch(field.name, a.key, { error: e, task: null }),
         );
@@ -175,11 +230,34 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         if (!field.many) for (const a of media(field)) drop(field, a, false);
         if (picked.length > room) notify({ title: t('web.compose.attach.limit', { count: MAX_MEDIA }), kind: 'error' });
         for (const file of picked.slice(0, Math.max(0, room))) {
-            const a: Attachment = { key: ++made, file, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null, progress: 0, media: null, error: null, task: null };
+            const a: Attachment = { key: ++made, name: file.name, file, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null, progress: 0, id: null, error: null, task: null };
             setFiles((all) => ({ ...all, [field.name]: [...(all[field.name] ?? []), a] }));
             begin(field, a);
         }
     };
+    /** Tried again, the button pressed is gone with the error it answered: focus stays on the file, at its Remove. */
+    const retry = (field: Field, a: Attachment, button: HTMLElement) => {
+        const row = button.closest('li');
+        begin(field, a);
+        flush();
+        row?.querySelector<HTMLElement>('[data-ui="file-remove"]')?.focus();
+    };
+    // An edit's files, by the ids the form came with; their names and pictures follow.
+    if (editing) {
+        const present: Record<string, Attachment[]> = {};
+        for (const f of fields) {
+            if (f.widget !== 'media') continue;
+            const ids = [start[f.name]].flat().filter(Boolean) as string[];
+            present[f.name] = ids.map((id) => ({ key: ++made, name: t('web.form.media.present'), file: null, preview: null, progress: 1, id, error: null, task: null }));
+            for (const a of present[f.name]!) {
+                void get<Media>(`/media/${a.id}`).then(
+                    (m) => gone || patch(f.name, a.key, { name: m.original_name || a.name, preview: (m.variants.thumb ?? m.variants.poster)?.url ?? (m.kind === 'image' ? m.url : null) }),
+                    () => {},
+                );
+            }
+        }
+        setFiles(present);
+    }
     const crop = coverCrop();
     /** Covers chosen and not placed yet: sent now, the form would go without them. */
     const [placing, setPlacing] = createSignal(0);
@@ -194,7 +272,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     };
     const drop = (field: Field, a: Attachment, focus = true) => {
         a.task?.abort();
-        if (a.preview) URL.revokeObjectURL(a.preview);
+        release(a);
         setFiles((all) => ({ ...all, [field.name]: (all[field.name] ?? []).filter((x) => x.key !== a.key) }));
         if (focus) queueMicrotask(() => root?.querySelector<HTMLElement>(`[data-ui="form-media-pick"][data-field="${field.name}"]`)?.focus());
     };
@@ -207,6 +285,17 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
     // ---------- Submit ----------
     // A form that doesn't publish an item (a group) words its button and its notice itself: `form.<form>.submit` and `.done`.
     const own = (part: 'submit' | 'done', fallback: string) => (has(`form.${form.name}.${part}`) ? t(`form.${form.name}.${part}`) : t(fallback));
+    /** What an item is once sent: waiting for a moderator, kept as a draft, set for later, or out. */
+    const sentWords = (answer: unknown, status: unknown) => {
+        const item = (Array.isArray(answer) ? answer[0] : answer) as { moderation?: string } | null;
+        if (editing) return t('web.saved');
+        if (status === 'draft') return t('web.form.saved_draft');
+        if (item?.moderation === 'pending') return t('web.compose.held');
+        if (status === 'scheduled') return t('web.form.scheduled');
+        return own('done', 'web.form.published');
+    };
+    /** Focus on the first field refused, which says why under it; else on what is said above the button. */
+    const showWrong = () => queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="form-error"]'))?.focus());
     const submit = async (e?: SubmitEvent) => {
         e?.preventDefault();
         if (busy() || !root) return;
@@ -217,22 +306,32 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
         const data = new FormData(root);
         const now: Record<string, unknown> = { ...values() };
         for (const f of fields) {
-            if (f.widget === 'rich_text') now[f.name] = editors.get(f.name)?.value() ?? '';
+            if (f.widget === 'rich_text') {
+                const html = editors.get(f.name)?.value() ?? '';
+                now[f.name] = html === untouched.get(f.name) ? start[f.name] : html;
+            }
             else if (f.widget === 'media' && files()[f.name]) {
                 // What has gone up, in the order it was picked; a field nothing was picked for keeps where it started.
-                const ids = media(f).flatMap((a) => (a.media ? [a.media.id] : []));
+                const ids = media(f).flatMap((a) => (a.id ? [a.id] : []));
                 now[f.name] = f.many ? ids : (ids[0] ?? '');
             }
             else if (['text', 'textarea', 'email', 'number', 'date', 'date_time'].includes(f.widget) && data.has(f.name)) now[f.name] = String(data.get(f.name) ?? '');
         }
+        setEdited(new Set<string>());
+        const found = problemsOf(fields, now, unfinished(root));
+        if (found.length) {
+            setError(new Problem(422, 'invalid_input', found));
+            return showWrong();
+        }
+        if (denied()) return showWrong();
         setBusy(true);
         setError(null);
-        setEdited(new Set<string>());
         try {
             const answer = await send<unknown>(form.method === 'PATCH' ? 'PATCH' : form.method === 'PUT' ? 'PUT' : 'POST', actionPath(form.action), bodyOf(fields, now, start, editing));
-            notify({ title: editing ? t('web.saved') : own('done', 'web.form.published'), kind: 'success' });
+            notify({ title: sentWords(answer, now.status), kind: 'success' });
             if (props.onSaved) {
                 Object.assign(start, now);
+                for (const [name, editor] of editors) untouched.set(name, editor.value());
                 props.onSaved(answer);
             } else {
                 const to = madePath(form.name, answer);
@@ -242,11 +341,17 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
             }
         } catch (err) {
             setError(err);
-            // Focus on the first field una-rs refused, which says why under it; else on what it said above the button.
-            queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="form-error"]'))?.focus());
+            showWrong();
         } finally {
             setBusy(false);
         }
+    };
+
+    /** Back to where the member came from in the app; opened on its own, the form gives way to what it is about. */
+    const cancel = () => {
+        const back = backToApp();
+        if (back === null) navigate(leavePath(form, editing), { replace: true });
+        else history.go(back);
     };
 
     // ---------- Fields ----------
@@ -301,7 +406,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                         help={w.help}
                         required={field.required}
                         type={field.widget === 'text' ? (field.name.endsWith('_url') ? 'url' : 'text') : field.widget}
-                        step={field.widget === 'number' ? '1' : undefined}
+                        step={field.widget === 'number' ? (field.prop.type === 'integer' ? '1' : 'any') : undefined}
                         maxLength={field.prop.maxLength}
                         initial={String(start[field.name] ?? '')}
                         error={wrong(field)}
@@ -328,7 +433,10 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                             initial={String(start[field.name] ?? '')}
                             invalid={!!wrong(field)}
                             describedBy={described()}
-                            handle={(h) => editors.set(field.name, h)}
+                            handle={(h) => {
+                                editors.set(field.name, h);
+                                untouched.set(field.name, h.value());
+                            }}
                             onInput={() => edit(field.name)}
                             onFiles={attachments ? (picked) => attach(attachments, picked) : undefined}
                             onSubmit={() => void submit()}
@@ -371,10 +479,15 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
             case 'radio':
             case 'context': {
                 const list = (): Choice[] => {
-                    if (field.name === 'audience') return audiencesFor(field, !!values().context_id).map((v) => ({ value: v, label: choiceWords(field, v) }));
+                    if (field.widget === 'context') {
+                        const mayPost = (groups() ?? []).filter((g) => g.viewer?.can_post !== false).map((g) => ({ value: g.id, label: g.display_name }));
+                        return denied() ? [...mayPost, { value: preset.context_id!, label: t('web.form.group.unknown') }] : mayPost;
+                    }
                     const listed = choices()[field.name];
                     if (listed) return listed;
-                    return enumOf(field).map((v) => ({ value: v, label: choiceWords(field, v) }));
+                    const offered =
+                        field.name === 'audience' ? audiencesAt(enumOf(field), place(), editing ? start.audience : undefined) : field.name === 'status' ? statusesFor(enumOf(field), start.status, editing) : enumOf(field);
+                    return offered.map((v) => ({ value: v, label: choiceWords(field, v) }));
                 };
                 const none = field.widget === 'context' ? t('web.form.no_group') : field.name === 'audience' ? t('web.form.default') : t('web.form.none');
                 return (
@@ -388,13 +501,19 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                                 required={field.required && !field.nullable}
                                 choices={list()}
                                 placeholder={none}
-                                none={clearable(field) ? none : undefined}
+                                none={clearable(field, editing) && !(field.name === 'audience' && place() !== 'none') ? none : undefined}
                                 value={String(values()[field.name] ?? '')}
                                 onChange={(v) => {
                                     set(field.name, v);
-                                    if (field.name === 'audience' && v === 'selected') loadRoles();
-                                    // A group's members are an audience only in a group.
-                                    if (field.name === 'context_id' && !v && values().audience === 'context') set('audience', '');
+                                    if (field.name === 'audience') {
+                                        picked = true;
+                                        if (v === 'selected') loadRoles();
+                                    }
+                                    // Who can see it goes by the group: one it can't have there gives way to the group's own.
+                                    if (field.name === 'context_id') {
+                                        flush();
+                                        settleAudience();
+                                    }
                                 }}
                                 aria={aria}
                             />
@@ -426,9 +545,9 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                 );
             }
             case 'media':
-                return <MediaField uid={id} field={field} label={w.label} help={w.help} error={wrong(field)} list={media(field)} accept={acceptOf(field)} onPick={(picked) => void choose(field, picked)} onRetry={(a) => begin(field, a)} onRemove={(a) => drop(field, a)} />;
+                return <MediaField uid={id} field={field} label={w.label} help={w.help} error={wrong(field)} list={media(field)} accept={acceptOf(field)} onPick={(picked) => void choose(field, picked)} onRetry={(a, button) => retry(field, a, button)} onRemove={(a) => drop(field, a)} />;
             case 'poll':
-                return <PollField uid={id} label={w.label} value={values()[field.name] as Poll | null} error={wrong(field)} onChange={(p) => set(field.name, p)} />;
+                return <PollField uid={id} label={w.label} value={values()[field.name] as Poll | null} question={wrongPart(field, 'question')} options={wrongPart(field, 'options')} error={wrong(field)} onChange={(p) => set(field.name, p)} />;
         }
         return null;
     };
@@ -466,7 +585,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                         <button type="submit" class="button primary" data-ui="form-submit" aria-disabled={busy() ? 'true' : undefined} aria-busy={busy() ? 'true' : undefined}>
                             {editing ? t('web.save') : own('submit', 'web.form.publish')}
                         </button>
-                        <button type="button" class="button ghost" data-ui="form-cancel" onClick={() => history.back()}>
+                        <button type="button" class="button ghost" data-ui="form-cancel" onClick={cancel}>
                             {t('web.cancel')}
                         </button>
                     </div>
@@ -487,7 +606,7 @@ function MediaField(props: {
     list: Attachment[];
     accept?: string;
     onPick: (files: File[]) => void;
-    onRetry: (a: Attachment) => void;
+    onRetry: (a: Attachment, button: HTMLElement) => void;
     onRemove: (a: Attachment) => void;
 }): JSX.Element {
     let picker: HTMLInputElement | undefined;
@@ -503,14 +622,14 @@ function MediaField(props: {
                 <ul class="composer-files form-files" data-ui="form-files">
                     <For each={props.list} keyed={(a) => a.key}>
                         {(a) => (
-                            <li data-ui="form-file" data-state={a().error ? 'failed' : a().media ? 'ready' : 'uploading'}>
+                            <li data-ui="form-file" data-state={a().error ? 'failed' : a().id ? 'ready' : 'uploading'}>
                                 <Show when={a().preview} fallback={<span class="composer-file-kind" aria-hidden="true" />}>
                                     <img src={a().preview ?? ''} alt="" width="48" height="48" />
                                 </Show>
                                 <span class="composer-file-name">
-                                    <span class="composer-file-title">{a().file.name}</span>
+                                    <span class="composer-file-title">{a().name}</span>
                                     <Show when={a().task}>
-                                        <progress max="100" value={Math.round(a().progress * 100)} aria-label={t('web.compose.uploading', { name: a().file.name })} />
+                                        <progress max="100" value={Math.round(a().progress * 100)} aria-label={t('web.compose.uploading', { name: a().name })} />
                                     </Show>
                                     <Show when={a().error}>
                                         <span class="field-error" role="alert" data-ui="file-error">
@@ -519,11 +638,11 @@ function MediaField(props: {
                                     </Show>
                                 </span>
                                 <Show when={a().error}>
-                                    <button type="button" class="button small" data-ui="file-retry" onClick={() => props.onRetry(a())}>
+                                    <button type="button" class="button small" data-ui="file-retry" onClick={(e) => props.onRetry(a(), e.currentTarget)}>
                                         {t('web.retry')}
                                     </button>
                                 </Show>
-                                <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().file.name })} onClick={() => props.onRemove(a())}>
+                                <button type="button" class="button ghost icon small" data-ui="file-remove" aria-label={t('web.compose.remove', { name: a().name })} onClick={() => props.onRemove(a())}>
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <path d="M18 6 6 18M6 6l12 12" />
                                     </svg>
@@ -565,9 +684,11 @@ function MediaField(props: {
 }
 
 /** A poll to put on the item: off until added, then a question and two to ten answers. */
-function PollField(props: { uid: string; label: string; value: Poll | null; error: string | null; onChange: (poll: Poll | null) => void }): JSX.Element {
+function PollField(props: { uid: string; label: string; value: Poll | null; question: string | null; options: string | null; error: string | null; onChange: (poll: Poll | null) => void }): JSX.Element {
     const p = () => props.value;
     const change = (next: Partial<Poll>) => props.onChange({ ...(p() as Poll), ...next });
+    // One about neither part is said with the answers, the last thing in the poll.
+    const answers = () => props.options ?? (props.question ? null : props.error);
     return (
         <Switch>
             <Match when={!p()}>
@@ -586,13 +707,39 @@ function PollField(props: { uid: string; label: string; value: Poll | null; erro
                         <label class="visually-hidden" for={`${props.uid}-question`}>
                             {t('web.compose.poll.question')}
                         </label>
-                        <input id={`${props.uid}-question`} class="ui-input" data-ui="poll-question" maxlength="300" placeholder={t('web.compose.poll.question')} value={poll().question} onInput={(e) => change({ question: e.currentTarget.value })} />
-                        <For each={poll().options}>
-                            {(option, i) => (
+                        <input
+                            id={`${props.uid}-question`}
+                            class="ui-input"
+                            data-ui="poll-question"
+                            maxlength="300"
+                            placeholder={t('web.compose.poll.question')}
+                            value={poll().question}
+                            aria-invalid={props.question ? 'true' : undefined}
+                            aria-describedby={props.question ? `${props.uid}-question-error` : undefined}
+                            onInput={(e) => change({ question: e.currentTarget.value })}
+                        />
+                        <Show when={props.question}>
+                            <span class="field-error" id={`${props.uid}-question-error`} data-ui="field-error" data-field="poll.question">
+                                {props.question}
+                            </span>
+                        </Show>
+                        {/* By place, not by text: an answer's field stays the same one while it is written. */}
+                        <For each={poll().options.map((_, i) => i)}>
+                            {(i) => (
                                 <div class="form-poll-option">
-                                    <input class="ui-input" data-ui="poll-option" maxlength="200" aria-label={t('web.compose.poll.option', { number: i() + 1 })} placeholder={t('web.compose.poll.option', { number: i() + 1 })} value={option} onInput={(e) => change({ options: poll().options.map((o, j) => (j === i() ? e.currentTarget.value : o)) })} />
+                                    <input
+                                        class="ui-input"
+                                        data-ui="poll-option"
+                                        maxlength="200"
+                                        aria-label={t('web.compose.poll.option', { number: i + 1 })}
+                                        placeholder={t('web.compose.poll.option', { number: i + 1 })}
+                                        value={poll().options[i] ?? ''}
+                                        aria-invalid={answers() && i === 0 ? 'true' : undefined}
+                                        aria-describedby={answers() ? `${props.uid}-options-error` : undefined}
+                                        onInput={(e) => change({ options: poll().options.map((o, j) => (j === i ? e.currentTarget.value : o)) })}
+                                    />
                                     <Show when={poll().options.length > 2}>
-                                        <button type="button" class="button ghost icon small" aria-label={t('web.compose.poll.remove_option', { number: i() + 1 })} onClick={() => change({ options: poll().options.filter((_, j) => j !== i()) })}>
+                                        <button type="button" class="button ghost icon small" aria-label={t('web.compose.poll.remove_option', { number: i + 1 })} onClick={() => change({ options: poll().options.filter((_, j) => j !== i) })}>
                                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                                 <path d="M18 6 6 18M6 6l12 12" />
                                             </svg>
@@ -601,6 +748,11 @@ function PollField(props: { uid: string; label: string; value: Poll | null; erro
                                 </div>
                             )}
                         </For>
+                        <Show when={answers()}>
+                            <span class="field-error" id={`${props.uid}-options-error`} data-ui="field-error" data-field="poll">
+                                {answers()}
+                            </span>
+                        </Show>
                         <label class="composer-check">
                             <input type="checkbox" checked={poll().hidden_results} onChange={(e) => change({ hidden_results: e.currentTarget.checked })} />
                             <span>{t('web.compose.poll.hidden')}</span>
@@ -615,11 +767,6 @@ function PollField(props: { uid: string; label: string; value: Poll | null; erro
                                 {t('web.form.poll.remove')}
                             </button>
                         </div>
-                        <Show when={props.error}>
-                            <span class="field-error" data-ui="field-error" data-field="poll">
-                                {props.error}
-                            </span>
-                        </Show>
                     </fieldset>
                 )}
             </Match>

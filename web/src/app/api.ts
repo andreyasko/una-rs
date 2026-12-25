@@ -78,7 +78,8 @@ export class Problem extends Error {
         super(code);
         this.status = status;
         this.code = code;
-        this.errors = errors;
+        // The one conflict about a field that names none: every form with a handle says it there.
+        this.errors = code === 'handle_taken' && !errors.length ? [{ field: 'handle', code, message: '' }] : errors;
         this.dismissed = dismissed;
     }
 }

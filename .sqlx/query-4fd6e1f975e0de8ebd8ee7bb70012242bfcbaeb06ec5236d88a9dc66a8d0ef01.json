@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id AS \"account: Id\", a.locale FROM accounts a\n           WHERE a.status = 'active' AND a.email_verified_at IS NOT NULL\n             AND a.id IN (SELECT account_id FROM account_roles\n                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())\n                          UNION\n                          SELECT r.account_id FROM profile_roles r\n                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'\n                          WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now()))\n           ORDER BY a.created_at, a.id\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "locale"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4fd6e1f975e0de8ebd8ee7bb70012242bfcbaeb06ec5236d88a9dc66a8d0ef01"
+}

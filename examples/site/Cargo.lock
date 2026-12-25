@@ -4075,6 +4075,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "una-contact"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "una-acl",
+ "una-core",
+ "una-db",
+ "una-identity",
+ "una-kernel",
+ "una-mail",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "una-content"
 version = "0.6.0"
 dependencies = [
@@ -4656,6 +4677,7 @@ dependencies = [
  "una-agents",
  "una-albums",
  "una-api",
+ "una-contact",
  "una-content",
  "una-core",
  "una-db",
@@ -4716,8 +4738,10 @@ name = "una-testkit"
 version = "0.6.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "chrono",
  "http-body-util",
+ "lettre",
  "serde",
  "serde_json",
  "sqlx",

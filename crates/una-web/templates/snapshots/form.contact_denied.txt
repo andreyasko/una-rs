@@ -1,0 +1,3 @@
+<section class="block block-form" data-kind="layout.form">
+  <p class="muted" data-ui="form-denied">
+    "You don't have permission to do that."

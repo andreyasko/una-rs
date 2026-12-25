@@ -1042,6 +1042,35 @@ pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Admin
     Ok(lock_guarded(tx).await?.admins)
 }
 
+/// Whom the site is reached through while it names nobody else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstAdmin {
+    pub account: Id,
+    /// The account's own language, as stored.
+    pub locale: String,
+}
+
+/// The oldest of the accounts [`lock_admins`] would answer that has
+/// confirmed its email address, read without locking anything.
+pub async fn first_admin(db: &Db) -> Result<Option<FirstAdmin>> {
+    Ok(sqlx::query_as!(
+        FirstAdmin,
+        r#"SELECT a.id AS "account: Id", a.locale FROM accounts a
+           WHERE a.status = 'active' AND a.email_verified_at IS NOT NULL
+             AND a.id IN (SELECT account_id FROM account_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
+                          UNION
+                          SELECT r.account_id FROM profile_roles r
+                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
+                          WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now()))
+           ORDER BY a.created_at, a.id
+           LIMIT 1"#,
+        roles::ADMIN,
+    )
+    .fetch_optional(db.rw())
+    .await?)
+}
+
 /// The admins and the owners, as [`lock_guarded`] finds them.
 #[derive(Debug, Clone, Default)]
 pub struct Guarded {

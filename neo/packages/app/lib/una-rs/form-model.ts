@@ -266,6 +266,59 @@ export function settledAudience(chosen: string, offered: string[]): string {
     return offered.includes('context') ? 'context' : '';
 }
 
+/** Who is signed in, as far as a form starts from them. */
+type Viewer = { display_name?: string; email?: string } | false | null;
+
+/**
+ * What a new form's fields start with besides the schema's defaults: the group a "Post in this group"
+ * link names (`?context_id=`), and, writing to the site, the name and email of who is signed in,
+ * theirs to change.
+ */
+export function presetOf(form: Pick<FormDoc, 'name' | 'fields'>, query: Record<string, string>, viewer: Viewer): Record<string, unknown> {
+    const named = form.fields.filter((f) => f.widget === 'context' && query[f.field]).map((f) => [f.field, query[f.field]]);
+    const writer = form.name === 'contact.send' && viewer ? { name: viewer.display_name, email: viewer.email } : {};
+    return { ...Object.fromEntries(named), ...writer };
+}
+
+/**
+ * A form's words from una-rs's catalog, as UNA's forms word their fields:
+ * `form.<form>.<rest>` (`form.groups.new.display_name`), then
+ * `form.<module>.<rest>`, which a module's create and edit forms share,
+ * then `form.<rest>`, the words every form uses (`form.audience`).
+ * `rest` is a field (its label), `<field>.help` (the line under it) or
+ * `<field>.<value>` (a choice).
+ */
+export function formWord(messages: Record<string, string>, formName: string, rest: string): string | undefined {
+    return messages[`form.${formName}.${rest}`] ?? messages[`form.${formName.split('.')[0]}.${rest}`] ?? messages[`form.${rest}`];
+}
+
+/**
+ * The line under a field. A form that words the field itself words its help too: the module's own
+ * line may be about another field of the name, as the contact settings' email is not the one a
+ * visitor types.
+ */
+export function helpWord(messages: Record<string, string>, formName: string, field: string): string | undefined {
+    const own = `form.${formName}.${field}`;
+    return own in messages ? messages[`${own}.help`] : formWord(messages, formName, `${field}.help`);
+}
+
+/**
+ * The words a form has of its own in una-rs's catalog for its button (`form.<form>.submit`) or for
+ * having gone through (`form.<form>.done`), as una-rs's web app reads them.
+ */
+export function ownWords(messages: Record<string, string>, formName: string, part: 'submit' | 'done'): string | undefined {
+    return messages[`form.${formName}.${part}`];
+}
+
+/**
+ * What una-rs found wrong with a field, in the viewer's language: the catalog's words for the code (`problem.<code>`),
+ * as its web app says it, since `message` is always English. In English that message is kept, which says more
+ * ("Use 5 to 250 characters."). `undefined` leaves a code the catalog doesn't word to the caller.
+ */
+export function refusalWord(messages: Record<string, string>, error: { code: string; message: string }, language: string): string | undefined {
+    return /^en\b/i.test(language || 'en') ? undefined : messages[`problem.${error.code}`];
+}
+
 /** What the form state starts from: the edited item's `values`, or a new item's `preset` and the schema's defaults. */
 export function startValues(fields: FieldDesc[], values: FormDoc['values'], preset: Record<string, unknown> = {}): Record<string, unknown> {
     // The device's zone where the item has none, or one the device doesn't know.

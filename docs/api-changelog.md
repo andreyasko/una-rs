@@ -44,6 +44,23 @@ before, and by reading the commits between them.
   why a `paid` one gave nothing (`undelivered`, `duplicate_subscription`);
   `null` for any other. It was only in `AdminOrder`. A member's export has it
   with their orders.
+- New: the contact form. `sendContactMessage` (`POST /contact`), for guests
+  too, takes a `name` (1 to 150 characters), an `email`, a `subject` (5 to
+  250) and a `body` (10 to 5000) of plain text, and answers `202` with no
+  body; the site is mailed, nobody else is. `422 invalid_input` names every
+  wrong field (`invalid_length`, `invalid_characters`, `invalid_email`),
+  `403 contact_closed` (a new code) says that the site has nobody to send
+  it to, and `429 rate_limited` comes after five in an hour from one
+  address or a hundred to the site. Its form is `contact.send`, on the new
+  page `/contact`, which the footer and the visitors' menu lead to
+  (`menu.contact`); the permission is `contact.send`, and the settings group
+  `contact` has `email` and `reply_to`. A member's export gains
+  `contact.json`. A guest's message sent again with the same
+  `Idempotency-Key` is taken once and counted once.
+- Changed: limits counted by address (`429 rate_limited` when signing in,
+  registering, asking for an invitation and so on) count an IPv6 /64 as one
+  address, as `http.max_in_flight_per_client` does. Before, one subscriber
+  could take another address of theirs for another allowance.
 - Changed: `deleteComment`, and a report resolved with `delete`, keep a
   comment that has replies as a placeholder (`Comment.deleted`, with no
   `body` and no `author`), as erasing its author does; before, its replies

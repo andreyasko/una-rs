@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM contact_messages WHERE id IN (\n                     SELECT id FROM contact_messages\n                     WHERE created_at < now() - interval '30 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a075a9248f9e893f8a53b51e685a47a3f2fc85416f98be6b98d561fe31c9963"
+}

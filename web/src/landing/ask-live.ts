@@ -1,6 +1,6 @@
 /**
  * What the form block's forms open to everyone (blocks/form.tsx: asking for
- * an invitation, unsubscribing) do once someone sends one. Apart from the
+ * an invitation, writing to the site, unsubscribing) do once someone sends one. Apart from the
  * block, as sign-in-live.tsx is, so drawing a page loads none of it.
  */
 import { Problem } from '../app/api';

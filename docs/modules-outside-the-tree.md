@@ -69,9 +69,9 @@ A site picks which of una-rs's feature modules it runs, in either of two ways:
   module out of the list. It refuses to drop a core module, or one that
   another in the list depends on.
 - `default-features = false` on `una-server`, with the features it wants
-  (`groups`, `posts`, `discussions`, `timeline`, `invites`, `files`,
-  `albums`, `events`, `agents`, `messages`, `payments`), leaves the others
-  out of the binary.
+  (`groups`, `posts`, `discussions`, `timeline`, `invites`, `contact`,
+  `files`, `albums`, `events`, `agents`, `messages`, `payments`), leaves the
+  others out of the binary.
 
 The tables of a module left out still exist: una-rs's migrations are one set,
 and create triggers, indexes and pages on them. An admin can also turn a

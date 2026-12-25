@@ -1,0 +1,20 @@
+{
+  "page.contact": "Написать нам",
+  "menu.contact": "Связь",
+  "block.contact.send": "Написать нам",
+  "contact.email.message.subject": "Сообщение с сайта {site}: {subject}",
+  "contact.email.message.body": "Вам написали через форму связи на сайте {site}.\n\nИмя: {name}\nEmail: {email}\nТема: {subject}\n\n{message}",
+  "problem.contact_closed": "Этот сайт не принимает сообщения через форму связи.",
+  "settings.contact": "Контакты",
+  "settings.contact.about": "Кто получает то, что пишут через форму связи.",
+  "form.contact.email": "Email для получения сообщений",
+  "form.contact.email.help": "Оставьте поле пустым, чтобы сообщения приходили первому администратору сайта.",
+  "form.contact.reply_to": "Отвечать отправителю",
+  "form.contact.reply_to.help": "Ответ на сообщение уйдёт на email, который указал отправитель (заголовок Reply-To).",
+  "form.contact.send.name": "Ваше имя",
+  "form.contact.send.email": "Ваш email",
+  "form.contact.send.subject": "Тема сообщения",
+  "form.contact.send.body": "Текст сообщения",
+  "form.contact.send.submit": "Отправить",
+  "form.contact.send.done": "Сообщение отправлено."
+}

@@ -2,7 +2,7 @@
 //! rejections use the same format.
 
 use std::borrow::Cow;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -466,10 +466,20 @@ impl ClientIp {
         Self(ip)
     }
 
-    /// A stable string for rate-limit keys.
+    /// A stable string for rate-limit keys, the same for every address of
+    /// one client ([`one_client`]).
     pub fn key(&self) -> String {
         self.0
-            .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+            .map_or_else(|| "unknown".to_owned(), |ip| one_client(ip).to_string())
+    }
+}
+
+/// What counts as one client: an IPv4 address, or an IPv6 /64, which is
+/// what one subscriber is given and can take any address in.
+pub fn one_client(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (!0u128 << 64))),
+        v4 => v4,
     }
 }
 
@@ -480,6 +490,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_client_is_an_ipv4_address_or_an_ipv6_64() {
+        let key = |ip: &str| ClientIp(Some(ip.parse().unwrap())).key();
+        assert_eq!(key("192.0.2.7"), "192.0.2.7");
+        assert_eq!(key("::ffff:192.0.2.7"), "192.0.2.7");
+        assert_eq!(key("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::");
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(ClientIp(None).key(), "unknown");
+    }
 
     #[test]
     fn tags_match_weakly_in_lists_and_as_a_star() {

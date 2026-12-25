@@ -321,7 +321,7 @@ async fn a_guests_page_ends_with_the_sites_footer(pool: PgPool) {
     let year = chrono::Utc::now().year();
     for part in [
         r#"</main><footer class="site-footer" data-style="full" data-ui="site-footer">"#.to_owned(),
-        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>"#.to_owned(),
+        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/contact">Contact</a></nav>"#.to_owned(),
         format!(r#"<small class="site-footer-copyright">© {year} UNA. All rights reserved.</small>"#),
         r#"<a class="site-footer-powered" href="https://unacms.com" target="_blank" rel="noopener noreferrer"><span class="site-footer-una" aria-hidden="true"></span>Powered by UNA</a>"#.to_owned(),
     ] {
@@ -2411,11 +2411,11 @@ async fn an_invitations_link_leads_to_the_apps_sign_up(pool: PgPool) {
 }
 
 /// The forms open to guests are on their pages before the app starts: the
-/// one that asks for an invitation, and, on an address with no token in
-/// it, that the unsubscribe link isn't good. With a token the app draws
+/// one that asks for an invitation, the one that writes to the site, and, on
+/// an address with no token in it, that the unsubscribe link isn't good. With a token the app draws
 /// the page.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_guest_asks_for_an_invitation_and_unsubscribes(pool: PgPool) {
+async fn a_guest_asks_for_an_invitation_writes_to_the_site_and_unsubscribes(pool: PgPool) {
     let app = app(&pool).await;
     let page = guest(&app, "/request-invite").await;
     assert_eq!(page.status, StatusCode::OK);
@@ -2428,6 +2428,35 @@ async fn a_guest_asks_for_an_invitation_and_unsubscribes(pool: PgPool) {
     ] {
         assert!(page.body.contains(part), "{part}: {}", page.body);
     }
+    let page = guest(&app, "/contact").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Contact us</h1>"#,
+        r#"<form class="stack" method="post" action="/contact" data-ui="contact-form">"#,
+        r#"<span class="ui-label">Your name</span><input class="ui-input" name="name" autocomplete="name" maxlength="150" required>"#,
+        r#"<span class="ui-label">Your email</span><input class="ui-input" name="email" type="email" autocomplete="email" required>"#,
+        r#"<span class="ui-label">Message subject</span><input class="ui-input" name="subject" maxlength="250" required>"#,
+        r#"<span class="ui-label">Message text</span><textarea class="ui-input" name="body" rows="8" maxlength="5000" required></textarea>"#,
+        r#"data-ui="contact-send">Send</button>"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    // A site that keeps the form from guests says so before they write.
+    let taken = una_acl::Grant {
+        allowed: false,
+        quota: None,
+    };
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(app.state().db(), "guest", "contact.send", Some(taken))
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/contact").await;
+    let denied =
+        r#"<p class="muted" data-ui="form-denied">You don&#39;t have permission to do that.</p>"#;
+    assert!(page.body.contains(denied), "{}", page.body);
+    assert!(!page.body.contains("contact-form"), "{}", page.body);
     let page = guest(&app, "/unsubscribe").await;
     assert_eq!(page.status, StatusCode::OK);
     for part in [

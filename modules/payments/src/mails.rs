@@ -239,6 +239,7 @@ impl Letter {
             args,
             items,
             action: Some("payments.email.action".into()),
+            ..Composed::default()
         }
     }
 }

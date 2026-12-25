@@ -398,7 +398,7 @@ One registry, declared by modules as today, in three families:
   | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
   | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles`; members' orders: `listPaymentOrders`, `getPaymentOrder`, and `refundPaymentOrder` (a change: a recent confirmation, audited about the buyer) |
   | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
-  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations, contact | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline`, `invites` and `contact` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
   | `studio.integrations` | `use integrations` | with `studio.configuration`: `listSignInProviders`; the `sign_in` settings group through `listSettings` and `updateSettings` |
   | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
   | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |
@@ -822,6 +822,10 @@ How A6 built it (22 November):
     then; so do the invitation it joined by, the request behind that, and
     the addresses its profiles sent invitations to. One that wasn't
     confirmed may be someone else's, and what names it stays.
+  - What it wrote to the site through the contact form while signed in
+    goes (`contact.forget_account`), and an email of it still waiting isn't
+    sent. What a guest wrote names no account: it goes after 30 days, as
+    all of it does (`contact.prune_messages`).
   - Its roles, quotas, preferences, saved views, the tabs added to its
     profiles' pages, bookmarks and the notifications it received go.
   - The audit log keeps its rows about the account until their retention

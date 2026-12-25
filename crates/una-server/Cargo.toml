@@ -18,6 +18,7 @@ full = [
     "discussions",
     "timeline",
     "invites",
+    "contact",
     "files",
     "albums",
     "events",
@@ -30,6 +31,7 @@ posts = ["dep:una-posts"]
 discussions = ["dep:una-discussions"]
 timeline = ["dep:una-timeline"]
 invites = ["dep:una-invites"]
+contact = ["dep:una-contact"]
 files = ["dep:una-files"]
 albums = ["dep:una-albums", "files"]
 events = ["dep:una-events"]
@@ -59,6 +61,7 @@ una-graph = { workspace = true }
 una-groups = { workspace = true, optional = true }
 una-identity = { workspace = true }
 una-invites = { workspace = true, optional = true }
+una-contact = { workspace = true, optional = true }
 una-kernel = { workspace = true }
 una-layout = { workspace = true }
 una-mail = { workspace = true }

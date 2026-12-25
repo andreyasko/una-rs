@@ -49,6 +49,8 @@ pub fn standard_modules() -> Vec<Arc<dyn Module>> {
     modules.push(Arc::new(una_timeline::TimelineModule));
     #[cfg(feature = "invites")]
     modules.push(Arc::new(una_invites::InvitesModule));
+    #[cfg(feature = "contact")]
+    modules.push(Arc::new(una_contact::ContactModule));
     #[cfg(feature = "files")]
     modules.extend([
         Arc::new(una_files::PhotosModule) as Arc<dyn Module>,

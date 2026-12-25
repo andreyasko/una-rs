@@ -32,7 +32,8 @@ import BlockNotice from 'app/ui/molecules/page/block-notice';
 import DropdownMenu, { type DropdownMenuItemData } from 'app/ui/atoms/dropdown-menu';
 import { problemTarget, rangeBounds } from 'app/lib/una-rs/fields';
 import {
-    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, mayBeEmpty, settledAudience, startValues, statusesFor,
+    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, formWord, helpWord, mayBeEmpty, ownWords, presetOf, refusalWord,
+    settledAudience, startValues, statusesFor,
     type FieldDesc, type FormDoc, type ItemGroup, type Wrong,
 } from 'app/lib/una-rs/form-model';
 import { AUDIENCE_ICONS, AUDIENCE_WORDS } from './profile-info';
@@ -126,18 +127,6 @@ function AudienceChooser({ name, choices }: { name: string; choices: string[] })
             }}
         />
     );
-}
-
-/**
- * A form's words from una-rs's catalog, as UNA's forms word their fields:
- * `form.<form>.<rest>` (`form.groups.new.display_name`), then
- * `form.<module>.<rest>`, which a module's create and edit forms share,
- * then `form.<rest>`, the words every form uses (`form.audience`).
- * `rest` is a field (its label), `<field>.help` (the line under it) or
- * `<field>.<value>` (a choice).
- */
-function formWord(messages: Record<string, string>, formName: string, rest: string): string | undefined {
-    return messages[`form.${formName}.${rest}`] ?? messages[`form.${formName.split('.')[0]}.${rest}`] ?? messages[`form.${rest}`];
 }
 
 /**
@@ -280,6 +269,7 @@ const MESSAGES: Record<string, string> = {
     registration_closed: 'New accounts aren\'t open right now.',
     invite_required: 'Joining needs an invitation.',
     invite_invalid: 'This invitation has expired or was already used.',
+    contact_closed: 'This site doesn\'t take messages through its contact form.',
     email_domain_blocked: 'Use another email address.',
     spam: 'This looks like spam, so it wasn\'t posted.',
     email_taken: 'An account with this email already exists.',
@@ -327,7 +317,7 @@ function requiredMark(fields: FieldDesc[]): FormRequiredMark {
 export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, beforeSubmit, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
-    /** Starting values of a new item's fields (the group from `?context_id=`). */
+    /** Starting values of a new item's fields (`presetOf`). */
     preset?: Record<string, unknown>;
     submitLabel?: string;
     /** The submit button across the form's width, as on the splash. */
@@ -336,7 +326,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     beforeSubmit?: ReactNode;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const fields = useMemo(() => describe(form), [form]);
     const shown = fields.filter((f) => SHOWN.has(f.widget));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
@@ -414,7 +404,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
         const unplaced: string[] = [];
         const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: isShown(f) }));
         for (const error of problem?.errors ?? []) {
-            const message = MESSAGES[error.code] ? say(error.code, error.message) : t(error.message);
+            const message = refusalWord(messages, error, i18n.language) ?? (MESSAGES[error.code] ? say(error.code, error.message) : t(error.message));
             const key = problemTarget(error.field, targets);
             if (!key) {
                 // Named by its label where the form has the field.
@@ -466,7 +456,7 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                             field_link: field.link ? { href: field.link.path, label: messages[field.link.label_key] ?? t('Forgot password?') } : undefined,
                             // Who sees the value, chosen on the label's line.
                             captionAccessory: seenBy ? <AudienceChooser name={audienceKey(field)} choices={seenBy.choices} /> : undefined,
-                            info: labelKey ? messages[`${labelKey}.help`] : formWord(messages, form.name, `${field.name}.help`),
+                            info: labelKey ? messages[`${labelKey}.help`] : helpWord(messages, form.name, field.name),
                             required: field.required,
                             value: initial[field.key],
                             error: errors[field.key]?.message,
@@ -563,17 +553,19 @@ function localPath(value: string | undefined): string {
     return value && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
 }
 
-/** What the page says once these forms went through. */
+/** The forms that stay on their page once they went through, and what it says until the catalog has their own words. */
 const DONE: Record<string, string> = {
     'identity.verify_email': 'Your email address is confirmed.',
     'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
     'identity.reset_password': 'Your password is changed. Sign in with the new one.',
     'identity.unsubscribe': 'Done. You won\'t get emails like that one any more.',
     'invites.request': 'Thanks. We\'ll email you if your request is approved.',
+    'contact.send': 'Your message has been sent.',
     'identity.email': 'Your email address is changed. Open the link we\'ve sent to the new address to confirm it.',
     'identity.password': 'Your password is changed. Your other devices are signed out.',
 };
 
+/** What forms' buttons say, until the catalog has their own words. */
 const SUBMIT_LABELS: Record<string, string> = {
     'identity.verify_email': 'Confirm email',
     'identity.forgot_password': 'Send link',
@@ -588,6 +580,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'events.new': 'Create event',
     'invites.invite': 'Invite',
     'invites.request': 'Send request',
+    'contact.send': 'Send',
     'identity.delete_account': 'Delete account',
 };
 
@@ -637,6 +630,7 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
     const qc = useQueryClient();
+    const messages = useCatalog();
     const query = useQueryValues();
     // An invitation link: tell people whether it still works (and mark it seen).
     const inviteCode = block.data?.name === 'identity.register' ? query.invite : undefined;
@@ -668,13 +662,15 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
         );
     }
     if (done) {
+        // Whoever wrote to the site has no need to sign in for it.
+        const wrote = done === 'contact.send';
         return (
             <View className="gap-4">
-                <Text accessibilityRole="alert" className="text-base text-foreground">{t(DONE[done] ?? '')}</Text>
+                <Text accessibilityRole="alert" className="text-base text-foreground">{ownWords(messages, done, 'done') ?? t(DONE[done] ?? '')}</Text>
                 <NeoButton
-                    style="borderedProminent"
-                    label={currentUser ? t('Continue') : t('Sign in')}
-                    onPress={() => (currentUser ? redirectTo(router, '/') : router.push('/login'))}
+                    style={wrote ? 'bordered' : 'borderedProminent'}
+                    label={wrote ? t('Go to the home page') : currentUser ? t('Continue') : t('Sign in')}
+                    onPress={() => (currentUser || wrote ? redirectTo(router, '/') : router.push('/login'))}
                 />
             </View>
         );
@@ -744,10 +740,6 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
         form.fields.filter((f) => f.widget === 'hidden' && query[f.field]).map((f) => [f.field, query[f.field]]),
     );
     const hidden: Record<string, unknown> = { ...fromLink, client: SESSION_CLIENT, ...(step?.hidden ?? {}) };
-    // "Post in this group" links name the group.
-    const preset = Object.fromEntries(
-        form.fields.filter((f) => f.widget === 'context' && query[f.field]).map((f) => [f.field, query[f.field]]),
-    );
     return (
         // The lines under a form drawn outside a block sit outside the column's gap, as a block's
         // own (BlockContent, then BlockFooter) do: their own top spacing is the whole gap.
@@ -773,8 +765,8 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
                     key={form.name}
                     form={form}
                     hidden={hidden}
-                    preset={preset}
-                    submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
+                    preset={presetOf(form, query, currentUser)}
+                    submitLabel={ownWords(messages, form.name, 'submit') ?? t(SUBMIT_LABELS[form.name] ?? 'Save')}
                     // Sign-in and sign-up span their thin column, as UNA's do.
                     fullWidth={compact || ACCOUNT_FORMS.includes(form.name)}
                     onDone={onDone}

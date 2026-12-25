@@ -18,10 +18,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod guardrails;
+mod letters;
 mod recorded;
 mod replica;
 mod reply;
 
+pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;
 

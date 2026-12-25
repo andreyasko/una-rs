@@ -91,9 +91,9 @@ decide what is drawn.
 
 ## Forms with an outcome
 
-Three forms make no item to open, so what they came to is said in their
-place (25 December 2026; before, Invite friends said "Not here yet" and the
-other two were empty pages for a guest):
+Four forms make no item to open, so what they came to is said in their
+place (25 December 2026; before, Invite friends said "Not here yet" and
+asking for an invitation and unsubscribing were empty pages for a guest):
 
 - **Invite friends** (`/invite`, `invites.invite`): `web/src/invites/invite.tsx`
   shows `LayoutForm` and, from its `onSaved`, the link that was made
@@ -101,13 +101,21 @@ other two were empty pages for a guest):
   (`web/src/ui/copyable.tsx`, a group's invite link's too), whom it was
   mailed to when an address was given, and a button that brings the form
   back.
-- **Asking for an invitation** (`/request-invite`, `invites.request`) and
+- **Asking for an invitation** (`/request-invite`, `invites.request`),
+  **writing to the site** (`/contact`, `contact.send`, 26 December 2026) and
   **an email's unsubscribe link** (`/unsubscribe?token=`,
   `identity.unsubscribe`) are for guests first, so the guests' form block
   draws them (`web/src/blocks/form.tsx` and its template,
   [web-public.md](web-public.md)) and a member's page shows the same block
-  (`forEveryone`). The first says it was sent, or why it wasn't (requests are
-  closed while joining is open to everyone).
+  (`forEveryone`). The first two are one form (`AskForm`, and `ask` in the
+  template) with the fields each names (`ASKS`). It says it was sent, or why
+  it wasn't: under each wrong field, the first one focused, or above the
+  button (requests are closed while joining is open to everyone). What was
+  typed stays.
+- **Contact fills in who writes.** A signed-in person finds the acting
+  profile's name and the account's email there, from the `/me` the app
+  holds, and may change both. `GET /forms/contact.send` has no `source`, so
+  another client fills them in the same way.
 - **Unsubscribing takes a press.** Opening the link changes nothing, as mail
   scanners open links too: the page has one button, which posts, and then says
   the emails are off and leads to the notification settings. The link works
@@ -116,7 +124,7 @@ other two were empty pages for a guest):
   that lacks its token or has lost part of it, by its shape, and says that one
   is invalid.
 
-All three pages are in the default `member_routes`. The swap from the form to
+All four pages are in the default `member_routes`. The swap from the form to
 what it came to is a view transition (`same`), and focus goes to the link or
 the words that took the form's place.
 
@@ -151,10 +159,13 @@ the words that took the form's place.
   - Invite friends shows the link made, focused, copies it, and says whom an
     invitation was mailed to; the link opens the sign-up form with the
     invitation kept.
-- `E2E_ONLY=sign-up` (`scripts/e2e-sign-up.mjs`) has the guest's two: a
+- `E2E_ONLY=sign-up` (`scripts/e2e-sign-up.mjs`) has the guest's three: a
   mailed unsubscribe link changes nothing until its button is pressed, a
-  broken one says so, and a request for an invitation is refused in words,
-  under its field, and then sent.
+  broken one says so; a request for an invitation is refused in words,
+  under its field, and then sent; and a message to the site is refused under
+  each wrong field, then sent, said as one view transition, and mailed to the
+  site alone. A member's has their name and email filled in, and a refusal
+  leaves what they changed.
 - By hand, at 1280 and 375 px, each of the seven pages made its item,
   including photo and PDF uploads, a select's popup and the role list.
 

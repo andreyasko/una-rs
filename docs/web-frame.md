@@ -663,7 +663,7 @@ desktop is often wrong for a phone:
   members' default.
 - **Defaults.** Members keep what they had: a sidebar on desktops and
   tablets, a drawer and the phone bar on phones. Guests get UNA's visitor
-  navigation: the `visitor` menu (Home, About, seeded as UNA installs
+  navigation: the `visitor` menu (Home, About, Contact, seeded as UNA installs
   `sys_site_visitor`) in the top bar, no phone bar. A site that had chosen
   `layout: top` gets horizontal for both audiences, its main menu for
   guests too (`migrations/*_layout_visitor_menu.sql`).
@@ -790,7 +790,7 @@ Navigation's part, as well as Configuration):
 | Setting | Default | What | UNA |
 |---|---|---|---|
 | `rail_menu` | `main` | the members' main menu: the sidebar, or the top bar's sections where the navigation is horizontal | the site menu, `sys_site` |
-| `guest_menu` | `visitor` | the guests' main menu, in the same places | the visitors' header menu, `sys_site_visitor` (Home, About) |
+| `guest_menu` | `visitor` | the guests' main menu, in the same places | the visitors' header menu, `sys_site_visitor` (Home, About, Contact) |
 | `bar_menu` | `application` | the phone bar; when missing, or with no item a phone shows the viewer (one not hidden on phones that leads to a page, another site or an action that opens one), the rail's menu (`bar.name` says which); the client falls back the same way when nothing it can open is left | the application menu, `sys_application`, the Application page type's sidebar |
 | `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
 | `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |

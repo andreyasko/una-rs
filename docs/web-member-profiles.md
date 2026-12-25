@@ -1,7 +1,7 @@
 # A profile's page and People (web client stage 4d)
 
-Built 23 November 2026 ([review.md](private/review.md), "Web client track", stage 4:
-"profiles"). What a signed-in member does on a profile in the Solid app:
+Built 23 November 2026 for stage 4 of the web client track. What a
+signed-in member does on a profile in the Solid app:
 follow it, ask to be its friend and answer a request, end a friendship,
 mute and block it, write to it, share it; read its sections (about, its
 content by kind, its followers, who it follows, its friends); edit their own

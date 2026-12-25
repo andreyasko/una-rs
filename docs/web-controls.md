@@ -523,14 +523,12 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
-   - **Controls:** UNA's compact steps (`24 / 32 / 36 / 44 / 52`, meeting
-     WCAG 2.2 AA 24×24 minimum): the small ones 4 px down, the regular and
-     larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
-   - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
-     locked to the controls.
+   - **Controls and avatars:** the compact columns of the tables in "The set",
+     above: every control 4 px down, the smallest at WCAG 2.2 AA's 24×24
+     minimum, and the avatars of rows locked to them.
    - **Typography & spacing:** text at 15/16 of standard (`13 / 15 / 17 / 22 / 28 / 34 px`, a block's title `19 px`) over a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
-     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
+     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 56px`,
      `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).
 
 Documented visually with interactive specimens and sketch diagrams in the

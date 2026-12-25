@@ -1,9 +1,7 @@
 # The member app: groups (stage 4e)
 
-Built 23 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
-"Web client track", "Stage 4: the member app" and "A design pass in every
-stage"), on the member app of [web-member.md](web-member.md) (the gate, the
-feeds, the item view, the socket) and the writes of
+Built 23 November 2026 for stage 4 of the web client track, on the
+member app of [web-member.md](web-member.md) (the gate, the feeds, the item view, the socket) and the writes of
 [web-member-compose.md](web-member-compose.md). Before it, `/groups/{id}` was
 in the gate's list for its timeline under stage 3's read-only header, and a
 member on `/groups` or `/groups/new`, which the rail and the account menu

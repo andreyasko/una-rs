@@ -1,12 +1,11 @@
 # The web app's frame (stage 2a)
 
-Built 21 November 2026 for stage 2 of the web client track ([review.md](private/review.md),
-"Web client track", "One app, one session"). The frame is what every page of
-the Solid app in `web/` sits in, and what Studio's screens will be built on:
-the router, the API client, the session, translations, problems, the confirm
-dialog, the realtime socket, design tokens, and the UI wrappers over UI SDK
-([web-ui-sdk.md](web-ui-sdk.md)). Studio's own screens are not in it: `/studio`
-is a skeleton that lists the admin areas.
+Built 21 November 2026 for stage 2 of the web client track. The frame is what
+every page of the Solid app in `web/` sits in, and what Studio's screens are
+built on: the router, the API client, the session, translations, problems, the
+confirm dialog, the realtime socket, design tokens, and the UI wrappers over UI
+SDK ([web-ui-sdk.md](web-ui-sdk.md)). Studio's own screens are in
+[web-studio.md](web-studio.md).
 
 ## What's where
 
@@ -30,7 +29,7 @@ is a skeleton that lists the admin areas.
 | `web/src/frame/columns.tsx`, `column-edge.tsx`, `splitter.ts` | The edges that resize a page's side columns, a lazy chunk ("The columns' edges", below), and the drag and highlight they share with the sidebar's edge (`rail-edge.tsx`). |
 | `web/src/pages/` | Guest home, member home, sign-in, the page a sign-in provider sends the browser back to, account recovery, not-found, and the catch-all that lists a layout page's blocks. |
 | `web/src/member/` | The member app since stage 4a ([web-member.md](web-member.md)): a layout page for someone signed in behind its gate (`app/gate.ts`), feeds, the item view, the media viewer, and the store the change stream keeps current. One lazy chunk. |
-| `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
+| `web/src/studio/` | Studio: its bar, its home and its areas, each a lazy chunk ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
 | `web/src/ui/` | The wrappers: dialog (`Prompt`, `Sheet`), menu, tabs, combobox, command (the palette), toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
 | `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `test-external.mjs`, `e2e.mjs`, `e2e-shards.mjs` (which scenarios run in which of CI's shards), `e2e-server.sh`, `icons.mjs`. |
@@ -486,10 +485,9 @@ the rail and the phone bar.
   the profiles to act as (when there's more than one), Home, Studio, Sign out.
   A dot beside the name is the socket (green live, amber reconnecting), and a
   badge the unread count, so the state of the session is in one place.
-- **Studio is a section, not a second app.** Same bar, same session; inside it
-  a rail of areas at the inline start, which becomes a row of chips on phones.
-  A placeholder lists the admin routes the area will use, so the skeleton is
-  also a map of the API.
+- **Studio is a section, not a second app.** The same build and the same
+  session. Under `/studio` a bar of its own takes the place of the site's top
+  bar and rail ([web-studio.md](web-studio.md)).
 - **Confirming is a dialog over the work.** The edit stays where it was; the
   dialog asks only for what the session needs and sends the write again.
 - **Display settings in menus**, not a settings page: the language, the theme
@@ -1475,10 +1473,6 @@ block each, which the web app doesn't draw; NEO does).
 
 ## Decisions made here
 
-- Stage 0 and stage 1 weren't on this slice's base: their branches
-  (`web-stage0-ui-sdk`, `web-stage1-una-web`) are merged into
-  `web-stage2a-frame`, review.md's one conflict resolved by keeping both
-  lines.
 - The app's words live in the server's catalog (`web.*` in `una-web`), not in
   the bundle: they are overridable in Studio and translated with the rest.
 - A write confirmed through `/me/confirm` is sent with a new key (above).
@@ -1502,8 +1496,6 @@ block each, which the web app doesn't draw; NEO does).
 - Guests at `/studio` are asked to sign in; members without access are told
   they have none (`403` in the page, not a not-found): `/studio` exists on every
   UNA site, so hiding it hides nothing.
-- `canOpenStudio` falls back to `admin.manage` before the role's name, as A2
-  moved checks to permissions.
 - The catch-all route keeps stage 1's list of a layout page's blocks, and shows
   the not-found page when una-rs has no page there.
 - The member home and the socket's code are lazy chunks, to keep the first

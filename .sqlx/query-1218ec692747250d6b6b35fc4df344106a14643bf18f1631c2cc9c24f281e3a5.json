@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT content_id FROM favorites WHERE profile_id = $1 LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "favorites",
+            "name": "content_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1218ec692747250d6b6b35fc4df344106a14643bf18f1631c2cc9c24f281e3a5"
+}

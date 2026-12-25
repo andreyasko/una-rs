@@ -553,6 +553,125 @@ async fn failures(pool: &PgPool) -> Vec<Option<String>> {
         .unwrap()
 }
 
+/// Queues the erasure of what `who` marked under job `id`, and runs it.
+async fn unmark(app: &TestApp, pool: &PgPool, id: i64, who: &Member) {
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES ($1, 'social.erase_profile', $2)")
+        .bind(id)
+        .bind(json!({ "profile_id": who.profile_id, "content": false }))
+        .execute(pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+}
+
+/// Two people who liked and saved the same two items are erased at once: the
+/// likes of one and the favorites of the other leave the items' counts in
+/// one order.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn likes_and_favorites_erased_at_once_wait_for_each_other_in_one_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (one, two) = (item(&app, &ana).await, item(&app, &ana).await);
+    for post in [one, two] {
+        let path = format!("/api/v1/content/{post}/favorite");
+        app.put(&path, &cyd.auth, json!({}))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    for post in [one, two] {
+        assert_eq!(
+            react(&app, &bob, post, "like").await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    // The table has the first item's counts last, as it has any row moved
+    // since it was written, and is read whole while it is small.
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "CREATE TEMP TABLE moved ON COMMIT DROP AS SELECT * FROM content_stats ORDER BY content_id LIMIT 1",
+        "DELETE FROM content_stats WHERE content_id = (SELECT content_id FROM moved)",
+        "INSERT INTO content_stats SELECT * FROM moved",
+        "ANALYZE content_stats",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    overlap(
+        &pool,
+        STATS,
+        one,
+        unmark(&app, &pool, 1, &bob),
+        unmark(&app, &pool, 2, &cyd),
+    )
+    .await;
+    assert_eq!(failures(&pool).await, []);
+    for post in [one, two] {
+        let left = stats(&app, &ana, post).await;
+        assert_eq!(
+            (&left["reactions"], &left["favorites"]),
+            (&json!(0), &json!(0))
+        );
+    }
+}
+
+/// Two people who voted in the same two polls, one in the one first and the
+/// other in the other, are erased at once.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn poll_votes_erased_at_once_wait_for_each_other_in_one_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let mut polls = Vec::new();
+    for _ in 0..2 {
+        let post = item(&app, &ana).await;
+        for sql in [
+            "INSERT INTO polls (id, content_id, question, voters) VALUES ($1, $1, 'Which?', 2)",
+            "INSERT INTO poll_options (id, poll_id, position, title, votes) VALUES ($1, $1, 0, 'This', 2)",
+        ] {
+            sqlx::query(sql)
+                .bind(post.get())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        polls.push(post);
+    }
+    let (one, two) = (polls[0], polls[1]);
+    for (who, poll) in [(&bob, one), (&bob, two), (&cyd, two), (&cyd, one)] {
+        sqlx::query("INSERT INTO poll_votes (poll_id, profile_id, option_id) VALUES ($1, $2, $1)")
+            .bind(poll.get())
+            .bind(who.profile_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    app.kernel.run_pending().await.unwrap();
+    overlap(
+        &pool,
+        "SELECT 1 FROM polls WHERE id = $1 FOR UPDATE",
+        one,
+        unmark(&app, &pool, 1, &bob),
+        unmark(&app, &pool, 2, &cyd),
+    )
+    .await;
+    assert_eq!(failures(&pool).await, []);
+    let left: Vec<(i32, i32)> = sqlx::query_as(
+        "SELECT p.voters, o.votes FROM polls p JOIN poll_options o ON o.poll_id = p.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, [(0, 0), (0, 0)]);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_comment_deleted_while_its_author_is_erased_counts_once(pool: PgPool) {
     let app = app(&pool).await;

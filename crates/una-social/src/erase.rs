@@ -398,7 +398,7 @@ async fn drop_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<us
 
 /// Drops a batch of the profile's poll votes, with the counts they added to.
 async fn drop_poll_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
-    let gone = sqlx::query!(
+    let mut gone = sqlx::query!(
         r#"DELETE FROM poll_votes WHERE (poll_id, profile_id) IN (
                                SELECT poll_id, profile_id FROM poll_votes WHERE profile_id = $1 LIMIT $2)
                            RETURNING poll_id, option_id"#,
@@ -407,6 +407,9 @@ async fn drop_poll_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Resu
     )
     .fetch_all(&mut *tx)
     .await?;
+    // Poll by poll in one order, or two people's erasures would wait for each
+    // other; the choice before its poll, as a vote takes them.
+    gone.sort_unstable_by_key(|v| v.poll_id);
     for v in &gone {
         sqlx::query!(
             "UPDATE poll_options SET votes = GREATEST(votes - 1, 0) WHERE id = $1",
@@ -426,12 +429,18 @@ async fn drop_poll_votes(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Resu
 
 /// Drops a batch of the profile's favorites, with the counts they added to.
 async fn drop_favorites(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Result<usize> {
-    let gone = sqlx::query_scalar!(
-        r#"DELETE FROM favorites WHERE (profile_id, content_id) IN (
-                               SELECT profile_id, content_id FROM favorites WHERE profile_id = $1 LIMIT $2)
-                           RETURNING content_id"#,
+    let items = sqlx::query_scalar!(
+        "SELECT content_id FROM favorites WHERE profile_id = $1 LIMIT $2",
         author,
         MARK_BATCH,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    lock_counters(&mut *tx, &items).await?;
+    let gone = sqlx::query_scalar!(
+        "DELETE FROM favorites WHERE profile_id = $1 AND content_id = ANY($2) RETURNING content_id",
+        author,
+        &items,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -441,7 +450,7 @@ async fn drop_favorites(tx: &mut sqlx::PgConnection, author: i64) -> sqlx::Resul
     )
     .execute(&mut *tx)
     .await?;
-    Ok(gone.len())
+    Ok(items.len())
 }
 
 /// Queues the rest of a run that ran out of time.

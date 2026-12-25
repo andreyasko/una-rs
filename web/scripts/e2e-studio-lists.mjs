@@ -66,6 +66,9 @@ export async function forgetSelectedChecks(t) {
         check(s, 'Forget selected asks first, with how many jobs go, and sends nothing yet', asked && /\b2 jobs\b/.test(said) && deleted.length === 0, { said, deleted });
 
         await clickOn('[data-ui="jobs-forget-confirm"] .actions button[type="button"]');
+        // As it fades, or gone already.
+        const fading = await js(`document.querySelector('[data-ui="prompt"]')?.textContent ?? null`);
+        check(s, 'the question says the same while it fades out', fading === null || fading === said, { fading, said });
         await until(closed, 5000);
         const kept = await js(`document.querySelectorAll('[data-ui="job-row"][data-selected="true"]').length`);
         check(s, 'Cancel forgets none of them and keeps the rows picked', deleted.length === 0 && kept === 2 && (await rows()) === 3, { deleted, kept });

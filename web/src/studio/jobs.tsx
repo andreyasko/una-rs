@@ -8,7 +8,7 @@
  * Filters live in the URL query string (`?status=dead&kind=mail.send`)
  * so links from Studio's Overview jump directly to failed jobs.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
@@ -128,6 +128,8 @@ function JobQueue(): JSX.Element {
     const [open, setOpen] = createSignal<string | null>(null);
     const [details, setDetails] = createSignal<Record<string, DetailState>>({});
     const [confirming, setConfirming] = createSignal<ConfirmTarget | null>(null);
+    // What the dialog says stays while it fades out.
+    const asked = createMemo<ConfirmTarget | null>((was) => confirming() ?? was ?? null);
     const [confirmError, setConfirmError] = createSignal<unknown>(null);
     const [selected, setSelected] = createSignal<Set<string>>(new Set());
 
@@ -645,8 +647,8 @@ function JobQueue(): JSX.Element {
 
             <FormDialog
                 open={confirming() !== null}
-                title={forgetTitle(confirming())}
-                description={forgetSure(confirming())}
+                title={forgetTitle(asked())}
+                description={forgetSure(asked())}
                 submit={t('web.studio.jobs.forget')}
                 busy={acting()}
                 error={confirmError()}

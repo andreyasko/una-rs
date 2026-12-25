@@ -56,8 +56,10 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const words = new Set();
 for (const dir of ['crates', 'modules']) {
     for (const crate of readdirSync(`${root}${dir}`)) {
-        const file = `${root}${dir}/${crate}/i18n/en.json`;
-        if (existsSync(file)) for (const key of Object.keys(JSON.parse(readFileSync(file, 'utf8')))) words.add(key);
+        const catalogs = `${root}${dir}/${crate}/i18n`;
+        // One crate may hold several modules' catalogs (`photos.en.json`).
+        const english = existsSync(catalogs) ? readdirSync(catalogs).filter((name) => /(^|\.)en\.json$/.test(name)) : [];
+        for (const name of english) for (const key of Object.keys(JSON.parse(readFileSync(`${catalogs}/${name}`, 'utf8')))) words.add(key);
     }
 }
 const starts = new Set([...words].flatMap((key) => [...key.matchAll(/\./g)].map((dot) => key.slice(0, dot.index))));

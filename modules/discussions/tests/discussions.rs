@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_discussions::DiscussionsSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -634,31 +634,6 @@ async fn a_placeholder_is_nobodys_reply(pool: PgPool) {
         .await;
     assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(answer.body["errors"][0]["code"], "unknown_answer");
-}
-
-/// Waits until `n` statements in this test's database wait for a row that
-/// `conn` or another transaction holds.
-async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
-    for _ in 0..3_000 {
-        // A transaction otherwise keeps seeing the activity it saw first.
-        sqlx::query("SELECT pg_stat_clear_snapshot()")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-        if waiting >= n {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("{n} statements should be waiting for a row by now");
 }
 
 /// Deleting the newest reply points the discussion at the one before it,

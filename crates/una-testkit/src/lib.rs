@@ -49,6 +49,36 @@ use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
 
+/// Waits until `n` statements in this test's database wait for a row another
+/// transaction holds. `conn` is the one holding it, so the wait takes no
+/// connection from the requests. For a test of what two changes at once do:
+/// each is known to have come as far as the row before it is let go.
+///
+/// # Panics
+/// When they aren't waiting after half a minute.
+pub async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
+    for _ in 0..3_000 {
+        // A transaction otherwise keeps seeing the activity it saw first.
+        sqlx::query("SELECT pg_stat_clear_snapshot()")
+            .execute(&mut *conn)
+            .await
+            .expect("forgetting the activity seen before");
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event IN ('transactionid', 'tuple')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("reading what waits for a lock");
+        if waiting >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{n} statements should be waiting for a row by now");
+}
+
 /// What a module outside the tree tests on: the platform's migrations and
 /// those `modules` bring, as a server composes them. `#[sqlx::test]` wants
 /// a static, so keep it in one:

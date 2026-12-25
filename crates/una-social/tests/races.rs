@@ -7,7 +7,6 @@
 
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures::future::BoxFuture;
@@ -18,7 +17,7 @@ use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::{Id, Result};
 use una_kernel::AppState;
 use una_social::{CommentChange, CommentHooks, CommentRegistry};
-use una_testkit::{Member, TestApp};
+use una_testkit::{Member, TestApp, blocked};
 
 /// Holds an item's counters.
 const STATS: &str = "SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE";
@@ -80,32 +79,6 @@ async fn item(app: &TestApp, author: &Member) -> Id {
     };
     una_content::insert(&mut conn, id, &new).await.unwrap();
     id
-}
-
-/// Waits until `n` statements in this test's database wait for a row
-/// another transaction holds. `conn` is the one holding it, so the wait
-/// takes no connection from the requests, and gives a busy database time.
-async fn blocked(conn: &mut PgConnection, n: i64) {
-    for _ in 0..3_000 {
-        // A transaction otherwise keeps seeing the activity it saw first.
-        sqlx::query("SELECT pg_stat_clear_snapshot()")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-        if waiting >= n {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("{n} statements should be waiting for a row by now");
 }
 
 /// Runs `first` until it waits for the row `lock` holds, then `second`

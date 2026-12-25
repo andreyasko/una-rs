@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, PgPool};
-use una_testkit::{Member, Reply, TestApp};
+use sqlx::PgPool;
+use una_testkit::{Member, Reply, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -227,34 +227,6 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
         report(&app, &bob, &message).await.status,
         StatusCode::NOT_FOUND
     );
-}
-
-/// Waits until `n` statements in this test's database wait for a row
-/// another transaction holds. `conn` is the one holding it.
-async fn blocked(conn: &mut PgConnection, n: i64) {
-    for _ in 0..3_000 {
-        // A transaction otherwise keeps seeing the activity it saw first.
-        sqlx::query("SELECT pg_stat_clear_snapshot()")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-        if waiting >= n {
-            return;
-        }
-        sqlx::query("SELECT pg_sleep(0.01)")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-    }
-    panic!("{n} statements should be waiting for a row by now");
 }
 
 /// A talk that closed loses its messages a batch at a time, each with its

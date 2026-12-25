@@ -4,6 +4,7 @@
  * words its values. Kept apart from the components so node can test it.
  */
 import type { Schema } from 'una-rs-client';
+import { wallToIso } from './zoned-time.ts';
 
 type InfoField = Schema<'InfoField'>;
 type FieldEntry = Schema<'FieldEntry'>;
@@ -57,8 +58,8 @@ export function entryValue(widget: string, type: string, value: unknown): Record
         case 'number':
             return empty || Number.isNaN(Number(value)) ? null : { type, value: Number(value) };
         case 'date_time': {
-            const at = empty ? null : new Date(String(value).replace(' ', 'T'));
-            return at && !Number.isNaN(at.getTime()) ? { type, value: at.toISOString() } : null;
+            const at = empty ? undefined : wallToIso(String(value));
+            return at ? { type, value: at } : null;
         }
         case 'rich_text':
             return empty ? null : { type, value_html: String(value) };

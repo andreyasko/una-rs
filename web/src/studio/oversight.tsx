@@ -17,14 +17,13 @@ import { ChoiceControl } from '../ui/form-controls';
 import { may } from './access';
 import { FormDialog, TextField } from './dialogs';
 import { load, ProblemNote, Waiting, when } from './load';
+import { paged, type Paged } from './paged';
 
 type OversightData = Schemas['AgentsOversight'];
 type Approval = Schemas['AgentApprovalInfo'];
 type ApprovalStatus = Schemas['AgentApprovalStatus'];
 type Rule = Schemas['AgentRuleInfo'];
 type RuleMode = Schemas['AgentRuleMode'];
-type ApprovalPage = { items: Approval[]; next_cursor?: string | null };
-type RulePage = { items: Rule[]; next_cursor?: string | null };
 
 const APPROVAL_STATUSES: readonly ApprovalStatus[] = ['pending', 'running', 'approved', 'rejected', 'cancelled'];
 const ENFORCED_KINDS = ['deny_tool', 'max_severity', 'deny_pattern', 'require_approval_tool'] as const;
@@ -48,17 +47,26 @@ function shortDigest(digest: string): string {
     return digest.length > 16 ? `${digest.slice(0, 12)}…` : digest;
 }
 
+/** Under a list with more to it: the next page. */
+function More(props: { list: Paged<unknown>; ui: string }): JSX.Element {
+    return (
+        <Show when={props.list.next()}>
+            <div>
+                <button type="button" class="button" aria-disabled={props.list.busy() ? 'true' : undefined} data-ui={props.ui} onClick={() => !props.list.busy() && void props.list.more()}>
+                    {t('web.lists.more')}
+                </button>
+            </div>
+        </Show>
+    );
+}
+
 export function AgentsOversight(): JSX.Element {
     const overview = load(() => get<OversightData>('/admin/agents/oversight'));
-    const [approvals, setApprovals] = createSignal<Approval[]>([]);
-    const [approvalsNext, setApprovalsNext] = createSignal<string | null>(null);
     const [approvalFilter, setApprovalFilter] = createSignal<'' | ApprovalStatus>('pending');
-    const [approvalsLoaded, setApprovalsLoaded] = createSignal(false);
-    const [approvalsError, setApprovalsError] = createSignal<unknown>(null);
-
-    const [rules, setRules] = createSignal<Rule[]>([]);
-    const [rulesLoaded, setRulesLoaded] = createSignal(false);
-    const [rulesError, setRulesError] = createSignal<unknown>(null);
+    // The filter asked for, read as the request goes out: a signal just set still reads as it was.
+    let approvalStatus: '' | ApprovalStatus = 'pending';
+    const approvals = paged<Approval>('/admin/agents/approvals', () => ({ limit: '20', ...(approvalStatus ? { status: approvalStatus } : {}) }));
+    const rules = paged<Rule>('/admin/agents/rules', () => ({ limit: '50' }));
 
     const [stopModal, setStopModal] = createSignal<boolean | null>(null);
     const [decideModal, setDecideModal] = createSignal<DecideModal | null>(null);
@@ -73,40 +81,13 @@ export function AgentsOversight(): JSX.Element {
     const locale = () => catalog()?.locale ?? 'en';
     const formatNum = (n: number) => new Intl.NumberFormat(locale()).format(n);
 
-    const fetchApprovals = async (status: '' | ApprovalStatus, more: boolean) => {
-        setApprovalsError(null);
-        try {
-            const p = new URLSearchParams();
-            p.set('limit', '20');
-            if (status) p.set('status', status);
-            if (more && approvalsNext()) p.set('cursor', approvalsNext()!);
-            const page = await get<ApprovalPage>(`/admin/agents/approvals?${p}`);
-            setApprovals(more ? [...approvals(), ...page.items] : page.items);
-            setApprovalsNext(page.next_cursor ?? null);
-            setApprovalsLoaded(true);
-        } catch (e) {
-            setApprovalsError(e);
-        }
-    };
-
-    const fetchRules = async () => {
-        setRulesError(null);
-        try {
-            const page = await get<RulePage>('/admin/agents/rules?limit=50');
-            setRules(page.items);
-            setRulesLoaded(true);
-        } catch (e) {
-            setRulesError(e);
-        }
-    };
-
     queueMicrotask(() => {
-        void fetchApprovals(approvalFilter(), false);
-        void fetchRules();
+        void approvals.reload();
+        void rules.reload();
     });
 
     const refreshAll = async () => {
-        await Promise.all([overview.reload(), fetchApprovals(approvalFilter(), false), fetchRules()]);
+        await Promise.all([overview.reload(), approvals.reload(), rules.reload()]);
     };
 
     const submitEmergencyStop = async (form: FormData) => {
@@ -332,15 +313,15 @@ export function AgentsOversight(): JSX.Element {
                         ]}
                         value={approvalFilter()}
                         onChange={(v) => {
-                            const next = (v || '') as '' | ApprovalStatus;
-                            setApprovalFilter(next);
-                            void fetchApprovals(next, false);
+                            approvalStatus = (v || '') as '' | ApprovalStatus;
+                            setApprovalFilter(approvalStatus);
+                            void approvals.reload();
                         }}
                     />
                 </div>
-                <ProblemNote error={approvalsError()} ui="oversight-approvals-error" />
+                <ProblemNote error={approvals.error()} ui="oversight-approvals-error" />
                 <Show
-                    when={!approvalsLoaded() || approvals().length > 0}
+                    when={!approvals.loaded() || approvals.items().length > 0}
                     fallback={
                         <p class="muted" data-ui="oversight-approvals-empty">
                             {t('web.studio.oversight.approvals_empty')}
@@ -348,7 +329,7 @@ export function AgentsOversight(): JSX.Element {
                     }
                 >
                     <ul class="audit-list">
-                        <For each={approvals()}>
+                        <For each={approvals.items()}>
                             {(ap) => (
                                 <li class="audit-item" data-ui="agent-approval-row" data-status={ap.status}>
                                     <div class="row-between">
@@ -411,6 +392,7 @@ export function AgentsOversight(): JSX.Element {
                         </For>
                     </ul>
                 </Show>
+                <More list={approvals} ui="oversight-approvals-more" />
             </section>
 
             <section class="stack" data-ui="oversight-rules">
@@ -436,9 +418,9 @@ export function AgentsOversight(): JSX.Element {
                         </button>
                     </Show>
                 </div>
-                <ProblemNote error={rulesError()} ui="oversight-rules-error" />
+                <ProblemNote error={rules.error()} ui="oversight-rules-error" />
                 <Show
-                    when={!rulesLoaded() || rules().length > 0}
+                    when={!rules.loaded() || rules.items().length > 0}
                     fallback={
                         <p class="muted" data-ui="oversight-rules-empty">
                             {t('web.studio.oversight.rules_empty')}
@@ -446,7 +428,7 @@ export function AgentsOversight(): JSX.Element {
                     }
                 >
                     <ul class="audit-list">
-                        <For each={rules()}>
+                        <For each={rules.items()}>
                             {(r) => (
                                 <li class="audit-item" data-ui="agent-rule-row" data-mode={r.mode}>
                                     <div class="row-between">
@@ -486,6 +468,7 @@ export function AgentsOversight(): JSX.Element {
                         </For>
                     </ul>
                 </Show>
+                <More list={rules} ui="oversight-rules-more" />
             </section>
 
             <FormDialog

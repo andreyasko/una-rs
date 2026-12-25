@@ -73,7 +73,7 @@ import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
-import { forgetSelectedChecks } from './e2e-studio-lists.mjs';
+import { forgetSelectedChecks, oversightListChecks } from './e2e-studio-lists.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -2839,6 +2839,7 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
     const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
     check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+    await oversightListChecks({ js, until, clickOn, pick, check, send, sleep, alone });
     await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
     await clickOn('[data-ui="rule-new"]');
     await until(`${ui('rule-create-dialog')}`, 5000);

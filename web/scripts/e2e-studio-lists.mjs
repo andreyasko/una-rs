@@ -4,6 +4,8 @@
 //
 // - Jobs: Forget selected asks first, with how many go; Cancel sends nothing and keeps the rows picked, and Forget sends
 //   a DELETE for each; when one of them fails the question closes, the failure is said and the list is asked for again.
+// - Agents, Oversight: a slow answer for the approvals' filter left doesn't replace the rows of the one chosen; approvals
+//   and rules have more than a page, and Show more adds the next.
 
 /** Answers what the patterns match with `act(paused)`; returns how to stop. */
 const interceptor = ({ alone, send }) => async (patterns, act) => {
@@ -89,4 +91,47 @@ export async function forgetSelectedChecks(t) {
     await until(settled, 5000);
     await clickOn('[data-ui="jobs-refresh"]');
     await until(`${settled} && !document.querySelector('[data-ui="job-row"][data-kind^="e2e.stand_in"]')`, 8000);
+}
+
+const approval = (n, status) => ({ id: `91000000000000000${n}`, run_id: '920000000000000001', agent_id: '930000000000000001', agent_name: `Stand-in ${n}`, tool_name: 'e2e_tool', severity: 'low', input_json: '{}', rehearsal_summary: null, digest: 'd'.repeat(64), status, created_at: AT, decided_by: null, decision_note: null, decided_at: null, run_error: null });
+const rule = (n) => ({ id: `94000000000000000${n}`, name: `Stand-in rule ${n}`, mode: 'advisory', kind: 'advisory', config_json: '{}', guidance: 'stood in', enabled: true, created_at: AT, updated_at: AT, created_by: null });
+
+/** On Studio > Agents > Oversight; leaves it on the pending approvals, as it opens. */
+export async function oversightListChecks(t) {
+    const { js, until, clickOn, pick, check, send, sleep } = t;
+    const s = 'studio-tools';
+    const { goOn, answer } = answering(send);
+    const names = (row) => js(`[...document.querySelectorAll('[data-ui="${row}"] strong')].map((e) => e.textContent)`);
+    const showing = (row, want) => until(`[...document.querySelectorAll('[data-ui="${row}"] strong')].map((e) => e.textContent).join() === ${JSON.stringify(want.join())}`, 8000);
+    let held = null;
+    const stop = await interceptor(t)(['*/api/v1/admin/agents/approvals*', '*/api/v1/admin/agents/rules*'], (p) => {
+        const at = new URL(p.request.url);
+        const cursor = at.searchParams.get('cursor');
+        if (p.request.method !== 'GET') return goOn(p);
+        if (at.pathname.endsWith('/rules')) return answer(p, 200, cursor === 'rules-2' ? { items: [rule(2)], next_cursor: null } : { items: [rule(1)], next_cursor: 'rules-2' });
+        if (at.searchParams.get('status') === 'pending') return void (held ??= p);
+        return answer(p, 200, cursor === 'approvals-2' ? { items: [approval(3, 'rejected')], next_cursor: null } : { items: [approval(2, 'rejected')], next_cursor: 'approvals-2' });
+    });
+    try {
+        await clickOn('[data-ui="oversight-refresh"]');
+        for (let i = 0; i < 200 && !held; i++) await sleep(25);
+        await pick('[data-ui="oversight-approval-filter"]', 'rejected');
+        const chosen = await showing('agent-approval-row', ['Stand-in 2']);
+        if (held) answer(held, 200, { items: [approval(1, 'pending')], next_cursor: null });
+        await sleep(500);
+        const rows = await names('agent-approval-row');
+        check(s, "A slow answer for the approvals' filter left doesn't replace the rows of the one chosen", !!held && chosen && rows.join() === 'Stand-in 2', { held: !!held, rows });
+
+        await clickOn('[data-ui="oversight-approvals-more"]');
+        const approvals = await showing('agent-approval-row', ['Stand-in 2', 'Stand-in 3']);
+        await clickOn('[data-ui="oversight-rules-more"]');
+        const rules = await showing('agent-rule-row', ['Stand-in rule 1', 'Stand-in rule 2']);
+        const left = await js(`document.querySelectorAll('[data-ui="oversight-approvals-more"], [data-ui="oversight-rules-more"]').length`);
+        check(s, 'Show more adds the next page of approvals and of rules, and goes once there is no more', approvals && rules && left === 0, { approvals: await names('agent-approval-row'), rules: await names('agent-rule-row'), left });
+    } finally {
+        await stop();
+    }
+    await pick('[data-ui="oversight-approval-filter"]', 'pending');
+    await clickOn('[data-ui="oversight-refresh"]');
+    await until(`![...document.querySelectorAll('[data-ui="agent-approval-row"] strong, [data-ui="agent-rule-row"] strong')].some((e) => e.textContent.startsWith('Stand-in'))`, 8000);
 }

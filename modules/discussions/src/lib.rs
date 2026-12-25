@@ -507,6 +507,9 @@ async fn queue_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> any
         .flatten()
         .map(Id::get)
         .collect();
+    // All the pages or none: run again after some, this would find others
+    // under the same first subscriber, and leave out who moved up a page.
+    let mut tx = state.db().rw().begin().await?;
     let mut after = 0_i64;
     loop {
         let batch: Vec<Id> = sqlx::query_scalar!(
@@ -533,15 +536,15 @@ async fn queue_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> any
             by: author_id,
             subscribers: batch,
         };
-        let mut conn = state.db().rw().acquire().await?;
         Enqueue::new(&job)?
             .unique_key(format!("{}:{}:{first}", TellSubscribers::KIND, e.id))
-            .send(&mut conn, state.ids())
+            .send(&mut tx, state.ids())
             .await?;
         if !full {
             break;
         }
     }
+    tx.commit().await?;
     Ok(())
 }
 

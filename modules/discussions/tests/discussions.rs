@@ -1073,6 +1073,65 @@ async fn discussions_in_groups(pool: PgPool) {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
 }
 
+/// Subscribes profiles 1 to `readers` to the newest discussion.
+async fn subscribe(pool: &PgPool, readers: i64) {
+    for sql in [
+        "INSERT INTO accounts (id, email) SELECT i, i || '@example.com' FROM generate_series(1, $1) i",
+        "INSERT INTO profiles (id, account_id, kind, display_name)
+         SELECT i, i, 'person', 'Reader' FROM generate_series(1, $1) i",
+        "INSERT INTO discussion_subscriptions (discussion_id, profile_id)
+         SELECT (SELECT max(id) FROM discussions), i FROM generate_series(1, $1) i",
+    ] {
+        sqlx::query(sql).bind(readers).execute(pool).await.unwrap();
+    }
+}
+
+/// Queuing the pages fails after the first and runs again when somebody on
+/// it has left: whoever moved up to it is told as well.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn nobody_is_left_between_the_pages_of_a_retry(pool: PgPool) {
+    const TELL: &str = "discussions.tell_subscribers";
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust 2027")).await;
+    app.kernel.run_pending().await.unwrap();
+    subscribe(&pool, 1000).await;
+    for sql in [
+        "CREATE FUNCTION no_second() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+             RAISE EXCEPTION 'no second page'; END $$",
+        "CREATE TRIGGER no_second BEFORE INSERT ON jobs FOR EACH ROW
+         WHEN (NEW.kind = 'discussions.tell_subscribers' AND NEW.payload->'subscribers'->>0 <> '1')
+         EXECUTE FUNCTION no_second()",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+        .bind(TELL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    replied(&app, &bob, &id, "first").await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "DROP TRIGGER no_second ON jobs",
+        "DELETE FROM discussion_subscriptions WHERE profile_id = 5",
+        "DELETE FROM paused_job_kinds",
+        "UPDATE jobs SET run_at = now() WHERE status = 'queued'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    app.kernel.run_pending().await.unwrap();
+    let missed: Vec<i64> = sqlx::query_scalar(
+        "SELECT i::bigint FROM generate_series(1, 1000) i
+         WHERE NOT EXISTS (SELECT 1 FROM notifications n
+                           WHERE n.recipient_id = i AND n.kind = 'discussions.reply')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missed, [5]);
+}
+
 /// More subscribers than one job tells: each page is a job, and each
 /// subscriber hears once, but for one who left while the jobs waited.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1082,15 +1141,7 @@ async fn many_subscribers_are_told_by_several_jobs(pool: PgPool) {
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = start(&app, &ana, simple("Rust 2027")).await;
     app.kernel.run_pending().await.unwrap();
-    for sql in [
-        "INSERT INTO accounts (id, email) SELECT i, i || '@example.com' FROM generate_series(1, 501) i",
-        "INSERT INTO profiles (id, account_id, kind, display_name)
-         SELECT i, i, 'person', 'Reader' FROM generate_series(1, 501) i",
-        "INSERT INTO discussion_subscriptions (discussion_id, profile_id)
-         SELECT (SELECT max(id) FROM discussions), i FROM generate_series(1, 501) i",
-    ] {
-        sqlx::query(sql).execute(&pool).await.unwrap();
-    }
+    subscribe(&pool, 501).await;
     sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
         .bind(TELL)
         .execute(&pool)

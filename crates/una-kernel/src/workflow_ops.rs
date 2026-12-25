@@ -501,8 +501,9 @@ impl Turns {
         .await?;
         // Asked once the workflows are held, not in the statement that
         // waits for them: that one wouldn't see the job a change it waited
-        // for has queued. The other jobs are found by the keys they can
-        // have, which are indexed.
+        // for has queued. Nor is `now()` late enough: that is when this
+        // transaction began, and the job may have been queued since. The
+        // other jobs are found by the keys they can have, which are indexed.
         let rows = sqlx::query!(
             r#"SELECT DISTINCT ON (w.id) j.id AS job, w.id AS workflow
                FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)
@@ -515,7 +516,7 @@ impl Turns {
                           SELECT 1 FROM jobs other
                           WHERE other.status <> 'dead'
                             AND other.id <> ALL ($1)
-                            AND (other.attempts > 0 OR other.run_at <= now())
+                            AND (other.attempts > 0 OR other.run_at <= clock_timestamp())
                             AND other.unique_key = ANY (ARRAY(
                                 SELECT 'wf:' || w.id || ':start'
                                 UNION ALL

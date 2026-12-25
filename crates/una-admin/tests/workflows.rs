@@ -658,9 +658,26 @@ async fn last_attempt(app: &TestApp, pool: &PgPool) {
     app.kernel.run_pending().await.unwrap();
 }
 
-/// A worker died while it ran `job` for the last time, and another finds
-/// it out.
-async fn worker_dies_with(app: &TestApp, pool: &PgPool, job: i64) {
+/// Has a worker run what is due, each job once as in production, until
+/// `done`. Returns whether it came to that.
+async fn worked_until(app: &TestApp, done: impl AsyncFn() -> bool) -> bool {
+    let shutdown = CancellationToken::new();
+    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
+    let mut is_done = false;
+    for _ in 0..3_000 {
+        is_done = done().await;
+        if is_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+    is_done
+}
+
+/// The worker that ran `job` for the last time has died.
+async fn expired(pool: &PgPool, job: i64) {
     sqlx::query(
         "UPDATE jobs SET status = 'running', attempts = max_attempts, locked_by = 'gone',
                 locked_until = now() - interval '1 second'
@@ -670,22 +687,20 @@ async fn worker_dies_with(app: &TestApp, pool: &PgPool, job: i64) {
     .execute(pool)
     .await
     .unwrap();
-    let shutdown = CancellationToken::new();
-    let mut tasks = app.kernel.spawn(Roles { worker: true }, shutdown.clone());
-    let mut dead = false;
-    for _ in 0..3_000 {
-        dead = sqlx::query_scalar("SELECT status = 'dead' FROM jobs WHERE id = $1")
+}
+
+/// A worker died while it ran `job` for the last time, and another finds
+/// it out.
+async fn worker_dies_with(app: &TestApp, pool: &PgPool, job: i64) {
+    expired(pool, job).await;
+    let dead = worked_until(app, async || {
+        sqlx::query_scalar("SELECT status = 'dead' FROM jobs WHERE id = $1")
             .bind(job)
             .fetch_one(pool)
             .await
-            .unwrap();
-        if dead {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    shutdown.cancel();
-    while tasks.join_next().await.is_some() {}
+            .unwrap()
+    })
+    .await;
     assert!(dead, "the job should be dead by now");
 }
 
@@ -847,8 +862,7 @@ async fn a_dead_job_that_isnt_its_own_leaves_a_workflow_alone(pool: PgPool) {
 }
 
 /// The event a workflow waits for arrives as the job of its deadline dies.
-/// Whichever is first, the workflow isn't failed under the turn the event
-/// has queued.
+/// The workflow isn't failed under the turn the event has queued.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_job_that_dies_as_the_event_arrives_fails_nothing(pool: PgPool) {
     let (app, _) = site(&pool).await;
@@ -870,6 +884,43 @@ async fn a_job_that_dies_as_the_event_arrives_fails_nothing(pool: PgPool) {
     let done = shown(&app, id).await;
     assert_eq!(done.status, WorkflowStatus::Completed);
     assert_eq!(done.output, Some(json!({ "timed_out": false })));
+}
+
+/// The same, when the event comes after the job was found dead and before
+/// its workflow was looked at.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_event_that_arrives_as_its_job_is_taken_back_is_heard(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    // Its job dies with the other's, and as the older one it is looked at
+    // first, which here takes a while.
+    let slow = start_keyed(&app, &Case::Nap, None).await.unwrap();
+    let case = Case::Deadline { approval: false };
+    let id = start_keyed(&app, &case, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let wake = jobs_of(&pool, id).await[0].0;
+    expired(&pool, jobs_of(&pool, slow).await[0].0).await;
+
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM workflows WHERE id = $1 FOR UPDATE")
+        .bind(slow.get())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    tokio::join!(worker_dies_with(&app, &pool, wake), async {
+        una_testkit::blocked(&mut held, 1).await;
+        let mut tx = pool.begin().await.unwrap();
+        let resumed = workflow::signal_in(&mut tx, app.state(), "answered", json!("yes"))
+            .await
+            .unwrap();
+        assert_eq!(resumed, 1);
+        tx.commit().await.unwrap();
+        held.commit().await.unwrap();
+    });
+    app.kernel.run_pending().await.unwrap();
+    let done = shown(&app, id).await;
+    assert_eq!(done.status, WorkflowStatus::Completed, "{:?}", done.error);
+    assert_eq!(done.output, Some(json!({ "timed_out": false })));
+    assert_eq!(status(&app, slow).await, WorkflowStatus::Failed);
 }
 
 /// Retrying a failed workflow's dead job goes on where it stopped, by hand

@@ -31,6 +31,7 @@ Enqueue::new(&SendReminder { note })?
 
 - **Delivery is at least once, so a job is idempotent.** Deduplicate with a unique key, a condition in the `UPDATE`, or a recorded delivery (as `mail_deliveries` does).
 - Kinds and cron names start with `<module>.`; registration fails otherwise. A kind is stored in rows that outlive a deploy, so keep the old one registered until its jobs have run, and give new payload fields a `#[serde(default)]`.
+- **A run can be stopped at any `await`**, as if its process had ended there: when it lost its lease, or at a shutdown it outlasted. Its open transaction rolls back, what it committed stays, and the job runs again. Keep changes that belong together in one transaction, and don't count on the end of `run` to clean up. Work given to `spawn_blocking` or `tokio::spawn` isn't stopped with it.
 - `unique_key(key)` makes a second enqueue a no-op while one is queued or running. `debounce(key, wait)` runs once the key has been quiet for `wait`, with the latest payload. `Enqueue::send_all` queues many in one statement. Never write to the `jobs` table yourself.
 - `MAX_ATTEMPTS` is 10, with exponential backoff; then the job is dead and kept. Return an error only for what a retry could fix.
 - `HEAVY = true` for a job that holds a lot of memory or CPU, such as a transcode: a worker runs only a few at once.

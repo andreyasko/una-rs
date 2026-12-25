@@ -121,6 +121,59 @@ impl Job for Slow {
     }
 }
 
+/// The runs a [`Held`] job has had: how many began, how many were stopped
+/// before their end, and a permit for each that may finish.
+struct Runs {
+    began: std::sync::atomic::AtomicUsize,
+    stopped: std::sync::atomic::AtomicUsize,
+    finish: tokio::sync::Semaphore,
+}
+
+impl Runs {
+    fn began(&self) -> usize {
+        self.began.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn stopped(&self) -> usize {
+        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+static RUNS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Arc<Runs>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Counts a run as stopped unless it got to its end.
+struct Stopped(Option<Arc<Runs>>);
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        if let Some(runs) = &self.0 {
+            runs.stopped
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+/// Holds its place, and no connection, until the test lets it finish.
+#[derive(Serialize, Deserialize)]
+struct Held {
+    runs: String,
+}
+
+impl Job for Held {
+    const KIND: &'static str = "test.held";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let runs = RUNS.lock().unwrap()[&self.runs].clone();
+        let run = runs.began.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let mut stopped = Stopped(Some(runs.clone()));
+        runs.finish.acquire().await?.forget();
+        common::log(&state, format!("run {run}")).await?;
+        stopped.0 = None;
+        Ok(())
+    }
+}
+
 struct TestModule;
 
 impl Module for TestModule {
@@ -140,6 +193,7 @@ impl Module for TestModule {
         r.job::<AlwaysFails>();
         r.job::<Panics>();
         r.job::<Slow>();
+        r.job::<Held>();
     }
 }
 
@@ -816,4 +870,122 @@ async fn retry_dead_handles_unique_key_conflicts(pool: PgPool) {
             (14, JobStatus::Queued, 0, None),
         ]
     );
+}
+
+/// A kernel whose jobs' leases are renewed every 3 seconds and last 9, with
+/// one [`Held`] job queued. Short enough to watch, and long enough that a
+/// busy machine renews in time.
+async fn with_a_held_job(pool: &PgPool) -> (una_kernel::Kernel, Arc<Runs>) {
+    common::create_log(pool).await;
+    let mut config = una_kernel::Config::for_tests();
+    config.worker.lease_secs = 9;
+    config.worker.concurrency = 3;
+    let kernel = common::kernel_with(config, pool, vec![Arc::new(TestModule)]).await;
+    let key = format!("held-{}", rand::random::<u64>());
+    let runs = Arc::new(Runs {
+        began: Default::default(),
+        stopped: Default::default(),
+        finish: tokio::sync::Semaphore::new(0),
+    });
+    RUNS.lock().unwrap().insert(key.clone(), runs.clone());
+    let mut conn = pool.acquire().await.unwrap();
+    Enqueue::new(&Held { runs: key })
+        .unwrap()
+        .send(&mut conn, kernel.state().ids())
+        .await
+        .unwrap();
+    (kernel, runs)
+}
+
+/// Takes the running job from its worker as `reap` does once its lease has
+/// ended, to run again `due` from now.
+async fn take_back(pool: &PgPool, due: Duration) {
+    let taken = sqlx::query(
+        "UPDATE jobs SET status = 'queued', locked_by = NULL, locked_until = NULL,
+                run_at = now() + make_interval(secs => $1)
+         WHERE status = 'running'",
+    )
+    .bind(due.as_secs_f64())
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(taken.rows_affected(), 1);
+}
+
+const SOON: Duration = Duration::from_secs(30);
+
+/// A run whose job was taken from it stops where it is, and what it did
+/// changes nothing about the job.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_run_whose_job_was_taken_stops(pool: PgPool) {
+    let (kernel, runs) = with_a_held_job(&pool).await;
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    assert!(common::eventually(SOON, || async { runs.began() == 1 }).await);
+
+    take_back(&pool, Duration::from_hours(1)).await;
+    let stopped = common::eventually(SOON, || async { runs.stopped() == 1 }).await;
+    // One that was still going would now finish.
+    runs.finish.add_permits(1);
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+
+    assert!(stopped, "the run went on without its job");
+    assert_eq!(runs.began(), 1);
+    assert!(common::entries(&pool).await.is_empty());
+    let job = only_job(&pool).await;
+    assert_eq!((job.status, job.attempts), (JobStatus::Queued, 1));
+    assert_eq!(job.last_error, None);
+}
+
+/// The usual case where one worker is all a site has: its own job comes
+/// back to it. The first run stops, and neither renews the second's lease
+/// nor ends its job.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_worker_that_takes_its_own_job_again_stops_the_first_run(pool: PgPool) {
+    let (kernel, runs) = with_a_held_job(&pool).await;
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    assert!(common::eventually(SOON, || async { runs.began() == 1 }).await);
+
+    take_back(&pool, Duration::ZERO).await;
+    assert!(common::eventually(SOON, || async { runs.began() == 2 }).await);
+    let stopped = common::eventually(SOON, || async { runs.stopped() == 1 }).await;
+    let job = only_job(&pool).await;
+    runs.finish.add_permits(1);
+    let done = common::eventually(SOON, || async { job_count(&pool).await == 0 }).await;
+    shutdown.cancel();
+    while tasks.join_next().await.is_some() {}
+
+    assert!(stopped, "the first run went on beside the second");
+    assert_eq!((job.status, job.attempts), (JobStatus::Running, 2));
+    assert!(done, "the second run didn't end its job");
+    assert_eq!(common::entries(&pool).await, ["run 2"]);
+    assert_eq!((runs.began(), runs.stopped()), (2, 1));
+}
+
+/// A worker told to stop lets its jobs finish, and keeps their leases for
+/// as long as they take.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_worker_that_is_stopping_keeps_the_leases_of_its_jobs(pool: PgPool) {
+    let (kernel, runs) = with_a_held_job(&pool).await;
+    let shutdown = CancellationToken::new();
+    let mut tasks = kernel.spawn(Roles { worker: true }, shutdown.clone());
+    assert!(common::eventually(SOON, || async { runs.began() == 1 }).await);
+    shutdown.cancel();
+
+    let lease = || async {
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>("SELECT locked_until FROM jobs")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = lease().await;
+    let renewed = common::eventually(SOON, || async { lease().await > before }).await;
+    runs.finish.add_permits(1);
+    while tasks.join_next().await.is_some() {}
+
+    assert!(renewed, "the lease wasn't renewed while the worker stopped");
+    assert_eq!(common::entries(&pool).await, ["run 1"]);
+    assert_eq!(job_count(&pool).await, 0);
 }

@@ -582,3 +582,21 @@ code `moved`; a draft revision that turns one on has to be made again, and
 rolling back an older revision leaves them out. `GET /configuration/client`
 still has both, and they now say what holds: whether an account needs an
 invitation, and whether the agents module is on and agents aren't stopped.
+
+## From 0.6: connections that ask nothing are closed
+
+A connection could stay open for as long as its client liked without sending
+a request. Now it has 30 seconds for the headers of its first
+(`http.header_timeout_ms`), 130 seconds after an answer for those of the next
+(`http.idle_timeout_ms`), and a process holds 8,192 at most
+(`http.max_connections`), open WebSockets aside. The defaults suit nginx, Caddy,
+Traefik and AWS's load balancers as they come. Before upgrading:
+
+- **A proxy or load balancer that keeps idle connections to una-rs for two
+  minutes or more** (Google's do for ten) needs `http.idle_timeout_ms` above
+  its own time, or it now and then sends a request into a connection that is
+  just being closed.
+- **A process that holds more than 8,192 connections** needs a higher
+  `http.max_connections`, and file descriptors (`ulimit -n`) for those and
+  `realtime.max_connections` together.
+  `una_http_shed_total{reason="connection"}` counts those it refused.

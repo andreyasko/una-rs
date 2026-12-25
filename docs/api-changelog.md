@@ -15,6 +15,13 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: the server closes a connection that asks nothing: 30 seconds after
+  it opens without the headers of a request, and 130 seconds after an answer
+  without those of the next. A process that has 8,192 open closes one more
+  unanswered. A request being answered, an upload, a download and an open
+  WebSocket aren't concerned, and a site can set each of the three
+  (`una.example.toml`, `[http]`). A client that keeps connections opens
+  another when one was closed, as most libraries do.
 - Changed: `createGroup` and `updateGroup` refuse a handle the site reserves
   (`admin`, `support`, ...) as `createProfile` does: `422 invalid_input` on
   `handle` with `reserved`. A group that has one keeps it.

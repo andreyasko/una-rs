@@ -180,6 +180,8 @@ export type Shown = {
     media: Media[];
     poll: Poll | null;
     links: LinkPreview[];
+    /** Where a video on another site is watched, when no preview among `links` leads there. */
+    embed?: string | null;
     counts: Counts;
     /** What the viewer may do, as the API answered for them; null for a guest. */
     may: May | null;
@@ -191,8 +193,8 @@ export type Shown = {
      */
     actions: RowAction[];
     /** An event's time and place, and whether the viewer is in its chat (its organizer, or going or maybe). */
-    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; going: number; cover: Media | null; chat: boolean } | null;
-    /** A discussion's state: `locked`, `resolved`, `pinned`. */
+    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; capacity: number | null; going: number; cover: Media | null; chat: boolean } | null;
+    /** Its state, where that isn't simply published (`draft`, `scheduled`, `hidden`), and a discussion's: `locked`, `resolved`, `pinned`. */
     marks: string[];
     /** Whether this is the whole item, or what a feed held of it while the item loads. */
     whole: boolean;
@@ -256,6 +258,7 @@ type AnyItem = {
     preview?: Media[];
     poll?: Poll | null;
     links?: LinkPreview[];
+    embed_url?: string | null;
     stats?: StatsLike;
     viewer?: ViewerLike;
     actions?: RowAction[];
@@ -265,11 +268,16 @@ type AnyItem = {
     timezone?: string;
     location?: string | null;
     online_url?: string | null;
+    capacity?: number | null;
     going_count?: number;
     locked?: boolean;
     resolved?: boolean;
     pinned?: boolean;
+    state?: string;
 };
+
+/** The states an item is in for those who may edit it alone, which its page says. */
+const UNPUBLISHED = ['draft', 'scheduled', 'hidden'];
 
 /** The item an item page's block answered (`ITEM_BLOCKS`), or null for another block or an answer that isn't one. */
 export function fromBlock(blockKind: string, data: unknown): Shown | null {
@@ -297,6 +305,7 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
         media,
         poll: d.poll ?? null,
         links: d.links ?? [],
+        embed: d.media || (d.links ?? []).some((l) => l.url === d.embed_url && hasPreview(l)) ? null : safeUrl(d.embed_url),
         counts: counts(d.stats),
         may: may(d.viewer),
         mine: mine(d.viewer),
@@ -310,18 +319,22 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
                       timezone: d.timezone ?? 'UTC',
                       location: d.location ?? null,
                       online_url: d.online_url ?? null,
+                      capacity: d.capacity ?? null,
                       going: d.going_count ?? 0,
                       cover: d.cover ?? null,
                       chat: d.viewer?.can_edit === true || d.viewer?.rsvp === 'going' || d.viewer?.rsvp === 'maybe',
                   }
                 : null,
-        marks: [d.pinned && 'pinned', d.locked && 'locked', d.resolved && 'resolved'].filter((m): m is string => typeof m === 'string'),
+        marks: [UNPUBLISHED.includes(d.state ?? '') && d.state, d.pinned && 'pinned', d.locked && 'locked', d.resolved && 'resolved'].filter((m): m is string => typeof m === 'string'),
         whole: true,
     };
 }
 
 /** An address a link may lead to: http or https, and nothing else (`javascript:`, `data:`). */
 export const safeUrl = (url: string | null | undefined): string | null => (typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url) ? url : null);
+
+/** Whether a link's preview has something to show: one that failed, or hasn't come yet, has no words. */
+export const hasPreview = (l: LinkPreview): boolean => !!safeUrl(l.url) && !!(l.title || l.description);
 
 /** A media row's URL at `size`, with the fallbacks the server's `media_src` has (blocks/parts.tsx). */
 export function mediaUrl(m: Media | null | undefined, size: 'thumb' | 'medium' | 'large' | 'mp4' | 'poster'): string {

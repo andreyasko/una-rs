@@ -12,6 +12,8 @@
 //
 //   node scripts/test-social.mjs
 
+import { readFileSync } from 'node:fs';
+
 const s = await import('../src/social/state.ts');
 
 let failed = 0;
@@ -190,6 +192,14 @@ expect('a newer copy is taken', s.followed(mine, later) === later && s.followed(
 const tabs = s.tabsOf(5, { love: 1, like: 3, clap: 1, wow: 0 }, ['like', 'love', 'wow']);
 expect('tabs: all, then each kind with reactions in the site’s order, then others', JSON.stringify(tabs) === JSON.stringify([{ kind: null, count: 5 }, { kind: 'like', count: 3 }, { kind: 'love', count: 1 }, { kind: 'clap', count: 1 }]), tabs);
 expect('counts not yet known: the one tab for all', JSON.stringify(s.tabsOf(2, null, ['like'])) === JSON.stringify([{ kind: null, count: 2 }]));
+
+// ---------- Words ----------
+// One question for a photo, an album, an event and a post (ask.tsx): it names none of them.
+for (const [language, kind] of [['en', /post/i], ['ru', /запис|публикац/i]]) {
+    const words = JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${language}.json`, import.meta.url), 'utf8'));
+    const asked = (words.messages ?? words)['web.social.delete.item'];
+    expect(`the question before an item is deleted names no kind of it (${language})`, !!asked && !kind.test(asked), asked);
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

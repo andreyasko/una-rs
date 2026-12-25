@@ -864,7 +864,9 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         const block = newest(about.block);
         return (block !== about.block && !block.error && block.data != null && fromBlock(block.kind, block.data)) || about.shown;
     });
-    const missing = () => (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
+    // A page that is a form alone (`/photos/{id}/edit`) is about what the form edits: una-rs refused it, so that isn't there.
+    const noForm = !about && !blocksOf(props.page, false).some(showsSomething) && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && b.error?.status === 404);
+    const missing = () => noForm || (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
     const currentPage = () => props.latest() ?? props.page;
     const named = () => {
         const p = currentPage();
@@ -1113,7 +1115,7 @@ function Missing(props: { known: boolean }): JSX.Element {
     );
 }
 
-/** A block by what shows it: a feed live, the composer as its line, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all. */
+/** A block by what shows it: a feed live, the composer as its line, an item as its view, comments in their seam, the rest by the layout's components; a failed one not at all, but a form, which says why it isn't there. */
 function BlockView(props: {
     block: Block;
     /** The block's newest answer, for what a page puts in place (its comments). */
@@ -1137,6 +1139,13 @@ function BlockView(props: {
 }): JSX.Element {
     const location = props.at;
     const b = props.block;
+    if (b.error && b.kind === 'layout.form' && props.main) {
+        return (
+            <p class="form-error" role="alert" data-ui="form-failed">
+                {problemText(new Problem(b.error.status ?? 0, b.error.code ?? ''))}
+            </p>
+        );
+    }
     if (b.error || b.data == null) return null;
     const title = words(b);
     const compact = !props.main;

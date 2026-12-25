@@ -76,7 +76,7 @@
                 <path d="M12 17h.01">
                 <path d="M16 17h.01">
               <time datetime="2026-12-20T15:00:00Z">
-                "2026-12-20"
+                "2026-12-21"
           <h3 class="content-card-title">
             <a href="/events/902">
               "Online Q&A"

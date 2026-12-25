@@ -58,8 +58,10 @@ For a `GET` or `HEAD` outside the API, after the build's files
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
   members-only post, a profile closed to the public, a secret group, a path
-  that names nothing. A page about something with no subject block is the shell
-  too. Other blocks that failed are left out.
+  that names nothing. The app then draws the not-found page when that block
+  answered `404`, else what una-rs said (`refused` in
+  `web/src/pages/resolved.tsx`). A page about something with no subject block
+  is the shell too. Other blocks that failed are left out.
 - A page with nothing to render is the shell.
 
 The page is the shell with its `<title>` replaced by the page's head
@@ -82,19 +84,19 @@ One template per renderer, shared by kinds whose data has the same shape:
 |---|---|---|
 | `text` | `layout.text` | The landing text, sanitized HTML, in the default language |
 | `splash` | the guest home's splash (`layout.splash`) | Its title, slogan and ways in |
-| `post` | `posts.view` | Title, author, day, cover, body |
-| `discussion` | `discussions.view` | Title, author, day, body |
+| `post` | `posts.view` | Title, author, day, cover, body, its poll |
+| `discussion` | `discussions.view` | Whether it is pinned, locked or resolved, title, author, day, body, its poll |
 | `profile` | `identity.profile` | Cover, picture, name, handle, about |
 | `group` | `groups.view` | Name, handle, about |
-| `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media |
+| `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media, its poll |
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
-| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
+| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, a video on another site as a link to it (`embed_url`, http and https alone), the description |
 | `album` | `albums.view` | Title, author, day, how many items, the description; its photos are the `albums.items` block under it |
-| `event` | `events.view` | Title, author, day, when (in UTC, which it says) and where, how many are going, cover, body |
+| `event` | `events.view` | Title, author, day, when (in the event's time zone, which it says) and where, how many are going, cover, body |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
-| `comments` | `social.comments` | Each comment: author, day, text |
+| `comments` | `social.comments` | Each comment: author, day, text, how many replies it has; where the page has not all of them (a next page, any reply), a link to sign in that comes back to them |
 | `profile_info` | `fields.profile_info` | The profile's fields by type: words, a text's own lines, numbers, both ends of a range, yes or no, dates, choices, sanitized HTML |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
 
@@ -115,7 +117,13 @@ the splash's buttons, a field's label and choices). Dates are the day, as
 written (`2026-11-21`), in a `<time datetime>`; a time beside one is in UTC,
 which it says. The components write them the same way, so the takeover changes
 nothing; only `profile_info` drawn on a member's page (`BlockProps.member`)
-writes them in the reader's language and time zone.
+writes them in the reader's language and time zone. An event's are the day, and
+the hour, where it is (`2026-12-15 19:00 Europe/Berlin`, on its page, on the
+tile in its header and in lists), so an all-day event is on the day its
+organizer chose; one whose zone isn't in the time zone database is in UTC, and
+says so (`day_in` and `moment` in `render.rs`, `web/src/blocks/when.ts`). A poll
+is there to be read: its answers and their votes, or that its results are
+hidden.
 
 ## The takeover
 

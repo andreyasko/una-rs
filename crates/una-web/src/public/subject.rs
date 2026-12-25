@@ -6,7 +6,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::render::Renderer;
+use super::render::{Renderer, day_in};
 
 /// The blocks that head a page about what they show, and what that is.
 const KINDS: &[(&str, &str)] = &[
@@ -31,7 +31,7 @@ pub(crate) struct SubjectView<'a> {
     pub(crate) kind: &'static str,
     /// What the block answered: the profile, the group or the event.
     pub(crate) data: &'a Value,
-    /// An event's day, on the tile where the others have a picture.
+    /// An event's day where it is, on the tile where the others have a picture.
     month: Option<String>,
     day: Option<u32>,
     /// What names the tabs to a screen reader.
@@ -196,8 +196,12 @@ pub(crate) fn view<'a>(
 ) -> Option<SubjectView<'a>> {
     let (kind, block) = block(resolved)?;
     let data = &block["data"];
+    let starts = data["starts_at"].as_str().map(|at| {
+        let zone = data["timezone"].as_str().unwrap_or_default();
+        day_in(at, zone)
+    });
     let part = |range: std::ops::Range<usize>| -> Option<u32> {
-        data["starts_at"].as_str()?.get(range)?.parse().ok()
+        starts.as_deref()?.get(range)?.parse().ok()
     };
     let event = kind == "event";
     Some(SubjectView {

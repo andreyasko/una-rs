@@ -37,6 +37,8 @@ export type Block = {
     /** The page's header has its name and cover (an event's page). */
     headed?: boolean;
     compact?: boolean;
+    /** Where the page is, on a guest's: what a link to sign in comes back to. */
+    path?: string;
     /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
     endless?: boolean;
 };
@@ -257,6 +259,44 @@ export function Image(props: { m: Media | null | undefined; alt: string }): JSX.
     );
 }
 
+/** A poll as it stands, to be read: voting is a member's (social/poll.tsx). */
+export function Poll(props: { poll: Schemas['Poll'] | null | undefined }): JSX.Element {
+    return (
+        <Show when={props.poll}>
+            {(p) => (
+                <section data-ui="poll">
+                    <p>
+                        <strong>{p().question}</strong>
+                    </p>
+                    <Show
+                        when={p().results_visible}
+                        fallback={
+                            <ul>
+                                <For each={p().options}>{(o) => <li>{o.title}</li>}</For>
+                            </ul>
+                        }
+                    >
+                        <dl class="info">
+                            <For each={p().options}>
+                                {(o) => (
+                                    <>
+                                        <dt>{o.title}</dt>
+                                        <dd>{o.votes}</dd>
+                                    </>
+                                )}
+                            </For>
+                        </dl>
+                    </Show>
+                    <p class="muted small">
+                        {t('web.social.votes')}: {p().voters}
+                        <Show when={!p().results_visible}> · {t('web.poll.hidden')}</Show>
+                    </p>
+                </section>
+            )}
+        </Show>
+    );
+}
+
 export function ItemHeading(props: { top: boolean | undefined; class?: string; children: JSX.Element }): JSX.Element {
     return props.top ? <h2 class={props.class}>{props.children}</h2> : <h3 class={props.class}>{props.children}</h3>;
 }
@@ -287,6 +327,7 @@ export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element
                     <For each={o().media}>{(m) => <Image m={m} alt="" />}</For>
                 </div>
             </Show>
+            <Poll poll={o().poll} />
         </article>
     );
 }

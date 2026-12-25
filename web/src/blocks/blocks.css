@@ -79,8 +79,8 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 .prose :not(pre) > code { padding: 0.1em 0.3em; border-radius: var(--radius-xs); background: var(--surface-2); }
 .prose pre { padding: var(--space-3); border-radius: var(--radius-m); background: var(--surface-2); white-space: pre; overflow-x: auto; overscroll-behavior-inline: contain; }
 .prose hr { margin-block: var(--space-5); border: 0; border-block-start: 1px solid var(--line); }
-/* Running text is read line by line: on a text page and an item's own page (guests' and members'), its lines stop near 70 characters. Feed cards keep their width. */
-:is(.block-text, .block-post, .block-album, .block-event, .block-discussion, .block-media, .item-view) .prose { max-inline-size: 36em; }
+/* Running text is read line by line: on a text page and an item's own page (guests' and members'), its lines stop near 70 characters. Feed cards keep their width, and the box a post is edited in takes its form's. */
+:is(.block-text, .block-post, .block-album, .block-event, .block-discussion, .block-media, .item-view) .prose:not(.editor-text) { max-inline-size: 36em; }
 /* Mobile padding inherits .page (16 px all around) and .layout-page[data-pad-hidden~='phone']. */
 
 /* Discussions categories block: vertical MenuRow sidebar on desktop (concentric 8px/6px inset + 32px/28px icon chips), horizontal filter chips on mobile and guest single-column pages. */

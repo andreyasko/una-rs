@@ -844,7 +844,12 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         made(&app, &ana, "/api/v1/events", body).await
     };
     let public = event("Rust <meetup>", json!({})).await;
-    let all_day = event("Fair", json!({ "all_day": true, "ends_at": null })).await;
+    // Midnight of the day, where it is.
+    let all_day = event(
+        "Fair",
+        json!({ "all_day": true, "starts_at": "2032-05-03T14:00:00Z", "ends_at": null, "timezone": "Australia/Sydney" }),
+    )
+    .await;
     let hidden = [
         event("Friends only", json!({ "audience": "friends" })).await,
         event("Members only", json!({ "audience": "members" })).await,
@@ -869,8 +874,8 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         "<title>Rust &lt;meetup&gt; · UNA</title>",
         "<dt>Starts</dt>",
         "<dt>Where</dt>",
-        "2032-05-04 18:00 UTC</time>",
-        "2032-05-04 21:30 UTC</time>",
+        "2032-05-04 20:00 Europe/Berlin</time>",
+        "2032-05-04 23:30 Europe/Berlin</time>",
         "<dd>Main &lt;hall&gt;</dd>",
         "<dd>1</dd>",
         "<div class=\"body prose\"><p>Talks and <b>pizza</b></p></div>",
@@ -884,15 +889,84 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
     assert_eq!(theirs.body, page.body);
 
-    // A day's event says the day alone.
+    // A day's event says the day alone, the one it is where it is held: on
+    // its page, on the tile in its header and in the list.
     let day = guest(&app, &format!("/events/{all_day}")).await;
     assert!(day.body.contains("\">2032-05-04</time>"), "{}", day.body);
-    assert!(!day.body.contains(" UTC</time>"), "{}", day.body);
+    assert!(!day.body.contains(">2032-05-03"), "{}", day.body);
+    assert!(
+        day.body.contains("<span class=\"page-head-day\">4</span>"),
+        "{}",
+        day.body
+    );
+    let list = guest(&app, "/events").await;
+    assert!(!list.is_shell());
+    assert!(
+        list.body
+            .contains("<time datetime=\"2032-05-03T14:00:00Z\">2032-05-04</time>"),
+        "{}",
+        list.body
+    );
 
     for id in hidden {
         let page = guest(&app, &format!("/events/{id}")).await;
         assert!(page.is_shell(), "{}", page.body);
         assert_eq!(page.header("cache-control"), Some("no-cache"));
+    }
+}
+
+/// A discussion's page says what a guest can't act on but reads: its poll,
+/// that it is resolved, how many replies a comment has, and the way to the
+/// comments the page doesn't have.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_discussion_says_its_poll_its_state_and_that_there_is_more(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let discussion = made(
+        &app,
+        &ana,
+        "/api/v1/discussions",
+        json!({
+            "title": "What next?", "body_html": "<p>Hm</p>", "audience": "public", "resolvable": true,
+            "poll": { "question": "Tea or <coffee>?", "options": ["Tea", "Coffee"] },
+        }),
+    )
+    .await;
+    let path = format!("/discussions/{discussion}");
+    let more = format!("href=\"/sign-in?next=%2Fdiscussions%2F{discussion}%23comments\"");
+    let plain = guest(&app, &path).await;
+    assert!(!plain.is_shell());
+    assert!(!plain.body.contains(&more), "{}", plain.body);
+    assert!(!plain.body.contains("Resolved"), "{}", plain.body);
+
+    let comments = format!("/api/v1/content/{discussion}/comments");
+    let first = made(&app, &ana, &comments, json!({ "body": "Tea" })).await;
+    made(
+        &app,
+        &ana,
+        &comments,
+        json!({ "body": "Under it", "parent_id": first }),
+    )
+    .await;
+    let reply = app
+        .post(
+            &format!("/api/v1/discussions/{discussion}/resolution"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let page = guest(&app, &path).await;
+    for part in [
+        "<span class=\"chip accent\">Resolved</span>",
+        "Tea or &lt;coffee&gt;?",
+        "<dt>Coffee</dt>",
+        "Replies: 1",
+        more.as_str(),
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
     }
 }
 

@@ -610,9 +610,9 @@ A worker holds each job it runs by a lease (`worker.lease_secs`, 300 seconds by 
 
 ## From 0.6: a workflow ends with its job
 
-No module in this repository has a workflow, so this is for sites with modules of their own.
+No module in this repository has a workflow, so this is for sites with modules of their own. `20261226000149` adds a column to `workflows`, which says whether a failed one can be brought back.
 
-- **A workflow whose job is dead is `failed`**, where it stayed `running` and kept its unique key. Another can start under that key, and retrying the dead job sets the failed one going again. One that was left `running` by a job that died before the upgrade stays so: retry that job, or cancel the workflow in Studio.
+- **A workflow whose job is dead is `failed`**, where it stayed `running` and kept its unique key. Another can start under that key, and retrying the dead job sets the failed one going again. One that was left `running` by a job that died before the upgrade stays so: retry that job, or cancel the workflow in Studio. The same for one still `waiting` after its `wake_at`: its job is gone, so it no longer times out. Answer what it waits for, or cancel it.
 - **Forgetting the queued job of a workflow cancels it.** Code that matches on `una_kernel::jobs::ForgetOne::Deleted` has a field to name, `cancelled_workflow`, and doesn't build until it does.
 
 ## From 0.6: the contact form

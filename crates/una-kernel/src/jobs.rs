@@ -64,6 +64,10 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// these at once, so they can't crowd out the quick jobs behind them.
     const HEAVY: bool = false;
 
+    /// Does the work. Long work that doesn't `await`, on the CPU or in a
+    /// blocking call, goes to `tokio::task::spawn_blocking`: while a handler
+    /// keeps its thread busy, the job's lease may not be renewed, and past
+    /// `worker.lease_secs` another run takes the job beside this one.
     fn run(self, state: AppState) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -740,8 +744,10 @@ async fn execute_in(
     } = job;
     metrics::histogram!("una_job_wait_seconds", "kind" => kind.clone()).record(waited);
     let holder = lease.holder.clone();
-    // A task of its own, so a handler that keeps its thread busy doesn't
-    // stop it. Dropped (and so stopped) even if this one is aborted mid-job.
+    // Dropped (and so stopped) even if this task is aborted mid-job. A task
+    // of its own doesn't make it independent of the handler: while one keeps
+    // its thread busy, an otherwise idle runtime can leave the keeper, or the
+    // timer it waits for, to that thread. See `Job::run`.
     let mut keeper = AbortOnDrop(tokio::spawn(lease.keep(state.db().clone(), id)));
 
     // The handler first: one that finished as its lease was lost has done

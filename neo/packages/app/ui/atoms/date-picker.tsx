@@ -7,6 +7,7 @@ import { Text } from 'app/design/typography';
 import { useThemeValue } from 'app/design/theme';
 import { Platform } from 'react-native'
 import { formatDate, appSetting, cn, useDateLocaleTag, getDateFormatSpec, getMonthTitle, getWeekdayShort } from 'app/lib/util'
+import { pickerDate } from 'app/lib/form/picker-date'
 import { useTranslation } from 'react-i18next';
 
 type Option = { value: string | number; label?: string };
@@ -220,19 +221,6 @@ export function CalendarHeader({ value, addMonth, setDatePart }: {
     )
 }
 
-/** "YYYY-MM-DD[ HH:MM[:SS]]" in local time. */
-const formatDateTime = (dateString: string) => {
-    const [datePart = '', timePart] = dateString.replace('Z', '').split(' ');
-
-    // Split date and time components
-    // Malformed input yields NaN parts and an Invalid Date, as before.
-    const [year, month, day] = datePart.split('-').map(Number) as [number, number, number];
-    const [hours, minutes, seconds] = (timePart ? timePart.split(':').map(Number) : [0, 0, 0]) as [number, number, number];
-
-    // Create Date object (JavaScript months are 0-based)
-    return new Date(year, month - 1, day, hours, minutes, seconds);
-}
-
 type DatePickerProps = {
     name?: string;
     /** "YYYY-MM-DD" or "YYYY-MM-DD HH:MM[:SS]". */
@@ -259,7 +247,7 @@ export default function DatePicker({ name, value = '', type, onChange, children,
     const dateDisplayOpts = { ...dateInputOpts, locale: localeTag };
     const { weekStart } = getDateFormatSpec(localeTag);
     const [showModal, setShowModal] = useState(false);
-    const initValue = formatDateTime(value);
+    const initValue = pickerDate(value);
     const [dValue, setdValue] = useState<Date | null>(value ? initValue : null);
     const [cValue, setcValue] = useState(value ? initValue : new Date());
     const [tValue, settValue] = useState<[string, string]>(value ? [String(initValue.getHours()).padStart(2, '0'), String(initValue.getMinutes()).padStart(2, '0')] : ['00', '00']);

@@ -181,6 +181,25 @@ fn validate_text(
     }
 }
 
+/// An item's title and text after an edit. A new item without a title is
+/// named after its file; one that is there keeps a title of its own.
+fn changed_text(changes: &FileItemChanges, current: &view::Row) -> Result<Text> {
+    let title = changes.title.as_deref();
+    if title.is_some_and(|t| t.trim().is_empty()) {
+        return Err(Error::invalid(
+            "title",
+            "invalid_length",
+            "Use 1 to 200 characters.",
+        ));
+    }
+    let text_html = changes.text_html.as_deref();
+    validate_text(
+        Some(title.unwrap_or(&current.title)),
+        Some(text_html.unwrap_or(&current.text_html)),
+    )
+    .map_err(Error::Invalid)
+}
+
 /// An `http(s)` address with a host, no spaces and no credentials. The
 /// link preview fetcher checks where it really leads.
 fn check_embed(url: &str) -> Option<String> {
@@ -747,11 +766,7 @@ async fn update(
         .pop()
         .ok_or(Error::not_found(family.kind()))?;
     let text_changed = changes.title.is_some() || changes.text_html.is_some();
-    let text = validate_text(
-        Some(changes.title.as_deref().unwrap_or(&current.title)),
-        Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
-    )
-    .map_err(Error::Invalid)?;
+    let text = changed_text(&changes, &current)?;
     let title = text.title.clone().unwrap_or(current.title);
     if current.album_id.is_some()
         && (changes.audience.is_some()

@@ -66,7 +66,7 @@ async fn received_by(
 ) -> Result<()> {
     // What it may see now, by the audience alone, as its notifications are
     // written and mailed.
-    let Some(ctx) = crate::recipient_ctx(state, profile).await? else {
+    let Some(ctx) = crate::recipients::recipient_ctx(state, profile).await? else {
         return Ok(());
     };
     let mut after: Option<(chrono::DateTime<chrono::Utc>, i64)> = None;

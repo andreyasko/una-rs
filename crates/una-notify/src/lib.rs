@@ -24,6 +24,7 @@ mod forget;
 pub mod outgoing;
 pub mod prefs;
 pub mod push;
+mod recipients;
 mod stream;
 
 use std::collections::{HashMap, HashSet};
@@ -36,7 +37,6 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use una_content::{ContentState, ViewerCtx};
 use una_core::{Id, Page, Result};
 use una_graph::events::{Befriended, Blocked, Followed, FriendRequested};
 use una_identity::events::ProfileDeleted;
@@ -356,54 +356,19 @@ async fn commented(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Res
     Ok(())
 }
 
-/// What a recipient would be allowed to see. A notification goes by the
-/// item's audience, never by what staff may look at: the view
-/// permissions (`content.view_unpublished` and the like) aren't asked, whoever
-/// holds them.
-async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx>> {
-    let Some(account) = sqlx::query_scalar!(
-        r#"SELECT account_id AS "id: Id" FROM profiles WHERE id = $1"#,
-        profile.get()
-    )
-    .fetch_optional(state.db().ro())
-    .await?
-    else {
-        return Ok(None);
-    };
-    let memberships = state
-        .ext::<una_content::Contexts>()
-        .memberships(state, profile)
-        .await?;
-    Ok(Some(ViewerCtx {
-        signed_in: true,
-        acting: Some(profile),
-        owned: una_identity::owned_profile_ids(state.db(), account).await?,
-        reveal_anonymous: false,
-        moderates: memberships
-            .iter()
-            .filter(|m| m.moderates)
-            .map(|m| m.context)
-            .collect(),
-        contexts: memberships.into_iter().map(|m| m.context).collect(),
-        roles: una_identity::profile_roles(state, profile)
-            .await?
-            .iter()
-            .map(str::to_owned)
-            .collect(),
-        // No reader: nothing past the audience, no elevation, no report.
-        ..ViewerCtx::default()
-    }))
-}
-
 /// Writes a notification for event `event`, at most once per recipient,
 /// and pushes the new unread count. For other modules' subscribers.
 pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<()> {
     deliver_all(state, event, vec![note]).await
 }
 
+/// Notes of a fan-out handled together.
+const BATCH: usize = 100;
+
 /// [`deliver`] for many notes at once, as a fan-out to followers or staff
 /// sends them: the channels every recipient gets a kind on are read in one
-/// query per kind, not one per recipient.
+/// query per kind, and what they may see in a few per batch, not some for
+/// each recipient.
 pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyhow::Result<()> {
     for note in &notes {
         // A kind is declared with what it carries (`Registrar::notification`),
@@ -442,12 +407,21 @@ pub async fn deliver_all(state: &AppState, event: Id, notes: Vec<Note>) -> anyho
             channels.insert((kind, id), bits);
         }
     }
-    for note in notes {
-        let bits = channels
-            .get(&(note.kind, note.recipient))
-            .copied()
-            .unwrap_or(0);
-        write(state, event, note, bits).await?;
+    let mut going: Vec<(Note, i16)> = notes
+        .into_iter()
+        .filter_map(|note| {
+            let bits = channels.get(&(note.kind, note.recipient)).copied()?;
+            (bits != 0).then_some((note, bits))
+        })
+        .collect();
+    while !going.is_empty() {
+        // What a batch may see is read as the batch is written, not before
+        // the whole fan-out.
+        let rest = going.split_off(going.len().min(BATCH));
+        let batch = std::mem::replace(&mut going, rest);
+        for (note, bits) in recipients::retain_visible(state, batch, |(note, _)| note).await? {
+            write(state, event, note, bits).await?;
+        }
     }
     Ok(())
 }
@@ -486,23 +460,10 @@ async fn undelivered(
     Ok(notes)
 }
 
-/// Writes one note on `channels`, if the recipient may see what it's about
-/// and hasn't been deleted since its channels were read, which in a long
-/// fan-out is a while: what erases a profile's notifications may be over,
-/// and nothing would take this one.
+/// Writes one note on `channels`, if the recipient hasn't been deleted since
+/// they were read, which in a long fan-out is a while: what erases a
+/// profile's notifications may be over, and nothing would take this one.
 async fn write(state: &AppState, event: Id, note: Note, channels: i16) -> anyhow::Result<()> {
-    if channels == 0 {
-        return Ok(());
-    }
-    if let Some(object) = note.object_id {
-        let Some(ctx) = recipient_ctx(state, note.recipient).await? else {
-            return Ok(());
-        };
-        match una_content::visible(state, &ctx, object).await {
-            Ok(item) if item.state != ContentState::Deleted => {}
-            _ => return Ok(()),
-        }
-    }
     // A standing row has no delivery record: its `last_event` makes an
     // event that comes again a no-op, and its module chose the recipient.
     let standing = state.ext::<outgoing::Describers>().has(note.kind);

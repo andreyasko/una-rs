@@ -4566,6 +4566,7 @@ dependencies = [
  "una-importer",
  "una-kernel",
  "una-mail",
+ "una-notify",
  "una-realtime",
  "una-server",
  "una-testkit",

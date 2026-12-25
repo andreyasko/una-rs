@@ -1,5 +1,6 @@
 //! Storage and validation shared by the identity endpoints.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -807,6 +808,26 @@ pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
     )
     .fetch_all(db.rw())
     .await?)
+}
+
+/// [`owned_profile_ids`] of the account of each of `profiles`, by profile,
+/// in one query; a profile that isn't there is left out.
+pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Vec<Id>>> {
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Id",
+                  ARRAY(SELECT o.id FROM profiles o
+                        WHERE o.account_id = p.account_id AND o.kind <> 'group' AND o.status <> 'deleted')
+                      AS "owned!"
+           FROM profiles p WHERE p.id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(db.rw())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.id, r.owned.into_iter().map(Id::from_raw).collect()))
+        .collect())
 }
 
 #[cfg(test)]

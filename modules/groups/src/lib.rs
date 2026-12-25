@@ -21,6 +21,7 @@ mod model;
 pub mod reports;
 pub mod rows;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -576,19 +577,34 @@ impl ContextProvider for GroupContexts {
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Membership>>> {
         Box::pin(async move {
-            Ok(sqlx::query!(
-                r#"SELECT group_id AS "id: Id", role IN ('owner', 'admin', 'moderator') AS "moderates!"
-                   FROM group_members WHERE profile_id = $1 AND status = 'active'"#,
-                profile.get(),
+            let mut of = self.memberships_of(state, &[profile]).await?;
+            Ok(of.remove(&profile).unwrap_or_default())
+        })
+    }
+
+    fn memberships_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        profiles: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Vec<Membership>>>> {
+        Box::pin(async move {
+            let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT profile_id AS "profile: Id", group_id AS "group: Id",
+                          role IN ('owner', 'admin', 'moderator') AS "moderates!"
+                   FROM group_members WHERE profile_id = ANY($1) AND status = 'active'"#,
+                &ids,
             )
             .fetch_all(state.db().rw())
-            .await?
-            .into_iter()
-            .map(|m| Membership {
-                context: m.id,
-                moderates: m.moderates,
-            })
-            .collect())
+            .await?;
+            let mut of: HashMap<Id, Vec<Membership>> = HashMap::new();
+            for m in rows {
+                of.entry(m.profile).or_default().push(Membership {
+                    context: m.group,
+                    moderates: m.moderates,
+                });
+            }
+            Ok(of)
         })
     }
 

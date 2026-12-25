@@ -203,3 +203,40 @@ async fn a_standing_kind_isnt_passed_over(pool: PgPool) {
         assert_eq!(told(&pool, &ana, MENTIONED).await, Some(1));
     }
 }
+
+/// What the recipients may see is read together.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn who_may_see_an_item_is_read_once_for_all(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let post = item(&app, &author).await;
+    let mut fans = Vec::new();
+    for name in ["ana", "bob", "cyd"] {
+        fans.push(app.member(name).await);
+    }
+    let mut reads = Vec::new();
+    for reached in [1, 3] {
+        let event = app.state().new_id().unwrap();
+        let notes = fans[..reached]
+            .iter()
+            .map(|fan| mention(fan, &author, post))
+            .collect();
+        let (told, statements) = app
+            .statements(|| una_notify::deliver_all(app.state(), event, notes))
+            .await;
+        told.unwrap();
+        // Of the recipients and of the item, not of what is written.
+        let of = |q: &str| {
+            q.starts_with("SELECT") && (q.contains("FROM profiles") || q.contains("content c"))
+        };
+        reads.push(
+            statements
+                .into_iter()
+                .filter(|(q, _)| of(q))
+                .collect::<Vec<_>>(),
+        );
+    }
+    let count = |i: usize| -> i64 { reads[i].iter().map(|(_, calls)| calls).sum() };
+    assert_eq!(count(0), count(1), "{reads:#?}");
+    assert!(count(0) >= 3, "{reads:#?}");
+}

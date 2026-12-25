@@ -17,6 +17,8 @@ mod contexts;
 mod events;
 mod visibility;
 
+use std::collections::HashSet;
+
 pub use cards::{CARDS_CHANGED, Card, CardSource, CardSourceInfo, Cards};
 pub use contexts::{
     Administers, ContextProvider, Contexts, Membership, PageToChange, page_to_change,
@@ -464,6 +466,25 @@ pub async fn visible_ids(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<
     push_visible(&mut query, "c", viewer);
     let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
     Ok(rows.into_iter().map(Id::from_raw).collect())
+}
+
+/// Which of `viewers`, by the profile each acts as, may see the item `id`
+/// as lists show it ([`push_visible`]), in one query however many they are:
+/// for telling many profiles of one item. Nothing past the audience is
+/// looked at, and nothing is audited.
+pub async fn seen_by(db: &Db, id: Id, viewers: &[&ViewerCtx]) -> Result<HashSet<Id>> {
+    let rows: Vec<serde_json::Value> = viewers.iter().map(|v| viewer_row(v).into()).collect();
+    let mut query = QueryBuilder::new("SELECT v.acting FROM jsonb_to_recordset(");
+    query
+        .push_bind(serde_json::Value::Array(rows))
+        .push(format!(
+            ") AS v({VIEWER_COLUMNS}) JOIN content c ON c.id = "
+        ))
+        .push_bind(id.get())
+        .push(" WHERE v.acting IS NOT NULL AND ");
+    push_visible_as(&mut query, "c", ViewerValues::Columns("v"));
+    let seen: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    Ok(seen.into_iter().map(Id::from_raw).collect())
 }
 
 /// Ids among `ids` that `viewer`'s audience would show them once

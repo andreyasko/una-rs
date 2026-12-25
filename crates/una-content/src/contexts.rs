@@ -1,7 +1,7 @@
 //! Groups as content sees them: who belongs, who moderates and what a
 //! member may post, answered by whichever module provides contexts.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
@@ -40,6 +40,23 @@ pub trait ContextProvider: Send + Sync + 'static {
         state: &'a AppState,
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Membership>>>;
+
+    /// [`ContextProvider::memberships`] of each of `profiles`, for a
+    /// fan-out; one with none may be left out. Asks for one after another
+    /// unless a provider reads them together.
+    fn memberships_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        profiles: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Vec<Membership>>>> {
+        Box::pin(async move {
+            let mut all = HashMap::with_capacity(profiles.len());
+            for profile in profiles {
+                all.insert(*profile, self.memberships(state, *profile).await?);
+            }
+            Ok(all)
+        })
+    }
 
     /// The audience content posted by `profile` into `context` gets, given
     /// the one requested, or `Forbidden` when `profile` may not post there.
@@ -102,6 +119,17 @@ impl Contexts {
         match self.provider() {
             Some(provider) => provider.memberships(state, profile).await,
             None => Ok(Vec::new()),
+        }
+    }
+
+    pub async fn memberships_of(
+        &self,
+        state: &AppState,
+        profiles: &[Id],
+    ) -> Result<HashMap<Id, Vec<Membership>>> {
+        match self.provider() {
+            Some(provider) => provider.memberships_of(state, profiles).await,
+            None => Ok(HashMap::new()),
         }
     }
 

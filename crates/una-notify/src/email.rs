@@ -647,7 +647,7 @@ pub(crate) async fn still_wanted(
     let visible: HashSet<Id> = if objects.is_empty() {
         HashSet::new()
     } else {
-        let Some(ctx) = crate::recipient_ctx(state, profile).await? else {
+        let Some(ctx) = crate::recipients::recipient_ctx(state, profile).await? else {
             return Ok(Wanted::default());
         };
         una_content::visible_ids(state.db(), &ctx, &objects)

@@ -40,6 +40,7 @@ una-api = { workspace = true }
 una-content = { workspace = true }
 una-db = { workspace = true }
 una-mail = { workspace = true }
+una-notify = { workspace = true }
 una-realtime = { workspace = true }
 
 axum = { workspace = true }

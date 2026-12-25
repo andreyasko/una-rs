@@ -842,7 +842,7 @@ if (group('catalog')) {
 }
 
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
-const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -881,7 +881,7 @@ const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, unt
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
-const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName: originalName });
+const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName });
 
 // ---------- Guest ----------
 async function guestScenarios() {

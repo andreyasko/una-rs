@@ -11,14 +11,18 @@
  *   invite link (`POST /groups/{id}/invite-links`), shown once to copy, and
  *   revoked here while the dialog is open. una-rs lists no links, so one
  *   made earlier can't be revoked from here (docs/web-member-groups.md).
+ *   What a press replaces (Invite, Make a link, Revoke) gives its focus to
+ *   what takes its place, so the keyboard goes on from there.
  */
-import { createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
+import { createSignal, createUniqueId, flush, For, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { activeProfile } from '../app/session';
+import { PersonRow } from '../rows/person-row';
+import { Copyable } from '../ui/copyable';
 import { Prompt } from '../ui/dialog';
 import * as api from './api';
 import { dateWords, type Asking } from './header';
@@ -75,39 +79,6 @@ export function GroupDialog(props: { asking: Asking; group: Group; opener: HTMLE
     );
 }
 
-/** An address to copy, in a field that selects itself, with a Copy button that says when it did. */
-function Copyable(props: { url: string; label: string; ui: string }): JSX.Element {
-    const id = createUniqueId();
-    const [said, setSaid] = createSignal('');
-    let field: HTMLInputElement | undefined;
-    const copy = async () => {
-        field?.select();
-        try {
-            await navigator.clipboard.writeText(props.url);
-            setSaid(t('web.groups.copied'));
-        } catch {
-            // Not allowed here (no secure context, a browser's policy): the address is selected, to copy by hand.
-            setSaid(t('web.groups.copy_by_hand'));
-        }
-    };
-    return (
-        <div class="ui-field">
-            <label class="ui-label" for={id}>
-                {props.label}
-            </label>
-            <div class="copy-row">
-                <input class="ui-input" id={id} data-ui={props.ui} readonly value={props.url} ref={(el) => (field = el)} onFocus={(e) => e.currentTarget.select()} />
-                <button type="button" class="button" data-ui={`${props.ui}-copy`} onClick={() => void copy()}>
-                    {t('web.groups.copy')}
-                </button>
-            </div>
-            <p class="muted small" role="status" data-ui={`${props.ui}-said`}>
-                {said()}
-            </p>
-        </div>
-    );
-}
-
 function Share(props: { group: Group; close: () => void }): JSX.Element {
     const url = `${location.origin}/groups/${props.group.id}`;
     const share = () => void navigator.share?.({ title: props.group.display_name, url }).catch(() => {});
@@ -126,6 +97,18 @@ function Share(props: { group: Group; close: () => void }): JSX.Element {
             </div>
         </div>
     );
+}
+
+/**
+ * Makes a change that takes the pressed button (in `within`) off the page, and focuses what stands in its place,
+ * unless the viewer has gone on to something else since.
+ */
+function replace(within: HTMLElement | undefined, change: () => void, by: string) {
+    const at = document.activeElement;
+    const here = !at || !within || within.contains(at) || at.contains(within);
+    change();
+    flush();
+    if (here) within?.querySelector<HTMLElement>(by)?.focus();
 }
 
 function Invite(props: { group: Group; close: () => void }): JSX.Element {
@@ -154,12 +137,14 @@ function Invite(props: { group: Group; close: () => void }): JSX.Element {
             );
         }, 250);
     };
+    const rows = new Map<string, HTMLLIElement>();
     const invite = async (p: Profile) => {
         if (busy()) return;
         setBusy(p.id);
+        setRefused(({ [p.id]: _, ...rest }) => rest);
         try {
             await api.invite(props.group.id, p.id);
-            setInvited((x) => ({ ...x, [p.id]: true }));
+            replace(rows.get(p.id), () => setInvited((x) => ({ ...x, [p.id]: true })), '[data-ui="group-invite-done"]');
             notify({ title: t('web.groups.invite.sent', { name: p.display_name }), kind: 'success' });
         } catch (e) {
             setRefused((x) => ({ ...x, [p.id]: e }));
@@ -192,40 +177,42 @@ function Invite(props: { group: Group; close: () => void }): JSX.Element {
                         <ul class="group-people" data-ui="group-invite-found">
                             <For each={people()}>
                                 {(p) => (
-                                    <li data-id={p.id}>
-                                        <span class="group-person">
-                                            <span class="name">{p.display_name}</span>
-                                            <Show when={p.handle}>
-                                                <span class="muted">@{p.handle}</span>
-                                            </Show>
-                                        </span>
-                                        <Show
-                                            when={!invited()[p.id]}
-                                            fallback={
-                                                <span class="chip" data-ui="group-invite-done">
-                                                    {t('web.groups.invite.done')}
-                                                </span>
-                                            }
-                                        >
-                                            <button
-                                                type="button"
-                                                class="button small"
-                                                data-ui="group-invite-send"
-                                                aria-label={t('web.groups.invite.who', { name: p.display_name })}
-                                                aria-disabled={busy() ? 'true' : undefined}
-                                                onClick={() => void invite(p)}
+                                    <PersonRow
+                                        attrs={{ id: p.id }}
+                                        ref={(el) => rows.set(p.id, el)}
+                                        profile={p}
+                                        subtitle={p.handle ? `@${p.handle}` : undefined}
+                                        trailing={
+                                            <Show
+                                                when={!invited()[p.id]}
+                                                fallback={
+                                                    <span class="chip" tabindex="-1" data-ui="group-invite-done">
+                                                        {t('web.groups.invite.done')}
+                                                    </span>
+                                                }
                                             >
-                                                {t('web.groups.invite')}
-                                            </button>
-                                        </Show>
-                                        <Show when={refused()[p.id]}>
-                                            {(e) => (
-                                                <span class="field-error" role="alert" data-ui="group-invite-error">
-                                                    {problemText(e())}
-                                                </span>
-                                            )}
-                                        </Show>
-                                    </li>
+                                                <button
+                                                    type="button"
+                                                    class="button small"
+                                                    data-ui="group-invite-send"
+                                                    aria-label={t('web.groups.invite.who', { name: p.display_name })}
+                                                    aria-disabled={busy() ? 'true' : undefined}
+                                                    onClick={() => void invite(p)}
+                                                >
+                                                    {t('web.groups.invite')}
+                                                </button>
+                                            </Show>
+                                        }
+                                        below={
+                                            <Show when={refused()[p.id]}>
+                                                {(e) => (
+                                                    <span class="field-error" role="alert" data-ui="group-invite-error">
+                                                        {problemText(e())}
+                                                    </span>
+                                                )}
+                                            </Show>
+                                        }
+                                    />
                                 )}
                             </For>
                         </ul>
@@ -251,6 +238,7 @@ function InviteLink(props: { group: Group }): JSX.Element {
     const [link, setLink] = createSignal<Schemas['InviteLink'] | null>(null);
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
+    let section: HTMLElement | undefined;
     const make = async (e: SubmitEvent) => {
         e.preventDefault();
         if (busy()) return;
@@ -260,7 +248,8 @@ function InviteLink(props: { group: Group }): JSX.Element {
         setBusy(true);
         setError(null);
         try {
-            setLink(await api.makeLink(props.group.id, { ...(days > 0 ? { days } : {}), ...(uses > 0 ? { max_uses: uses } : {}) }));
+            const made = await api.makeLink(props.group.id, { ...(days > 0 ? { days } : {}), ...(uses > 0 ? { max_uses: uses } : {}) });
+            replace(section, () => setLink(made), '[data-ui="group-link-url"]');
         } catch (err) {
             setError(err);
         } finally {
@@ -274,7 +263,7 @@ function InviteLink(props: { group: Group }): JSX.Element {
         setError(null);
         try {
             await api.revokeLink(props.group.id, l.id);
-            setLink(null);
+            replace(section, () => setLink(null), '[data-ui="group-link-make"]');
             notify({ title: t('web.groups.link.revoked'), kind: 'success' });
         } catch (err) {
             setError(err);
@@ -283,7 +272,7 @@ function InviteLink(props: { group: Group }): JSX.Element {
         }
     };
     return (
-        <section class="group-link" data-ui="group-link" aria-labelledby={`${daysId}-title`}>
+        <section class="group-link" data-ui="group-link" aria-labelledby={`${daysId}-title`} ref={(el) => (section = el)}>
             <h3 id={`${daysId}-title`}>{t('web.groups.link.title')}</h3>
             <p class="muted small">{t('web.groups.link.text')}</p>
             <Show

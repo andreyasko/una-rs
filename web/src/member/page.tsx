@@ -46,6 +46,7 @@ import { arrival, fromServer, useLocation, type Where } from '../app/router';
 import { loadDiscussionControls } from '../blocks/discussion_list';
 import { forgetLists } from '../lists/kept';
 import { loadRowMenu } from '../lists/row-menu';
+import { Form, forEveryone } from '../blocks/form';
 import { BLOCKS } from '../blocks/registry';
 import type { BlockProps } from '../blocks/parts';
 import { showsSomething } from '../blocks/shows';
@@ -166,6 +167,12 @@ const ProfileEditor = lazy(patient(() => import('../profiles/edit').then((m) => 
 const People = lazy(patient(() => import('../profiles/people').then((m) => ({ default: m.People }))));
 // A form una-rs describes (`layout.form`): a new post's, event's, album's… page (forms/form.tsx).
 const LayoutForm = lazy(patient(() => import('../forms/form').then((m) => ({ default: m.LayoutForm }))));
+const InviteForm = lazy(patient(() => import('../invites/invite').then((m) => ({ default: m.InviteForm }))));
+/** What draws a form in the main column: Invite friends shows the link it made, and a form open to guests is the block guests have, which is loaded with the page. */
+const formBy = (b: Block) => {
+    const name = (b.data as Schemas['Form']).name;
+    return forEveryone(name) ? null : name === 'invites.invite' ? InviteForm : LayoutForm;
+};
 
 /** The longest a page waits for what its first view needs; past it, it is drawn with their fallbacks. */
 const PREPARE_MS = 3000;
@@ -206,7 +213,7 @@ function prepare(page: ResolvedPage, at: string): Promise<unknown> {
             else if (b.kind === 'groups.list') wait.push(GroupBrowser.preload());
             else if (b.kind === 'identity.people') wait.push(People.preload());
             else if (b.kind === 'social.comments') wait.push(preloadThread());
-            else if (b.kind === 'layout.form' && main) wait.push(LayoutForm.preload());
+            else if (b.kind === 'layout.form' && main) wait.push(formBy(b)?.preload() ?? Promise.resolve());
             else if (b.kind === 'identity.profile' && main) {
                 // Never an older answer: the header asks itself when this one hasn't come. Kept (a view the stream
                 // checks once the header holds it): drawn from that, with no request.
@@ -1203,9 +1210,12 @@ function BlockView(props: {
     }
     // A form in the main column; its own words for a site's page that puts one beside it.
     if (b.kind === 'layout.form' && props.main) {
+        const heading = title || props.heading;
+        const Drawn = formBy(b);
+        if (!Drawn) return <Form block={{ ...shownNow(), title: heading ?? '', heading: !!props.heading }} search={location.search} />;
         return (
             <Loading fallback={<Wait class="layout-form-place" />}>
-                <LayoutForm form={b.data as Schemas['Form']} heading={title || props.heading} />
+                <Drawn form={b.data as Schemas['Form']} heading={heading} />
             </Loading>
         );
     }

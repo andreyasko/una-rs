@@ -65,6 +65,29 @@ export async function messagesChecks(t) {
     const railItem = await js(`(() => { const a = document.querySelector('[data-ui="rail"] a[href="/messages"]'); return a ? a.querySelector('.nav-label')?.textContent ?? a.textContent.trim() : null; })()`);
     check(s, 'the rail has Messages for a member, after Home, leading to /messages', railItem === words['menu.messages'], railItem);
 
+    // ---------- A new conversation with no one chosen yet, on a phone ----------
+    await viewport(390, 844);
+    await go('/messages/new');
+    await until(q('[data-ui="new-conversation"] [data-ui="editor-text"]'), 8000);
+    const box = await js(`(() => {
+        const r = ${q('[data-ui="new-conversation"] [data-ui="editor-text"]')}.getBoundingClientRect();
+        const on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const bar = document.querySelector('.tabbar');
+        return { on: !!on?.closest('[data-ui="writer"]'), under: on?.closest('.tabbar') ? 'the tab bar' : null, bottom: r.bottom <= innerHeight, bar: !!bar && getComputedStyle(bar).display !== 'none' };
+    })()`);
+    check(s, "on a phone the first message's box takes the tab bar's place, as a conversation's does", box.on && box.bottom && !box.bar, box);
+    await typeInEditor(`To no one ${tag}`, '[data-ui="new-conversation"]');
+    await js(`${ui('writer-send')}.click()`);
+    await until(ui('new-error'), 8000);
+    const lacks = await textOf('[data-ui="new-error"]');
+    await typeText(otherName);
+    await until(q(`[data-ui="new-found"] [data-id="${ids.other}"]`), 8000);
+    await clickOn(`[data-ui="new-found"] [data-id="${ids.other}"]`);
+    await until(q(`[data-ui="new-chip"][data-id="${ids.other}"]`), 8000);
+    await sleep(100);
+    check(s, 'sent to no one it says to choose someone, with the To field focused; choosing one takes that away', lacks === words['web.messages.to_required'] && !(await js(`!!${ui('new-error')}`)), { lacks, now: await textOf('[data-ui="new-error"]') });
+    await viewport(1280, 800);
+
     // ---------- A profile's Message, the first message making the conversation ----------
     await go(`/profiles/${ids.other}`);
     await until(ui('profile-message'), 8000);

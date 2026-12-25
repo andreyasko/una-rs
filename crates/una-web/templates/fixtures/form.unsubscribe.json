@@ -1,0 +1,14 @@
+{
+  "words": {
+    "problem.invalid_token": "This link is invalid or has expired."
+  },
+  "block": {
+    "kind": "layout.form",
+    "title": "Unsubscribe",
+    "data": {
+      "name": "identity.unsubscribe",
+      "switch": null,
+      "notice": null
+    }
+  }
+}

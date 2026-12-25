@@ -179,6 +179,13 @@ is open. Its address, `/groups/{id}/join?token=`, is a page of the app's
 that names the group (when the viewer may see it; a secret group's link
 names none) and has Join.
 
+The people found are Members' rows (`rows/person-row.tsx`), with Invite at
+the end; what una-rs refused is said under the row it is about, until the next
+press. Invite, Make a link and Revoke each go once they are done, so focus
+goes to what stands in their place: the row's "Invited", the link made, Make a
+link. These changes have no view transition: a status, or one field, in an open
+dialog.
+
 ### Finding groups
 
 | | For | Against |

@@ -150,8 +150,8 @@ fn is_ui(path: &str) -> bool {
 }
 
 /// In order: what search engines read, the build's files, an old UNA
-/// address, a page guests may see, the shell with a member's first
-/// answers, and the shell.
+/// address, one of a page the app has under another name, a page guests
+/// may see, the shell with a member's first answers, and the shell.
 async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Response) {
     let build = &pages.build;
     let (path, query, headers) = (request.uri.path(), request.uri.query(), &request.headers);
@@ -213,6 +213,13 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
     if let Some(response) = public::member_elsewhere(pages, &asked).await {
         return (Answer::Redirect, response);
     }
+    // The layout's sign-up and sign-in pages, which an invitation's email
+    // names (`/register?invite=`), are pages of the app under other names.
+    let page = path.strip_suffix('/').unwrap_or(path);
+    let own = public::render::web_path(page);
+    if own != page {
+        return (Answer::Redirect, moved(&with_query(own, query)));
+    }
     // On the app's own pages (the home above all) a member's view is never
     // the guests': their shell first, so they don't see the guest splash
     // until the app knows them. Elsewhere guests' HTML is what they see
@@ -235,6 +242,14 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
         return (Answer::Shell, response);
     }
     send(build, &pages.shell, NO_CACHE, headers, head, Answer::Shell)
+}
+
+/// `path` with the request's query after it.
+fn with_query(path: &str, query: Option<&str>) -> String {
+    match query.filter(|q| !q.is_empty()) {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_owned(),
+    }
 }
 
 /// `302` to sign in, `to` being the sign-in page's path: for this browser

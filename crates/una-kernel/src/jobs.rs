@@ -8,8 +8,9 @@
 //!
 //! A lease belongs to one claim, not to a worker. A run whose lease was taken
 //! or can't be renewed is stopped: its handler is dropped at the `await` it
-//! is at, as if its process had ended there, and the job runs again. What it
-//! handed to `spawn_blocking` or `tokio::spawn` goes on to its own end.
+//! is at, as if its process had ended there, and the job is retried like a
+//! crashed worker's. What it handed to `spawn_blocking` or `tokio::spawn`
+//! goes on to its own end.
 //!
 //! Delivery is at least once: handlers must be idempotent.
 
@@ -789,7 +790,7 @@ async fn execute_in(
             warn!(job = %id, kind, attempts, ?why, "stopped a job whose lease was lost");
         }
         Ok(Ok(())) if label == "lost" => {
-            warn!(job = %id, kind, attempts, "job done after its lease was lost; it runs again");
+            warn!(job = %id, kind, attempts, "job done after its lease was lost");
         }
         Ok(Ok(())) => debug!(job = %id, kind, "job done"),
         Ok(Err(e)) => {

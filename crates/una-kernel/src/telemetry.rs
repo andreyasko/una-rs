@@ -143,7 +143,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_jobs_total",
         MetricKind::Counter,
         &["kind", "outcome"],
-        "Job runs by job kind and outcome: `ok`, `retry` (failed and queued again), `dead` (failed for the last time) or `lost` (the run lost its lease and was stopped, or ended without it; the job runs again).",
+        "Job runs by job kind and outcome: `ok`, `retry` (failed and queued again), `dead` (failed for the last time) or `lost` (the run lost its lease and was stopped, or ended without it; the job runs again unless that was its last attempt).",
     ),
     metric(
         "una_job_duration_seconds",

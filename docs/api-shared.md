@@ -467,13 +467,15 @@ and an id (`reports.subject_type`, `target_id`).
   registry (`una_social::reports::Reports`): a module installs a
   `Reportable` for what it keeps in `Registrar::install`, which says who
   may report one, what moderators are shown of it and what they may do to
-  it. `una-social` installs `content` and `profile`, `una-groups` `group`,
-  `una-messages` `message`. A module outside the repository adds its own
-  type the same way, named in lowercase letters, digits and `_`, and adds
-  the `reports_forget('<type>')` trigger to its table
-  (`migrations/20261123000414_social_reports_subjects.sql`): reports don't
-  reference their subjects' tables, and each table takes its rows' reports
-  with the rows it deletes.
+  it. A type with something they may do also says what to lock before it
+  (`Reportable::hold`): the subject comes before its reports, as deleting
+  it for good takes them. `una-social` installs `content` and `profile`,
+  `una-groups` `group`, `una-messages` `message`. A module outside the
+  repository adds its own type the same way, named in lowercase letters,
+  digits and `_`, and adds the `reports_forget('<type>')` trigger to its
+  table (`migrations/20261123000414_social_reports_subjects.sql`):
+  reports don't reference their subjects' tables, and each table takes
+  its rows' reports with the rows it deletes.
 - **Who reports.** Someone signed in, acting as a profile, whom the
   subject's audience shows it, as themselves: an item or a comment as
   taking part in it is checked (what only report access or an elevation

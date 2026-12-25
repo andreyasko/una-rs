@@ -173,6 +173,25 @@ impl Reportable for MessageReports {
         })
     }
 
+    /// The conversation's lock, as a member's delete takes.
+    fn hold<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id
+                 WHERE m.id = $1 FOR UPDATE OF c",
+                id.get()
+            )
+            .fetch_optional(conn)
+            .await?;
+            Ok(())
+        })
+    }
+
     fn act<'a>(
         &'a self,
         _state: &'a AppState,
@@ -184,29 +203,15 @@ impl Reportable for MessageReports {
             if action != Resolution::Delete {
                 return Ok(());
             }
-            // Under the conversation's lock, as a member's delete is.
-            let conversation = sqlx::query_scalar!(
-                r#"SELECT conversation_id AS "id: Id" FROM messages WHERE id = $1"#,
-                id.get()
-            )
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or(Error::not_found("message"))?;
-            sqlx::query!(
-                "SELECT id FROM conversations WHERE id = $1 FOR UPDATE",
-                conversation.get()
-            )
-            .fetch_optional(&mut *conn)
-            .await?;
             let row = sqlx::query!(
-                r#"SELECT author_id AS "author: Id", deleted_at IS NOT NULL AS "deleted!"
-                   FROM messages WHERE id = $1"#,
+                r#"SELECT author_id AS "author: Id", conversation_id AS "conversation: Id"
+                   FROM messages WHERE id = $1 AND deleted_at IS NULL"#,
                 id.get()
             )
-            .fetch_one(&mut *conn)
+            .fetch_optional(&mut *conn)
             .await?;
-            if !row.deleted {
-                remove(conn, id, row.author, conversation).await?;
+            if let Some(row) = row {
+                remove(conn, id, row.author, row.conversation).await?;
             }
             Ok(())
         })

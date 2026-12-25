@@ -168,8 +168,24 @@ pub trait Reportable: Send + Sync + 'static {
         id: Id,
     ) -> BoxFuture<'a, Result<Option<Found>>>;
 
+    /// Locks the subject's own row, and before it whatever deleting the
+    /// subject locks before that, ahead of an action. The resolution then
+    /// takes the subject's reports, which deleting the subject for good
+    /// takes after it too (`reports_forget`), so the two wait for each other
+    /// in one order, and only then acts: an action may delete the subject
+    /// for good, with its reports. Does nothing for a subject that is gone,
+    /// nor by default, for a type with no actions.
+    fn hold<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Does `action`, one of [`Reportable::actions`], to `id`, in the
-    /// resolution's transaction.
+    /// resolution's transaction, after [`Reportable::hold`].
     fn act<'a>(
         &'a self,
         state: &'a AppState,
@@ -660,31 +676,9 @@ async fn resolve(
     .ok_or(Error::not_found("report"))?;
     let target = report.target;
     let kind = reports.get(&report.subject_type);
-    let found = match &kind {
-        Some(kind) => kind.find(&mut tx, target).await?,
-        None => None,
-    };
-    let unavailable = || {
-        Error::invalid(
-            "action",
-            "not_available",
-            "This can't be done to what was reported.",
-        )
-    };
-    if request.action != Resolution::Dismiss {
-        let (Some(kind), Some(_)) = (&kind, &found) else {
-            return Err(unavailable().into());
-        };
-        if !kind.actions().contains(&request.action) {
-            return Err(unavailable().into());
-        }
-        kind.act(&state, &mut tx, target, request.action).await?;
+    if let (Some(kind), true) = (&kind, request.action != Resolution::Dismiss) {
+        kind.hold(&state, &mut tx, target).await?;
     }
-    let status = if request.action == Resolution::Dismiss {
-        "dismissed"
-    } else {
-        "actioned"
-    };
     // After the subject, as deleting it for good takes them, and all of them
     // in one order: another moderator may hold any of them.
     let open = sqlx::query_scalar!(
@@ -696,10 +690,30 @@ async fn resolve(
     .fetch_all(&mut *tx)
     .await?;
     if !open.contains(&id.get()) {
-        // Resolved since it was read, or gone with its subject: nothing done
-        // above stays.
+        // Resolved since it was read, or gone with its subject.
         return Err(Error::not_found("report").into());
     }
+    let found = match &kind {
+        Some(kind) => kind.find(&mut tx, target).await?,
+        None => None,
+    };
+    if request.action != Resolution::Dismiss {
+        let kind = kind
+            .filter(|kind| found.is_some() && kind.actions().contains(&request.action))
+            .ok_or_else(|| {
+                Error::invalid(
+                    "action",
+                    "not_available",
+                    "This can't be done to what was reported.",
+                )
+            })?;
+        kind.act(&state, &mut tx, target, request.action).await?;
+    }
+    let status = if request.action == Resolution::Dismiss {
+        "dismissed"
+    } else {
+        "actioned"
+    };
     sqlx::query!(
         "UPDATE reports SET status = $2::text::report_status, handled_by = $3, handled_at = now()
          WHERE id = ANY($1)",

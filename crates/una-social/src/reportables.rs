@@ -201,6 +201,26 @@ impl Reportable for ContentReports {
         })
     }
 
+    fn hold<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            // A comment's own row, and the placeholders above it that may go
+            // with it, before its shared row; an item has none.
+            crate::comments::lock_up(&mut *conn, id).await?;
+            sqlx::query_scalar!(
+                "SELECT id FROM content WHERE id = $1 FOR NO KEY UPDATE",
+                id.get()
+            )
+            .fetch_optional(conn)
+            .await?;
+            Ok(())
+        })
+    }
+
     fn act<'a>(
         &'a self,
         state: &'a AppState,

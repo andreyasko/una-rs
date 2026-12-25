@@ -652,6 +652,24 @@ async fn forms_describe_request_bodies(pool: PgPool) {
             .is_some_and(|e| e.contains('@')),
         "{email}"
     );
+    // A name an edit may leave out but not empty is marked so.
+    for (form, field) in [
+        ("photos.edit", "title"),
+        ("videos.edit", "title"),
+        ("files.edit", "title"),
+        ("identity.profile", "display_name"),
+    ] {
+        let form = app
+            .get(&format!("/api/v1/forms/{form}"), &ana.auth)
+            .await
+            .body;
+        let marked = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["field"] == field && f["required"] == true);
+        assert!(marked, "{field} in {form}");
+    }
     let guest = app.get("/api/v1/forms/identity.email", &Auth::None).await;
     assert_eq!(guest.status, StatusCode::OK);
     assert_eq!(guest.body["allowed"], false);

@@ -20,7 +20,9 @@ before, and by reading the commits between them.
   `body` and no `author`), as erasing its author does; before, its replies
   could no longer be read and were still counted. It counts as the comments
   shown do and goes with its last reply. A placeholder's `viewer.can_delete`
-  is `false`, and deleting it again is `404`.
+  is `false`, and deleting it again is `404`. It can't be reported (`404`),
+  isn't a reply for a discussion's participants, unread count or answer, and
+  a report on it shows it as `gone`.
 - Fixed: `updatePost` with `publish_at` and no `status` gives a scheduled
   post its new time, checked as `createPost` checks it; it was ignored.
 - Fixed: `updatePost` and `updateEvent` with a new `body_html` and no

@@ -678,7 +678,7 @@ async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
 
     // Both hold their own comment and wait for the discussion's counters.
     let mut gate = pool.begin().await.unwrap();
-    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1::bigint FOR UPDATE")
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
         .bind(id.parse::<i64>().unwrap())
         .execute(&mut *gate)
         .await
@@ -702,6 +702,51 @@ async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, (None, 0));
+}
+
+/// Marking a reply as the answer while it is being deleted: both go
+/// through, and the discussion is left with no answer that isn't there.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_deleted_as_it_is_made_the_answer_is_none(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let only = replied(&app, &bob, &id, "Like this").await;
+
+    // The delete holds the reply and waits for the discussion's counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/comments/{only}");
+    let delete = async { app.delete(&path, &bob.auth).await.status };
+    let answer = async {
+        blocked(&mut gate, 1).await;
+        let path = format!("/api/v1/discussions/{id}/resolution");
+        let mut resolve = std::pin::pin!(app.post(&path, &ana.auth, json!({ "answer_id": only })));
+        // It needn't wait for the delete; where it does, let both go on.
+        let soon = tokio::time::timeout(std::time::Duration::from_secs(2), &mut resolve).await;
+        gate.commit().await.unwrap();
+        match soon {
+            Ok(reply) => reply.status,
+            Err(_) => resolve.await.status,
+        }
+    };
+    let both = futures::join!(delete, answer);
+    assert_eq!(both, (StatusCode::NO_CONTENT, StatusCode::OK));
+    let left: Option<i64> = sqlx::query_scalar("SELECT answer_id FROM discussions WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, None);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

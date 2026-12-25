@@ -15,6 +15,10 @@ use crate::jobs::{Job, JobStatus};
 use crate::workflow::WorkflowRunJob;
 use crate::workflow_ops::{Turns, job_forgotten, job_retried};
 
+/// How often [`retry_dead_in`] tries. Each try after the first means that a
+/// key was taken while the one before it ran.
+const BULK_TRIES: usize = 5;
+
 /// Filter for [`list`].
 #[derive(Debug, Clone, Default)]
 pub struct ListFilter {
@@ -152,12 +156,16 @@ pub async fn retry_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<Retry
             tx.commit().await?;
             Ok(RetryOne::Retried)
         }
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+        Err(e) if key_taken(&e) => {
             tx.rollback().await?;
             Ok(RetryOne::UniqueKeyTaken)
         }
         refused => refused,
     }
+}
+
+fn key_taken(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(e) if e.is_unique_violation())
 }
 
 async fn retry_one(conn: &mut PgConnection, id: Id) -> sqlx::Result<RetryOne> {
@@ -213,8 +221,26 @@ async fn retry_one(conn: &mut PgConnection, id: Id) -> sqlx::Result<RetryOne> {
 ///
 /// The failed workflows of the retried jobs go on, as in [`retry_one_in`].
 /// One whose key an active workflow has is skipped the same way, and of
-/// several failed under one key only the newest goes on.
+/// several failed under one key only the newest goes on. A key taken while
+/// this runs is one more to skip.
 pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx::Result<BulkRetry> {
+    for _ in 1..BULK_TRIES {
+        // A savepoint: what took a key wasn't there to be seen before it was
+        // committed, and is once the try has been undone.
+        let mut tx = conn.begin().await?;
+        match retry_dead(&mut tx, kind).await {
+            Ok(bulk) => {
+                tx.commit().await?;
+                return Ok(bulk);
+            }
+            Err(e) if key_taken(&e) => tx.rollback().await?,
+            Err(e) => return Err(e),
+        }
+    }
+    retry_dead(conn, kind).await
+}
+
+async fn retry_dead(conn: &mut PgConnection, kind: Option<&str>) -> sqlx::Result<BulkRetry> {
     let total_dead = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM jobs
            WHERE status = 'dead' AND ($1::text IS NULL OR kind = $1)"#,

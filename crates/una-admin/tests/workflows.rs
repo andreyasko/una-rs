@@ -1066,6 +1066,37 @@ async fn a_bulk_retry_leaves_what_dies_meanwhile(pool: PgPool) {
     assert_eq!(jobs_of(&pool, second).await[0].1, "dead");
 }
 
+/// Another workflow is being started under the key of a failed one while the
+/// dead jobs are retried. That one is skipped, and the others go on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_bulk_retry_skips_a_key_taken_meanwhile(pool: PgPool) {
+    let (app, boss) = site(&pool).await;
+    app.confirm(&boss).await;
+    let (keyed, _) = failed(&app, &pool, Some("launch-1")).await;
+    let (other, _) = failed(&app, &pool, None).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    StartWorkflow::new(&Case::Nap)
+        .unwrap()
+        .unique_key("launch-1")
+        .send(&mut tx, app.state())
+        .await
+        .unwrap()
+        .expect("the key is free");
+    let (bulk, ()) = tokio::join!(
+        app.post("/api/v1/admin/jobs/retry-dead", &boss.auth, json!({})),
+        async {
+            una_testkit::blocked(&mut tx, 1).await;
+            tx.commit().await.unwrap();
+        }
+    );
+    assert_eq!(bulk.status, StatusCode::OK, "{}", bulk.body);
+    assert_eq!(bulk.body, json!({ "retried": 1, "skipped_conflict": 1 }));
+    assert_eq!(status(&app, keyed).await, WorkflowStatus::Failed);
+    assert_eq!(jobs_of(&pool, keyed).await[0].1, "dead");
+    assert_eq!(status(&app, other).await, WorkflowStatus::Running);
+}
+
 /// A sleep whose wake job died is over by the time somebody retries it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_dead_wake_job_retried_wakes_the_workflow(pool: PgPool) {

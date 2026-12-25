@@ -991,8 +991,13 @@ it but where this says otherwise:
   (Organization unless Person is chosen), the name focused, a handle, the
   two audiences, then the site's sign-up fields for that kind
   (`hint.when`). The fields' audiences aren't asked here: each starts at
-  its default, and Privacy changes it. Made, the session acts as it and
-  goes to its page.
+  its default, and Privacy changes it. The other kind's fields stay in the
+  form, unseen and disabled, so a change of kind and back loses nothing. An
+  optional choice drawn as radios starts at Not set. Formatted text is typed
+  as plain text and sent as its paragraphs. Nothing is sent while a field
+  holds what can't be read or a range has one end (`forms/unfinished.ts`,
+  the profile editor's check too). Made, the session acts as it and goes to
+  its page.
 - **Your data** (`data.tsx`): Download your data says it isn't here yet,
   and that the staff can send a copy meanwhile (S3 replaces it). Delete
   your account, in a box of its own: at once, no time to change one's mind,

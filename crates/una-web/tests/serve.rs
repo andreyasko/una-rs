@@ -112,7 +112,7 @@ async fn every_page_is_the_shell(pool: PgPool) {
     let app = app(&pool).await;
     for path in [
         "/",
-        "/login",
+        "/sign-in",
         "/posts/123",
         "/u/ana/photos/2026?tab=all",
         "/a/very/deep/path/that/no/route/has/",

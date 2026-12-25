@@ -1409,7 +1409,11 @@ an account? Sign in". Where discovery says the site takes no new accounts
 the page says so, and where passwords are off it has only the providers.
 The splash's and the sign-in page's links lead here, and so does a menu
 item whose action is `sign_up` (it led to the layout's `/register`, which
-the app doesn't draw).
+the app doesn't draw). `/register` and `/login` themselves, which an
+invitation's email and other clients name, are answered with a `301` here and
+to `/sign-in`, their query kept (`serve.rs`, `web_path`). A member of a site
+that runs NEO web (`neo_url`) goes there with them, as with any page the app
+doesn't answer.
 
 **The pages a mail leads to** (4 December 2026). `/forgot-password` asks
 the account's email, posts `forgotPassword` and says what the recovery

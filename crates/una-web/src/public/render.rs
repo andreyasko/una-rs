@@ -460,8 +460,9 @@ impl Renderer {
 }
 
 /// Where the web app has a page another client names otherwise: NEO's
-/// `/register` and `/login` are its `/sign-up` and `/sign-in`. The twin of
-/// `webPath` in web/src/blocks/form.tsx.
+/// `/register` and `/login` are its `/sign-up` and `/sign-in`, which the
+/// server also sends a browser on from. The twin of `webPath` in
+/// web/src/blocks/form.tsx.
 pub(crate) fn web_path(path: &str) -> &str {
     match path {
         "/register" => "/sign-up",

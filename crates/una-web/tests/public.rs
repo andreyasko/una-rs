@@ -2310,3 +2310,28 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         assert!(answer.header("location").is_none(), "{path}");
     }
 }
+
+/// The layout's sign-up and sign-in pages, which an invitation's email
+/// names (`/register?invite=`), are the app's own: whoever opens one is
+/// sent there, with the invitation still in the address.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_invitations_link_leads_to_the_apps_sign_up(pool: PgPool) {
+    let app = app(&pool).await;
+    let cookie = browser(&app, "bob").await;
+    let member = [("cookie", cookie.as_str())];
+    for (asked, to) in [
+        ("/register", "/sign-up"),
+        ("/register/", "/sign-up"),
+        ("/register?invite=a-B_9", "/sign-up?invite=a-B_9"),
+        ("/login?next=%2Fposts", "/sign-in?next=%2Fposts"),
+    ] {
+        for headers in [vec![], member.to_vec()] {
+            let answer = send(&app, asked, &headers).await;
+            assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
+            assert_eq!(answer.header("location"), Some(to), "{asked}");
+        }
+    }
+    for path in ["/registered", "/register/x"] {
+        assert!(guest(&app, path).await.header("location").is_none());
+    }
+}

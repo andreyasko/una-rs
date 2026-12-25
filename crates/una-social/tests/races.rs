@@ -347,6 +347,171 @@ async fn a_comment_deleted_twice_at_once_counts_once(pool: PgPool) {
     assert_eq!(audited, 1);
 }
 
+/// An item by ana, bob's comment on it, and the comment's address.
+async fn commented(app: &TestApp, ana: &Member, bob: &Member) -> (Id, String, String) {
+    let post = item(app, ana).await;
+    let first = comment(app, bob, post, None).await;
+    let path = format!("/api/v1/comments/{first}");
+    (post, first, path)
+}
+
+/// Cyd's reply to `parent` on `post`.
+async fn answer(app: &TestApp, cyd: &Member, post: Id, parent: &str) -> una_testkit::Reply {
+    app.post(
+        &format!("/api/v1/content/{post}/comments"),
+        &cyd.auth,
+        json!({ "body": "Nice", "parent_id": parent }),
+    )
+    .await
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_answered_comment_deleted_twice_at_once_stays_a_placeholder(pool: PgPool) {
+    let app = app(&pool).await;
+    let told = Arc::new(Told::default());
+    app.state()
+        .ext::<CommentRegistry>()
+        .install("note", told.clone());
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, first, path) = commented(&app, &ana, &bob).await;
+    answer(&app, &cyd, post, &first)
+        .await
+        .assert_status(StatusCode::CREATED);
+    let (one, other) = overlap(
+        &pool,
+        REPLIES,
+        first.parse().unwrap(),
+        app.delete(&path, &bob.auth),
+        app.delete(&path, &ana.auth),
+    )
+    .await;
+    one.assert_status(StatusCode::NO_CONTENT);
+    other.assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+    let listed = app
+        .get(&format!("/api/v1/content/{post}/comments"), &ana.auth)
+        .await;
+    let kept = &listed.assert_page_len(1)[0];
+    assert_eq!(
+        (&kept["deleted"], &kept["replies"]),
+        (&json!(true), &json!(1))
+    );
+    // The item's module hears of it: a discussion's answer is none now.
+    assert_eq!(*told.0.lock().unwrap(), [first.parse().unwrap()]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_written_before_its_comment_is_deleted_keeps_its_place(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, first, path) = commented(&app, &ana, &bob).await;
+    let (replied, deleted) = overlap(
+        &pool,
+        REPLIES,
+        first.parse().unwrap(),
+        answer(&app, &cyd, post, &first),
+        app.delete(&path, &bob.auth),
+    )
+    .await;
+    replied.assert_status(StatusCode::CREATED);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+    let replies = app.get(&format!("{path}/replies"), &ana.auth).await;
+    assert_eq!(replies.assert_page_len(1)[0]["id"], replied.body["id"]);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_to_a_comment_deleted_meanwhile_is_refused(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, first, path) = commented(&app, &ana, &bob).await;
+    let (deleted, replied) = overlap(
+        &pool,
+        REPLIES,
+        first.parse().unwrap(),
+        app.delete(&path, &bob.auth),
+        answer(&app, &cyd, post, &first),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    // As a reply after it is.
+    let after = answer(&app, &cyd, post, &first).await;
+    replied.assert_problem(StatusCode::NOT_FOUND, after.code().unwrap());
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_puts_no_words_back_in_a_comment_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, first, path) = commented(&app, &ana, &bob).await;
+    answer(&app, &cyd, post, &first).await;
+    let (deleted, edited) = overlap(
+        &pool,
+        REPLIES,
+        first.parse().unwrap(),
+        app.delete(&path, &ana.auth),
+        app.patch(&path, &bob.auth, json!({ "body": "Still here" })),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let listed = app
+        .get(&format!("/api/v1/content/{post}/comments"), &ana.auth)
+        .await;
+    assert_eq!(listed.assert_page_len(1)[0]["body"], "");
+}
+
+/// The last reply under two placeholders goes while someone answers the
+/// upper one: each waits for the comments above it before the item's
+/// counters, so neither waits for the other in a circle.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_reply_goes_while_a_placeholder_above_it_is_answered(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &bob).await;
+    let middle = comment(&app, &bob, post, Some(&top)).await;
+    let last = comment(&app, &bob, post, Some(&middle)).await;
+    for path in [&top_path, &format!("/api/v1/comments/{middle}")] {
+        app.delete(path, &bob.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    let last = format!("/api/v1/comments/{last}");
+    let (replied, deleted) = overlap(
+        &pool,
+        STATS,
+        post,
+        answer(&app, &cyd, post, &top),
+        app.delete(&last, &bob.auth),
+    )
+    .await;
+    replied.assert_status(StatusCode::CREATED);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    // The upper place, and the new reply.
+    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+}
+
 /// Queues the erasure of `who`, of what they wrote too with `content`.
 async fn erase(pool: &PgPool, who: &Member, content: bool) {
     sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")

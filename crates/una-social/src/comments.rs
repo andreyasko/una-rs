@@ -44,10 +44,11 @@ pub struct Comment {
     pub pinned: bool,
     pub created_at: DateTime<Utc>,
     pub edited_at: Option<DateTime<Utc>>,
-    /// A placeholder: its author deleted their profile or account with
-    /// what they wrote (`delete_content`), and it was kept, with no words
-    /// and no author, because replies hang under it; it goes once none is
-    /// left. It can't be edited.
+    /// A placeholder: the comment was deleted, or its author's profile or
+    /// account was with what they wrote (`delete_content`), and it was
+    /// kept, with no words and no author, because replies hang under it; it
+    /// goes once none is left. It is counted as the comments shown are, and
+    /// can't be edited or deleted (`404`).
     /// Left out for every other comment.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
@@ -162,7 +163,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
                     Id::from_raw(r.id),
                     open && r.depth < max_depth,
                     own && editable,
-                    own || item_owner || moderator,
+                    !r.erased && (own || item_owner || moderator),
                 )
             },
         })
@@ -406,6 +407,9 @@ async fn write(
 ) -> Result<()> {
     let target = &placement.target;
     let parent_id = placement.parent_id;
+    if let Some(parent_id) = parent_id {
+        hold_answered(&mut *tx, parent_id).await?;
+    }
     una_content::insert(
         &mut *tx,
         comment_id,
@@ -474,6 +478,30 @@ async fn write(
     Ok(())
 }
 
+/// Holds the comment a reply answers until the reply is there, so that a
+/// delete at the same moment sees the reply and keeps the comment's place.
+/// `404` when the delete came first, as for a reply sent after it.
+async fn hold_answered(conn: &mut sqlx::PgConnection, parent: Id) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT id FROM comments WHERE id = $1 FOR NO KEY UPDATE",
+        parent.get()
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    // Read after the lock: the state as whoever held it left it.
+    let there = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM content WHERE id = $1 AND state <> 'deleted') AS "there!""#,
+        parent.get(),
+    )
+    .fetch_one(conn)
+    .await?;
+    if there {
+        Ok(())
+    } else {
+        Err(Error::not_found("content"))
+    }
+}
+
 async fn load_row(state: &AppState, id: Id) -> Result<Row> {
     let mut query = QueryBuilder::new(SELECT);
     query.push("cm.id = ").push_bind(id.get());
@@ -522,13 +550,17 @@ async fn edit_comment(
         return Err(Error::not_found("comment").into());
     }
     let mut tx = state.db().rw().begin().await?;
-    sqlx::query!(
-        "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1",
+    let edited = sqlx::query!(
+        "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1 AND erased_at IS NULL",
         id.get(),
         body
     )
     .execute(&mut *tx)
     .await?;
+    if edited.rows_affected() == 0 {
+        // Deleted since it was read, and kept as a placeholder.
+        return Err(Error::not_found("comment").into());
+    }
     crate::check_edit(
         &mut tx,
         &state,
@@ -548,7 +580,9 @@ async fn edit_comment(
     Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))
 }
 
-/// Deletes a comment: its author, the author of the item it's on, or a moderator.
+/// Deletes a comment: its author, the author of the item it's on, or a
+/// moderator. One with replies stays as a placeholder (`Comment.deleted`),
+/// so that they can still be read.
 #[utoipa::path(
     delete, path = "/comments/{id}", tag = "social", operation_id = "deleteComment",
     params(("id" = Id, Path)),
@@ -608,20 +642,111 @@ pub(crate) async fn answered(conn: &mut sqlx::PgConnection, id: Id) -> Result<bo
     .await?)
 }
 
-/// Marks comment `id` deleted, as every delete does that leaves its row: out
-/// of the counts and its item's module ([`uncount`]), and a placeholder it
-/// answered goes once nothing answers it. Answers whether it did, which it
-/// doesn't when the comment is already deleted.
+/// Deletes comment `id` as its author, a moderator or a resolved report
+/// does. One nothing answers is marked deleted: out of the counts and its
+/// item's module ([`uncount`]), and a placeholder it answered goes once
+/// nothing answers that. One with replies becomes a placeholder. Answers
+/// whether it did, which it doesn't when the comment is already deleted or
+/// a placeholder already.
 pub(crate) async fn mark_deleted(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     id: Id,
 ) -> Result<bool> {
+    if !lock_up(&mut *conn, id).await? {
+        return Ok(false);
+    }
+    // Read after the lock: a reply that took it first is seen.
+    if answered(&mut *conn, id).await? {
+        return empty(conn, state, id).await;
+    }
     let Some(change) = uncount(&mut *conn, state, id).await? else {
         return Ok(false);
     };
     prune_placeholders(conn, state, change.parent_id).await?;
     Ok(true)
+}
+
+/// Locks comment `id`, which a reply being written takes too, and the
+/// placeholders above it that may go with it: before the item's counters,
+/// as a reply does, or the two would wait for each other. Answers whether
+/// the comment is there and isn't a placeholder.
+async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+    let mut next = Some(id);
+    let mut whole = false;
+    while let Some(at) = next {
+        let row = sqlx::query!(
+            r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
+               FROM comments WHERE id = $1 FOR UPDATE"#,
+            at.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(row) = row else {
+            break;
+        };
+        if at == id {
+            whole = !row.erased;
+        }
+        // Nothing above a comment that stays goes.
+        next = row.parent_id.filter(|_| at == id || row.erased);
+    }
+    Ok(whole)
+}
+
+/// Makes comment `id` a placeholder, as erasing its author does: no words,
+/// nor whom, what and where they named, and no author shown. It stays in the
+/// counts, as it is still listed; its item's module hears that it's deleted.
+/// Answers whether it did, which it doesn't when the comment is already
+/// deleted.
+async fn empty(conn: &mut sqlx::PgConnection, state: &AppState, id: Id) -> Result<bool> {
+    let Some((change, target_kind)) = lock_change(&mut *conn, id).await? else {
+        return Ok(false);
+    };
+    sqlx::query!(
+        "UPDATE comments SET body = '', erased_at = now() WHERE id = $1",
+        id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    tags::index_imported_text(&mut *conn, state, id, "").await?;
+    sqlx::query!("DELETE FROM content_links WHERE content_id = $1", id.get())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target_kind) {
+        hooks.deleted(state, conn, change).await?;
+    }
+    Ok(true)
+}
+
+/// Comment `id` as its item's module is told of it, and the kind of that
+/// item, with its shared row locked. `None` when it is deleted already.
+async fn lock_change(
+    conn: &mut sqlx::PgConnection,
+    id: Id,
+) -> Result<Option<(CommentChange, String)>> {
+    // No stronger than setting its state takes: erasing marks holds the
+    // item's counters when it asks for a comment's row to stay
+    // (`lock_counters`), and this asks for those counters after the row.
+    let row = sqlx::query!(
+        r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
+                  c.author_id AS "author_id: Id", t.kind AS target_kind
+           FROM content c JOIN comments cm ON cm.id = c.id JOIN content t ON t.id = cm.target_id
+           WHERE c.id = $1 AND c.state <> 'deleted'
+           FOR NO KEY UPDATE OF c"#,
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(|row| {
+        let change = CommentChange {
+            comment_id: id,
+            target_id: row.target_id,
+            parent_id: row.parent_id,
+            author_id: row.author_id,
+        };
+        (change, row.target_kind)
+    }))
 }
 
 /// Sets a comment's state to deleted and takes it out of its parent's and
@@ -633,24 +758,11 @@ async fn uncount(
     state: &AppState,
     id: Id,
 ) -> Result<Option<CommentChange>> {
-    // No stronger than the update below takes: erasing marks holds the
-    // item's counters when it asks for a comment's row to stay
-    // (`lock_counters`), and this asks for those counters after the row.
-    let row = sqlx::query!(
-        r#"SELECT cm.target_id AS "target_id: Id", cm.parent_id AS "parent_id: Id",
-                  c.author_id AS "author_id: Id", t.kind AS target_kind
-           FROM content c JOIN comments cm ON cm.id = c.id JOIN content t ON t.id = cm.target_id
-           WHERE c.id = $1 AND c.state <> 'deleted'
-           FOR NO KEY UPDATE OF c"#,
-        id.get(),
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    let Some(row) = row else {
+    let Some((change, target_kind)) = lock_change(&mut *conn, id).await? else {
         return Ok(None);
     };
     una_content::set_state(&mut *conn, id, ContentState::Deleted).await?;
-    if let Some(parent) = row.parent_id {
+    if let Some(parent) = change.parent_id {
         sqlx::query!(
             "UPDATE comments SET replies = GREATEST(replies - 1, 0) WHERE id = $1",
             parent.get()
@@ -660,17 +772,11 @@ async fn uncount(
     }
     sqlx::query!(
         "UPDATE content_stats SET comments = GREATEST(comments - 1, 0) WHERE content_id = $1",
-        row.target_id.get()
+        change.target_id.get()
     )
     .execute(&mut *conn)
     .await?;
-    let change = CommentChange {
-        comment_id: id,
-        target_id: row.target_id,
-        parent_id: row.parent_id,
-        author_id: row.author_id,
-    };
-    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&row.target_kind) {
+    if let Some(hooks) = state.ext::<CommentRegistry>().hooks(&target_kind) {
         hooks.deleted(state, conn, change).await?;
     }
     Ok(Some(change))
@@ -691,10 +797,10 @@ pub(crate) async fn delete_for_good(
     Ok(())
 }
 
-/// Removes the placeholder `parent` (a comment whose author's words were
-/// erased) once nothing answers it any more, and so on up the thread: a
-/// placeholder is there only to hold its replies' place. Under each one's
-/// lock, which a reply being written takes too.
+/// Removes the placeholder `parent` (a comment deleted, or erased with its
+/// author, while it had replies) once nothing answers it any more, and so
+/// on up the thread: a placeholder is there only to hold its replies'
+/// place. Under each one's lock, which a reply being written takes too.
 pub(crate) async fn prune_placeholders(
     conn: &mut sqlx::PgConnection,
     state: &AppState,

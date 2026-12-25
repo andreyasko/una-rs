@@ -360,10 +360,26 @@ async fn a_reported_comment_that_is_deleted_leaves_the_counts(pool: PgPool) {
         .await
         .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
     assert_eq!(counts().await, (json!(3), json!(2)));
-    app.post(&resolve, &mod_.auth, delete)
+    app.post(&resolve, &mod_.auth, delete.clone())
         .await
         .assert_status(StatusCode::NO_CONTENT);
     assert_eq!(counts().await, (json!(2), json!(1)));
+
+    // The one the other reply hangs under keeps its place, and the reply.
+    let (status, body) = report(&app, &ana, "content", &written[0], "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let id = open.assert_page_len(1)[0]["id"].as_str().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/reports/{id}/resolve"),
+        &mod_.auth,
+        delete,
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(counts().await, (json!(2), json!(1)));
+    let listed = app.get(&comments, &ana.auth).await;
+    assert_eq!(listed.assert_page_len(1)[0]["deleted"], json!(true));
 }
 
 /// A comment whose author's words were erased is there for its replies

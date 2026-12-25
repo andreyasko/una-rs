@@ -169,13 +169,117 @@ async fn comments_follow_the_items_visibility(pool: PgPool) {
         app.delete(&edit, &ana.auth).await.status,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(app.get(&comments, &cy.auth).await.body["items"], json!([]));
+    // Its reply keeps its place.
+    let left = app.get(&comments, &cy.auth).await.body;
+    assert_eq!(
+        (&left["items"][0]["deleted"], &left["items"][0]["replies"]),
+        (&json!(true), &json!(1))
+    );
     assert_eq!(
         app.get(&format!("/api/v1/content/{private}/social"), &ana.auth)
             .await
             .body["stats"]["comments"],
-        1
+        2
     );
+}
+
+/// A comment deleted while others answer it keeps its place with no words
+/// and no author, so their replies stay readable and the count is of what is
+/// shown. It is gone for whoever would delete or edit it again, and goes for
+/// good with its last reply.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_comment_keeps_the_replies_to_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cy) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let post = item(&app, &ana, Audience::Public).await;
+    let comments = format!("/api/v1/content/{post}/comments");
+    let write = async |who: &Member, body: &str, parent: Option<&str>| {
+        let made = app
+            .post(
+                &comments,
+                &who.auth,
+                json!({ "body": body, "parent_id": parent }),
+            )
+            .await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+        made.body["id"].as_str().unwrap().to_owned()
+    };
+    let count = async || {
+        app.get(&format!("/api/v1/content/{post}/social"), &ana.auth)
+            .await
+            .body["stats"]["comments"]
+            .clone()
+    };
+    let top = write(&bob, "Secret words for @ana #hush", None).await;
+    let middle = write(&cy, "Why?", Some(&top)).await;
+    let last = write(&ana, "Because", Some(&middle)).await;
+
+    // Its author's own, and one the item's author takes out.
+    let (top_path, middle_path) = (
+        format!("/api/v1/comments/{top}"),
+        format!("/api/v1/comments/{middle}"),
+    );
+    app.delete(&top_path, &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    app.delete(&middle_path, &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    for (list, id) in [
+        (comments.clone(), &top),
+        (format!("{top_path}/replies"), &middle),
+    ] {
+        for auth in [&bob.auth, &Auth::None] {
+            let page = app.get(&list, auth).await;
+            let kept = &page.assert_page_len(1)[0];
+            assert_eq!(kept["id"], json!(id));
+            assert_eq!(
+                (&kept["deleted"], &kept["body"], &kept["replies"]),
+                (&json!(true), &json!(""), &json!(1))
+            );
+            assert!(kept["author"].is_null(), "{kept}");
+        }
+        let seen = app.get(&list, &ana.auth).await.body["items"][0]["viewer"].clone();
+        assert_eq!(
+            (&seen["can_edit"], &seen["can_delete"]),
+            (&json!(false), &json!(false)),
+            "nothing is left to take out"
+        );
+    }
+    let reply = app.get(&format!("{middle_path}/replies"), &bob.auth).await;
+    assert_eq!(reply.assert_page_len(1)[0]["body"], "Because");
+    assert_eq!(count().await, 3, "the reply and the two places above it");
+    let named: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM content_mentions WHERE content_id = $1)
+              + (SELECT count(*) FROM content_tags WHERE content_id = $1)",
+    )
+    .bind(top.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(named, 0, "whom and what its words named goes with them");
+
+    // Deleting or editing it again finds nothing, and changes nothing.
+    for who in [&bob, &ana] {
+        app.delete(&top_path, &who.auth)
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
+    }
+    app.patch(&top_path, &bob.auth, json!({ "body": "Back" }))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(count().await, 3);
+
+    // The last reply takes the places it held with it.
+    app.delete(&format!("/api/v1/comments/{last}"), &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(app.get(&comments, &bob.auth).await.body["items"], json!([]));
+    assert_eq!(count().await, 0);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

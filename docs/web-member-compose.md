@@ -165,6 +165,8 @@ the start edge, 16 px then 12 px a level), so three levels fit 390 px.
   "Show n new comments", in a polite live region. Nothing on screen moves
   until the reader asks.
 - **Deleting** asks first; the comment leaves and focus goes to the thread.
+  una-rs keeps one that has replies as "Deleted comment", with no words and
+  no author, until its last reply goes, so the replies can still be read.
 - Bodies are plain text in the API and are shown as text.
 
 ### Reactions

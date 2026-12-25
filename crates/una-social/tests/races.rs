@@ -739,6 +739,49 @@ async fn a_report_resolved_while_the_comments_author_is_erased_goes_with_it(pool
     assert_eq!(stats(&app, &ana, post).await["comments"], 0);
 }
 
+/// Dismissing two reports of an item takes them by id; erasing the item takes
+/// them in the same order, whatever order it finds them in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn reports_dismissed_while_their_item_is_erased_wait_their_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let moe = app.member("moe").await;
+    app.grant(&moe, "moderator").await;
+    let post = item(&app, &ana).await;
+    // The first report is found last, by the index (its reporter joined
+    // later) as in the table (its row was written again since).
+    let resolve = report(&app, &pool, &cyd, &post.to_string()).await;
+    report(&app, &pool, &bob, &post.to_string()).await;
+    let first: i64 =
+        sqlx::query_scalar("UPDATE reports SET note = 'Again' WHERE reporter_id = $1 RETURNING id")
+            .bind(cyd.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &ana, true).await;
+    let (dismissed, ran) = overlap(
+        &pool,
+        "SELECT 1 FROM reports WHERE id = $1 FOR UPDATE",
+        Id::from_raw(first),
+        app.post(&resolve, &moe.auth, json!({ "action": "dismiss" })),
+        app.kernel.run_pending(),
+    )
+    .await;
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    dismissed.assert_status(StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
 /// A placeholder of ana's (`top`) on her item, with bob's deleted reply
 /// (`gone`) and cyd's live one (`last`) under it.
 struct Under {

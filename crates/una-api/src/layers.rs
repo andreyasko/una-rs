@@ -38,6 +38,7 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use una_kernel::AppState;
 use una_kernel::config::HttpConfig;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiError, ClientIp, Deprecation, one_client};
 use una_kernel::trace::Span;
 
@@ -399,8 +400,7 @@ async fn conditional(request: Request, next: Next) -> Response {
 fn etag(body: &[u8]) -> HeaderValue {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(body);
-    let hex: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
-    HeaderValue::from_str(&format!("W/\"{hex}\""))
+    HeaderValue::from_str(&format!("W/\"{}\"", hex(&digest[..12])))
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
 }
 

@@ -159,6 +159,7 @@ use sqlx::mysql::MySqlRow;
 use sqlx::{PgConnection, Row};
 use una_core::{Error, Id};
 use una_kernel::SiteSettings;
+use una_kernel::digest::hex;
 use una_kernel::i18n::I18n;
 use una_layout::import::{self as layout, BlockInput, LinkInput, PageDefinition, PageInput};
 use una_layout::model::{Action, BlockDesign, Frame, Layout, Screen, Target};
@@ -433,10 +434,7 @@ impl Words<'_> {
 /// A digest of what a page or an item is made from.
 fn digest(value: &impl Serialize) -> anyhow::Result<String> {
     let bytes = serde_json::to_vec(value)?;
-    Ok(Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(hex(&Sha256::digest(&bytes)))
 }
 
 /// A page as stored, without the ids a save gives its blocks anew.

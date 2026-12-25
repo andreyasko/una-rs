@@ -24,7 +24,6 @@ pub(crate) mod subject;
 #[cfg(test)]
 mod tree;
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -37,6 +36,7 @@ use axum::response::Response;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
 use una_kernel::{AppState, SiteSettings};
 
@@ -1099,13 +1099,6 @@ async fn internal(
 /// A path as a query string value.
 fn encode(path: &str) -> String {
     form_urlencoded::byte_serialize(path.as_bytes()).collect()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
 }
 
 #[cfg(test)]

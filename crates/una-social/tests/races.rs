@@ -637,3 +637,162 @@ async fn a_comment_deleted_while_marks_on_it_and_its_item_are_erased_goes(pool: 
         (&json!(0), &json!(1))
     );
 }
+
+/// Reports `subject`, an item or a comment, as `who`; answers the path that
+/// resolves it.
+async fn report(app: &TestApp, pool: &PgPool, who: &Member, subject: &str) -> String {
+    app.post(
+        &format!("/api/v1/content/{subject}/report"),
+        &who.auth,
+        json!({ "reason": "spam" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let report: i64 =
+        sqlx::query_scalar("SELECT id FROM reports WHERE target_id = $1 AND reporter_id = $2")
+            .bind(subject.parse::<i64>().unwrap())
+            .bind(who.profile_id.get())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    format!("/api/v1/moderation/reports/{report}/resolve")
+}
+
+/// Two moderators, each on another report of one item: the first resolves
+/// both, and the second is answered as one who comes after.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_reports_of_an_item_resolved_at_once_are_resolved_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (moe, mia) = (app.member("moe").await, app.member("mia").await);
+    for moderator in [&moe, &mia] {
+        app.grant(moderator, "moderator").await;
+    }
+    let post = item(&app, &ana).await;
+    let one = report(&app, &pool, &bob, &post.to_string()).await;
+    let other = report(&app, &pool, &cyd, &post.to_string()).await;
+    let reject = json!({ "action": "reject" });
+    let (first, second) = overlap(
+        &pool,
+        CONTENT,
+        post,
+        app.post(&one, &moe.auth, reject.clone()),
+        app.post(&other, &mia.auth, reject.clone()),
+    )
+    .await;
+    first.assert_status(StatusCode::NO_CONTENT);
+    let after = app.post(&other, &mia.auth, reject).await;
+    second.assert_problem(StatusCode::NOT_FOUND, after.code().unwrap());
+    let handled: Vec<(String, i64)> =
+        sqlx::query_as("SELECT status::text, handled_by FROM reports WHERE target_id = $1")
+            .bind(post.get())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        handled,
+        [
+            ("actioned".to_owned(), moe.account_id.get()),
+            ("actioned".to_owned(), moe.account_id.get())
+        ]
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action = 'moderation.report_reject'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+}
+
+/// Erasing a comment for good takes its reports with it: a moderator who
+/// deletes the comment waits for it before its reports, as the erasure does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_report_resolved_while_the_comments_author_is_erased_goes_with_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let moe = app.member("moe").await;
+    app.grant(&moe, "moderator").await;
+    let (post, doomed, _) = commented(&app, &ana, &bob).await;
+    let resolve = report(&app, &pool, &cyd, &doomed).await;
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, true).await;
+    let (ran, resolved) = overlap(
+        &pool,
+        STATS,
+        post,
+        app.kernel.run_pending(),
+        app.post(&resolve, &moe.auth, json!({ "action": "delete" })),
+    )
+    .await;
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    resolved.assert_problem(StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
+}
+
+/// An erased comment that was deleted before hangs under a placeholder whose
+/// last live reply goes at the same moment, and takes it along.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &ana).await;
+    let gone = comment(&app, &bob, post, Some(&top)).await;
+    let last = comment(&app, &cyd, post, Some(&top)).await;
+    for (path, who) in [
+        (&format!("/api/v1/comments/{gone}"), &bob),
+        (&top_path, &ana),
+    ] {
+        app.delete(path, &who.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, true).await;
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query(REPLIES)
+        .bind(top.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let last = format!("/api/v1/comments/{last}");
+    let erased = async {
+        blocked(&mut gate, 1).await;
+        let mut run = std::pin::pin!(app.kernel.run_pending());
+        // It needn't wait for the delete; if it does, both are let go on.
+        let ran = tokio::select! {
+            ran = &mut run => Some(ran),
+            () = blocked(&mut gate, 2) => None,
+        };
+        gate.commit().await.unwrap();
+        match ran {
+            Some(ran) => ran,
+            None => run.await,
+        }
+    };
+    let (deleted, ran) = futures::join!(app.delete(&last, &cyd.auth), erased);
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE author_id = $1")
+        .bind(bob.profile_id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

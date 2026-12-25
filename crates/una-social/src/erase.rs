@@ -421,6 +421,20 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 /// too, so a reply can't land under a comment being deleted, and those of the
 /// placeholders above it, in the order a delete by hand takes them.
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
+    // One deleted before is out of the counts, and what it answered doesn't
+    // stay for it, so it goes alone: a placeholder above it, going with its
+    // last reply, takes this one after itself.
+    let gone = sqlx::query!(
+        "DELETE FROM content WHERE id = $1 AND state = 'deleted'
+           AND NOT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id
+                           WHERE r.parent_id = $1 AND c.state <> 'deleted')",
+        id.get(),
+    )
+    .execute(state.db().rw())
+    .await?;
+    if gone.rows_affected() > 0 {
+        return Ok(());
+    }
     let mut tx = state.db().rw().begin().await?;
     if !crate::comments::lock_up(&mut tx, id).await? {
         return Ok(());

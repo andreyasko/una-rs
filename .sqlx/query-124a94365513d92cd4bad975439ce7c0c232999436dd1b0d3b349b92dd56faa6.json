@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM content WHERE id = $1 AND state = 'deleted'\n           AND NOT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id\n                           WHERE r.parent_id = $1 AND c.state <> 'deleted')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "124a94365513d92cd4bad975439ce7c0c232999436dd1b0d3b349b92dd56faa6"
+}

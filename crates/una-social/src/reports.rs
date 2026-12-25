@@ -652,7 +652,7 @@ async fn resolve(
     let mut tx = state.db().rw().begin().await?;
     let report = sqlx::query!(
         r#"SELECT subject_type, target_id AS "target: Id" FROM reports
-           WHERE id = $1 AND status = 'open' FOR UPDATE"#,
+           WHERE id = $1 AND status = 'open'"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
@@ -685,11 +685,25 @@ async fn resolve(
     } else {
         "actioned"
     };
-    sqlx::query!(
-        "UPDATE reports SET status = $3::text::report_status, handled_by = $4, handled_at = now()
-         WHERE subject_type = $1 AND target_id = $2 AND status = 'open'",
+    // After the subject, as deleting it for good takes them, and all of them
+    // in one order: another moderator may hold any of them.
+    let open = sqlx::query_scalar!(
+        "SELECT id FROM reports WHERE subject_type = $1 AND target_id = $2 AND status = 'open'
+         ORDER BY id FOR UPDATE",
         report.subject_type,
         target.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    if !open.contains(&id.get()) {
+        // Resolved since it was read, or gone with its subject: nothing done
+        // above stays.
+        return Err(Error::not_found("report").into());
+    }
+    sqlx::query!(
+        "UPDATE reports SET status = $2::text::report_status, handled_by = $3, handled_at = now()
+         WHERE id = ANY($1)",
+        &open,
         status,
         viewer.account_id.get(),
     )

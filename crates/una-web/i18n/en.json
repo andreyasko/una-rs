@@ -2600,5 +2600,11 @@
     "web.studio.pages.layout_section_unset": "Section {section} has no shared layout yet — configure one once for all its pages.",
     "web.studio.pages.layout_set_section": "Set section layout",
     "web.studio.pages.layout_inherited_blocks_note": "Active layout is inherited from section {section} ({layout}); blocks in other columns follow the section's unmatched side-block rule.",
-    "web.footer.label": "Site links"
+    "web.footer.label": "Site links",
+    "web.form.saved_draft": "Saved as a draft",
+    "web.form.scheduled": "Scheduled",
+    "web.form.group.unknown": "A group you can’t post in",
+    "web.form.group.denied": "You can’t post in this group. Choose another, or no group.",
+    "web.form.media.present": "Attached file",
+    "web.problem.unfinished": "Finish this, or clear it."
 }

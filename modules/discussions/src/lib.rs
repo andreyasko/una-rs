@@ -258,8 +258,8 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("title", Widget::Text).required(),
+                    FieldHint::new("body_html", Widget::RichText).required(),
                     FieldHint::select("category_id", "/discussions/categories"),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("resolvable", Widget::Toggle),

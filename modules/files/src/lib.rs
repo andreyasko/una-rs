@@ -209,6 +209,16 @@ fn install(state: &AppState, family: Family) {
         .install(family.kind(), Arc::new(ItemModeration));
 }
 
+/// An album's photo or video has the album's audience, and an edit of its own
+/// is refused (`follows_album`).
+fn album_decides(item: &serde_json::Value) -> &'static [&'static str] {
+    if item["album_id"].is_null() {
+        &[]
+    } else {
+        &["audience"]
+    }
+}
+
 /// What the three modules register alike.
 fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6]) {
     r.requires::<una_acl::Acl>();
@@ -343,7 +353,8 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
                 ]
             },
         )
-        .source(view_path),
+        .source(view_path)
+        .without(album_decides),
     );
     r.routes(
         OpenApiRouter::new()

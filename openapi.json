@@ -43143,7 +43143,7 @@
           },
           "required": {
             "type": "boolean",
-            "description": "A value must be given while the field is shown. Fields without a\ncondition are also in the schema's `required`."
+            "description": "A value must be given while the field is shown. In a new item's form,\nfields without a condition are also in the schema's `required`; an\nedit's body requires nothing, so there it says the field can be\nchanged and not emptied."
           },
           "choices": {
             "type": "array",

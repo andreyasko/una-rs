@@ -419,6 +419,8 @@ impl Validate for GroupChanges {
         let handle = match &self.handle {
             None => None,
             Some(None) => Some(None),
+            // A form's emptied field: the same ask as `null`.
+            Some(Some(h)) if h.trim().is_empty() => Some(None),
             Some(Some(h)) => field(&mut checks, validate_handle(h)).map(Some),
         };
         let about = self

@@ -429,6 +429,12 @@ async fn roles_only_act_downwards(pool: PgPool) {
     assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
     assert!(cleared.body["handle"].is_null(), "{}", cleared.body);
     assert_eq!(cleared.body["about"], "Still ranked");
+    // A form sends the field emptied, which asks for the same.
+    app.patch(&path, &bob.auth, json!({ "handle": "ranked_again" }))
+        .await;
+    let emptied = app.patch(&path, &bob.auth, json!({ "handle": " " })).await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.body);
+    assert!(emptied.body["handle"].is_null(), "{}", emptied.body);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

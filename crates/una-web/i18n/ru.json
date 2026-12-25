@@ -2600,5 +2600,11 @@
     "web.studio.pages.layout_section_unset": "У раздела «{section}» пока нет общего макета — задайте его один раз для всех страниц раздела.",
     "web.studio.pages.layout_set_section": "Задать макет раздела",
     "web.studio.pages.layout_inherited_blocks_note": "Активный макет наследуется от раздела «{section}» ({layout}); блоки из других колонок размещаются по правилу раздела.",
-    "web.footer.label": "О сайте"
+    "web.footer.label": "О сайте",
+    "web.form.saved_draft": "Сохранено как черновик",
+    "web.form.scheduled": "Запланировано",
+    "web.form.group.unknown": "Группа, в которой вы не можете публиковать",
+    "web.form.group.denied": "Вы не можете публиковать в этой группе. Выберите другую или не выбирайте группу.",
+    "web.form.media.present": "Прикреплённый файл",
+    "web.problem.unfinished": "Закончите ввод или очистите поле."
 }

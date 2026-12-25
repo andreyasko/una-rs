@@ -5070,6 +5070,7 @@ dependencies = [
  "chrono",
  "form_urlencoded",
  "futures",
+ "image",
  "serde",
  "serde_json",
  "sqlx",

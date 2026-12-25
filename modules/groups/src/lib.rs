@@ -474,7 +474,7 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("display_name", Widget::Text).required(),
                     FieldHint::new("handle", Widget::Text),
                     FieldHint::new("about", Widget::Textarea),
                     FieldHint::new("visibility", Widget::Select),

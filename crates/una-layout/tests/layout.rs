@@ -56,6 +56,15 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
     app
 }
 
+/// A small picture to upload.
+fn png() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
 async fn resolve(app: &TestApp, who: &Auth, path: &str) -> una_testkit::Reply {
     app.kernel.run_pending().await.unwrap();
     app.get(&format!("/api/v1/layout/resolve?path={path}"), who)
@@ -758,6 +767,131 @@ async fn edit_forms_come_filled(pool: PgPool) {
         block(&new, "layout.form")["data"]["action"],
         "/api/v1/posts"
     );
+}
+
+/// What an edit form can't show, a save takes for taken away: a cover, the
+/// roles an item is for and its group come with the form too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn edit_forms_come_with_cover_roles_and_group(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut uploads = Vec::new();
+    for name in ["cover.png", "one.png", "two.png"] {
+        let sent = app.upload(&ana.auth, name, &png()).await;
+        assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+        uploads.push(sent.body["id"].clone());
+    }
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Walkers" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let made = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({
+                "title": "A walk", "body_html": "<p>Up</p>",
+                "cover_media_id": uploads[0], "media_ids": [uploads[1], uploads[2]],
+                "context_id": group.body["id"], "audience": "selected", "selected_roles": ["premium"],
+            }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+    let form = app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body;
+    let values = &form["values"];
+    assert_eq!(values["cover_media_id"], uploads[0], "{values}");
+    assert_eq!(values["media_ids"], json!([uploads[1], uploads[2]]));
+    assert_eq!(values["audience"], "selected");
+    assert_eq!(values["selected_roles"], json!(["premium"]));
+    assert_eq!(values["selected_profiles"], json!([]));
+    assert_eq!(values["context_id"], group.body["id"]);
+    // An edit's body requires nothing; its form says what can't be emptied.
+    for field in form["fields"].as_array().unwrap() {
+        let must = matches!(field["field"].as_str().unwrap(), "title" | "body_html");
+        assert_eq!(field["required"] == json!(true), must, "{field}");
+    }
+
+    // One that has none of them says so, and no group.
+    let plain = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "Plain", "body_html": "<p>Up</p>" }),
+        )
+        .await;
+    let id = plain.body["id"].as_str().unwrap();
+    let values = &app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body["values"];
+    assert_eq!(values["cover_media_id"], Value::Null);
+    assert_eq!(values["context_id"], Value::Null, "{values}");
+}
+
+/// An album's photo is shown to whoever sees the album, so its own form
+/// doesn't ask; a photo of its own does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_albums_photo_isnt_asked_who_sees_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut sent = Vec::new();
+    for name in ["in.png", "out.png"] {
+        sent.push(app.upload(&ana.auth, name, &png()).await.body["id"].clone());
+    }
+    let album = app
+        .post(
+            "/api/v1/albums",
+            &ana.auth,
+            json!({ "title": "Trip", "media_ids": [sent[0]] }),
+        )
+        .await;
+    assert_eq!(album.status, StatusCode::CREATED, "{}", album.body);
+    let items = app
+        .get(
+            &format!(
+                "/api/v1/albums/{}/items",
+                album.body["id"].as_str().unwrap()
+            ),
+            &ana.auth,
+        )
+        .await;
+    let alone = app
+        .post(
+            "/api/v1/photos",
+            &ana.auth,
+            json!({ "media_ids": [sent[1]] }),
+        )
+        .await;
+    assert_eq!(alone.status, StatusCode::CREATED, "{}", alone.body);
+    for (photo, asked) in [(&items.body["items"][0], false), (&alone.body[0], true)] {
+        let id = photo["id"].as_str().unwrap();
+        let form = app
+            .get(&format!("/api/v1/forms/photos.edit?id={id}"), &ana.auth)
+            .await
+            .body;
+        let fields: Vec<&str> = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields.contains(&"audience"), asked, "{fields:?}");
+        assert_eq!(
+            form["schema"]["properties"]["audience"].is_object(),
+            asked,
+            "{form}"
+        );
+        assert_eq!(form["values"]["audience"].is_string(), asked);
+        assert_eq!(form["values"]["title"], photo["title"]);
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

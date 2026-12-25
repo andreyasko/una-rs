@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_admin::StudioSettings;
+use una_core::Id;
 use una_kernel::workflow::{
-    self, ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext, WorkflowResult,
-    WorkflowStatus,
+    self, ApprovalOutcome, StartWorkflow, WaitOutcome, Workflow, WorkflowContext, WorkflowDetail,
+    WorkflowResult, WorkflowStatus, WorkflowStepStatus,
 };
 use una_kernel::{Manifest, Module, Registrar};
 use una_testkit::{Member, TestApp};
@@ -129,6 +130,8 @@ impl Module for DemoModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.extension(|_| async { Ok(Counters::default()) });
         r.workflow::<DemoWorkflow>();
+        r.extension(|_| async { Ok(Script::default()) });
+        r.workflow::<Case>();
     }
 }
 
@@ -286,7 +289,10 @@ async fn replay_sleep_signal_timeout_and_unique_dedup(pool: PgPool) {
         .await;
     assert_eq!(overview.status, StatusCode::OK, "{}", overview.body);
     assert_eq!(overview.body["completed"], json!(2));
-    assert_eq!(overview.body["registered_kinds"], json!(["demo.pipeline"]));
+    assert_eq!(
+        overview.body["registered_kinds"],
+        json!(["demo.case", "demo.pipeline"])
+    );
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -449,4 +455,233 @@ async fn admin_api_digest_bound_approval_and_cancellation(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(actions, ["workflow.approve", "workflow.cancel"]);
+}
+
+/// What the [`Case`] workflows share with their test.
+#[derive(Default)]
+struct Script {
+    /// While set, a workflow fails where it is meant to break.
+    broken: AtomicBool,
+    /// Break with a panic instead of an error.
+    panics: AtomicBool,
+    /// Runs of the step `kept`.
+    kept: AtomicU32,
+}
+
+impl Script {
+    fn turn(&self) -> anyhow::Result<()> {
+        if self.broken.load(Ordering::SeqCst) {
+            assert!(!self.panics.load(Ordering::SeqCst), "upstream blew up");
+            anyhow::bail!("upstream is gone");
+        }
+        Ok(())
+    }
+}
+
+/// Small workflows, each for one thing that can go wrong.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum Case {
+    /// A step that is kept, then one that breaks.
+    Fragile,
+    /// Sleeps for an hour, then breaks.
+    Nap,
+    /// Breaks, or waits up to an hour for an event or an approval.
+    Deadline { approval: bool },
+    /// While its step runs, another run completes it.
+    Raced { fails: bool },
+    /// Comes to wait for what another run has seen arrive.
+    Late,
+}
+
+impl Workflow for Case {
+    const KIND: &'static str = "demo.case";
+
+    async fn run(self, ctx: &mut WorkflowContext) -> WorkflowResult<Value> {
+        let state = ctx.state().clone();
+        let id = ctx.id();
+        match self {
+            Self::Fragile => {
+                let kept: u32 = ctx
+                    .step("kept", |state| async move {
+                        Ok(state.ext::<Script>().kept.fetch_add(1, Ordering::SeqCst) + 1)
+                    })
+                    .await?;
+                ctx.step("breaks", |state| async move {
+                    state.ext::<Script>().turn()?;
+                    Ok(kept)
+                })
+                .await?;
+                Ok(json!(kept))
+            }
+            Self::Nap => {
+                ctx.sleep("nap", HOUR).await?;
+                state.ext::<Script>().turn()?;
+                Ok(json!("rested"))
+            }
+            Self::Deadline { approval } => {
+                state.ext::<Script>().turn()?;
+                let timed_out = if approval {
+                    let asked = json!({ "summary": "Go on?" });
+                    let decided = ctx
+                        .wait_for_approval("answer", "sha256:late", asked, Some(HOUR))
+                        .await?;
+                    decided == ApprovalOutcome::TimedOut
+                } else {
+                    let event = ctx
+                        .wait_for_event::<String>("answer", "answered", Some(HOUR))
+                        .await?;
+                    event == WaitOutcome::TimedOut
+                };
+                Ok(json!({ "timed_out": timed_out }))
+            }
+            Self::Raced { fails } => {
+                let value: String = ctx
+                    .step("raced", |state| async move {
+                        complete_elsewhere(state.db().rw(), id, "raced", json!("theirs")).await;
+                        anyhow::ensure!(!fails, "too late anyway");
+                        Ok("ours".to_owned())
+                    })
+                    .await?;
+                Ok(json!(value))
+            }
+            Self::Late => {
+                let _: () = ctx
+                    .step("other_run", |state| async move {
+                        let arrived = json!({ "outcome": "received", "payload": "green" });
+                        complete_elsewhere(state.db().rw(), id, "arrival", arrived).await;
+                        Ok(())
+                    })
+                    .await?;
+                ctx.wait_for_event::<String>("arrival", "ready", Some(HOUR))
+                    .await?;
+                Ok(json!("arrived"))
+            }
+        }
+    }
+}
+
+const HOUR: Duration = Duration::from_hours(1);
+
+/// What another run of the workflow's turn writes when it completes a step.
+async fn complete_elsewhere(pool: &PgPool, id: Id, step: &str, output: Value) {
+    sqlx::query(
+        "INSERT INTO workflow_steps (workflow_id, step_key, status, output, finished_at)
+         VALUES ($1, $2, 'completed', $3, now())",
+    )
+    .bind(id.get())
+    .bind(step)
+    .bind(output)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Starts `case`, with a unique key if one is given; `None` when an active
+/// workflow has the key.
+async fn start_keyed(app: &TestApp, case: &Case, key: Option<&str>) -> Option<Id> {
+    let state = app.state();
+    let mut tx = state.db().rw().begin().await.unwrap();
+    let mut start = StartWorkflow::new(case).unwrap();
+    if let Some(key) = key {
+        start = start.unique_key(key);
+    }
+    let id = start.send(&mut tx, state).await.unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn shown(app: &TestApp, id: Id) -> WorkflowDetail {
+    workflow::show(app.state().db(), id).await.unwrap().unwrap()
+}
+
+async fn status(app: &TestApp, id: Id) -> WorkflowStatus {
+    shown(app, id).await.status
+}
+
+/// Makes every queued job due.
+async fn due_now(pool: &PgPool) {
+    sqlx::query("UPDATE jobs SET run_at = now() WHERE status = 'queued'")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Lets the time a workflow waits until, and its job, come.
+async fn time_passes(pool: &PgPool) {
+    sqlx::query("UPDATE workflows SET wake_at = now() - interval '1 second' WHERE wake_at > now()")
+        .execute(pool)
+        .await
+        .unwrap();
+    due_now(pool).await;
+}
+
+fn mend(app: &TestApp) {
+    app.state()
+        .ext::<Script>()
+        .broken
+        .store(false, Ordering::SeqCst);
+}
+
+/// Two runs of one step can both finish. The first result stands, also for
+/// the run that comes second.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_step_another_run_completed_is_kept(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    for fails in [false, true] {
+        let id = start_keyed(&app, &Case::Raced { fails }, None)
+            .await
+            .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        let step = shown(&app, id).await.steps.remove(0);
+        assert_eq!(step.status, WorkflowStepStatus::Completed, "{fails}");
+        assert_eq!(step.output, Some(json!("theirs")), "{fails}");
+        assert_eq!(step.error, None, "{fails}");
+        due_now(&pool).await;
+        app.kernel.run_pending().await.unwrap();
+        let done = shown(&app, id).await;
+        assert_eq!(done.status, WorkflowStatus::Completed, "{fails}");
+        assert_eq!(done.output, Some(json!("theirs")), "{fails}");
+    }
+}
+
+/// A turn that comes to wait for what has arrived meanwhile doesn't take the
+/// workflow back to waiting, so that the next turn goes on. Here that is
+/// the job's second delivery.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_late_suspension_changes_nothing(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    let id = start_keyed(&app, &Case::Late, None).await.unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let done = shown(&app, id).await;
+    assert_eq!(done.status, WorkflowStatus::Completed);
+    assert_eq!(done.output, Some(json!("arrived")));
+}
+
+/// A deadline that has passed stays passed, whatever becomes of the turn
+/// that noticed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_timeout_survives_an_interrupted_turn(pool: PgPool) {
+    let (app, _) = site(&pool).await;
+    for approval in [false, true] {
+        let id = start_keyed(&app, &Case::Deadline { approval }, None)
+            .await
+            .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(status(&app, id).await, WorkflowStatus::Waiting);
+
+        time_passes(&pool).await;
+        app.state()
+            .ext::<Script>()
+            .broken
+            .store(true, Ordering::SeqCst);
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(status(&app, id).await, WorkflowStatus::Running);
+
+        mend(&app);
+        due_now(&pool).await;
+        app.kernel.run_pending().await.unwrap();
+        let done = shown(&app, id).await;
+        assert_eq!(done.status, WorkflowStatus::Completed, "{approval}");
+        assert_eq!(done.output, Some(json!({ "timed_out": true })));
+    }
 }

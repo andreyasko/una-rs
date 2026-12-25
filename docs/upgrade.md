@@ -613,3 +613,12 @@ Traefik and AWS's load balancers as they come. Before upgrading:
 - `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.
 - **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.
 - `20261226000148` replaces the function that takes a deleted subject's reports along (`reports_forget`), in the order moderators resolve them. It locks no table.
+
+## From 0.6: Rust functions that are gone
+
+This is for sites with modules of their own; nothing changes in the database or the API. Two public functions that nothing in una-rs called are removed, and a module that calls one doesn't build until it is changed:
+
+- `una_admin::require_change(state, viewer, PERMISSION)`: call `una_admin::require_admin_change`, which takes the same arguments. For something a site may hand to another role, such as a module's categories, call `una_admin::require_admin_change_any(state, viewer, &[una_admin::permissions::CONTENT, PERMISSION])`, which lets Studio's content staff make the change too and answers the account in `account`; the route's `x-una-permission` then names both.
+- `Kernel::cron_entries`: nothing takes its place. A module's test queues the job itself and runs it with `run_pending`.
+
+`una_importer::php::Value::to_map` is gone as well (the importer's Rust API was never promised), and so are four that came after 0.6.0 and were in no release: `una_acl::assign_role_in` (`grant_role_in` with `Grantee::Account`), `una_acl::keep_a_permanent_admin` (`keep_a_permanent_admin_of`), `una_acl::revoke_profile_role` (`take_role_in` with `Grantee::Profile`) and `I18n::is_builtin_key`.

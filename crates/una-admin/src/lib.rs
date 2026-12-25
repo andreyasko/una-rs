@@ -393,18 +393,6 @@ pub async fn require_admin_change(
         .account)
 }
 
-/// [`require_admin_change`] for admin endpoints whose permission a site may
-/// hand to any role, such as a module's categories: a member permission
-/// (its member roles) or a Studio one (its Studio roles), as the module
-/// names it.
-pub async fn require_change(
-    state: &AppState,
-    viewer: &Viewer,
-    permission: &'static str,
-) -> Result<Id> {
-    require_admin_change(state, viewer, permission).await
-}
-
 async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
     if state.settings().get::<StudioSettings>().require_two_factor
         && !una_identity::two_factor(state.db().rw(), viewer.account_id).await?

@@ -103,7 +103,7 @@ account is Master; Master can't be granted and its actions can't be edited.
   needs, and a site keeps an owner (see "Studio roles (per account)").
   `admin.manage` is gone. Since A1 the last permanent admin (active,
   `admin` with no end date) can't be revoked, given an end date or
-  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin`);
+  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin_of`);
   A3 keeps the last owner the same way.
 - **The audit (A6)** covers Studio changes, CLI role changes (`"by":
   "cli"`), imports' owner changes, moderation decisions, staff edits and
@@ -380,9 +380,9 @@ One registry, declared by modules as today, in three families:
   as `extensions(("x-una-permission" = json!([...])))`: a Studio
   permission, `studio` for any of them, or a member permission (a
   module's categories, `admin.assign_roles`), any one of the list. The
-  checks are `una_admin::require_admin(_change)(_any)`;
-  `una_admin::require_change` keeps taking a module's category permission,
-  Studio or member, as the module names it. Two guardrails hold it:
+  checks are `una_admin::require_admin(_change)(_any)`; a module's
+  categories take `require_admin_change_any` with `studio.content` and the
+  module's own permission. Two guardrails hold it:
   `admin_routes_name_their_permission` (every `/admin/` operation names
   declared permissions, and so may a staff route elsewhere that a Studio
   app calls, by the same rules; `the_permission_guardrail_sees_each_fault`

@@ -875,7 +875,7 @@ pub enum Grantee {
 
 /// Grants or renews a role for an account itself, which it holds whichever
 /// profile it acts as. An end date for the site's last permanent admin is
-/// refused (`409 last_admin`, see [`keep_a_permanent_admin`]).
+/// refused (`409 last_admin`, see [`keep_a_permanent_admin_of`]).
 pub async fn assign_role(
     db: &Db,
     account_id: Id,
@@ -909,18 +909,6 @@ async fn assign(
     grant_role_in(&mut tx, to, role, expires_in, by).await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// [`assign_role`] in the caller's transaction, so that what else the
-/// change writes (its audit row) commits with it or not at all.
-pub async fn assign_role_in(
-    tx: &mut Transaction<'_, Postgres>,
-    account_id: Id,
-    role: &str,
-    expires_in: Option<Duration>,
-    by: Option<Id>,
-) -> Result<()> {
-    grant_role_in(tx, Grantee::Account(account_id), role, expires_in, by).await
 }
 
 /// Grants or renews a role for `to`, in the caller's transaction. A role
@@ -1199,14 +1187,6 @@ pub fn last_permanent_admin(admins: &[Holder], losing: Id) -> bool {
     permanent.next().is_some_and(|a| a.account == losing) && permanent.next().is_none()
 }
 
-/// Refuses (`409 last_admin`) a change that would leave a site without an
-/// active account holding `admin` with no end date, when it has one now:
-/// `losing` is the account whose own admin grant is taken away or given an
-/// end date. See [`keep_a_permanent_admin_of`].
-pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
-    keep_a_permanent_admin_of(tx, Grantee::Account(losing)).await
-}
-
 /// Refuses (`409 last_admin`) taking away the admin grant of `losing` (an
 /// account or a profile), or giving it an end date, when that leaves the
 /// site without an active account holding `admin` with no end date and it
@@ -1245,7 +1225,7 @@ pub fn last_admin(admins: &[Holder], losing: Id) -> bool {
     only || last_permanent_admin(admins, losing)
 }
 
-/// [`keep_a_permanent_admin`] for an account that goes altogether
+/// [`keep_a_permanent_admin_of`] for an account that goes altogether
 /// (deleted), with its profiles: refused when it is the site's last admin
 /// of any kind, with or without an end date, or its last permanent one
 /// ([`last_admin`]). An account that holds no admin role, itself or
@@ -1286,19 +1266,10 @@ pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
 
 /// Takes a role away from an account itself; its profiles keep theirs
 /// ([`take_role_everywhere_in`] takes those too). The site's last permanent
-/// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
+/// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin_of`]).
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
     let mut tx = db.rw().begin().await?;
     revoke_role_in(&mut tx, account_id, role).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-/// Takes a role away from a profile, as [`revoke_role`] does from an
-/// account.
-pub async fn revoke_profile_role(db: &Db, profile: Id, role: &str) -> Result<()> {
-    let mut tx = db.rw().begin().await?;
-    take_role_in(&mut tx, Grantee::Profile(profile), role).await?;
     tx.commit().await?;
     Ok(())
 }

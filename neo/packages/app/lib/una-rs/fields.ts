@@ -4,6 +4,7 @@
  * words its values. Kept apart from the components so node can test it.
  */
 import type { Schema } from 'una-rs-client';
+import { wallToIso } from './zoned-time.ts';
 
 type InfoField = Schema<'InfoField'>;
 type FieldEntry = Schema<'FieldEntry'>;
@@ -57,8 +58,8 @@ export function entryValue(widget: string, type: string, value: unknown): Record
         case 'number':
             return empty || Number.isNaN(Number(value)) ? null : { type, value: Number(value) };
         case 'date_time': {
-            const at = empty ? null : new Date(String(value).replace(' ', 'T'));
-            return at && !Number.isNaN(at.getTime()) ? { type, value: at.toISOString() } : null;
+            const at = empty ? undefined : wallToIso(String(value));
+            return at ? { type, value: at } : null;
         }
         case 'rich_text':
             return empty ? null : { type, value_html: String(value) };
@@ -128,7 +129,9 @@ export function problemTarget(path: string, fields: ProblemField[]): string | un
     const entries = fields.filter((f) => f.entry && (path === `${f.entry.list}.${f.entry.name}` || path.startsWith(`${f.entry.list}.${f.entry.name}.`)));
     if (entries.length) return entries.find((f) => f.applies)?.key;
     const first = path.split(/[.[]/)[0] ?? '';
-    return fields.find((f) => !f.entry && f.applies && f.name === first)?.key;
+    // Forms have no picker for friends: what is wrong with everyone picked is said at the roles.
+    const own = first === 'selected_profiles' ? 'selected_roles' : first;
+    return fields.find((f) => !f.entry && f.applies && f.name === own)?.key;
 }
 
 /** A `YYYY-MM-DD` day in the viewer's language, without moving it across time zones. */

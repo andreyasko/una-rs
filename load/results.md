@@ -46,6 +46,10 @@ first read.
   never analyzed, had the planner expect no job to be left, and it read and
   sorted the whole queue for each claim. Taking those 100,000 is some
   7,000 such claims.
+- What a light claim still reads is every job it passes over, heavy or of a
+  paused kind, that is due before those it takes: with 5,000 of them, 87 pages
+  more. A kind paused for long with a large backlog slows the lane by as much
+  as it holds, as it did before.
 - The heavy lane has an index of its own (`jobs_ready_kind`). It costs what is
   queued: 100,000 jobs inserted in one statement take 335 to 444 ms where they
   took 154 to 265, about 2 µs a job, and with 400,000 queued the table's

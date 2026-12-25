@@ -517,7 +517,9 @@ impl Worker {
     }
 
     /// Claims the first `limit` jobs due, passing over those of the kinds
-    /// `except` and of paused ones.
+    /// `except` and of paused ones. It reads each of those it passes over,
+    /// so what it costs grows with how many are due before the jobs it takes,
+    /// and with nothing else that is due.
     ///
     /// The kinds passed over are one array, read once, and `COALESCE` keeps
     /// its share of the queue from being estimated: with a kind that is all
@@ -900,7 +902,8 @@ mod tests {
     }
 
     /// Neither a claim that finds no heavy job nor one that takes light
-    /// ones reads the backlog, whatever is paused.
+    /// ones reads the backlog, but for the paused jobs that are due before
+    /// those it takes: it passes over each of them.
     #[sqlx::test(migrator = "una_db::MIGRATOR")]
     async fn a_claim_costs_the_same_however_much_is_due(pool: sqlx::PgPool) {
         sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
@@ -908,7 +911,8 @@ mod tests {
             .await
             .unwrap();
         let worker = worker(&pool).await;
-        due(&pool, "test.light", 1..=20_000).await;
+        due(&pool, "test.other", 1..=1_000).await;
+        due(&pool, "test.light", 1_001..=21_000).await;
         for paused in [None, Some("test.other")] {
             if let Some(kind) = paused {
                 sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")

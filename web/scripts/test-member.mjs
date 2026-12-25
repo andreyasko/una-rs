@@ -95,12 +95,10 @@ await (async () => {
         assert.deepEqual(outcomes, [true, false, false, false]);
     });
 })();
-test('every copy says how it went: the clipboard is written through app/clipboard.ts, or in a try of its own', () => {
+test('every copy says how it went: the clipboard is written through app/clipboard.ts', () => {
     const src = new URL('../src/', import.meta.url);
-    // A group's links say it beside the field, which they select to copy by hand.
-    const own = ['app/clipboard.ts', 'groups/dialogs.tsx'];
     const writes = readdirSync(src, { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('showcase/') && /\.writeText\(/.test(readFileSync(new URL(f, src), 'utf8')));
-    assert.deepEqual(writes.sort(), own);
+    assert.deepEqual(writes, ['app/clipboard.ts']);
 });
 
 // ---------- The gate ----------

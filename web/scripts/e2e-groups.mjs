@@ -383,10 +383,38 @@ export async function groupChecks(t) {
     await until(ui('group-invite-form'), 6000);
     await typeInto('[data-ui="group-invite-search"]', invitee.name.split(' ')[0]);
     await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`)}`, 8000);
-    await clickOn(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`);
+    const invitedRow = `[data-ui="group-invite-found"] li[data-id="${ids.invitee}"]`;
+    const laid = await js(`(() => {
+        const li = ${q(invitedRow)}, r = li.getBoundingClientRect();
+        const name = [...li.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === ${JSON.stringify(invitee.name)})?.getBoundingClientRect();
+        const b = li.querySelector('[data-ui="group-invite-send"]').getBoundingClientRect();
+        return { face: !!li.querySelector('.person-row-avatar'), apart: !!name && b.left - name.right > 8, end: Math.abs(r.right - b.right) < 2 };
+    })()`);
+    check(s, 'someone found to invite is a row as in Members: the picture, the name, and Invite at its end', laid.face && laid.apart && laid.end, laid);
+    // Refused first (someone made a member meanwhile), then sent.
+    const real = alone('Fetch.requestPaused', (p) =>
+        void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 409, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"already_member","status":409}').toString('base64') }),
+    );
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/groups/*/invitations' }] });
+    await clickOn(`${invitedRow} [data-ui="group-invite-send"]`);
+    await until(q(`${invitedRow} [data-ui="group-invite-error"]`), 8000);
+    const refusedRow = await js(`({ says: ${q(`${invitedRow} [data-ui="group-invite-error"]`)}?.textContent.trim(), sent: !!${q(`${invitedRow} [data-ui="group-invite-done"]`)}, focus: document.activeElement?.dataset.ui })`);
+    await send('Fetch.disable');
+    real();
+    check(s, 'an invitation refused is said in the row, and nothing says it was sent', !!refusedRow.says && !refusedRow.sent && refusedRow.focus === 'group-invite-send', refusedRow);
+    await clickOn(`${invitedRow} [data-ui="group-invite-send"]`);
     await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-done"]`)}`, 8000);
     const invited = await api('GET', `/groups/${open.id}`, undefined, invitee.token);
-    check(s, 'Invite finds people by name and invites one, the row then saying so', invited.viewer?.status === 'invited', invited.viewer);
+    check(s, 'Invite finds people by name and invites one, the row then saying so', invited.viewer?.status === 'invited' && !(await js(`!!${q(`${invitedRow} [data-ui="group-invite-error"]`)}`)), invited.viewer);
+    const focusNow = () => js(`document.activeElement?.dataset.ui ?? document.activeElement?.tagName`);
+    const afterInvite = await focusNow();
+    await clickOn('[data-ui="group-link-make"]');
+    await until(ui('group-link-url'), 8000);
+    const afterMake = await focusNow();
+    await clickOn('[data-ui="group-link-revoke"]');
+    await until(ui('group-link-make'), 8000);
+    const afterRevoke = await focusNow();
+    check(s, "focus goes to what took a pressed button's place: the row's Invited, the link made, Make a link again", afterInvite === 'group-invite-done' && afterMake === 'group-link-url' && afterRevoke === 'group-link-make', { afterInvite, afterMake, afterRevoke });
     await clickOn('[data-ui="group-link-make"]');
     await until(ui('group-link-url'), 8000);
     const link = await js(`${ui('group-link-url')}.value`);

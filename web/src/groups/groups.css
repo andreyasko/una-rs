@@ -17,20 +17,17 @@
 .group-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .group-people > li { padding: var(--space-2) 0; border-block-end: 1px solid var(--line); min-inline-size: 0; }
 .group-member-actions { display: flex; align-items: center; gap: var(--space-2); }
-.group-people .field-error { flex-basis: 100%; }
 .group-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .group-rows > li { display: grid; gap: 2px; padding: var(--space-2) 0; border-block-end: 1px solid var(--line); }
 .group-rows .title { font-weight: 600; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
 .group-rows .small a { color: inherit; }
 
-/* An invite link, a copyable address. */
+/* An invite link. */
 .group-link { display: grid; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
 .group-link h3 { margin: 0; font-size: var(--text-m); }
 .group-link p { margin: 0; }
 .group-link-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .group-link-form .ui-field { inline-size: 9rem; }
-.copy-row { display: flex; gap: var(--space-2); }
-.copy-row .ui-input { flex: 1; min-inline-size: 0; }
 .group-danger { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--danger, var(--line)); border-radius: var(--radius-m); max-inline-size: 640px; }
 .group-danger h2 { margin: 0; font-size: var(--text-l); }
 .group-danger p { margin: 0; }

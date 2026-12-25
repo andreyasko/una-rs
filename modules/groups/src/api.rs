@@ -12,7 +12,7 @@ use una_core::{
     Error, FieldError, Id, Page, PageRequest, Result, Validate, escape_like, search_words,
 };
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
-use una_identity::{ImagePath, MaybeViewer, Viewer};
+use una_identity::{ImagePath, MaybeViewer, Viewer, validate_display_name, validate_handle};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -176,36 +176,6 @@ fn members() -> PostPolicy {
     PostPolicy::Members
 }
 
-fn validate_name(name: &str) -> std::result::Result<String, FieldError> {
-    let name = name.trim();
-    if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
-        Ok(name.to_owned())
-    } else {
-        Err(FieldError::new(
-            "display_name",
-            "invalid_length",
-            "Use 1 to 100 characters.",
-        ))
-    }
-}
-
-fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
-    let handle = handle.trim().to_ascii_lowercase();
-    if (3..=30).contains(&handle.len())
-        && handle
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    {
-        Ok(handle)
-    } else {
-        Err(FieldError::new(
-            "handle",
-            "invalid_handle",
-            "Use 3 to 30 letters, digits or underscores.",
-        ))
-    }
-}
-
 fn validate_about(about: &str) -> std::result::Result<String, FieldError> {
     let about = about.trim();
     if about.chars().count() <= 5_000 {
@@ -248,7 +218,7 @@ impl Validate for NewGroup {
 
     fn validate(self) -> std::result::Result<CheckedGroup, Vec<FieldError>> {
         let mut checks = Checks::default();
-        let name = field(&mut checks, validate_name(&self.display_name));
+        let name = field(&mut checks, validate_display_name(&self.display_name));
         let handle = self
             .handle
             .as_deref()
@@ -415,7 +385,7 @@ impl Validate for GroupChanges {
         let name = self
             .display_name
             .as_deref()
-            .and_then(|n| field(&mut checks, validate_name(n)));
+            .and_then(|n| field(&mut checks, validate_display_name(n)));
         let handle = match &self.handle {
             None => None,
             Some(None) => Some(None),

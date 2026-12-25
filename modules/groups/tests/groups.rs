@@ -189,6 +189,59 @@ async fn visibility_of_groups(pool: PgPool) {
     );
 }
 
+/// The site's own names (`admin`, `support`) aren't a group's to take, as
+/// they aren't a person's. One that has such a handle from before keeps it
+/// while its other fields change.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_takes_no_reserved_handle(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let refused = |reply: una_testkit::Reply| {
+        reply.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        let error = &reply.body["errors"][0];
+        assert_eq!(
+            (&error["field"], &error["code"]),
+            (&json!("handle"), &json!("reserved"))
+        );
+    };
+    refused(
+        app.post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Site staff", "handle": "Admin" }),
+        )
+        .await,
+    );
+    let id = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Rustaceans", "handle": "rust" }),
+    )
+    .await;
+    let path = format!("/api/v1/groups/{id}");
+    refused(
+        app.patch(&path, &ana.auth, json!({ "handle": "support" }))
+            .await,
+    );
+    let kept = app.get(&path, &ana.auth).await;
+    assert_eq!(kept.assert_ok()["handle"], "rust");
+
+    sqlx::query("UPDATE profiles SET handle = 'help' WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let edited = app
+        .patch(&path, &ana.auth, json!({ "about": "Crabs" }))
+        .await;
+    let edited = edited.assert_ok();
+    assert_eq!(
+        (&edited["about"], &edited["handle"]),
+        (&json!("Crabs"), &json!("help"))
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn join_policies_requests_and_bans(pool: PgPool) {
     let app = app(&pool).await;

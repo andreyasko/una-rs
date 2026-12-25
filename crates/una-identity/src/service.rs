@@ -668,7 +668,8 @@ pub(crate) fn validate_password(
     Ok(())
 }
 
-pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
+/// A profile's name, a person's or a group's, trimmed, or why not.
+pub fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
     let name = name.trim();
     let chars = name.chars().count();
     if (1..=100).contains(&chars) && !name.chars().any(char::is_control) {
@@ -682,7 +683,9 @@ pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, F
     }
 }
 
-pub(crate) fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
+/// A handle, lowercased, or why not. People, organizations and groups take
+/// theirs from one set, so none takes one the site reserves.
+pub fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
     let handle = handle.trim().to_ascii_lowercase();
     if !(3..=30).contains(&handle.len())
         || !handle

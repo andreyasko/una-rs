@@ -63,8 +63,8 @@ export function NewProfile(props: { me: Me }): JSX.Element {
     };
     /** The site's fields shown for a kind. */
     const sitesOf = (k: string) => hints().filter((h) => !OWN.includes(h.field) && (!h.when || h.when.equals === k));
-    const sites = () => sitesOf(kind());
-    const shownFields = () => [...OWN, ...sites().map(errorField)];
+    /** The fields that say their own problems: either kind's, so what is wrong with one isn't said over the other. */
+    const shownFields = () => [...OWN, ...hints().map(errorField)];
 
     /** Shown at its fields; focus on the first, or on the words above the buttons. */
     const refuse = (e: unknown) => {

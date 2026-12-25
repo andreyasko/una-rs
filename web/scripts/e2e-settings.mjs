@@ -331,10 +331,12 @@ export async function settingsChecks(t) {
     await until(q('[data-field="fields.e2e_nick"] input'), 4000);
     await typeInto('[data-field="fields.e2e_nick"] input', 'Mi');
     const asPerson = await js(`[...document.querySelectorAll('[data-ui="new-profile-field"]')].filter((f) => f.offsetParent).map((f) => f.dataset.field)`);
+    // What was wrong with the other type's fields isn't said over this one's.
+    const saidOver = await textOf('[data-ui="new-profile-error"]');
     await clickOn('[data-ui="new-profile-kind"][value="organization"]');
     await sleep(200);
     const back = await js(`({ size: ${q(`${of('size')} input`)}?.value, max: ${q(`${of('hours')} [name$=".max"]`)}?.value, story: ${q(`${of('story')} textarea`)}?.value, since: ${q(`${of('since')} input`)}?.value })`);
-    check(s, 'New profile: the other type and back, what was typed for this one is kept, and only the chosen type’s fields show', asPerson.includes('fields.e2e_nick') && !asPerson.some((f) => f.startsWith('fields.organization.')) && back.size === '12' && back.max === '17' && back.story === 'First.\n\nSecond.' && back.since === '1999-02-03', { asPerson, back });
+    check(s, 'New profile: the other type and back, what was typed for this one is kept, and only the chosen type’s fields show', asPerson.includes('fields.e2e_nick') && !asPerson.some((f) => f.startsWith('fields.organization.')) && back.size === '12' && back.max === '17' && back.story === 'First.\n\nSecond.' && back.since === '1999-02-03' && saidOver === null, { asPerson, back, saidOver });
     await typeInto('[data-ui="new-profile-field"] [name="handle"]', 'x');
     await make(4000);
     const refusedAt = { errors: await errors(), marked: await marked(), focus: await js(`document.activeElement?.getAttribute('name')`) };

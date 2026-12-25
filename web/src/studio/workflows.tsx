@@ -312,7 +312,7 @@ export function Workflows(): JSX.Element {
                                                     const out: ManageAction[] = [
                                                         {
                                                             id: 'details',
-                                                            label: t(expanded() ? 'web.studio.jobs.hide' : 'web.studio.jobs.details'),
+                                                            label: t('web.studio.jobs.inspect'),
                                                             icon: 'view',
                                                             expanded: expanded(),
                                                             ui: 'workflow-detail-toggle',

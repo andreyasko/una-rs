@@ -21,6 +21,7 @@ import { playCue } from 'app/lib/sound';
 import { imageUrl, type Schema } from 'app/lib/una-rs/client';
 import { patchCached } from 'app/lib/una-rs/actions';
 import { send as sendWrite } from 'app/lib/una-rs/pending';
+import { EMPTY_POLL, pollBody, type PollValue } from 'app/lib/una-rs/form-model';
 import { mediaUrl, useCount } from './common';
 
 type Poll = Schema<'Poll'>;
@@ -179,21 +180,6 @@ export function RsVideos({ media }: { media: Media[] | null | undefined }) {
 /** A signed media URL as `mediaUrl` serves it (a path on web). */
 function mediaPath(url: string): string {
     return mediaUrl({ url, variants: {} } as unknown as Media);
-}
-
-type PollValue = { question: string; options: string[]; hidden_results: number | boolean };
-
-/** The empty editor value; a poll that stays empty isn't sent. */
-export const EMPTY_POLL: PollValue = { question: '', options: ['', ''], hidden_results: 0 };
-
-/** The poll as una-rs takes it, or `undefined` for none. */
-export function pollBody(value: unknown): unknown {
-    const poll = value as PollValue | undefined;
-    if (!poll) return undefined;
-    const options = (poll.options ?? []).map((o) => String(o ?? '').trim()).filter(Boolean);
-    const question = String(poll.question ?? '').trim();
-    if (!question && !options.length) return undefined;
-    return { question, options, hidden_results: !!Number(poll.hidden_results) };
 }
 
 /** Writes a poll in a form: hidden until asked for, with 2 to 10 answers. */

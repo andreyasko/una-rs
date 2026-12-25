@@ -359,6 +359,53 @@ async fn a_block_under_way_is_waited_for(pool: PgPool) {
     assert_eq!(told, [ana.profile_id.get()]);
 }
 
+/// An account deleted and erased while a fan-out waits for the notification
+/// of somebody else in it isn't left with one nothing would take.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_erasure_waits_for_a_fan_out_that_waits(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let (ana, leaver) = (app.member("ana").await, app.member("leaver").await);
+    app.confirm(&leaver).await;
+    app.kernel.run_pending().await.unwrap();
+    let post = item(&app, &author).await;
+    let tell = |notes| {
+        let event = app.state().new_id().unwrap();
+        una_notify::deliver_all(app.state(), event, notes)
+    };
+    tell(vec![mention(&ana, &author, post)]).await.unwrap();
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM notifications WHERE recipient_id = $1 FOR UPDATE")
+        .bind(ana.profile_id.get())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let both = vec![
+        mention(&ana, &author, post),
+        mention(&leaver, &author, post),
+    ];
+    let mut telling = std::pin::pin!(tell(both));
+    let wait = Duration::from_secs(1);
+    assert!(
+        tokio::time::timeout(wait, &mut telling).await.is_err(),
+        "it didn't wait for ana's"
+    );
+    let left = app.post("/api/v1/me/delete", &leaver.auth, json!({})).await;
+    assert_eq!(left.status, StatusCode::NO_CONTENT, "{}", left.body);
+    let mut erasing = std::pin::pin!(app.kernel.run_pending());
+    let early = tokio::time::timeout(wait, &mut erasing).await;
+    held.commit().await.unwrap();
+    telling.await.unwrap();
+    if early.is_err() {
+        erasing.await.unwrap();
+    }
+    let told: Vec<i64> = sqlx::query_scalar("SELECT recipient_id FROM notifications")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, [ana.profile_id.get()]);
+}
+
 /// Fan-outs to the same people at once, each in an order of its own, while
 /// one of them blocks the actor and another's account is deleted.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -45,6 +45,8 @@ pub(crate) async fn once(
         tx.commit().await?;
         return Ok(());
     }
+    let recipients: Vec<i64> = notes.iter().map(|(n, _)| n.recipient.get()).collect();
+    hold(&mut tx, &recipients).await?;
     let written = insert(&mut tx, state, event, &notes).await?;
     let gone: Vec<i64> = notes
         .iter()
@@ -104,14 +106,30 @@ async fn record(
     .collect())
 }
 
+/// Holds the recipients' profiles, as the reference to them holds them once
+/// their notifications are in, but before their status is read: what erases
+/// a deleted one's notifications waits for these, or these see it deleted.
+/// A statement of its own, since one that waits goes on with what it read of
+/// the accounts before.
+async fn hold(conn: &mut sqlx::PgConnection, recipients: &[i64]) -> Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS one FROM profiles WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+        recipients,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// A notification as it is once written.
 struct Written {
     id: Id,
     last_event: Id,
 }
 
-/// Writes the rows of `notes`, or adds to the unread one each recipient has
-/// under its group key; by recipient, without those deleted.
+/// Writes the rows of `notes`, whose recipients are held, or adds to the
+/// unread one each has under its group key; by recipient, without those
+/// deleted.
 async fn insert(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -132,9 +150,6 @@ async fn insert(
     let data: Vec<Value> = notes.iter().map(|(n, _)| n.data.clone()).collect();
     let groups: Vec<&str> = notes.iter().map(|(n, _)| n.group_key.as_str()).collect();
     let channels: Vec<i16> = notes.iter().map(|(_, bits)| *bits).collect();
-    // The profiles are locked as the reference to them would lock them once
-    // the rows are in, but before they're read: what erases a deleted one's
-    // notifications waits for these, or these see it deleted.
     let rows = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
            SELECT n.id, p.id, n.kind, n.actor, n.object, n.data, n.group_key, $8, n.channels
@@ -144,7 +159,6 @@ async fn insert(
            JOIN profiles p ON p.id = n.recipient JOIN accounts a ON a.id = p.account_id
            WHERE p.status <> 'deleted' AND a.status <> 'deleted'
            ORDER BY n.recipient
-           FOR KEY SHARE OF p
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors + 1,
                channels = notifications.channels | EXCLUDED.channels,
@@ -218,6 +232,7 @@ pub(crate) async fn standing(
     channels: i16,
 ) -> anyhow::Result<()> {
     let mut tx = state.db().rw().begin().await?;
+    hold(&mut tx, &[note.recipient.get()]).await?;
     let written = sqlx::query!(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
            SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9

@@ -397,7 +397,10 @@ pub struct SendEmail {
     /// one that isn't active or has none. Its unsubscribe link switches that
     /// account's off, so every class but `system` needs it. Left out by an
     /// email about an address (a link confirming it, a warning to the one
-    /// given up) and by one that must reach an unconfirmed one.
+    /// given up) and by one about how the account signs in, which is for
+    /// whoever held it when that changed. An email that every account gets
+    /// names it only when it's active with a confirmed address, and goes to
+    /// `to` otherwise.
     #[serde(default)]
     pub account: Option<Id>,
     /// A list drawn before the button.

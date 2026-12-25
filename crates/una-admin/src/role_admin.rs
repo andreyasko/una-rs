@@ -444,7 +444,9 @@ impl una_kernel::Job for RemindExpiring {
                      WHERE expires_at IS NOT NULL AND reminded_at IS NULL
                        AND expires_at > now() AND expires_at <= now() + make_interval(days => $1)
                      ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-               RETURNING a.email::text AS "email!", a.locale, x.title, r.expires_at AS "expires_at!""#,
+               RETURNING a.id AS "account: una_core::Id", a.email::text AS "email!", a.locale,
+                         a.status = 'active' AND a.email_verified_at IS NOT NULL AS "reachable!",
+                         x.title, r.expires_at AS "expires_at!""#,
             days as i32,
         )
         .fetch_all(&mut *tx)
@@ -458,6 +460,7 @@ impl una_kernel::Job for RemindExpiring {
                     ("role".into(), row.title),
                     ("date".into(), row.expires_at.format("%Y-%m-%d").to_string()),
                 ]),
+                account: row.reachable.then_some(row.account),
                 ..Default::default()
             }
             .queue(&mut tx, state.ids())
@@ -473,7 +476,9 @@ impl una_kernel::Job for RemindExpiring {
                      WHERE expires_at IS NOT NULL AND reminded_at IS NULL
                        AND expires_at > now() AND expires_at <= now() + make_interval(days => $1)
                      ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-               RETURNING a.email::text AS "email!", a.locale, x.title, p.display_name,
+               RETURNING a.id AS "account: una_core::Id", a.email::text AS "email!", a.locale,
+                         a.status = 'active' AND a.email_verified_at IS NOT NULL AS "reachable!",
+                         x.title, p.display_name,
                          r.expires_at AS "expires_at!""#,
             days as i32,
         )
@@ -489,6 +494,7 @@ impl una_kernel::Job for RemindExpiring {
                     ("profile".into(), row.display_name),
                     ("date".into(), row.expires_at.format("%Y-%m-%d").to_string()),
                 ]),
+                account: row.reachable.then_some(row.account),
                 ..Default::default()
             }
             .queue(&mut tx, state.ids())

@@ -5,6 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use axum::http::StatusCode;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::{Id, Result};
 use una_kernel::AppState;
@@ -28,8 +30,29 @@ const REPLIES: &str = "SELECT 1 FROM comments WHERE id = $1 FOR UPDATE";
 /// Holds a comment's shared row.
 const CONTENT: &str = "SELECT 1 FROM content WHERE id = $1 FOR UPDATE";
 
-async fn app(pool: &PgPool) -> TestApp {
-    TestApp::new(
+/// How many of these tests run at once in one process. sqlx gives them 20
+/// connections between them, at most five each, and a test keeps its share
+/// until it ends: with more running, the requests of an overlap wait for
+/// connections that the others hold.
+static TURNS: Semaphore = Semaphore::const_new(4);
+
+/// The app, with its test's turn.
+struct App {
+    app: TestApp,
+    _turn: SemaphorePermit<'static>,
+}
+
+impl Deref for App {
+    type Target = TestApp;
+
+    fn deref(&self) -> &TestApp {
+        &self.app
+    }
+}
+
+async fn app(pool: &PgPool) -> App {
+    let turn = TURNS.acquire().await.unwrap();
+    let app = TestApp::new(
         pool,
         vec![
             Arc::new(una_graph::GraphModule),
@@ -37,7 +60,8 @@ async fn app(pool: &PgPool) -> TestApp {
             Arc::new(una_social::SocialModule),
         ],
     )
-    .await
+    .await;
+    App { app, _turn: turn }
 }
 
 async fn item(app: &TestApp, author: &Member) -> Id {

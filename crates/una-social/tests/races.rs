@@ -522,18 +522,18 @@ async fn the_last_reply_goes_while_a_placeholder_above_it_is_answered(pool: PgPo
             .assert_status(StatusCode::NO_CONTENT);
     }
     let last = format!("/api/v1/comments/{last}");
-    let (replied, deleted) = overlap(
+    let (deleted, replied) = overlap(
         &pool,
         STATS,
         post,
-        answer(&app, &cyd, post, &top),
         app.delete(&last, &bob.auth),
+        answer(&app, &cyd, post, &top),
     )
     .await;
-    replied.assert_status(StatusCode::CREATED);
     deleted.assert_status(StatusCode::NO_CONTENT);
-    // The upper place, and the new reply.
-    assert_eq!(stats(&app, &ana, post).await["comments"], 2);
+    // Both places went with the last reply before the answer was there.
+    replied.assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
 }
 
 /// Queues the erasure of `who`, of what they wrote too with `content`.

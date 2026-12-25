@@ -177,8 +177,8 @@ On phones the conversation is the document's own scroll and the composer
 is `position: sticky` at its bottom, so the browser's handling of the
 on-screen keyboard and of scroll restoration works as on any page; on wide
 screens the panes scroll inside. The phone bar is hidden by the
-messenger's own stylesheet (`body:has([data-ui="thread"])`), which loads
-with it, so the frame's code doesn't change.
+messenger's own stylesheet (`body:has()` with a `thread` or a
+`new-conversation`), which loads with it, so the frame's code doesn't change.
 
 ### The inbox
 
@@ -316,6 +316,8 @@ with `text` and `media_ids`), and the address is replaced with
 `/messages/{id}`. `/messages/new?to={profile_id}` comes from a profile's
 Message: when a direct conversation with that profile exists, the app goes
 to it instead (gap 2), so Message always lands where the two already talk.
+A first message sent with no one chosen says to choose someone, with the To
+field focused, until someone is chosen.
 
 ### Live updates
 

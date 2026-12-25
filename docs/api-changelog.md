@@ -27,6 +27,8 @@ before, and by reading the commits between them.
 - Fixed: `resolveReport` at the moment another moderator resolves another
   report of the same subject, or its author is erased, is `404`, as after
   it; it could be `500`.
+- Fixed: `updateAlbum` at the moment the album is deleted or taken down
+  waits for it, and is `404` for one deleted; either could be `500`.
 - Changed: `deleteComment`, and a report resolved with `delete`, keep a
   comment that has replies as a placeholder (`Comment.deleted`, with no
   `body` and no `author`), as erasing its author does; before, its replies

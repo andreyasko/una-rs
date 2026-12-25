@@ -343,6 +343,7 @@ async fn update_album(
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;
+    lock(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -386,6 +387,21 @@ async fn update_album(
     }
     tx.commit().await?;
     Ok(Json(load_album(&state, &ctx, id, true).await?))
+}
+
+/// Locks the album's shared row, as a delete, an approval and a takedown do,
+/// and answers its moderation; `404` once it is deleted. Before any other row
+/// of the album: changing one also writes the album's prebuilt document, which
+/// those take after the shared row.
+async fn lock(conn: &mut sqlx::PgConnection, id: Id) -> Result<Moderation> {
+    sqlx::query_scalar!(
+        r#"SELECT moderation AS "moderation: Moderation" FROM content
+           WHERE id = $1 AND state <> 'deleted' FOR NO KEY UPDATE"#,
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?
+    .ok_or(Error::not_found("content"))
 }
 
 /// Deletes an album and its photos and videos: its author, a moderator of
@@ -444,20 +460,9 @@ async fn add_items(
     kind::still_posts_in(&state, &item).await?;
     let settings = state.settings().get::<AlbumsSettings>();
     let mut tx = state.db().rw().begin().await?;
-    // Locks the album, so concurrent additions take distinct positions.
-    sqlx::query!("SELECT id FROM albums WHERE id = $1 FOR UPDATE", id.get())
-        .fetch_one(&mut *tx)
-        .await?;
-    // Then its shared row, as an edit does: an album taken down since it was
-    // read takes its new photos along.
-    let moderation = sqlx::query_scalar!(
-        r#"SELECT moderation AS "moderation: Moderation" FROM content
-           WHERE id = $1 AND state <> 'deleted' FOR NO KEY UPDATE"#,
-        id.get(),
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::not_found("content"))?;
+    // So concurrent additions take distinct positions, and an album taken
+    // down since it was read takes its new photos along.
+    let moderation = lock(&mut tx, id).await?;
     let used = sqlx::query!(
         r#"SELECT count(*) AS "n!", COALESCE(max(f.album_position) + 1, 0) AS "next!"
            FROM file_items f JOIN content c ON c.id = f.id

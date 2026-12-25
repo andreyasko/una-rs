@@ -1,5 +1,6 @@
 //! An album taken down through a report takes its photos and videos with
-//! it, as deleting it through its own route does.
+//! it, as deleting it through its own route does; and changes to an album
+//! at the same moment.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -234,6 +235,60 @@ async fn photos_added_during_a_takedown_dont_outlive_it(pool: PgPool) {
             app.get(&format!("/api/v1/photos/{id}"), &bob.auth)
                 .await
                 .assert_status(StatusCode::NOT_FOUND);
+        }
+    }
+}
+
+/// Holds `id`'s shared row until `first` waits for it and then `second`
+/// waits too, and lets both go on.
+async fn overlap<A: Future, B: Future>(
+    pool: &PgPool,
+    id: &str,
+    first: A,
+    second: B,
+) -> (A::Output, B::Output) {
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    futures::join!(first, async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(second, release).0
+    })
+}
+
+/// An edit and a delete, or an addition, of one album at once take its
+/// shared row first: the later waits its turn and holds nothing meanwhile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_edited_while_it_is_deleted_or_added_to_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let edit = json!({ "title": "Trip, again" });
+    for added in [false, true] {
+        let (id, _) = album(&app, &ana).await;
+        let path = format!("/api/v1/albums/{id}");
+        let edit = app.patch(&path, &ana.auth, edit.clone());
+        if added {
+            let uploaded = app.upload(&ana.auth, "late.jpg", &jpeg()).await;
+            let items = format!("{path}/items");
+            let add = app.post(
+                &items,
+                &ana.auth,
+                json!({ "media_ids": [uploaded.body["id"]] }),
+            );
+            let (added, edited) = overlap(&pool, &id, add, edit).await;
+            added.assert_status(StatusCode::CREATED);
+            assert_eq!(edited.assert_ok()["title"], "Trip, again");
+        } else {
+            let (deleted, edited) = overlap(&pool, &id, app.delete(&path, &ana.auth), edit).await;
+            deleted.assert_status(StatusCode::NO_CONTENT);
+            edited.assert_status(StatusCode::NOT_FOUND);
         }
     }
 }

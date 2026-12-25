@@ -902,6 +902,8 @@ async fn decide(
 ) -> ApiResult<StatusCode> {
     acl.check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await?;
+    // Read under its lock: another moderator may be deciding about it too.
+    crate::reportables::hold(&state, &mut tx, id).await?;
     let item = una_content::load(&mut tx, id)
         .await?
         .filter(|item| item.state != ContentState::Deleted)

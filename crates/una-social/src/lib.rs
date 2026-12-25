@@ -453,6 +453,14 @@ impl CommentRegistry {
 /// hooks say so; [`Announced`] is the hooks of a kind that wants nothing
 /// more. A kind without hooks isn't announced.
 pub trait ModerationHooks: Send + Sync + 'static {
+    /// Before a moderator's decision about `item` locks its shared row: locks
+    /// what a change to that row writes to and other changes take first, such
+    /// as the album a photo is in, whose own delete goes from the album to its
+    /// photos.
+    fn hold<'a>(&'a self, _conn: &'a mut PgConnection, _item: Id) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// In the transaction that approves `item`, which was pending. Answers
     /// whether the item is announced, if it is published.
     fn approved<'a>(

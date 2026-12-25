@@ -485,6 +485,14 @@ impl Module for FilesModule {
 struct ItemModeration;
 
 impl una_social::ModerationHooks for ItemModeration {
+    fn hold<'a>(
+        &'a self,
+        conn: &'a mut sqlx::PgConnection,
+        item: Id,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(api::hold_album(conn, item))
+    }
+
     fn approved<'a>(
         &'a self,
         _state: &'a AppState,

@@ -690,6 +690,21 @@ pub async fn add_to_album(
     Ok(ids)
 }
 
+/// Locks the shared row of the album item `id` is in, if any. Before the
+/// item's own: a change to that writes the album's prebuilt document, and
+/// what changes the whole album locks the album, writes its document and only
+/// then takes its items.
+pub(crate) async fn hold_album(conn: &mut PgConnection, id: Id) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT a.id FROM content a JOIN file_items f ON f.album_id = a.id
+         WHERE f.id = $1 FOR NO KEY UPDATE OF a",
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(())
+}
+
 /// Publishes a video once una-media has transcoded it, or hides it when
 /// it couldn't; repeating it does nothing.
 pub(crate) async fn video_processed(
@@ -700,6 +715,7 @@ pub(crate) async fn video_processed(
         return Ok(());
     };
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, content_id).await?;
     let Some(item) = sqlx::query!(
         r#"SELECT c.state AS "state: ContentState", c.moderation AS "moderation: Moderation",
                   c.author_id AS "author_id: Id", c.context_id AS "context_id: Id", f.album_id AS "album_id: Id"
@@ -800,6 +816,7 @@ async fn update(
     .await?;
 
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,
@@ -864,6 +881,7 @@ async fn delete(
     let item = kind::visible(state, &ctx, &spec, id).await?;
     kind::require_delete(state, &viewer, &ctx, &spec, &item).await?;
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,

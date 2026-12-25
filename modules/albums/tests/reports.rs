@@ -293,6 +293,213 @@ async fn an_album_edited_while_it_is_deleted_or_added_to_waits_its_turn(pool: Pg
     }
 }
 
+/// Holds the prebuilt document of `album`, which a change to the album, or to
+/// a photo in it, gives a new version, until `first` waits for it and
+/// `second` waits too, and lets both go on.
+async fn at_the_document<A: Future, B: Future>(
+    pool: &PgPool,
+    album: &str,
+    first: A,
+    second: B,
+) -> (A::Output, B::Output) {
+    let mut gate = pool.begin().await.unwrap();
+    let held = sqlx::query("SELECT 1 FROM content_docs WHERE content_id = $1 FOR UPDATE")
+        .bind(album.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    assert_eq!(held.rows_affected(), 1);
+    futures::join!(first, async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(second, release).0
+    })
+}
+
+/// A photo changes after its album: whatever changes one photo while the
+/// album goes waits for the album, and holds nothing meanwhile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_photo_deleted_while_its_album_is_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let (id, photos) = album(&app, &ana).await;
+    let path = format!("/api/v1/albums/{id}");
+    let (whole, one) = at_the_document(
+        &pool,
+        &id,
+        app.delete(&path, &ana.auth),
+        app.delete(&photos[1], &ana.auth),
+    )
+    .await;
+    assert_eq!(
+        (whole.status, one.status),
+        (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT)
+    );
+    assert_eq!(statuses(&app, &photos, &ana.auth).await, GONE);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_photos_report_resolved_while_its_album_goes_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, moe) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moe, "moderator").await;
+    for action in ["reject", "delete"] {
+        let (id, photos) = album(&app, &ana).await;
+        let photo = photos[1].rsplit('/').next().unwrap();
+        let resolve = report(&app, &pool, &bob, photo).await;
+        let path = format!("/api/v1/albums/{id}");
+        let (whole, one) = at_the_document(
+            &pool,
+            &id,
+            app.delete(&path, &ana.auth),
+            app.post(&resolve, &moe.auth, json!({ "action": action })),
+        )
+        .await;
+        whole.assert_status(StatusCode::NO_CONTENT);
+        // As for any photo that is gone: its report can only be dismissed.
+        one.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
+        app.post(&resolve, &moe.auth, json!({ "action": "dismiss" }))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_photo_approved_while_its_album_is_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, moe, mia) = (
+        app.member("ana").await,
+        app.member("moe").await,
+        app.member("mia").await,
+    );
+    for moderator in [&moe, &mia] {
+        app.grant(moderator, "moderator").await;
+    }
+    let held = una_albums::AlbumsSettings {
+        moderate_new_albums: true,
+        ..una_albums::AlbumsSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), held)
+        .await
+        .unwrap();
+    let (id, photos) = album(&app, &ana).await;
+    let photo = photos[1].rsplit('/').next().unwrap();
+    let approve = json!({ "decision": "approve" });
+    let (of_album, of_photo) = (
+        format!("/api/v1/moderation/content/{id}"),
+        format!("/api/v1/moderation/content/{photo}"),
+    );
+    let (whole, one) = at_the_document(
+        &pool,
+        &id,
+        app.post(&of_album, &moe.auth, approve.clone()),
+        app.post(&of_photo, &mia.auth, approve),
+    )
+    .await;
+    whole.assert_status(StatusCode::NO_CONTENT);
+    one.assert_problem(StatusCode::CONFLICT, "not_pending");
+    assert_eq!(statuses(&app, &photos, &Auth::None).await, SHOWN);
+}
+
+/// An edit the spam check holds for review changes the photo's shared row as
+/// a moderator would.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_photos_edit_held_for_review_while_its_album_goes_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let settings = una_social::SpamSettings {
+        blocked_words: vec!["cheap pills".into()],
+        ..una_social::SpamSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+    let (id, photos) = album(&app, &ana).await;
+    let path = format!("/api/v1/albums/{id}");
+    let (whole, edited) = at_the_document(
+        &pool,
+        &id,
+        app.delete(&path, &ana.auth),
+        app.patch(
+            &photos[1],
+            &ana.auth,
+            json!({ "text_html": "<p>Buy cheap pills</p>" }),
+        ),
+    )
+    .await;
+    whole.assert_status(StatusCode::NO_CONTENT);
+    edited.assert_status(StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_video_processed_while_its_album_goes_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for ready in [true, false] {
+        let (id, _) = album(&app, &ana).await;
+        let uploaded = app.upload(&ana.auth, "clip.mp4", &mp4()).await;
+        let added = app
+            .post(
+                &format!("/api/v1/albums/{id}/items"),
+                &ana.auth,
+                json!({ "media_ids": [uploaded.body["id"]] }),
+            )
+            .await;
+        added.assert_status(StatusCode::CREATED);
+        let video: i64 = added.body[0]["id"].as_str().unwrap().parse().unwrap();
+        // Whatever this machine makes of the clip, it is told of it now.
+        app.kernel.run_pending().await.unwrap();
+        sqlx::query("UPDATE content SET state = 'processing' WHERE id = $1")
+            .bind(video)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let processed = una_media::events::VideoProcessed {
+            media_id: uploaded.body["id"].as_str().unwrap().parse().unwrap(),
+            content_id: Some(una_core::Id::from_raw(video)),
+            ready,
+        };
+        una_kernel::publish(&mut conn, app.state().ids(), &processed)
+            .await
+            .unwrap();
+        drop(conn);
+        let path = format!("/api/v1/albums/{id}");
+        let (whole, ran) = at_the_document(
+            &pool,
+            &id,
+            app.delete(&path, &ana.auth),
+            app.kernel.run_pending(),
+        )
+        .await;
+        whole.assert_status(StatusCode::NO_CONTENT);
+        ran.unwrap();
+        let failed: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(failed, []);
+        let state: String = sqlx::query_scalar("SELECT state::text FROM content WHERE id = $1")
+            .bind(video)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(state, "deleted");
+    }
+}
+
 /// One account adds a photo and a video to one album, and a video and a
 /// photo to another: the two count against both quotas in the same order,
 /// so neither waits for the other in a circle.

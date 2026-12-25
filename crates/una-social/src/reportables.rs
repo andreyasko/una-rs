@@ -203,22 +203,11 @@ impl Reportable for ContentReports {
 
     fn hold<'a>(
         &'a self,
-        _state: &'a AppState,
+        state: &'a AppState,
         conn: &'a mut PgConnection,
         id: Id,
     ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            // A comment's own row, and the placeholders above it that may go
-            // with it, before its shared row; an item has none.
-            crate::comments::lock_up(&mut *conn, id).await?;
-            sqlx::query_scalar!(
-                "SELECT id FROM content WHERE id = $1 FOR NO KEY UPDATE",
-                id.get()
-            )
-            .fetch_optional(conn)
-            .await?;
-            Ok(())
-        })
+        Box::pin(hold(state, conn, id))
     }
 
     fn act<'a>(
@@ -262,6 +251,31 @@ impl Reportable for ContentReports {
             Ok(())
         })
     }
+}
+
+/// Locks item or comment `id` for a moderator's decision, after what other
+/// changes lock before it. Does nothing when it is gone.
+pub(crate) async fn hold(state: &AppState, conn: &mut PgConnection, id: Id) -> Result<()> {
+    let Some(kind) = sqlx::query_scalar!("SELECT kind FROM content WHERE id = $1", id.get())
+        .fetch_optional(&mut *conn)
+        .await?
+    else {
+        return Ok(());
+    };
+    if kind == "comment" {
+        // Its own row, and the placeholders above it that may go with it.
+        crate::comments::lock_up(&mut *conn, id).await?;
+    }
+    if let Some(hooks) = state.ext::<ModerationRegistry>().hooks(&kind) {
+        hooks.hold(&mut *conn, id).await?;
+    }
+    sqlx::query_scalar!(
+        "SELECT id FROM content WHERE id = $1 FOR NO KEY UPDATE",
+        id.get()
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(())
 }
 
 /// An item the viewer may report though it can't see it: one it would see

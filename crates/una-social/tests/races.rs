@@ -709,6 +709,36 @@ async fn two_reports_of_an_item_resolved_at_once_are_resolved_once(pool: PgPool)
     assert_eq!(audited, 1);
 }
 
+/// Two moderators approve one held item: the second is told that it isn't
+/// waiting any more, and it is approved, and announced, once.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_item_approved_twice_at_once_is_approved_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let (moe, mia) = (app.member("moe").await, app.member("mia").await);
+    for moderator in [&moe, &mia] {
+        app.grant(moderator, "moderator").await;
+    }
+    let post = item(&app, &ana).await;
+    sqlx::query("UPDATE content SET moderation = 'pending' WHERE id = $1")
+        .bind(post.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/moderation/content/{post}");
+    let approve = json!({ "decision": "approve" });
+    let (first, second) = overlap(
+        &pool,
+        CONTENT,
+        post,
+        app.post(&path, &moe.auth, approve.clone()),
+        app.post(&path, &mia.auth, approve),
+    )
+    .await;
+    first.assert_status(StatusCode::NO_CONTENT);
+    second.assert_problem(StatusCode::CONFLICT, "not_pending");
+}
+
 /// Erasing a comment for good takes its reports with it: a moderator who
 /// deletes the comment waits for it before its reports, as the erasure does.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

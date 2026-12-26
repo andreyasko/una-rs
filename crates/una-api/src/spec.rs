@@ -780,16 +780,32 @@ fn block_data(doc: &mut Value, blocks: &[BlockSpec]) {
     let words = json!({
         "type": "object",
         "required": ["title", "slogan"],
-        "properties": { "title": { "type": "string" }, "slogan": { "type": "string" } },
-    });
-    schemas["IntroBlockData"] = json!({
-        "type": "object",
-        "description": "A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
-        "required": ["title", "slogan", "illustration", "signed_in"],
         "properties": {
             "title": { "type": "string" },
             "slogan": { "type": "string" },
-            "illustration": { "type": "boolean" },
+            "action": { "type": "string", "description": "The button's label; the default's when it isn't here." },
+        },
+    });
+    schemas["IntroBlockData"] = json!({
+        "type": "object",
+        "description": "A landing's intro: plain text with the site's name in place, its picture and button, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
+        "required": ["title", "slogan", "illustration", "picture", "action", "signed_in"],
+        "properties": {
+            "title": { "type": "string" },
+            "slogan": { "type": "string" },
+            "illustration": { "type": "boolean", "description": "Whether to draw `picture`." },
+            "picture": { "type": "string", "enum": ["shapes", "phone"], "description": "Basic shapes, or a phone with a sample feed beside the words." },
+            "action": {
+                "description": "The button under the words, if there is one. `href` is a path on this site or an http or https address.",
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "required": ["label", "href"],
+                        "properties": { "label": { "type": "string" }, "href": { "type": "string" } },
+                    },
+                    { "type": "null" },
+                ],
+            },
             "signed_in": { "type": "boolean" },
             "translations": { "type": "object", "additionalProperties": words },
         },

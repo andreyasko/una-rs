@@ -281,6 +281,7 @@ const SERVICES: &[(&str, &str, &str, &str)] = &[
 const STOCK_PAGES: &[(&str, &str)] = &[
     ("home", "/"),
     ("about", "/about"),
+    ("contact", "/contact"),
     ("terms", "/terms"),
     ("privacy", "/privacy"),
     ("explore", "/explore"),
@@ -314,6 +315,7 @@ const MODULES: &[&str] = &[
     "bx_convos",
     "bx_notifications",
     "bx_invites",
+    "bx_contact",
 ];
 
 /// What was written of a page or an item.

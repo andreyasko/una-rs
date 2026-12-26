@@ -9,7 +9,7 @@ import { NeoButtonLink } from 'app/design/controls';
 import { H1, Text } from 'app/design/typography';
 import { Row, View } from 'app/design/view';
 import Illustration from 'app/ui/molecules/content/illustration';
-import { introWords } from 'app/lib/una-rs/intro';
+import { introAction, introWords } from 'app/lib/una-rs/intro';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
 import type { Schema } from 'app/lib/una-rs/client';
 
@@ -41,16 +41,22 @@ export function IntroText({ intro, illustration, children }: { intro: Words; ill
 
 /**
  * The `layout.intro` block: the landing's words beside the sign-in form, which una-rs shows
- * guests only. A member gets the way to their dashboard where a guest has the form.
+ * guests only. A member gets the way to their dashboard where a guest has the form. The picture
+ * is the shapes also where the site chose the web app's phone.
  */
 export function IntroView({ data }: { data: Schema<'IntroBlockData'> }) {
     const messages = useCatalog();
+    const { i18n } = useTranslation();
+    const action = introAction(data, i18n.language || '');
     return (
         <View className="py-4 sm:py-6 lg:py-12">
             <IntroText intro={data} illustration={data.illustration}>
-                {data.signed_in && (
-                    <Row className="justify-center lg:justify-start">
-                        <NeoButtonLink href="/dashboard" style="borderedProminent" label={messages['menu.dashboard'] ?? 'Dashboard'} />
+                {(action || data.signed_in) && (
+                    <Row className="justify-center lg:justify-start flex-wrap gap-2">
+                        {action && <NeoButtonLink href={action.href} style="borderedProminent" label={action.label} />}
+                        {data.signed_in && (
+                            <NeoButtonLink href="/dashboard" style={action ? 'bordered' : 'borderedProminent'} label={messages['menu.dashboard'] ?? 'Dashboard'} />
+                        )}
                     </Row>
                 )}
             </IntroText>

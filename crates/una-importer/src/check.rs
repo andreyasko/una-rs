@@ -330,6 +330,12 @@ const KNOWN_MODULES: &[(&str, ModuleStatus, Option<&str>, &str)] = &[
         "organization profiles, avatars, covers and custom fields",
     ),
     (
+        "bx_contact",
+        ModuleStatus::Partial,
+        Some("contact"),
+        "the contact form is una-rs's own; set the address it writes to in Studio, and keep a copy of UNA's past messages, which don't move",
+    ),
+    (
         "bx_groups",
         ModuleStatus::Supported,
         Some("groups"),
@@ -721,6 +727,7 @@ async fn count_not_imported(source: &MySqlPool) -> anyhow::Result<BTreeMap<Strin
         "bx_convos",
         "bx_notifications",
         "bx_invites",
+        "bx_contact",
     ]
     .into_iter()
     .collect();

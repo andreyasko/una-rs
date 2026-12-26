@@ -45,8 +45,11 @@ enum Shows {
 
 /// Friendly links to UNA's pages that are una-rs pages too, answered as
 /// they are here: UNA's `/home` was its home page, which `/` shows here,
-/// and una-rs's landing is at /home.
-const OWN_PAGES: &[&str] = &["/home"];
+/// and una-rs's landing is at /home. `/login` is the layout's, sent on to the
+/// app's sign-in with its query (`next`), which a redirect here would drop.
+const OWN_PAGES: &[&str] = &[
+    "/home", "/about", "/contact", "/terms", "/privacy", "/login",
+];
 
 /// UNA's page URIs and what each showed.
 const PAGES: &[(&str, Shows)] = &[
@@ -60,6 +63,13 @@ const PAGES: &[(&str, Shows)] = &[
     ("events-home", Shows::Page("/events")),
     ("groups-home", Shows::Page("/groups")),
     ("persons-home", Shows::Page("/people")),
+    // Named alike in both, so only UNA's longer spellings of them lead on.
+    ("about", Shows::Page("/about")),
+    ("contact", Shows::Page("/contact")),
+    ("terms", Shows::Page("/terms")),
+    ("privacy", Shows::Page("/privacy")),
+    ("login", Shows::Page("/sign-in")),
+    ("create-account", Shows::Page("/sign-up")),
     ("view-post", Shows::Item(&["post"])),
     ("view-discussion", Shows::Item(&["discussion"])),
     ("view-photo", Shows::Item(&["photo"])),
@@ -439,6 +449,13 @@ mod tests {
         assert_eq!(
             asked("/page.php", Some("i=persons-home")),
             Some(Asked::Page("/people"))
+        );
+        assert_eq!(asked("/page/contact", None), Some(Asked::Page("/contact")));
+        assert_eq!(asked("/contact", None), None);
+        assert_eq!(asked("/login", Some("next=%2Fposts")), None);
+        assert_eq!(
+            asked("/page.php", Some("i=login")),
+            Some(Asked::Page("/sign-in"))
         );
         assert_eq!(
             asked("/view-persons-profile/ana", None),

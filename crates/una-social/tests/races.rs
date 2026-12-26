@@ -1151,3 +1151,90 @@ async fn an_item_erased_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// Two placeholders go with the last reply under them while the marks
+/// someone left on both are erased: the erasure takes the two in the order
+/// of their ids, and so does the delete, though the lower one is what goes
+/// first.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_placeholders_go_while_marks_on_them_are_erased(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &ana).await;
+    let middle = comment(&app, &ana, post, Some(&top)).await;
+    let last = comment(&app, &cyd, post, Some(&middle)).await;
+    for marked in [&top, &middle] {
+        react(&app, &bob, marked.parse().unwrap(), "like").await;
+    }
+    for path in [&top_path, &format!("/api/v1/comments/{middle}")] {
+        app.delete(path, &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &bob, false).await;
+    let last = format!("/api/v1/comments/{last}");
+    let (ran, deleted) = overlap(
+        &pool,
+        STATS,
+        top.parse().unwrap(),
+        app.kernel.run_pending(),
+        app.delete(&last, &cyd.auth),
+    )
+    .await;
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE kind = 'comment'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// The author of the last reply is erased as the marks someone left on that
+/// reply and on the placeholder above it are.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_thread_erased_while_marks_on_it_are_erased(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &ana).await;
+    let last = comment(&app, &cyd, post, Some(&top)).await;
+    for marked in [&top, &last] {
+        react(&app, &bob, marked.parse().unwrap(), "like").await;
+    }
+    app.delete(&top_path, &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    app.kernel.run_pending().await.unwrap();
+    let whole = async {
+        sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (2, 'social.erase_profile', $1)")
+            .bind(json!({ "profile_id": cyd.profile_id, "content": true }))
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.kernel.run_pending().await.unwrap();
+    };
+    overlap(
+        &pool,
+        STATS,
+        top.parse().unwrap(),
+        unmark(&app, &pool, 1, &bob),
+        whole,
+    )
+    .await;
+    assert_eq!(failures(&pool).await, []);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE kind = 'comment'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

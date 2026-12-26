@@ -76,8 +76,9 @@ before, and by reading the commits between them.
   `deleteAlbum`, `resolveReport` and `deleteRole`, at the moment something
   else changes many of the same items, wait for it; either could be `500`.
 - Fixed: `deleteComment`, and `resolveReport` and `decidePendingContent` for a
-  comment, at the moment another comment in its thread is deleted, or its item
-  or group is for good, wait for it and answer as after it; any could be `500`.
+  comment, at the moment another comment in its thread is deleted, its item or
+  group is for good, or somebody who reacted to the thread is erased, wait for
+  it and answer as after it; any could be `500`.
 - Fixed: `updateDiscussion` that takes a discussion out of its category at the
   moment that is limited to some roles leaves it without a limit. It
   kept the category's, and stayed hidden from everybody else.

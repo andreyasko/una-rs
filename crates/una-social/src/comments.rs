@@ -671,15 +671,18 @@ pub(crate) async fn mark_deleted(
     id: Id,
 ) -> Result<bool> {
     match lock_up(&mut *conn, id).await? {
-        Held::Gone | Held::Deleted => return Ok(false),
-        Held::Answered => return empty(conn, state, id).await,
-        Held::Last => {}
+        Held::Gone | Held::Deleted(_) => Ok(false),
+        Held::Answered => empty(conn, state, id).await,
+        Held::Last { above, going } => {
+            uncount(&mut *conn, state, id).await?;
+            // Its rows stay, marked deleted, unless a placeholder above goes
+            // and takes them along.
+            if !above.is_empty() {
+                delete_for_good(conn, state, &above, &going).await?;
+            }
+            Ok(true)
+        }
     }
-    let Some(change) = uncount(&mut *conn, state, id).await? else {
-        return Ok(false);
-    };
-    prune_placeholders(conn, state, change.parent_id).await?;
-    Ok(true)
 }
 
 /// Lets one transaction at a time delete comments on each of `items` or
@@ -745,13 +748,19 @@ pub async fn delete_comments(state: &AppState, comments: &[i64]) -> sqlx::Result
 pub(crate) enum Held {
     /// It isn't there, or is a placeholder already.
     Gone,
-    /// Deleted before, and nothing that isn't answers it.
-    Deleted,
+    /// Deleted before, and nothing that isn't answers it: what goes with it,
+    /// itself too.
+    Deleted(Vec<i64>),
     /// Something that isn't deleted answers it, so its place stays.
     Answered,
     /// Nothing that isn't deleted answers it: it goes, and so do the
     /// placeholders above it that nothing else answers.
-    Last,
+    Last {
+        /// Those placeholders, the one it answers first.
+        above: Vec<Id>,
+        /// It, those and every reply under them.
+        going: Vec<i64>,
+    },
 }
 
 /// Locks comment `id`, which a reply being written takes too, and the
@@ -777,35 +786,36 @@ pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<Hel
         una_content::hold_all(conn, &[id.get()]).await?;
         return Ok(Held::Answered);
     }
-    let mut going = vec![id.get()];
+    let mut above = Vec::new();
     // What a comment deleted before answered doesn't stay for it.
-    let mut above = own.parent_id.filter(|_| !own.deleted);
+    let mut next = own.parent_id.filter(|_| !own.deleted);
     let mut below = id;
-    while let Some(at) = above {
+    while let Some(at) = next {
         // Nothing above a comment that stays goes.
         let goes = match lock_one(&mut *conn, at).await? {
             Some(row) if row.erased && !answered(&mut *conn, at, Some(below)).await? => row,
             _ => break,
         };
-        going.push(at.get());
+        above.push(at);
         below = at;
-        above = goes.parent_id;
+        next = goes.parent_id;
     }
-    sqlx::query_scalar!(
+    let tops: Vec<i64> = above.iter().chain([&id]).map(|id| id.get()).collect();
+    let going = sqlx::query_scalar!(
         "WITH RECURSIVE going AS (
              SELECT id FROM unnest($1::bigint[]) AS top (id)
              UNION SELECT r.id FROM going g JOIN comments r ON r.parent_id = g.id
          )
          SELECT id FROM content WHERE id IN (SELECT id FROM going)
          ORDER BY id FOR NO KEY UPDATE",
-        &going,
+        &tops,
     )
     .fetch_all(conn)
     .await?;
     Ok(if own.deleted {
-        Held::Deleted
+        Held::Deleted(going)
     } else {
-        Held::Last
+        Held::Last { above, going }
     })
 }
 
@@ -889,7 +899,7 @@ async fn lock_change(
 /// its item's counts, then tells the item's module, which finds what came
 /// before it. `None`, with nothing changed, when it is deleted already:
 /// under its lock, so of two deletes at once only the first counts.
-async fn uncount(
+pub(crate) async fn uncount(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     id: Id,
@@ -918,47 +928,30 @@ async fn uncount(
     Ok(Some(change))
 }
 
-/// Deletes a comment's row for good, its replies that are deleted with it,
-/// after taking it out of the counts and its item's module when a delete
-/// before hasn't.
+/// Deletes for good what [`lock_up`] found `going` with a comment that is out
+/// of the counts already: the placeholders `above` it are taken out of them
+/// here, each there only to hold its replies' place.
 pub(crate) async fn delete_for_good(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
-    id: Id,
+    above: &[Id],
+    going: &[i64],
 ) -> Result<()> {
-    uncount(&mut *conn, state, id).await?;
-    sqlx::query!("DELETE FROM content WHERE id = $1", id.get())
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
-}
-
-/// Removes the placeholder `parent` (a comment deleted, or erased with its
-/// author, while it had replies) once nothing answers it any more, and so
-/// on up the thread: a placeholder is there only to hold its replies'
-/// place. Under each one's lock, which a reply being written takes too.
-pub(crate) async fn prune_placeholders(
-    conn: &mut sqlx::PgConnection,
-    state: &AppState,
-    mut parent: Option<Id>,
-) -> Result<()> {
-    while let Some(id) = parent {
-        let row = sqlx::query!(
-            r#"SELECT parent_id AS "parent_id: Id" FROM comments
-               WHERE id = $1 AND erased_at IS NOT NULL FOR UPDATE"#,
-            id.get(),
-        )
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some(row) = row else {
-            return Ok(());
-        };
-        if answered(&mut *conn, id, None).await? {
-            return Ok(());
-        }
-        delete_for_good(&mut *conn, state, id).await?;
-        parent = row.parent_id;
+    for id in above {
+        uncount(&mut *conn, state, *id).await?;
     }
+    // Every row in the order of their ids before the first goes, as the
+    // erasure of someone's marks asks for them to stay. After the item's
+    // counters, which that may hold as it asks.
+    sqlx::query!(
+        "WITH held AS MATERIALIZED (
+             SELECT id FROM content WHERE id = ANY($1) ORDER BY id FOR UPDATE
+         )
+         DELETE FROM content WHERE id IN (SELECT id FROM held)",
+        going,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

@@ -497,10 +497,8 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
         comments::Held::Gone => {}
         // Out of the counts already, and what it answered doesn't stay for
         // it, so it goes alone, the deleted replies to it with it.
-        comments::Held::Deleted => {
-            sqlx::query!("DELETE FROM comments WHERE id = $1", id.get())
-                .execute(&mut *tx)
-                .await?;
+        comments::Held::Deleted(going) => {
+            comments::delete_for_good(&mut tx, state, &[], &going).await?;
         }
         comments::Held::Answered => {
             sqlx::query!(
@@ -515,16 +513,9 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
                 .execute(&mut *tx)
                 .await?;
         }
-        comments::Held::Last => {
-            let parent = sqlx::query_scalar!(
-                r#"SELECT parent_id AS "parent_id: Id" FROM comments WHERE id = $1"#,
-                id.get(),
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            comments::delete_for_good(&mut tx, state, id).await?;
-            // A placeholder above it that answers nothing now goes too.
-            comments::prune_placeholders(&mut tx, state, parent).await?;
+        comments::Held::Last { above, going } => {
+            comments::uncount(&mut tx, state, id).await?;
+            comments::delete_for_good(&mut tx, state, &above, &going).await?;
         }
     }
     tx.commit().await?;
